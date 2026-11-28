@@ -1,0 +1,552 @@
+'use client';
+
+import React, { useState, useRef, useEffect } from 'react';
+import Image from 'next/image';
+import confetti from 'canvas-confetti';
+import { Artwork, Artist, SponsorItemType } from '@/types';
+import { SPONSOR_ITEMS } from '@/lib/mockData';
+import { useUser } from '@/context/UserContext';
+import { addSponsorshipRecord } from '@/lib/supabase';
+import { X, Heart, Sparkles, Send, CheckCircle2, AlertCircle } from 'lucide-react';
+
+interface ArtworkModalProps {
+  artwork?: Artwork | null;
+  artist: Artist;
+  onClose: () => void;
+  onSponsorshipSuccess: (updatedArtwork?: Artwork) => void;
+}
+
+export const ArtworkModal: React.FC<ArtworkModalProps> = ({
+  artwork,
+  artist,
+  onClose,
+  onSponsorshipSuccess,
+}) => {
+  const { user, deductCoins, playSfx } = useUser();
+
+  const isRoomGiftMode = !artwork || Boolean(artist.isUserRoom);
+  const [selectedItem, setSelectedItem] = useState<SponsorItemType>(isRoomGiftMode ? 'postit' : 'bouquet');
+  const [message, setMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Artwork zoom, pan & fullscreen inspection state
+  const [artZoom, setArtZoom] = useState<number>(1);
+  const [artPan, setArtPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanningArt, setIsPanningArt] = useState(false);
+  const [isFullscreenArt, setIsFullscreenArt] = useState(false);
+  const panOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const clampZoomVal = (z: number) => Math.max(1, Math.min(4, Number(z.toFixed(2))));
+
+  const applyZoom = (nextZoom: number) => {
+    const clamped = clampZoomVal(nextZoom);
+    if (clamped <= 1.02) {
+      setArtZoom(1);
+      setArtPan({ x: 0, y: 0 });
+    } else {
+      const maxPan = 280 * (clamped - 1);
+      setArtZoom(clamped);
+      setArtPan((prev) => ({
+        x: Math.max(-maxPan, Math.min(maxPan, prev.x)),
+        y: Math.max(-maxPan, Math.min(maxPan, prev.y)),
+      }));
+    }
+  };
+
+  const resetArtZoom = () => {
+    setArtZoom(1);
+    setArtPan({ x: 0, y: 0 });
+    setIsPanningArt(false);
+  };
+
+  const toggleQuickZoom = () => {
+    playSfx('click');
+    if (artZoom > 1.05) resetArtZoom();
+    else applyZoom(2.2);
+  };
+
+  const handleArtWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    applyZoom(artZoom + (e.deltaY < 0 ? 0.25 : -0.25));
+  };
+
+  const startArtPan = (e: React.MouseEvent) => {
+    if (e.button !== 0 || artZoom <= 1.02) return;
+    setIsPanningArt(true);
+    panOriginRef.current = { x: e.clientX - artPan.x, y: e.clientY - artPan.y };
+  };
+
+  useEffect(() => {
+    if (!isPanningArt) return;
+    const onMove = (e: MouseEvent) => {
+      const maxPan = 300 * (artZoom - 1);
+      setArtPan({
+        x: Math.max(-maxPan, Math.min(maxPan, e.clientX - panOriginRef.current.x)),
+        y: Math.max(-maxPan, Math.min(maxPan, e.clientY - panOriginRef.current.y)),
+      });
+    };
+    const onUp = () => setIsPanningArt(false);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isPanningArt, artZoom]);
+
+  const currentSponsorItem = SPONSOR_ITEMS.find((item) => item.id === selectedItem)!;
+
+  // Trigger confetti particle explosion
+  const triggerConfetti = () => {
+    try {
+      confetti({
+        particleCount: 80,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#f43f5e', '#ec4899', '#8b5cf6', '#10b981', '#f59e0b'],
+      });
+    } catch (e) {
+      console.warn('Confetti error', e);
+    }
+  };
+
+  const handleSponsor = async () => {
+    if (!user) {
+      setErrorMessage('로그인이 필요합니다.');
+      return;
+    }
+
+    if (user.coins < currentSponsorItem.cost) {
+      setErrorMessage(
+        `토큰이 부족합니다. 상단 바에서 무료 충전(+1,000P)을 눌러주세요! (필요: ${currentSponsorItem.cost}P)`
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    setErrorMessage(null);
+
+    const deducted = deductCoins(currentSponsorItem.cost);
+    if (!deducted) {
+      setErrorMessage('토큰 차감에 실패했습니다.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    playSfx('gift');
+    triggerConfetti();
+
+    // Save record to Supabase & LocalStorage
+    await addSponsorshipRecord(
+      artist.id,
+      artwork?.id || `${artist.id}-room`,
+      artwork?.title || artist.buildingName,
+      user.nickname,
+      selectedItem,
+      currentSponsorItem.emoji,
+      message,
+      artwork?.wall || 'north',
+      artwork?.wallPosition || 0
+    );
+
+    const updatedArtwork: Artwork | undefined = artwork
+      ? {
+          ...artwork,
+          sponsorshipCount: {
+            ...artwork.sponsorshipCount,
+            [selectedItem]: (artwork.sponsorshipCount[selectedItem] || 0) + 1,
+          },
+        }
+      : undefined;
+
+    setSuccessNotice(
+      selectedItem === 'postit'
+        ? `${currentSponsorItem.emoji} '${artist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다!`
+        : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다!`
+    );
+    setMessage('');
+    setIsSubmitting(false);
+    onSponsorshipSuccess(updatedArtwork);
+
+    setTimeout(() => {
+      setSuccessNotice(null);
+    }, 4000);
+  };
+
+  const displayImgUrl =
+    artwork?.imageUrl ||
+    'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1000&auto=format&fit=crop';
+
+  return (
+    <>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-sm animate-fadeIn">
+      {/* Modal Container */}
+      <div className="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-neutral-100">
+        {/* Close Button */}
+        <button
+          onClick={() => {
+            playSfx('click');
+            resetArtZoom();
+            setIsFullscreenArt(false);
+            onClose();
+          }}
+          className="absolute top-4 right-4 z-30 w-9 h-9 rounded-full bg-white/95 backdrop-blur-md text-neutral-600 hover:text-neutral-950 flex items-center justify-center shadow-md hover:bg-neutral-100 transition-all"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {/* Left Side: Large Artwork Viewer with Zoom, Pan & Fullscreen */}
+        <div
+          onWheel={handleArtWheel}
+          onMouseDown={startArtPan}
+          onDoubleClick={toggleQuickZoom}
+          style={{
+            cursor: isPanningArt ? 'grabbing' : artZoom > 1.02 ? 'grab' : 'zoom-in',
+          }}
+          className="md:w-[58%] lg:w-[60%] bg-neutral-950 flex items-center justify-center p-4 sm:p-7 relative group overflow-hidden min-h-[340px] md:min-h-[640px] select-none"
+        >
+          <div className="absolute inset-0 bg-radial from-amber-500/10 via-transparent to-transparent opacity-80 pointer-events-none" />
+
+          {/* Floating Zoom & Inspection Toolbar */}
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            className="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                applyZoom(artZoom - 0.4);
+              }}
+              title="축소"
+              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
+            >
+              ➖
+            </button>
+            <span className="min-w-[40px] text-center font-mono text-amber-300">
+              {Math.round(artZoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                applyZoom(artZoom + 0.4);
+              }}
+              title="확대"
+              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
+            >
+              ➕
+            </button>
+            <button
+              type="button"
+              onClick={toggleQuickZoom}
+              className="px-2 py-1 rounded-lg bg-amber-500/85 hover:bg-amber-500 text-stone-950 font-bold transition-colors"
+            >
+              {artZoom > 1.05 ? '1x 원래크기' : '🔍 2x 확대'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                resetArtZoom();
+              }}
+              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/25 transition-colors"
+            >
+              초기화
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                setIsFullscreenArt(true);
+              }}
+              className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/30 transition-colors"
+            >
+              ⛶ 전체화면
+            </button>
+          </div>
+
+          <div
+            style={{
+              transform: `translate(${artPan.x}px, ${artPan.y}px) scale(${artZoom})`,
+              transition: isPanningArt ? 'none' : 'transform 0.14s ease-out',
+            }}
+            className="relative flex items-center justify-center max-w-full max-h-full"
+          >
+            <div className="relative shadow-2xl rounded-sm overflow-hidden border-[6px] border-neutral-900 ring-1 ring-white/20 bg-black">
+              <img
+                src={displayImgUrl}
+                alt={artwork?.title || artist.buildingName}
+                draggable={false}
+                className="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
+              />
+            </div>
+          </div>
+
+          <div className="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-neutral-300 border border-white/10 pointer-events-none">
+            휠·더블클릭 확대 / 확대 시 드래그 이동
+          </div>
+          <div className="absolute bottom-3.5 left-3.5 text-[11px] px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-neutral-200 border border-white/15 font-mono pointer-events-none">
+            {artwork
+              ? `${artwork.wall === 'north' ? '북쪽 벽면' : artwork.wall === 'east' ? '동쪽 벽면' : '서쪽 벽면'} • ${artwork.dimensions}`
+              : '🏠 마이룸 큐브 • 방문 선물 & 벽면 포스트잇'}
+          </div>
+        </div>
+
+        {/* Right Side: Details & Sponsorship Interactive Panel */}
+        <div className="md:w-[42%] lg:w-[40%] p-6 sm:p-7 flex flex-col justify-between overflow-y-auto max-h-[54vh] md:max-h-[94vh]">
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-lg">{artist.isUserRoom ? '🏠' : artist.avatar}</span>
+              <span className="text-xs font-semibold text-neutral-600 uppercase tracking-wider">
+                {artist.isUserRoom ? `${artist.name} 님의 마이룸` : `${artist.name} 작가`}
+              </span>
+              {artwork && (
+                <>
+                  <span className="text-neutral-300">•</span>
+                  <span className="text-xs text-neutral-400">{artwork.year}</span>
+                </>
+              )}
+            </div>
+
+            <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 tracking-tight mb-1">
+              {artwork ? artwork.title : `${artist.buildingName} 방문 선물`}
+            </h2>
+            <p className="text-xs text-neutral-500 font-medium mb-4">
+              {artwork ? artwork.medium : artist.bio}
+            </p>
+
+            <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-100 mb-5">
+              <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5">
+                {artwork ? '작가의 말 (Artist Statement)' : '방주인의 인사말'}
+              </h4>
+              <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed font-serif">
+                &ldquo;{artwork ? artwork.description : artist.statement}&rdquo;
+              </p>
+            </div>
+
+            {artwork && (
+              <div className="mb-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-800 mb-2">
+                  <span className="flex items-center gap-1.5">
+                    <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                    <span>현재까지 전달된 후원</span>
+                  </span>
+                  <span className="text-neutral-400 font-normal text-[11px]">실시간 반영</span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {SPONSOR_ITEMS.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-col items-center justify-center p-1.5 rounded-xl bg-neutral-50 border border-neutral-100 text-center"
+                    >
+                      <span className="text-sm leading-none">{item.emoji}</span>
+                      <span className="text-[9px] text-neutral-500 font-medium mt-1 truncate w-full">{item.name.replace('응원 ', '').replace('축하의 ', '').replace('생명의 ', '').replace('따뜻한 ', '').replace('프리미엄 ', '').replace('축하 ', '')}</span>
+                      <span className="text-[11px] font-bold text-neutral-800">
+                        {artwork.sponsorshipCount[item.id] || 0}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Sponsorship Selection Section */}
+            <div className="border-t border-neutral-100 pt-4">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span>작가에게 후원 아이템 보내기</span>
+                </h3>
+                <span className="text-[11px] text-neutral-500">
+                  내 잔액: <strong className="text-amber-600">{user?.coins.toLocaleString() || 0} P</strong>
+                </span>
+              </div>
+
+              {/* Compact Item selection grid */}
+              <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+                {SPONSOR_ITEMS.map((item) => {
+                  const isSelected = selectedItem === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        playSfx('click');
+                        setSelectedItem(item.id);
+                        setErrorMessage(null);
+                      }}
+                      className={`flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${
+                        isSelected
+                          ? 'border-neutral-900 bg-neutral-900 text-white shadow-sm'
+                          : 'border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-800'
+                      }`}
+                    >
+                      <span className="text-lg leading-none flex-shrink-0">{item.emoji}</span>
+                      <div className="overflow-hidden min-w-0">
+                        <div className="text-[11px] font-bold truncate leading-tight">{item.name}</div>
+                        <div
+                          className={`text-[10px] font-mono leading-tight ${
+                            isSelected ? 'text-amber-300' : 'text-neutral-500'
+                          }`}
+                        >
+                          {item.cost.toLocaleString()} P
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Item description */}
+              <p className="text-[11px] text-neutral-500 italic mb-3">
+                "{currentSponsorItem.description}"
+              </p>
+
+              {/* Encouragement message input */}
+              <div className="relative mb-3">
+                <input
+                  type="text"
+                  placeholder="작가님께 전할 따뜻한 응원 한마디 (선택)"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  maxLength={80}
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 outline-none focus:border-neutral-900 focus:bg-white text-neutral-800 placeholder-neutral-400 transition-all"
+                />
+              </div>
+
+              {/* Success Notice */}
+              {successNotice && (
+                <div className="flex items-center gap-2 p-3 mb-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs animate-fadeIn">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <span>{successNotice}</span>
+                </div>
+              )}
+
+              {/* Error Notice */}
+              {errorMessage && (
+                <div className="flex items-center gap-2 p-3 mb-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-xs animate-fadeIn">
+                  <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Sponsor Submit Button */}
+          <div className="pt-3">
+            <button
+              onClick={handleSponsor}
+              disabled={isSubmitting}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-stone-900 via-neutral-900 to-stone-800 text-white font-semibold text-xs sm:text-sm shadow-xl hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <span>{currentSponsorItem.emoji}</span>
+              <span>
+                {currentSponsorItem.name} 보내기 ({currentSponsorItem.cost} P)
+              </span>
+              <Send className="w-3.5 h-3.5 ml-1" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {isFullscreenArt && (
+      <div
+        onWheel={handleArtWheel}
+        onMouseDown={startArtPan}
+        onDoubleClick={toggleQuickZoom}
+        style={{
+          cursor: isPanningArt ? 'grabbing' : artZoom > 1.02 ? 'grab' : 'zoom-in',
+        }}
+        className="fixed inset-0 z-[70] bg-black/95 flex flex-col items-center justify-center overflow-hidden select-none"
+      >
+        <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex items-center gap-1.5 bg-black/75 backdrop-blur-md px-3 py-1.5 rounded-2xl border border-white/15 text-white text-xs font-semibold"
+          >
+            <span className="font-bold text-amber-200 max-w-[180px] sm:max-w-xs truncate mr-1">
+              {artwork ? artwork.title : `${artist.buildingName} 방문 선물`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                applyZoom(artZoom - 0.4);
+              }}
+              title="축소"
+              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center"
+            >
+              ➖
+            </button>
+            <span className="min-w-[44px] text-center font-mono text-amber-300">
+              {Math.round(artZoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                applyZoom(artZoom + 0.4);
+              }}
+              title="확대"
+              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center"
+            >
+              ➕
+            </button>
+            <button
+              type="button"
+              onClick={toggleQuickZoom}
+              className="px-2.5 py-1 rounded-lg bg-amber-500/85 hover:bg-amber-500 text-stone-950 font-bold"
+            >
+              {artZoom > 1.05 ? '1x 원래크기' : '🔍 2x 확대'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                resetArtZoom();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/25"
+            >
+              초기화
+            </button>
+          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              playSfx('click');
+              setIsFullscreenArt(false);
+            }}
+            className="pointer-events-auto px-4 py-2 rounded-2xl bg-white/95 hover:bg-white text-neutral-900 text-xs font-bold shadow-lg flex items-center gap-1.5"
+          >
+            <span>✕ 전체화면 닫기</span>
+          </button>
+        </div>
+
+        <div
+          style={{
+            transform: `translate(${artPan.x}px, ${artPan.y}px) scale(${artZoom})`,
+            transition: isPanningArt ? 'none' : 'transform 0.14s ease-out',
+          }}
+          className="flex items-center justify-center max-w-[94vw] max-h-[86vh]"
+        >
+          <img
+            src={displayImgUrl}
+            alt={artwork?.title || artist.buildingName}
+            draggable={false}
+            className="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-sm shadow-2xl pointer-events-none select-none"
+          />
+        </div>
+
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-[11px] px-3 py-1 rounded-full bg-black/70 text-stone-300 border border-white/10 pointer-events-none">
+          마우스 휠 또는 버튼으로 최대 400% 확대 · 확대 후 드래그하여 디테일 감상
+        </div>
+      </div>
+    )}
+    </>
+  );
+};
