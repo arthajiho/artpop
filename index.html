@@ -10,6 +10,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- Canvas Confetti CDN -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <!-- Supabase JS v2 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <style>
     @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
@@ -91,7 +93,7 @@
       </div>
 
       <!-- Guest Login Button (shown when entering without login) -->
-      <button id="guestLoginBtn" onclick="logout()" class="hidden items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-sm transition-all">
+      <button id="guestLoginBtn" onclick="logout()" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-sm transition-all">
         <span>로그인</span>
       </button>
 
@@ -224,7 +226,28 @@
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
               <input type="tel" id="suPhone" required placeholder="010-1234-5678"
+                oninput="this.value = this.value.replace(/[^0-9-]/g, '')"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
+            </div>
+
+            <!-- 개인정보 약관 동의 -->
+            <div class="rounded-xl bg-[#faf6f0] border border-[#e3d2b9] p-3 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <label class="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                  <input type="checkbox" id="suPrivacyCheck" class="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer" />
+                  <span>[필수] 개인정보 수집 및 이용 약관 동의</span>
+                </label>
+                <button type="button" onclick="togglePrivacyTermBox('suPrivacyDetailBox', 'suPrivacyArrow')" class="px-2 py-1 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all" title="약관 전체 내용 보기">
+                  <span id="suPrivacyArrow">▼</span>
+                </button>
+              </div>
+              <div id="suPrivacyDetailBox" class="hidden mt-2.5 pt-2.5 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-36 overflow-y-auto space-y-1.5 bg-white p-2.5 rounded-lg">
+                <p class="font-bold text-[#4a3525]">개인정보 수집 및 이용 안내</p>
+                <p>1. <strong>수집 항목</strong>: 아이디, 성명(이름), 활동 닉네임, 이메일주소, 핸드폰번호</p>
+                <p>2. <strong>수집 및 이용 목적</strong>: 회원 식별 및 본인 확인, 온라인 갤러리·큐브 개설 및 커뮤니티 서비스 제공, 고객 문의 응대 및 공지사항 전달</p>
+                <p>3. <strong>보유 및 이용 기간</strong>: 회원 탈퇴 시까지 보유하며, 관계 법령에 따라 보존이 필요한 경우 해당 기간 동안 안전하게 보관합니다.</p>
+                <p>4. 동의를 거부할 권리가 있으나, 동의 거부 시 신규 회원가입 및 큐브·갤러리 서비스 이용이 제한됩니다.</p>
+              </div>
             </div>
           </div>
 
@@ -251,97 +274,84 @@
           </div>
         </form>
 
-        <!-- FORM 3: ARTIST REGISTRATION SIGNUP (Step 1: 기본·갤러리 정보 입력 -> Step 2: 캐릭터 선택 탭) -->
-        <form id="formArtistSignup" onsubmit="handleArtistSignupSubmit(event)" class="hidden space-y-3 text-xs">
-          <div class="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold">
+        <!-- FORM 3: ARTIST REGISTRATION SIGNUP (Step 1: 기본정보 -> Step 2: 캐릭터 선택 -> Step 3: 작가 신청) -->
+        <form id="formArtistSignup" onsubmit="handleArtistSignupSubmit(event)" class="hidden space-y-3.5 text-xs">
+          <div class="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold gap-1">
             <button type="button" id="artSuStepTabInfo" onclick="switchArtistSignupStep('info')" class="flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all">
-              1. 기본 · 갤러리 정보 입력
+              1. 기본 정보 입력
             </button>
             <button type="button" id="artSuStepTabChar" onclick="switchArtistSignupStep('character')" class="flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all">
               2. 캐릭터 선택
             </button>
+            <button type="button" id="artSuStepTabApply" onclick="switchArtistSignupStep('apply')" class="flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all">
+              3. 작가 등록
+            </button>
           </div>
 
-          <div id="artSuStepPanelInfo" class="space-y-3">
-            <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
-              <div class="font-bold text-[#4a3525]">👤 1. 작가 계정 정보</div>
-              <div class="grid grid-cols-2 gap-2">
-                <input type="text" id="artSuId" required placeholder="아이디" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-                <input type="text" id="artSuNickname" required placeholder="활동 닉네임" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <input type="text" id="artSuName" required placeholder="성명(이름)" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-                <input type="email" id="artSuEmail" required placeholder="이메일주소" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <input type="password" id="artSuPw" required placeholder="비밀번호" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-                <input type="password" id="artSuPwConfirm" required placeholder="비밀번호 확인" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+          <div id="artSuStepPanelInfo" class="space-y-3.5">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">아이디</label>
+                <input type="text" id="artSuId" required placeholder="영문/숫자"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
               </div>
               <div>
-                <input type="tel" id="artSuPhone" required placeholder="핸드폰번호" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">활동 닉네임</label>
+                <input type="text" id="artSuNickname" required placeholder="숲속탐험가"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
               </div>
             </div>
 
-            <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
-              <div class="flex items-center justify-between font-bold text-[#4a3525]">
-                <span>🏡 2. 내 갤러리 건물 & 로드맵 위치</span>
-                <span id="artSuCoordLabel" class="text-[10px] text-[#8c735e] font-mono">X 52% · Y 62%</span>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">성명(이름)</label>
+                <input type="text" id="artSuName" required placeholder="홍길동"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
               </div>
-              <div class="flex items-center gap-2">
-                <input type="text" id="artSuBuilding" required placeholder="갤러리 건물 명칭 (예: 노을빛 화실)" class="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-                <input type="hidden" id="artSuRoofColor" value="#2b3c53" />
-                <div class="flex items-center gap-1" id="artSuRoofPalette">
-                  <button type="button" onclick="selectArtSuRoofColor('#2b3c53', this)" class="art-su-roof-btn w-5 h-5 rounded-full border-2 border-amber-500 scale-110" style="background:#2b3c53"></button>
-                  <button type="button" onclick="selectArtSuRoofColor('#2c4c3e', this)" class="art-su-roof-btn w-5 h-5 rounded-full border-2 border-white" style="background:#2c4c3e"></button>
-                  <button type="button" onclick="selectArtSuRoofColor('#5c2d24', this)" class="art-su-roof-btn w-5 h-5 rounded-full border-2 border-white" style="background:#5c2d24"></button>
-                  <button type="button" onclick="selectArtSuRoofColor('#3b2d54', this)" class="art-su-roof-btn w-5 h-5 rounded-full border-2 border-white" style="background:#3b2d54"></button>
-                  <button type="button" onclick="selectArtSuRoofColor('#6d3b47', this)" class="art-su-roof-btn w-5 h-5 rounded-full border-2 border-white" style="background:#6d3b47"></button>
-                </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">이메일주소</label>
+                <input type="email" id="artSuEmail" required placeholder="example@gallery.art"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
               </div>
-
-              <input type="hidden" id="artSuMapX" value="52" />
-              <input type="hidden" id="artSuMapY" value="62" />
-              <div id="artSuMiniMap" onclick="handleArtSuMapPick(event)" class="relative h-24 w-full rounded-xl bg-[#d8ab6b] border border-[#b48345] cursor-crosshair overflow-hidden" title="클릭하여 로드맵 건물 위치를 지정하세요">
-                <div class="absolute bottom-0 right-0 w-24 h-10 bg-[#4fa5e6] rounded-tl-full opacity-80 pointer-events-none"></div>
-                <span class="absolute top-1.5 left-2 text-[10px] bg-black/45 text-white px-2 py-0.5 rounded-full pointer-events-none">지도를 클릭해 건물 위치를 정하세요</span>
-                <div id="artSuMapPin" style="left:52%; top:62%; transform:translate(-50%,-50%);" class="absolute pointer-events-none">
-                  <div id="artSuMapRoof" class="w-5 h-5 rounded-md border border-white shadow-md flex items-center justify-center text-[11px]" style="background:#2b3c53;">🏡</div>
-                </div>
-              </div>
-
-              <input type="text" id="artSuBio" placeholder="작가 한 줄 소개 (갤러리 포스터에 표시됨)" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
-              <input type="text" id="artSuStatement" placeholder="전시 서문 (관람객에게 전하는 인사)" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
             </div>
 
-            <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
-              <div class="font-bold text-[#4a3525]">🖼️ 3. 첫 전시 작품 등록 및 벽면 위치</div>
-              <div class="grid grid-cols-2 gap-2">
-                <input type="text" id="artSuFirstTitle" value="나의 첫 번째 전시작" placeholder="작품 제목" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none" />
-                <input type="text" id="artSuFirstMedium" value="Oil on canvas" placeholder="기법/재료" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none" />
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호</label>
+                <input type="password" id="artSuPw" required placeholder="비밀번호"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
               </div>
-              <div class="flex items-center gap-2">
-                <input type="url" id="artSuFirstImg" value="https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop" placeholder="이미지 URL" class="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none" />
-                <label class="px-2.5 py-2 rounded-xl bg-white border border-[#d8c7b3] hover:bg-stone-50 cursor-pointer font-semibold text-[11px]">
-                  📁 업로드
-                  <input type="file" id="artSuFirstFile" accept="image/*" onchange="handleArtSuFileUpload(event)" class="hidden" />
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호 확인</label>
+                <input type="password" id="artSuPwConfirm" required placeholder="비밀번호 확인"
+                  class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
+              <input type="tel" id="artSuPhone" required placeholder="010-1234-5678"
+                oninput="this.value = this.value.replace(/[^0-9-]/g, '')"
+                class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
+            </div>
+
+            <!-- 개인정보 약관 동의 -->
+            <div class="rounded-xl bg-[#faf6f0] border border-[#e3d2b9] p-3 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <label class="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                  <input type="checkbox" id="artSuPrivacyCheck" class="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer" />
+                  <span>[필수] 개인정보 수집 및 이용 약관 동의</span>
                 </label>
+                <button type="button" onclick="togglePrivacyTermBox('artSuPrivacyDetailBox', 'artSuPrivacyArrow')" class="px-2 py-1 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all" title="약관 전체 내용 보기">
+                  <span id="artSuPrivacyArrow">▼</span>
+                </button>
               </div>
-              <div class="flex gap-1.5">
-                <button type="button" onclick="setArtSuFirstImg('https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop')" class="flex-1 py-1 px-2 rounded-lg border border-[#d8c7b3] bg-white hover:bg-[#efe6d8] text-[10px]">푸른 밤 추상</button>
-                <button type="button" onclick="setArtSuFirstImg('https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=1000&auto=format&fit=crop')" class="flex-1 py-1 px-2 rounded-lg border border-[#d8c7b3] bg-white hover:bg-[#efe6d8] text-[10px]">황금빛 물결</button>
-                <button type="button" onclick="setArtSuFirstImg('https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=1000&auto=format&fit=crop')" class="flex-1 py-1 px-2 rounded-lg border border-[#d8c7b3] bg-white hover:bg-[#efe6d8] text-[10px]">따스한 정물</button>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <select id="artSuFirstWall" onchange="syncArtSuWallPosOptions()" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none">
-                  <option value="north">북쪽 벽 (정면)</option>
-                  <option value="east">동쪽 벽 (우측)</option>
-                  <option value="west">서쪽 벽 (좌측)</option>
-                </select>
-                <select id="artSuFirstWallPos" class="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none">
-                  <option value="-1.4">벽면 좌측 (-1.4m)</option>
-                  <option value="0" selected>벽면 중앙 (0m)</option>
-                  <option value="1.4">벽면 우측 (1.4m)</option>
-                </select>
+              <div id="artSuPrivacyDetailBox" class="hidden mt-2.5 pt-2.5 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-36 overflow-y-auto space-y-1.5 bg-white p-2.5 rounded-lg">
+                <p class="font-bold text-[#4a3525]">개인정보 수집 및 이용 안내</p>
+                <p>1. <strong>수집 항목</strong>: 아이디, 성명(이름), 활동 닉네임, 이메일주소, 핸드폰번호</p>
+                <p>2. <strong>수집 및 이용 목적</strong>: 회원 식별 및 본인 확인, 온라인 갤러리·큐브 개설 및 커뮤니티 서비스 제공, 고객 문의 응대 및 공지사항 전달</p>
+                <p>3. <strong>보유 및 이용 기간</strong>: 회원 탈퇴 시까지 보유하며, 관계 법령에 따라 보존이 필요한 경우 해당 기간 동안 안전하게 보관합니다.</p>
+                <p>4. 동의를 거부할 권리가 있으나, 동의 거부 시 신규 회원가입 및 큐브·갤러리 서비스 이용이 제한됩니다.</p>
               </div>
             </div>
           </div>
@@ -350,21 +360,104 @@
             <div id="artSuCharCustomSlot"></div>
           </div>
 
+          <div id="artSuStepPanelApply" class="hidden space-y-3">
+            <div class="p-4 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-3">
+              <div class="font-bold text-[#4a3525] flex items-center gap-1.5 text-sm">
+                <span>📋</span>
+                <span>3. 작가 등록</span>
+              </div>
+
+              <!-- 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽) -->
+              <div>
+                <label class="block text-[11px] font-bold text-[#5c4330] mb-1.5">활동분야</label>
+                <input type="hidden" id="artSuField" value="회화" />
+                <div class="grid grid-cols-4 gap-1.5" id="artSuFieldTabGroup">
+                  <button type="button" onclick="selectArtSuField('회화', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-[#7c4f24] text-white border-[#7c4f24] shadow-xs">회화</button>
+                  <button type="button" onclick="selectArtSuField('사진', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">사진</button>
+                  <button type="button" onclick="selectArtSuField('디자인', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">디자인</button>
+                  <button type="button" onclick="selectArtSuField('그래픽', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">그래픽</button>
+                </div>
+              </div>
+
+              <!-- 인스타 아이디 / 유튜브 URL / 홈페이지 -->
+              <div class="space-y-2">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">인스타 아이디</label>
+                  <input type="text" id="artSuInsta" placeholder="@instagram_id" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">유튜브 URL</label>
+                  <input type="text" id="artSuYoutube" placeholder="https://www.youtube.com/@channel" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">홈페이지</label>
+                  <input type="text" id="artSuHomepage" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                </div>
+              </div>
+
+              <!-- 파일첨부하기 (작가활동 인증 자료) -->
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-[11px] font-bold text-[#5c4330]">파일첨부하기 (작가활동 인증 자료)</label>
+                  <span class="text-[10px] text-[#8c735e]">용량 200MB 이하</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
+                    <span>📁 파일첨부</span>
+                    <input type="file" id="artSuApplyFile" onchange="handleArtSuApplyFileChange(event)" class="hidden" />
+                  </label>
+                  <div id="artSuApplyFileLabel" class="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d8c7b3] text-xs text-stone-600 truncate">
+                    첨부된 파일 없음 (200MB 이하)
+                  </div>
+                </div>
+              </div>
+
+              <!-- 작가신청 이용약관 만들고 체크 탭 -->
+              <div class="rounded-xl bg-white border border-[#d8c7b3] p-2.5 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                    <input type="checkbox" id="artSuApplyTermsCheck" class="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer" />
+                    <span>[필수] 작가신청 이용약관 동의</span>
+                  </label>
+                  <button type="button" onclick="togglePrivacyTermBox('artSuApplyTermsDetailBox', 'artSuApplyTermsArrow')" class="px-2 py-0.5 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all" title="약관 전체 내용 보기">
+                    <span id="artSuApplyTermsArrow">▼</span>
+                  </button>
+                </div>
+                <div id="artSuApplyTermsDetailBox" class="hidden mt-2 pt-2 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-32 overflow-y-auto space-y-1 bg-[#faf6f0] p-2 rounded-lg">
+                  <p class="font-bold text-[#4a3525]">작가신청 이용약관 안내</p>
+                  <p>1. 본인이 직접 창작하거나 저작권을 보유한 작품 및 포트폴리오로 작가 신청을 진행합니다.</p>
+                  <p>2. 타인의 저작권을 침해하거나 부적절한 콘텐츠를 등록할 경우 작가 자격 및 갤러리 운영이 제한될 수 있습니다.</p>
+                  <p>3. 제출된 활동분야, SNS/홈페이지 정보 및 첨부파일은 작가 심사 및 갤러리 프로필 안내 목적으로 활용됩니다.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div id="artistSignupError" class="hidden p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs"></div>
 
           <div id="artSuStepButtonsInfo">
-            <button type="button" onclick="switchArtistSignupStep('character')" class="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+            <button type="button" onclick="switchArtistSignupStep('character')" class="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold text-xs shadow-md transition-all mt-1 cursor-pointer flex items-center justify-center gap-2">
               <span>다음: 내 캐릭터 선택하기</span>
               <span>➔</span>
             </button>
           </div>
 
-          <div id="artSuStepButtonsChar" class="hidden flex gap-2">
+          <div id="artSuStepButtonsChar" class="hidden flex gap-2 mt-1">
             <button type="button" onclick="switchArtistSignupStep('info')" class="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-xs transition-all cursor-pointer">
               ◀ 이전 (기본정보)
             </button>
+            <button type="button" onclick="switchArtistSignupStep('apply')" class="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+              <span>다음: 작가 등록 신청하기</span>
+              <span>➔</span>
+            </button>
+          </div>
+
+          <div id="artSuStepButtonsApply" class="hidden flex gap-2">
+            <button type="button" onclick="switchArtistSignupStep('character')" class="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-xs transition-all cursor-pointer">
+              ◀ 이전 (캐릭터 선택)
+            </button>
             <button type="submit" class="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer">
-              작가 등록 및 내 갤러리 개설하기 ✨
+              작가 등록 신청 완료
             </button>
           </div>
         </form>
@@ -388,6 +481,52 @@
       </div>
     </section>
 
+    <!-- GLOBAL ALWAYS-VISIBLE TOP-RIGHT HUD (Search, Random User/Artist Rooms, Friends List) -->
+    <div id="globalRightNavHud" class="hidden absolute top-4 right-6 z-30 flex-col items-end gap-2 pointer-events-auto select-none">
+      <div class="relative w-64 sm:w-72">
+        <div class="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
+          <span class="text-stone-400 text-sm">🔍</span>
+          <input type="text" id="mapSearch" oninput="filterWorldMap()" placeholder="유저(닉네임) 또는 갤러리 검색..." class="text-xs w-full bg-transparent outline-none text-stone-800" />
+          <button type="button" id="btnClearMapSearch" onclick="clearWorldMapSearch()" class="hidden text-[11px] text-stone-400 hover:text-stone-700">✕</button>
+        </div>
+        <div id="mapSearchDropdown" class="hidden absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9] rounded-2xl shadow-md border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1.5 w-64 sm:w-72">
+        <button type="button" onclick="event.stopPropagation(); enterRandomUserRoom()" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm active:scale-95">
+          <span>랜덤 유저방 들어가기</span>
+        </button>
+        <button type="button" onclick="event.stopPropagation(); enterRandomArtistRoom()" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-sm active:scale-95">
+          <span>랜덤 작가방 들어가기</span>
+        </button>
+      </div>
+
+      <button id="btnWorldMapFriends" type="button" onclick="event.stopPropagation(); openFriendsModal()" class="flex w-64 sm:w-72 items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-sm active:scale-95">
+        <span>친구목록 보기</span>
+      </button>
+
+      <!-- INLINE FRIENDS LIST DROPDOWN (팔로워 / 팔로잉 - 오버레이 없이 친구목록 보기 바로 아래 표시) -->
+      <div id="modalFriends" onclick="event.stopPropagation()" class="hidden w-64 sm:w-72 max-h-[58vh] bg-[#fcf9f3] rounded-2xl shadow-lg border border-[#dfd2be] flex-col overflow-hidden text-stone-900 animate-fadeIn pointer-events-auto">
+        <div class="px-3.5 py-2.5 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
+          <h3 class="text-xs font-bold text-[#4a3525]">친구목록</h3>
+          <button type="button" onclick="closeFriendsModal()" class="p-1 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5 text-xs leading-none">✕</button>
+        </div>
+
+        <div class="px-3 pt-2.5">
+          <div class="flex rounded-xl bg-[#efe6d8] p-1 text-[11px] font-bold">
+            <button type="button" id="friendsTabBtnFollowers" onclick="switchFriendsTab('followers')" class="flex-1 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all">
+              팔로워 (<span id="friendsFollowersCount">0</span>)
+            </button>
+            <button type="button" id="friendsTabBtnFollowing" onclick="switchFriendsTab('following')" class="flex-1 py-1.5 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all">
+              팔로잉 (<span id="friendsFollowingCount">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <div id="friendsListContainer" class="flex-1 overflow-y-auto p-3 space-y-2 text-xs"></div>
+      </div>
+    </div>
+
     <!-- 2. VIEW: ANIMAL CROSSING STYLE AUTUMN COTTAGE ROADMAP (동물의 숲 감성 가을 코티지 월드맵) -->
     <section id="viewWorldMap" class="hidden absolute inset-0 bg-[#d8ab6b] overflow-hidden select-none">
       
@@ -403,30 +542,7 @@
           <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(0.88)" class="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] transition-colors">기본</button>
         </div>
 
-        <!-- Right: Search Box + Random User Room Directly Underneath -->
-        <div class="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
-          <div class="relative w-64 sm:w-72">
-            <div class="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
-              <span class="text-stone-400 text-sm">🔍</span>
-              <input type="text" id="mapSearch" oninput="filterWorldMap()" placeholder="유저(닉네임) 또는 갤러리 검색..." class="text-xs w-full bg-transparent outline-none text-stone-800" />
-              <button type="button" id="btnClearMapSearch" onclick="clearWorldMapSearch()" class="hidden text-[11px] text-stone-400 hover:text-stone-700">✕</button>
-            </div>
-            <div id="mapSearchDropdown" class="hidden absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9] rounded-2xl shadow-md border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs"></div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-1.5 w-64 sm:w-72">
-            <button type="button" onclick="event.stopPropagation(); enterRandomUserRoom()" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm active:scale-95">
-              <span>랜덤 유저방 들어가기</span>
-            </button>
-            <button type="button" onclick="event.stopPropagation(); enterRandomArtistRoom()" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-sm active:scale-95">
-              <span>랜덤 작가방 들어가기</span>
-            </button>
-          </div>
-
-          <button id="btnWorldMapFriends" type="button" onclick="event.stopPropagation(); openFriendsModal()" class="flex w-64 sm:w-72 items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-sm active:scale-95">
-            <span>친구목록 보기</span>
-          </button>
-        </div>
+        <!-- Right: Moved to #globalRightNavHud so it is always visible across WorldMap & Gallery/Cubes -->
       </div>
 
       <!-- Map Relocate Building Banner -->
@@ -514,14 +630,22 @@
     <section id="viewGallery" class="hidden absolute inset-0 bg-[#e4e4e7] select-none">
       <div id="threeCanvasContainer" class="w-full h-full cursor-grab"></div>
 
-      <!-- Gallery Header Tag (Top Left: Artist Name & Gallery Name Only) -->
-      <div class="absolute top-5 left-6 z-20 pointer-events-none">
+      <!-- Gallery Header Tag (Top Left: Artist Name & Gallery Name + Owner Settings Button Directly Underneath) -->
+      <div class="absolute top-5 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
           <div id="galleryArtistInitial" class="hidden" style="display: none !important;">이</div>
           <span id="gallerySpaceBadge" class="hidden" style="display: none !important;"></span>
           <h1 id="galleryArtistName" class="font-bold text-[#4a3525] text-base">이은우 작가</h1>
           <p id="galleryBuildingName" class="text-xs text-[#8c735e] font-medium mt-0.5">달빛 코티지 아틀리에</p>
         </div>
+        <button id="btnGalleryStudio" onclick="openArtistStudioModal('location')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95">
+          <span id="btnGalleryStudioIcon">🎨</span>
+          <span id="btnGalleryStudioText">내 갤러리 설정</span>
+        </button>
+        <button id="btnGalleryAddArtwork" onclick="openArtistStudioModal('artworks')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-sm active:scale-95">
+          <span>🖼️</span>
+          <span>작품 등록</span>
+        </button>
       </div>
 
       <!-- Action Buttons on Bottom Left (마을 로드맵으로, 전시서문, 응원 방명록 탭 제거) -->
@@ -531,10 +655,6 @@
         <button id="btnGiftToRoomOwner" onclick="openRoomGiftModal()" class="hidden items-center gap-2 px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm active:scale-95">
           <span>📝</span>
           <span>선물 · 포스트잇 남기기</span>
-        </button>
-        <button id="btnGalleryStudio" onclick="openArtistStudioModal()" class="hidden items-center gap-2 px-4 py-3 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95">
-          <span id="btnGalleryStudioIcon">🎨</span>
-          <span id="btnGalleryStudioText">작품등록 · 위치설정</span>
         </button>
       </div>
 
@@ -668,14 +788,14 @@
         <div>
           <div class="flex items-center gap-2 mb-2 text-xs font-semibold text-[#8c735e]">
             <span id="modalArtArtist">이은우 작가</span>
-            <span>•</span>
+            <span id="modalArtYearSep">•</span>
             <span id="modalArtYear">2026</span>
           </div>
           <h2 id="modalArtTitle" class="text-xl sm:text-2xl font-bold text-[#4a3525] tracking-tight mb-1">작품 제목</h2>
           <p id="modalArtMedium" class="text-xs text-stone-500 font-medium mb-4">Oil on canvas</p>
 
-          <div class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
-            <h4 class="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">작가의 말</h4>
+          <div id="modalArtDescWrap" class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
+            <h4 id="modalArtDescHeading" class="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">작품 설명</h4>
             <p id="modalArtDesc" class="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
               "작품 설명이 들어갑니다."
             </p>
@@ -684,8 +804,7 @@
           <!-- Sponsorship Counts (Compact 6-Column Strip) -->
           <div class="mb-4">
             <div class="flex items-center justify-between text-xs font-semibold text-[#5c4330] mb-1.5">
-              <span>❤️ 누적 전달된 후원</span>
-              <span class="text-[11px] text-stone-400 font-normal">갤러리 바닥에 전시됨</span>
+              <span>누적 전달된 후원</span>
             </div>
             <div class="grid grid-cols-6 gap-1.5 text-center text-xs">
               <div class="p-1.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1]">
@@ -722,10 +841,14 @@
           </div>
 
           <!-- Sponsor Selector (Compact 3x2 Grid) -->
-          <div class="border-t border-[#e8ded1] pt-3.5">
+          <div id="sponsorSelectorSection" class="border-t border-[#e8ded1] pt-3.5">
             <div class="flex items-center justify-between mb-2">
-              <h3 class="text-xs font-bold text-[#4a3525]">🎁 후원 아이템 선택 (다이아 후원)</h3>
-              <span class="text-[11px] text-stone-500">보유 다이아: <strong id="modalUserCoins" class="text-sky-700">💎 100 D</strong></span>
+              <h3 class="text-xs font-bold text-[#4a3525]">🎁 후원 아이템 선택</h3>
+              <span id="modalUserCoinsWrap" class="text-[11px] text-stone-500">보유 다이아: <strong id="modalUserCoins" class="text-sky-700">💎 100 D</strong></span>
+            </div>
+
+            <div id="sponsorGuestLockNotice" class="hidden p-3.5 rounded-xl bg-stone-100 border border-stone-200 text-stone-600 text-xs text-center font-medium mb-2">
+              로그인 없이 입장한 관람객은 작품 감상만 가능하며, 후원은 로그인 후 이용할 수 있습니다.
             </div>
 
             <div class="grid grid-cols-3 gap-1.5 mb-2.5" id="sponsorItemsContainer">
@@ -772,29 +895,26 @@
   </div>
 
   <!-- 3. SPONSOR ITEM INFO MODAL (후원품 클릭 시) -->
-  <div id="modalSponsorDetail" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-    <div class="relative w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-[#dfd4c5] text-center">
+  <div id="modalSponsorDetail" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-transparent pointer-events-none animate-fadeIn">
+    <div onclick="event.stopPropagation()" class="relative w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border-2 border-[#dfd4c5] text-center pointer-events-auto">
       <button onclick="closeSponsorDetail()" class="absolute top-4 right-4 text-stone-400 hover:text-black">✕</button>
       <div id="spDetailEmoji" class="text-4xl mb-2">🪴</div>
       <h3 id="spDetailTitle" class="text-base font-bold text-[#4a3525]">생명의 화분</h3>
-      <div class="inline-block px-3 py-1 bg-[#fef3c7] text-[#92400e] rounded-full text-xs font-semibold border border-[#fde68a] my-2">
-        후원자: <span id="spDetailSender">아트탐험가</span> 님
-      </div>
+      <button type="button" onclick="openSenderProfileFromSponsorDetail()" title="클릭하여 프로필 보기" class="inline-block px-3.5 py-1 bg-[#fef3c7] hover:bg-amber-200 text-[#92400e] rounded-full text-xs font-bold border border-[#fde68a] my-2 cursor-pointer hover:underline transition-all">
+        <span id="spDetailSender">아트탐험가</span> 님
+      </button>
       <div class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] my-3 text-left">
-        <p class="text-[11px] text-[#8c735e] font-semibold mb-1">작가님께 남긴 응원 메시지</p>
+        <p class="text-[11px] text-[#8c735e] font-semibold mb-1">남긴 응원 메시지</p>
         <p id="spDetailMessage" class="text-xs text-stone-800 leading-relaxed font-serif">
           "작가님의 멋진 창작을 진심으로 응원합니다!"
         </p>
       </div>
-      <p id="spDetailTime" class="text-[10px] text-stone-400 font-mono mb-4">방금 전 후원됨</p>
-      <button onclick="closeSponsorDetail()" class="w-full py-2.5 rounded-xl bg-[#7c4f24] text-white text-xs font-semibold hover:bg-[#5e3a19]">
-        확인
-      </button>
+      <p id="spDetailTime" class="text-[10px] text-stone-400 font-mono">방금 전 후원됨</p>
     </div>
   </div>
 
   <!-- 4. GUESTBOOK DRAWER -->
-  <div id="modalGuestbook" class="hidden fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fadeIn">
+  <div id="modalGuestbook" class="hidden fixed inset-0 z-50 flex justify-end bg-transparent animate-fadeIn">
     <div class="flex-1" onclick="closeGuestbook()"></div>
     <div class="w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-stone-200">
       <div class="p-5 border-b border-stone-200 flex items-center justify-between bg-[#faf6f0]">
@@ -804,6 +924,16 @@
         </div>
         <button onclick="closeGuestbook()" class="p-2 text-stone-400 hover:text-black">✕</button>
       </div>
+      <div id="guestbookWriteFormWrap" class="px-5 py-3.5 border-b border-stone-200 bg-[#faf6f0] space-y-2">
+        <form onsubmit="submitFreeGuestbookNote(event)" class="flex items-center gap-2">
+          <input type="text" id="guestbookNoteInput" maxlength="80" placeholder="님에게 한마디를 남겨보세요." class="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#dfd4c5] text-xs text-stone-800 outline-none focus:border-[#7c4f24]" />
+          <button type="submit" id="guestbookNoteSubmitBtn" class="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-xs flex-shrink-0 transition-all active:scale-95">
+            방명록 남기기
+          </button>
+        </form>
+        <p id="guestbookDailyNotice" class="hidden text-[11px] font-medium text-[#7c4f24] px-1"></p>
+      </div>
+      <div id="guestbookOwnRoomNotice" class="hidden"></div>
       <div id="guestbookList" class="flex-1 overflow-y-auto p-5 space-y-3">
         <!-- Rendered via JS -->
       </div>
@@ -909,6 +1039,7 @@
 
       <div class="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
         <div id="studioNotice" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium"></div>
+        <div id="studioErrorNotice" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium"></div>
 
         <!-- Convert Visitor to Cube / Artist Section (when user hasn't created a room/gallery yet) -->
         <form id="studioConvertSection" onsubmit="handleStudioConvertArtist(event)" class="hidden space-y-3">
@@ -950,82 +1081,66 @@
           <div id="studioUserCubeNotice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
             🏠 일반 회원의 마이룸(내 큐브) 모드입니다. 큐브 소개 및 인사말 설정이 가능하며, 작품 전시 및 로드맵 노출은 작가 가입 회원 전용입니다.
           </div>
-          <div id="studioTabBar" class="flex rounded-xl bg-[#efe6d8] p-1 font-semibold">
+          <div id="studioTabBar" class="hidden flex rounded-xl bg-[#efe6d8] p-1 font-semibold">
             <button type="button" id="studioTabBtnArtworks" onclick="switchStudioTab('artworks')" class="flex-1 py-2 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all">
               🖼️ 작품 등록 및 벽면 위치 (<span id="studioArtCount">0</span>)
             </button>
             <button type="button" id="studioTabBtnLocation" onclick="switchStudioTab('location')" class="flex-1 py-2 rounded-lg text-[#8c735e] transition-all">
-              🏡 갤러리 정보 & 로드맵 위치
+              🏡 갤러리 정보 설정
             </button>
           </div>
 
-          <!-- TAB 1: ARTWORKS & WALL POSITIONS -->
+          <!-- TAB 1: ARTWORKS & 4-WALL ELEVATION -->
           <div id="studioTabArtworks" class="space-y-4">
             <form onsubmit="handleStudioAddArtwork(event)" class="p-4 rounded-2xl bg-white border border-[#e3d2b9] space-y-3">
-              <h4 class="font-bold text-[#4a3525]">+ 새 작품 등록하기</h4>
-              <div class="grid grid-cols-2 gap-2.5">
-                <input type="text" id="stArtTitle" required placeholder="작품 제목 *" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-                <input type="text" id="stArtMedium" value="Oil on canvas" placeholder="재료/기법" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+              <div class="flex items-center justify-between gap-2">
+                <h4 id="stArtFormHeading" class="font-bold text-[#4a3525]">+ 새 작품 등록하기</h4>
+                <button type="button" id="stArtCancelEditBtn" onclick="cancelEditStudioArtwork()" class="hidden px-2.5 py-1 rounded-lg bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5c4330] text-[11px] font-semibold">수정 취소</button>
               </div>
               <div class="grid grid-cols-2 gap-2.5">
-                <input type="text" id="stArtYear" value="2026" placeholder="제작연도" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-                <input type="text" id="stArtDim" value="120 x 150 cm" placeholder="규격" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                <input type="text" id="stArtTitle" placeholder="작품 제목" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                <input type="text" id="stArtMedium" value="" placeholder="재료/기법" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
               </div>
-              <div class="flex items-center gap-2">
-                <input type="url" id="stArtImgUrl" value="https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop" placeholder="이미지 URL" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-                <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer">
-                  📁 파일 선택
-                  <input type="file" id="stArtFile" accept="image/*" onchange="handleStudioArtFile(event)" class="hidden" />
-                </label>
+              <div class="grid grid-cols-3 gap-2.5">
+                <input type="text" id="stArtYear" value="" placeholder="제작연도" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                <div class="relative">
+                  <input type="number" id="stArtWidthCm" required min="10" max="580" value="" oninput="renderStudio4WallElevation()" placeholder="가로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">가로 cm*</span>
+                </div>
+                <div class="relative">
+                  <input type="number" id="stArtHeightCm" required min="10" max="280" value="" oninput="renderStudio4WallElevation()" placeholder="세로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">세로 cm*</span>
+                </div>
               </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">푸른 추상</button>
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">황금 물결</button>
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">정물 꽃</button>
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">별빛 밤하늘</button>
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">숲속 수채화</button>
-                <button type="button" onclick="setStudioArtPreset('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop')" class="px-2.5 py-1 rounded-lg border border-[#d8c7b3] bg-[#faf6f0] hover:bg-[#efe6d8] text-[11px]">네온 3D</button>
+              <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
+                    📁 파일 선택
+                    <input type="file" id="stArtFile" accept="image/*" onchange="handleStudioArtFile(event)" class="hidden" />
+                  </label>
+                </div>
+                <p class="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 200MB 이하만 첨부 가능합니다.</p>
               </div>
 
+              <!-- 4-Wall Interior Elevation View -->
+              <input type="hidden" id="stArtWall" value="north" />
+              <input type="hidden" id="stArtWallPos" value="0" />
               <div class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
-                <div class="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label class="block font-semibold text-[#5c4330] mb-1">전시 벽면</label>
-                    <select id="stArtWall" onchange="syncStudioWallPosRange()" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none">
-                      <option value="north">북쪽 벽 (정면)</option>
-                      <option value="east">동쪽 벽 (우측)</option>
-                      <option value="west">서쪽 벽 (좌측)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block font-semibold text-[#5c4330] mb-1">액자 크기</label>
-                    <select id="stArtSize" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none">
-                      <option value="small">소형 (1.2m × 1.4m)</option>
-                      <option value="medium" selected>중형 (1.5m × 1.7m)</option>
-                      <option value="large">대형 (1.8m × 1.9m)</option>
-                    </select>
-                  </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-[#4a3525]">벽면 내 위치 (4방향 벽면 입면도)</span>
+                  <span id="studioElevationSelectionBadge" class="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-semibold">북쪽 벽(정면) · +0.0m</span>
                 </div>
-                <div>
-                  <div class="flex items-center justify-between mb-1">
-                    <label class="font-semibold text-[#5c4330]">벽면 내 위치 (프리셋 / 슬라이더)</label>
-                    <span id="stArtWallPosVal" class="font-mono text-[11px] text-[#8c735e]">0.0m</span>
-                  </div>
-                  <input type="range" id="stArtWallPos" min="-1.9" max="1.9" step="0.1" value="0" oninput="document.getElementById('stArtWallPosVal').innerText = Number(this.value).toFixed(1) + 'm'" class="w-full accent-[#7c4f24]" />
-                  <div class="flex gap-1.5 mt-1">
-                    <button type="button" id="btnStPosLeft" onclick="setStudioArtWallPreset('left')" class="flex-1 py-1 rounded-lg bg-white border border-[#d8c7b3] text-[11px] hover:bg-[#efe6d8]">좌측</button>
-                    <button type="button" onclick="setStudioArtWallPreset('center')" class="flex-1 py-1 rounded-lg bg-white border border-[#d8c7b3] text-[11px] hover:bg-[#efe6d8]">중앙</button>
-                    <button type="button" onclick="setStudioArtWallPreset('right')" class="flex-1 py-1 rounded-lg bg-white border border-[#d8c7b3] text-[11px] hover:bg-[#efe6d8]">우측</button>
-                  </div>
-                </div>
+                <p class="text-[10px] text-[#8c735e]">원하는 벽면 입면도를 클릭하여 작품이 걸릴 위치를 지정하세요. (6.0m × 3.0m 기준 · 벽면당 최대 2점, 동쪽 벽 설치 불가)</p>
+                <div id="studioWallElevationGrid" class="grid grid-cols-2 gap-2.5"></div>
               </div>
 
-              <textarea id="stArtDesc" rows="2" placeholder="작품 설명 (작가의 말)" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
-              <button type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">+ 작품 등록하고 갤러리에 걸기</button>
+              <button id="stArtSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">작품 갤러리에 걸기</button>
             </form>
 
             <div class="space-y-2">
-              <h4 class="font-bold text-[#4a3525]">현재 전시 작품 위치 관리</h4>
+              <h4 class="font-bold text-[#4a3525]">현재 전시 중인 작품 관리</h4>
               <div id="studioArtworkList" class="space-y-2"></div>
             </div>
           </div>
@@ -1104,31 +1219,18 @@
     </div>
   </div>
 
-  <!-- MODAL: FRIENDS LIST (팔로워 / 팔로잉) -->
-  <div id="modalFriends" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fadeIn">
-    <div class="relative w-full max-w-md max-h-[85vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
-      <div class="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-bold text-[#4a3525]">친구목록</h3>
-          <p class="text-[11px] text-[#8c735e]">팔로워 및 팔로잉 친구의 큐브·갤러리를 방문해보세요.</p>
-        </div>
-        <button onclick="closeFriendsModal()" class="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5">✕</button>
+  <!-- MODAL: ARTWORK DELETE CONFIRMATION -->
+  <div id="modalArtworkDeleteConfirm" class="hidden fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/50">
+    <div class="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center">
+      <h3 class="text-base font-bold text-[#4e342e] mb-5">삭제 하시겠습니까?</h3>
+      <div class="flex gap-2.5">
+        <button type="button" onclick="confirmDeleteStudioArtwork()" class="flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-xs font-semibold">예</button>
+        <button type="button" onclick="closeDeleteStudioArtworkConfirm()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">아니오</button>
       </div>
-
-      <div class="px-6 pt-4">
-        <div class="flex rounded-xl bg-[#efe6d8] p-1 text-xs font-bold">
-          <button type="button" id="friendsTabBtnFollowers" onclick="switchFriendsTab('followers')" class="flex-1 py-2 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all">
-            팔로워 (<span id="friendsFollowersCount">0</span>)
-          </button>
-          <button type="button" id="friendsTabBtnFollowing" onclick="switchFriendsTab('following')" class="flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all">
-            팔로잉 (<span id="friendsFollowingCount">0</span>)
-          </button>
-        </div>
-      </div>
-
-      <div id="friendsListContainer" class="flex-1 overflow-y-auto p-6 space-y-2.5 text-xs"></div>
     </div>
   </div>
+
+  <!-- MODAL: FRIENDS LIST moved inline under #btnWorldMapFriends inside #globalRightNavHud -->
 
   <!-- MODAL: CHARACTER PROFILE INTRODUCTION (캐릭터 기본 정보 & 프로필 소개 창) -->
   <div id="modalCharProfile" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fadeIn">
@@ -1136,7 +1238,7 @@
       <div class="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between gap-2">
         <div>
           <h3 id="cpHeaderTitle" class="text-base font-bold text-[#4a3525]">프로필 소개</h3>
-          <p class="text-[11px] text-[#8c735e]">캐릭터 기본 정보 및 큐브·갤러리 소개</p>
+          <p class="text-[11px] text-[#8c735e]">기본 정보 및 큐브 소개</p>
         </div>
         <div class="flex items-center gap-2">
           <button type="button" id="cpMyPageBtn" onclick="openMyPageFromCharProfile()" class="hidden px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-xs transition-all">
@@ -1155,7 +1257,7 @@
           </div>
           <div class="flex-1 min-w-0 space-y-2">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span id="cpRoleBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">일반 유저</span>
+              <span id="cpRoleBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">유저</span>
             </div>
             <div>
               <div class="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
@@ -1233,13 +1335,25 @@
 
   <!-- ================= JAVASCRIPT LOGIC ================= -->
   <script>
-    // Audio synthesizer
+    // Audio synthesizer (Single shared AudioContext to eliminate transition stutter)
     let isSoundOn = true;
+    let sharedAudioCtx = null;
+    function getSharedAudioCtx() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      return sharedAudioCtx;
+    }
     function playTone(type) {
       if (!isSoundOn) return;
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx();
+        const ctx = getSharedAudioCtx();
+        if (!ctx) return;
         if (type === 'click') {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -1935,6 +2049,7 @@
 
     // STATE
     let users = JSON.parse(localStorage.getItem('art_users_v5') || JSON.stringify(DEFAULT_USERS));
+    if (!Array.isArray(users)) users = JSON.parse(JSON.stringify(DEFAULT_USERS));
     let currentUser = JSON.parse(localStorage.getItem('art_current_user_v5') || 'null');
     let artists = JSON.parse(localStorage.getItem('art_artists_v10') || JSON.stringify(INITIAL_ARTISTS));
     if (!Array.isArray(artists) || !artists.some(a => a.isUserRoom) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza)) {
@@ -1944,11 +2059,364 @@
       artists = [...base, ...missingDefaults];
       localStorage.setItem('art_artists_v10', JSON.stringify(artists));
     }
+
+    // One-time cleanup: keep admin (1234) + 4 most recent accounts (max 5 total)
+    if (localStorage.getItem('art_users_pruned_5_v1') !== 'done') {
+      const adminAcc = users.find(u => u && u.id === 'admin') || JSON.parse(JSON.stringify(DEFAULT_USERS[0]));
+      const otherAccs = users.filter(u => u && u.id && u.id !== 'admin');
+      const keptOthers = otherAccs.slice(-4);
+      const deletedOthers = otherAccs.slice(0, Math.max(0, otherAccs.length - 4));
+      users = [adminAcc, ...keptOthers];
+      localStorage.setItem('art_users_v5', JSON.stringify(users));
+
+      const keptUserIds = new Set(users.map(u => u.id));
+      if (currentUser && !keptUserIds.has(currentUser.id)) {
+        currentUser = null;
+        localStorage.removeItem('art_current_user_v5');
+      }
+
+      if (deletedOthers.length > 0) {
+        const defaultArtistIds = new Set(INITIAL_ARTISTS.map(a => a.id));
+        const keptArtistIds = new Set(users.map(u => u.artistId).filter(Boolean));
+        const deletedArtistIds = new Set(deletedOthers.map(u => u.artistId).filter(Boolean));
+        artists = artists.filter(
+          a => !a || !a.id || defaultArtistIds.has(a.id) || keptArtistIds.has(a.id) || !deletedArtistIds.has(a.id)
+        );
+        localStorage.setItem('art_artists_v10', JSON.stringify(artists));
+        localStorage.setItem('art_artists_v9', JSON.stringify(artists));
+      }
+
+      localStorage.setItem('art_users_pruned_5_v1', 'done');
+    }
     let sponsorships = JSON.parse(localStorage.getItem('art_sponsorships_v6') || JSON.stringify(DEFAULT_PROPS));
 
     let currentArtist = null;
     let currentSelectedArtwork = null;
     let selectedSponsorItemId = 'bouquet';
+
+    // ================= SUPABASE LIVE DB & REALTIME SYNC =================
+    const SUPABASE_URL = 'https://efauvcchgmgaphrdlimg.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_HAlL9GUHuXWTPOIqUkfXxA_pel61apy';
+    const sbClient = (window.supabase && typeof window.supabase.createClient === 'function')
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    function sbFormatTime(iso) {
+      if (!iso) return '방금 전';
+      const ts = new Date(iso).getTime();
+      if (!Number.isFinite(ts)) return iso;
+      const diffMin = Math.floor((Date.now() - ts) / 60000);
+      if (diffMin < 1) return '방금 전';
+      if (diffMin < 60) return `${diffMin}분 전`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}시간 전`;
+      const d = new Date(ts);
+      return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function sbRowToUser(row) {
+      return {
+        id: String(row.username || row.id),
+        pw: row.pw !== undefined ? String(row.pw) : '',
+        name: String(row.name || row.nickname || ''),
+        nickname: String(row.nickname || row.username || '관람객'),
+        email: String(row.email || ''),
+        phone: String(row.phone || ''),
+        coins: typeof row.coins === 'number' ? row.coins : 2000,
+        diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
+        isArtist: Boolean(row.is_artist),
+        artistId: row.artist_id || undefined,
+        characterCustom: row.character_custom || undefined
+      };
+    }
+
+    function sbUserToRow(u) {
+      return {
+        username: u.id,
+        pw: u.pw || '',
+        name: u.name || '',
+        nickname: u.nickname || u.name || u.id,
+        email: u.email || '',
+        phone: u.phone || '',
+        avatar: u.isArtist ? '🎨' : '🏠',
+        coins: typeof u.coins === 'number' ? u.coins : 2000,
+        diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
+        is_artist: Boolean(u.isArtist),
+        is_guest: false,
+        artist_id: u.artistId || null,
+        character_custom: u.characterCustom || null,
+        updated_at: new Date().toISOString()
+      };
+    }
+
+    function sbArtistToRow(a) {
+      return {
+        id: a.id,
+        name: a.name,
+        nickname: a.nickname || a.name,
+        avatar: a.avatar || (a.isUserRoom ? '🏠' : '🎨'),
+        bio: a.bio || '',
+        statement: a.statement || '',
+        theme_color: a.roofColor || '#2b3c53',
+        building_type: a.isUserRoom ? 'user_cube' : 'wooden_atelier',
+        building_name: a.buildingName,
+        is_grand: Boolean(a.isGrand),
+        is_user_room: Boolean(a.isUserRoom),
+        hide_from_world_map: Boolean(a.hideFromWorldMap),
+        is_cafe: Boolean(a.isCafe),
+        is_plaza: Boolean(a.isPlaza),
+        pos_x: Number(a.x ?? 50),
+        pos_y: Number(a.y ?? 50),
+        visitor_count: Number(a.visitors ?? 0)
+      };
+    }
+
+    function sbArtworkToRow(artistId, aw) {
+      return {
+        id: aw.id,
+        artist_id: artistId,
+        title: aw.title ?? '',
+        year: aw.year ?? '',
+        medium: aw.medium ?? '',
+        dimensions: aw.dimensions ?? '',
+        description: aw.desc ?? aw.description ?? '',
+        image_url: aw.imageUrl,
+        wall: aw.wall || 'north',
+        wall_position: Number(aw.wallPos ?? 0),
+        width_meter: Number(aw.w ?? 1.2),
+        height_meter: Number(aw.h ?? 1.5),
+        sponsorship_count: aw.sponsorships || { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+      };
+    }
+
+    function sbRowToArtwork(row) {
+      const sc = (row.sponsorship_count && typeof row.sponsorship_count === 'object') ? row.sponsorship_count : {};
+      return {
+        id: String(row.id),
+        title: String(row.title ?? ''),
+        year: String(row.year ?? ''),
+        medium: String(row.medium ?? ''),
+        dimensions: String(row.dimensions ?? ''),
+        desc: String(row.description ?? ''),
+        imageUrl: String(row.image_url || ''),
+        wall: (row.wall === 'north' || row.wall === 'east' || row.wall === 'south' || row.wall === 'west') ? row.wall : 'north',
+        wallPos: Number(row.wall_position ?? 0),
+        w: Number(row.width_meter ?? 1.2),
+        h: Number(row.height_meter ?? 1.5),
+        sponsorships: {
+          postit: Number(sc.postit || 0),
+          bouquet: Number(sc.bouquet || 0),
+          pot: Number(sc.pot || 0),
+          coffee: Number(sc.coffee || 0),
+          paint: Number(sc.paint || 0),
+          wreath: Number(sc.wreath || 0),
+          guestbook: Number(sc.guestbook || 0)
+        }
+      };
+    }
+
+    function sbRowToArtist(row, awList) {
+      return {
+        id: String(row.id),
+        name: String(row.name || ''),
+        nickname: String(row.nickname || row.name || ''),
+        avatar: String(row.avatar || '🎨'),
+        buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
+        roofColor: String(row.theme_color || '#2b3c53'),
+        isGrand: Boolean(row.is_grand),
+        isUserRoom: Boolean(row.is_user_room),
+        hideFromWorldMap: Boolean(row.hide_from_world_map),
+        isCafe: Boolean(row.is_cafe),
+        isPlaza: Boolean(row.is_plaza),
+        x: Number(row.pos_x ?? 50),
+        y: Number(row.pos_y ?? 50),
+        visitors: Number(row.visitor_count ?? 0),
+        bio: String(row.bio ?? ''),
+        statement: String(row.statement ?? ''),
+        artworks: awList
+      };
+    }
+
+    async function sbHydrateProfiles() {
+      if (!sbClient) return;
+      try {
+        const { data, error } = await sbClient.from('profiles').select('*').order('created_at', { ascending: true });
+        if (error || !data || data.length === 0) return;
+        const byId = new Map();
+        users.forEach(u => byId.set(u.id, u));
+        data.filter(r => r.username).forEach(r => byId.set(String(r.username), sbRowToUser(r)));
+        users = Array.from(byId.values());
+        localStorage.setItem('art_users_v5', JSON.stringify(users));
+        if (currentUser && byId.has(currentUser.id)) {
+          currentUser = { ...currentUser, ...byId.get(currentUser.id) };
+          localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+          updateUserUI();
+        }
+      } catch (e) {}
+    }
+
+    async function sbUpsertProfile(u) {
+      if (!sbClient || !u?.id) return;
+      try {
+        await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'username' });
+      } catch (e) {}
+    }
+
+    let sbSeededArtistsOnce = false;
+    async function sbHydrateArtists() {
+      if (!sbClient) return;
+      try {
+        const [artRes, awRes] = await Promise.all([
+          sbClient.from('artists').select('*').order('created_at', { ascending: true }),
+          sbClient.from('artworks').select('*').order('created_at', { ascending: true })
+        ]);
+        if (artRes.error) return;
+        const dbArtists = artRes.data || [];
+        const dbArtworks = (!awRes.error && awRes.data) ? awRes.data : [];
+
+        if (dbArtists.length === 0 && !sbSeededArtistsOnce) {
+          sbSeededArtistsOnce = true;
+          await sbClient.from('artists').upsert(INITIAL_ARTISTS.map(sbArtistToRow), { onConflict: 'id' });
+          const seedAws = INITIAL_ARTISTS.flatMap(a => (a.artworks || []).map(aw => sbArtworkToRow(a.id, aw)));
+          if (seedAws.length > 0) {
+            await sbClient.from('artworks').upsert(seedAws, { onConflict: 'id' });
+          }
+          return;
+        }
+
+        if (dbArtists.length > 0) {
+          const awMap = new Map();
+          dbArtworks.forEach(row => {
+            const aid = String(row.artist_id);
+            if (!awMap.has(aid)) awMap.set(aid, []);
+            awMap.get(aid).push(sbRowToArtwork(row));
+          });
+          const mapped = dbArtists.map(row => sbRowToArtist(row, awMap.get(String(row.id)) || []));
+          const existingIds = new Set(mapped.map(a => a.id));
+          const missingEssentials = INITIAL_ARTISTS.filter(a => (a.isPlaza || a.isCafe) && !existingIds.has(a.id));
+          artists = [...mapped, ...missingEssentials];
+          saveArtistsData();
+          if (!document.getElementById('viewWorldMap')?.classList.contains('hidden')) {
+            renderCottageBuildings();
+          }
+          if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+            const refreshed = artists.find(a => a.id === currentArtist.id);
+            if (refreshed) {
+              currentArtist = refreshed;
+              refreshGalleryHeaderAndStrip(currentArtist);
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function sbUpsertArtist(artObj) {
+      if (!sbClient || !artObj?.id) return;
+      try {
+        await sbClient.from('artists').upsert([sbArtistToRow(artObj)], { onConflict: 'id' });
+        if (Array.isArray(artObj.artworks) && artObj.artworks.length > 0) {
+          await sbClient.from('artworks').upsert(artObj.artworks.map(aw => sbArtworkToRow(artObj.id, aw)), { onConflict: 'id' });
+        }
+      } catch (e) {}
+    }
+
+    async function sbDeleteArtwork(artworkId) {
+      if (!sbClient || !artworkId) return;
+      try {
+        await sbClient.from('artworks').delete().eq('id', artworkId);
+      } catch (e) {}
+    }
+
+    async function sbHydrateSponsorships(artistId) {
+      if (!sbClient || !artistId) return;
+      try {
+        const { data, error } = await sbClient
+          .from('sponsorships')
+          .select('*')
+          .eq('artist_id', artistId)
+          .order('created_at', { ascending: false });
+        if (error || !data) return;
+        sponsorships[artistId] = data.map(row => ({
+          id: String(row.id),
+          type: row.item_type || 'bouquet',
+          sender: row.sender_nickname || '관람객',
+          artworkId: row.artwork_id || undefined,
+          artworkTitle: row.artwork_title || '',
+          message: row.message || '',
+          wall: row.wall || 'north',
+          wallPos: Number(row.wall_pos || 0),
+          time: sbFormatTime(row.created_at)
+        }));
+        localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+        if (currentArtist && currentArtist.id === artistId) {
+          const countEl = document.getElementById('guestbookCount');
+          if (countEl) countEl.innerText = sponsorships[artistId].length;
+          if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+            renderGallerySponsoredProps();
+          }
+          if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
+            renderGuestbookList();
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function sbInsertSponsorship(artistId, prop, updatedArtwork) {
+      if (!sbClient || !artistId || !prop) return;
+      try {
+        const meta = getSponsorItemMeta(prop.type);
+        await sbClient.from('sponsorships').insert([{
+          id: prop.id,
+          artist_id: artistId,
+          artwork_id: prop.artworkId || null,
+          artwork_title: prop.artworkTitle || '',
+          sender_nickname: prop.sender || '관람객',
+          item_type: prop.type || 'bouquet',
+          item_emoji: meta ? meta.emoji : '💐',
+          message: prop.message || '',
+          wall: prop.wall || 'north',
+          wall_pos: Number(prop.wallPos || 0)
+        }]);
+        if (updatedArtwork && updatedArtwork.id) {
+          await sbClient.from('artworks').update({ sponsorship_count: updatedArtwork.sponsorships }).eq('id', updatedArtwork.id);
+        }
+      } catch (e) {}
+    }
+
+    function sbStartRealtimeSubscriptions() {
+      if (!sbClient) return;
+      try {
+        sbClient
+          .channel('artpop-html-live')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
+            if (payload.new && payload.new.username) {
+              const synced = sbRowToUser(payload.new);
+              const idx = users.findIndex(u => u.id === synced.id);
+              if (idx >= 0) users[idx] = { ...users[idx], ...synced };
+              else users.push(synced);
+              localStorage.setItem('art_users_v5', JSON.stringify(users));
+              if (currentUser && currentUser.id === synced.id) {
+                currentUser = { ...currentUser, ...synced };
+                localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+                updateUserUI();
+              }
+            }
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, () => {
+            sbHydrateArtists();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, () => {
+            sbHydrateArtists();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, (payload) => {
+            const aid = payload.new?.artist_id || payload.old?.artist_id;
+            if (aid && currentArtist && currentArtist.id === aid) {
+              sbHydrateSponsorships(aid);
+            }
+          })
+          .subscribe();
+      } catch (e) {}
+    }
 
     window.onload = () => {
       if (currentUser) {
@@ -1958,6 +2426,9 @@
         document.getElementById('loginId').value = 'admin';
         document.getElementById('loginPw').value = '1234';
       }
+      sbHydrateProfiles();
+      sbHydrateArtists();
+      sbStartRealtimeSubscriptions();
     };
 
     // ================= SIGNUP CHARACTER CUSTOMIZER =================
@@ -2780,6 +3251,15 @@
     let visitorSignupStep = 'info';
     let artistSignupStep = 'info';
 
+    function togglePrivacyTermBox(boxId, arrowId) {
+      playTone('click');
+      const box = document.getElementById(boxId);
+      const arrow = document.getElementById(arrowId);
+      if (!box) return;
+      const isHidden = box.classList.toggle('hidden');
+      if (arrow) arrow.innerText = isHidden ? '▼' : '▲';
+    }
+
     function switchVisitorSignupStep(step) {
       const errBox = document.getElementById('signupError');
       if (step === 'character') {
@@ -2790,6 +3270,9 @@
         const nickname = document.getElementById('suNickname')?.value.trim();
         const email = document.getElementById('suEmail')?.value.trim();
         const phone = document.getElementById('suPhone')?.value.trim();
+        const privacyChecked = document.getElementById('suPrivacyCheck')?.checked;
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const phoneRegex = /^[0-9-]+$/;
         if (!id || !pw || !pwConfirm || !name || !nickname || !email || !phone) {
           if (errBox) {
             errBox.innerText = '기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.';
@@ -2797,9 +3280,30 @@
           }
           return false;
         }
+        if (!emailRegex.test(email)) {
+          if (errBox) {
+            errBox.innerText = '이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        if (!phoneRegex.test(phone)) {
+          if (errBox) {
+            errBox.innerText = '핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
         if (pw !== pwConfirm) {
           if (errBox) {
             errBox.innerText = '비밀번호와 비밀번호 확인이 일치하지 않습니다.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        if (!privacyChecked) {
+          if (errBox) {
+            errBox.innerText = '개인정보 수집 및 이용 약관에 동의해주세요.';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -2831,7 +3335,7 @@
 
     function switchArtistSignupStep(step) {
       const errBox = document.getElementById('artistSignupError');
-      if (step === 'character') {
+      if (step === 'character' || step === 'apply') {
         const id = document.getElementById('artSuId')?.value.trim();
         const pw = document.getElementById('artSuPw')?.value.trim();
         const pwConfirm = document.getElementById('artSuPwConfirm')?.value.trim();
@@ -2839,10 +3343,25 @@
         const nickname = document.getElementById('artSuNickname')?.value.trim();
         const email = document.getElementById('artSuEmail')?.value.trim();
         const phone = document.getElementById('artSuPhone')?.value.trim();
-        const building = document.getElementById('artSuBuilding')?.value.trim();
-        if (!id || !pw || !pwConfirm || !name || !nickname || !email || !phone || !building) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const phoneRegex = /^[0-9-]+$/;
+        if (!id || !pw || !pwConfirm || !name || !nickname || !email || !phone) {
           if (errBox) {
-            errBox.innerText = '작가 기본 정보와 갤러리 건물 명칭을 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.';
+            errBox.innerText = '기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        if (!emailRegex.test(email)) {
+          if (errBox) {
+            errBox.innerText = '이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        if (!phoneRegex.test(phone)) {
+          if (errBox) {
+            errBox.innerText = '핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -2854,26 +3373,36 @@
           }
           return false;
         }
+        const artPrivacyChecked = document.getElementById('artSuPrivacyCheck')?.checked;
+        if (!artPrivacyChecked) {
+          if (errBox) {
+            errBox.innerText = '개인정보 수집 및 이용 약관에 동의해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
       }
       if (errBox) errBox.classList.add('hidden');
       artistSignupStep = step;
       playTone('click');
       const isInfo = step === 'info';
+      const isChar = step === 'character';
+      const isApply = step === 'apply';
       document.getElementById('artSuStepPanelInfo')?.classList.toggle('hidden', !isInfo);
-      document.getElementById('artSuStepPanelChar')?.classList.toggle('hidden', isInfo);
+      document.getElementById('artSuStepPanelChar')?.classList.toggle('hidden', !isChar);
+      document.getElementById('artSuStepPanelApply')?.classList.toggle('hidden', !isApply);
       document.getElementById('artSuStepButtonsInfo')?.classList.toggle('hidden', !isInfo);
-      document.getElementById('artSuStepButtonsChar')?.classList.toggle('hidden', isInfo);
+      document.getElementById('artSuStepButtonsChar')?.classList.toggle('hidden', !isChar);
+      document.getElementById('artSuStepButtonsApply')?.classList.toggle('hidden', !isApply);
       const tabInfo = document.getElementById('artSuStepTabInfo');
       const tabChar = document.getElementById('artSuStepTabChar');
-      if (tabInfo && tabChar) {
-        tabInfo.className = isInfo
-          ? 'flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all'
-          : 'flex-1 py-2 rounded-lg text-[#7c4f24] hover:bg-white/60 transition-all';
-        tabChar.className = !isInfo
-          ? 'flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all'
-          : 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
-      }
-      if (!isInfo) {
+      const tabApply = document.getElementById('artSuStepTabApply');
+      const activeCls = 'flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all';
+      const idleCls = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
+      if (tabInfo) tabInfo.className = isInfo ? activeCls : idleCls;
+      if (tabChar) tabChar.className = isChar ? activeCls : idleCls;
+      if (tabApply) tabApply.className = isApply ? activeCls : idleCls;
+      if (isChar) {
         renderSignupCharCustomizer('artSuCharCustomSlot');
       }
       return true;
@@ -2996,10 +3525,46 @@
       }
     }
 
+    function selectArtSuField(fieldVal, btn) {
+      playTone('click');
+      const hiddenEl = document.getElementById('artSuField');
+      if (hiddenEl) hiddenEl.value = fieldVal;
+      document.querySelectorAll('.art-su-field-btn').forEach(b => {
+        b.className = 'art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]';
+      });
+      if (btn) {
+        btn.className = 'art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-[#7c4f24] text-white border-[#7c4f24] shadow-xs';
+      }
+    }
+
+    function handleArtSuApplyFileChange(e) {
+      const file = e.target.files?.[0];
+      const lbl = document.getElementById('artSuApplyFileLabel');
+      const errBox = document.getElementById('artistSignupError');
+      if (!file) return;
+      const maxBytes = 200 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        if (errBox) {
+          errBox.innerText = '첨부파일 용량은 200MB 이하만 가능합니다.';
+          errBox.classList.remove('hidden');
+        }
+        e.target.value = '';
+        if (lbl) lbl.innerText = '첨부된 파일 없음 (200MB 이하)';
+        return;
+      }
+      if (errBox) errBox.classList.add('hidden');
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      if (lbl) lbl.innerText = `${file.name} (${mb} MB)`;
+    }
+
     function handleArtistSignupSubmit(e) {
       e.preventDefault();
       if (artistSignupStep === 'info') {
         switchArtistSignupStep('character');
+        return;
+      }
+      if (artistSignupStep === 'character') {
+        switchArtistSignupStep('apply');
         return;
       }
       const id = document.getElementById('artSuId').value.trim();
@@ -3018,6 +3583,13 @@
         return;
       }
 
+      const applyTermsChecked = document.getElementById('artSuApplyTermsCheck')?.checked;
+      if (!applyTermsChecked) {
+        errBox.innerText = '작가신청 이용약관에 동의해주세요.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
       if (users.find(u => u.id === id)) {
         errBox.innerText = '이미 존재하는 아이디입니다.';
         errBox.classList.remove('hidden');
@@ -3025,59 +3597,20 @@
       }
       errBox.classList.add('hidden');
 
-      const newArtistId = 'artist-' + Date.now();
-      const wall = document.getElementById('artSuFirstWall').value;
-      let wallPos = Number(document.getElementById('artSuFirstWallPos').value || 0);
-      if (wall !== 'north') {
-        wallPos = Math.max(-0.3, Math.min(1.8, wallPos));
-      }
-
-      const newArtist = {
-        id: newArtistId,
-        name,
-        buildingName: document.getElementById('artSuBuilding').value.trim(),
-        roofColor: document.getElementById('artSuRoofColor').value || '#2b3c53',
-        x: Number(document.getElementById('artSuMapX').value || 52),
-        y: Number(document.getElementById('artSuMapY').value || 62),
-        visitors: 1,
-        bio: document.getElementById('artSuBio').value.trim() || '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.',
-        statement: document.getElementById('artSuStatement').value.trim() || '공간을 거닐며 작품이 전하는 이야기를 자유롭게 느껴보세요.',
-        artworks: [
-          {
-            id: 'art-' + Date.now(),
-            title: document.getElementById('artSuFirstTitle').value.trim() || '나의 첫 번째 전시작',
-            year: '2026',
-            medium: document.getElementById('artSuFirstMedium').value.trim() || 'Oil on canvas',
-            dimensions: '120 x 150 cm',
-            desc: '작가 등록과 함께 갤러리에 처음 걸린 대표 작품입니다.',
-            imageUrl: document.getElementById('artSuFirstImg').value.trim() || 'https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop',
-            wall,
-            wallPos,
-            w: 1.5,
-            h: 1.7,
-            sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
-          }
-        ]
-      };
-
-      artists.push(newArtist);
-      localStorage.setItem('art_artists_v9', JSON.stringify(artists));
-
       const newUser = {
-        id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, isArtist: true, artistId: newArtistId,
+        id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, isArtist: true,
         characterCustom: { ...signupCharCustom }
       };
       users.push(newUser);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
+      sbUpsertProfile(newUser);
 
       currentUser = newUser;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       playTone('gift');
-      alert(`작가 등록 및 '${newArtist.buildingName}' 갤러리 개설이 완료되었습니다!\n내 갤러리에서 작품을 추가하고 위치를 설정해보세요.`);
       updateUserUI();
-      enterGallery(newArtistId);
-      openArtistStudioModal();
+      goToWorldMap();
     }
 
     function fillTestAccount() {
@@ -3086,13 +3619,34 @@
       playTone('click');
     }
 
-    function handleLoginSubmit(e) {
+    async function handleLoginSubmit(e) {
       e.preventDefault();
       const id = document.getElementById('loginId').value.trim();
       const pw = document.getElementById('loginPw').value.trim();
       const errBox = document.getElementById('loginError');
 
-      const found = users.find(u => u.id === id && u.pw === pw);
+      let found = null;
+      if (sbClient) {
+        try {
+          const { data, error } = await sbClient
+            .from('profiles')
+            .select('*')
+            .eq('username', id)
+            .limit(1)
+            .maybeSingle();
+          if (!error && data && String(data.pw ?? '') === pw) {
+            found = sbRowToUser(data);
+            const idx = users.findIndex(u => u.id === found.id);
+            if (idx >= 0) users[idx] = found;
+            else users.push(found);
+            localStorage.setItem('art_users_v5', JSON.stringify(users));
+          }
+        } catch (err) {}
+      }
+      if (!found) {
+        found = users.find(u => u.id === id && u.pw === pw);
+        if (found) sbUpsertProfile(found);
+      }
       if (found) {
         currentUser = found;
         localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
@@ -3106,7 +3660,7 @@
       }
     }
 
-    function handleSignupSubmit(e) {
+    async function handleSignupSubmit(e) {
       e.preventDefault();
       if (visitorSignupStep === 'info') {
         switchVisitorSignupStep('character');
@@ -3128,6 +3682,23 @@
         return;
       }
 
+      if (sbClient) {
+        try {
+          const { data: dupRow, error: dupErr } = await sbClient
+            .from('profiles')
+            .select('username')
+            .eq('username', id)
+            .limit(1)
+            .maybeSingle();
+          if (!dupErr && dupRow) {
+            errBox.innerText = '이미 존재하는 아이디입니다.';
+            errBox.classList.remove('hidden');
+            switchVisitorSignupStep('info');
+            return;
+          }
+        } catch (err) {}
+      }
+
       if (users.find(u => u.id === id)) {
         errBox.innerText = '이미 존재하는 아이디입니다.';
         errBox.classList.remove('hidden');
@@ -3137,6 +3708,7 @@
       const newUser = { id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, characterCustom: { ...signupCharCustom } };
       users.push(newUser);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
+      sbUpsertProfile(newUser);
 
       currentUser = newUser;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
@@ -3193,7 +3765,7 @@
         guestBtn.classList.remove('hidden');
         guestBtn.classList.add('flex');
       }
-      document.getElementById('playerSpriteName').innerText = '게스트';
+      document.getElementById('playerSpriteName').innerText = '관람객';
       syncChatBarAuthState();
       goToWorldMap();
     }
@@ -3205,41 +3777,47 @@
 
     function handleTopNavStudioClick() {
       if (!currentUser) return;
-      if (!currentUser.isArtist) {
-        if (!currentUser.artistId) {
-          const matchedRoom = artists.find(a => a.isUserRoom && (a.name === currentUser.nickname || a.name === currentUser.name));
-          if (matchedRoom) {
-            currentUser.artistId = matchedRoom.id;
-            saveCurrentUserData();
-          }
+      const isRoom = !currentUser.isArtist;
+      if (!currentUser.artistId) {
+        const matchedRoom = artists.find(
+          a => Boolean(a.isUserRoom) === isRoom && (a.name === currentUser.nickname || a.name === currentUser.name)
+        );
+        if (matchedRoom) {
+          currentUser.artistId = matchedRoom.id;
+          saveCurrentUserData();
         }
-        if (currentUser.artistId) {
-          let ownedRoom = artists.find(a => a.id === currentUser.artistId);
-          if (!ownedRoom) {
-            ownedRoom = {
-              id: currentUser.artistId,
-              isUserRoom: true,
-              name: currentUser.nickname || currentUser.name,
-              buildingName: `${currentUser.nickname || currentUser.name}의 큐브`,
-              roofColor: '#b45309',
-              x: 52,
-              y: 62,
-              visitors: 1,
-              bio: '',
-              statement: '방문을 환영합니다!',
-              artworks: []
-            };
-            artists.push(ownedRoom);
-            saveArtistsData();
-          }
-          closeArtistStudioModal();
-          closeMyPageModal();
-          if (typeof closeFriendsModal === 'function') closeFriendsModal();
-          if (typeof closeCharProfileModal === 'function') closeCharProfileModal();
-          playTone('enter');
-          enterGallery(currentUser.artistId);
-          return;
+      }
+      if (currentUser.artistId) {
+        let ownedRoom = artists.find(a => a.id === currentUser.artistId);
+        if (!ownedRoom) {
+          ownedRoom = {
+            id: currentUser.artistId,
+            isUserRoom: isRoom,
+            hideFromWorldMap: true,
+            name: currentUser.nickname || currentUser.name,
+            buildingName: `${currentUser.nickname || currentUser.name}의 ${isRoom ? '큐브' : '갤러리'}`,
+            roofColor: isRoom ? '#b45309' : '#2b3c53',
+            x: 52,
+            y: 62,
+            visitors: 1,
+            bio: '',
+            statement: '방문을 환영합니다!',
+            artworks: []
+          };
+          artists.push(ownedRoom);
+          saveArtistsData();
         }
+        // Silently close any open overlay/panel without stacking multiple AudioContext tones
+        ['modalArtistStudio', 'modalMyPage', 'modalCharProfile', 'modalGuestbook', 'modalSponsorDetail', 'modalArtwork', 'modalStatement'].forEach(id => {
+          document.getElementById(id)?.classList.add('hidden');
+        });
+        const friendsPanel = document.getElementById('modalFriends');
+        if (friendsPanel) {
+          friendsPanel.classList.add('hidden');
+          friendsPanel.classList.remove('flex');
+        }
+        enterGallery(currentUser.artistId);
+        return;
       }
       openArtistStudioModal();
     }
@@ -3268,10 +3846,8 @@
       document.getElementById('btnArtistStudioIcon').innerText = currentUser.isArtist ? '🎨' : '🏠';
       document.getElementById('btnArtistStudioText').innerText =
         currentUser.isArtist
-          ? '작가 스튜디오 (작품·위치)'
-          : currentUser.artistId
-          ? '내 큐브 설정'
-          : '내 큐브 개설';
+          ? (currentUser.artistId ? '내 갤러리 이동' : '내 갤러리 개설')
+          : (currentUser.artistId ? '내 큐브 이동' : '내 큐브 개설');
       document.getElementById('navNickname').innerText = currentUser.nickname;
       document.getElementById('userCoins').innerText = currentUser.coins.toLocaleString() + ' P';
       const diaEl = document.getElementById('userDiamonds');
@@ -3296,9 +3872,11 @@
     }
 
     function saveCurrentUserData() {
+      if (!currentUser) return;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
       users = users.map(u => u.id === currentUser.id ? currentUser : u);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
+      sbUpsertProfile(currentUser);
     }
 
     function logout() {
@@ -3307,19 +3885,24 @@
       currentUser = null;
       const guestBtn = document.getElementById('guestLoginBtn');
       if (guestBtn) {
-        guestBtn.classList.add('hidden');
-        guestBtn.classList.remove('flex');
+        guestBtn.classList.remove('hidden');
+        guestBtn.classList.add('flex');
       }
       document.getElementById('userBadge').classList.add('hidden');
       document.getElementById('coinBadge').classList.add('hidden');
       document.getElementById('diaBadge')?.classList.add('hidden');
       document.getElementById('diaBadge')?.classList.remove('flex');
-      document.getElementById('btnWorldMapFriends')?.classList.add('hidden');
-      document.getElementById('btnWorldMapFriends')?.classList.remove('flex');
+      document.getElementById('btnWorldMapFriends')?.classList.remove('hidden');
+      document.getElementById('btnWorldMapFriends')?.classList.add('flex');
       document.getElementById('btnBackToMap').classList.add('hidden');
       document.getElementById('locationBadge').classList.add('hidden');
       document.getElementById('viewGallery').classList.add('hidden');
       document.getElementById('viewWorldMap').classList.add('hidden');
+      const globalHud = document.getElementById('globalRightNavHud');
+      if (globalHud) {
+        globalHud.classList.add('hidden');
+        globalHud.classList.remove('flex');
+      }
       document.getElementById('viewLogin').classList.remove('hidden');
       syncChatBarAuthState();
       switchAuthTab('login');
@@ -3396,11 +3979,54 @@
     }
 
     // ================= AUTUMN COTTAGE ROADMAP =================
+    const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['artist-1']);
+
+    function isArtistActiveInOwnCube(artId) {
+      if (ACTIVE_IN_CUBE_ARTIST_IDS.has(artId)) return true;
+      try {
+        const raw = localStorage.getItem('oag_active_artist_cubes_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.includes(artId)) return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function setArtistActiveInOwnCube(artId, isActive) {
+      try {
+        const raw = localStorage.getItem('oag_active_artist_cubes_v1');
+        const list = raw ? JSON.parse(raw) : [];
+        const next = isActive
+          ? (list.includes(artId) ? list : [...list, artId])
+          : list.filter(id => id !== artId);
+        localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(next));
+      } catch (e) {}
+    }
+
     function goToWorldMap() {
       playTone('click');
+      if (gAnimFrameId) {
+        cancelAnimationFrame(gAnimFrameId);
+        gAnimFrameId = null;
+      }
+      if (selectedMapBuildingId) {
+        const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
+        if (prevEl) prevEl.style.display = 'none';
+      }
+      selectedMapBuildingId = null;
+      selectedMapBuildingPos = null;
+      if (currentArtist && currentUser && (currentUser.artistId === currentArtist.id || currentUser.nickname === currentArtist.name)) {
+        setArtistActiveInOwnCube(currentArtist.id, false);
+      }
       document.getElementById('viewLogin').classList.add('hidden');
       document.getElementById('viewGallery').classList.add('hidden');
       document.getElementById('viewWorldMap').classList.remove('hidden');
+      const globalHud = document.getElementById('globalRightNavHud');
+      if (globalHud) {
+        globalHud.classList.remove('hidden');
+        globalHud.classList.add('flex');
+      }
       document.getElementById('btnBackToMap').classList.add('hidden');
       document.getElementById('locationBadge').classList.add('hidden');
       renderCottageBuildings();
@@ -5056,15 +5682,17 @@
       const wmOtherCharRigs = [];
       const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
       const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const selfHitBox = new THREE.Mesh(charHitGeo, charHitMat);
-      selfHitBox.position.set(0, 0.45, 0);
-      wmCharRig.characterGroup.add(selfHitBox);
-      wmCharRig.characterGroup.traverse(ch => {
-        if (ch.isMesh) {
-          wmClickableCharMeshes.push(ch);
-          wmMeshToCharProfileMap.set(ch, '__SELF__');
-        }
-      });
+      if (currentUser) {
+        const selfHitBox = new THREE.Mesh(charHitGeo, charHitMat);
+        selfHitBox.position.set(0, 0.45, 0);
+        wmCharRig.characterGroup.add(selfHitBox);
+        wmCharRig.characterGroup.traverse(ch => {
+          if (ch.isMesh) {
+            wmClickableCharMeshes.push(ch);
+            wmMeshToCharProfileMap.set(ch, '__SELF__');
+          }
+        });
+      }
       wmOtherCharConfigs.forEach(cfg => {
         if (currentUser && (currentUser.artistId === cfg.id || currentUser.nickname === cfg.name)) return;
         const npcRig = build3DMapleCharacterAndCatRig(1.0, cfg.custom, false, cfg.name);
@@ -5225,6 +5853,14 @@
               if (Math.hypot(nx - cx, nz - cz) < Math.hypot(curX - cx, curZ - cz)) return true;
             }
           }
+        }
+        // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+        const CHAR_COLLISION_RADIUS = 0.15;
+        for (let i = 0; i < wmOtherCharRigs.length; i++) {
+          const p = wmOtherCharRigs[i].rig.characterGroup.position;
+          const dNew = Math.hypot(nx - p.x, nz - p.z);
+          const dCur = Math.hypot(curX - p.x, curZ - p.z);
+          if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
         }
         return false;
       };
@@ -5424,6 +6060,28 @@
             }
           }
 
+          // Update small green LIVE badge directly above the roof of any artist currently inside their own cube
+          for (let i = 0; i < cottageEntries.length; i++) {
+            const entry = cottageEntries[i];
+            const liveEl = document.getElementById('wm-cottage-live-' + entry.art.id);
+            if (liveEl) {
+              if (selectedMapBuildingId === entry.art.id) {
+                liveEl.style.display = 'none';
+              } else {
+                projVec.set(entry.group.position.x, 1.38, entry.group.position.z);
+                projVec.project(camera);
+                if (projVec.z > 1.0 || projVec.z < -1.0) {
+                  liveEl.style.display = 'none';
+                } else {
+                  liveEl.style.display = 'block';
+                  const px = (projVec.x * 0.5 + 0.5) * viewW;
+                  const py = (-projVec.y * 0.5 + 0.5) * viewH;
+                  liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+                }
+              }
+            }
+          }
+
           fountainFlowTex.offset.y = (t * 1.85) % 1;
           for (let i = 0; i < fountainFallingRings.length; i++) {
             const item = fountainFallingRings[i];
@@ -5511,7 +6169,6 @@
                     </div>
                     <div class="text-[11px] text-[#8c735e] truncate">${art.buildingName}</div>
                   </div>
-                  <span class="text-[10px] text-amber-700 font-semibold flex-shrink-0">입장 ➔</span>
                 </button>
               `).join('');
         } else {
@@ -5524,7 +6181,7 @@
       const container = document.getElementById('buildingsLayer');
       updateWorldMapSearchDropdownOnly();
 
-      const list = artists.filter(art => !art.isUserRoom);
+      const list = artists.filter(art => !art.isUserRoom && !art.hideFromWorldMap);
       initOrUpdate3DWorldMap(list);
 
       const miniDotsEl = document.getElementById('wmMiniMapDots');
@@ -5532,7 +6189,19 @@
         miniDotsEl.innerHTML = '';
       }
 
-      container.innerHTML = list.map(art => `
+      container.innerHTML = list.map(art => {
+        const showRoofLive = !art.isUserRoom && !art.isPlaza && !art.isCafe && isArtistActiveInOwnCube(art.id);
+        const roofLiveHtml = showRoofLive ? `
+          <div id="wm-cottage-live-${art.id}" style="display: none; left: 0; top: 0; transform: translate3d(0px, 0px, 0px) translate(-50%, -100%); will-change: transform;"
+            class="absolute pointer-events-none z-20">
+            <div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#22c55e] border-2 border-white shadow-[0_0_12px_rgba(34,197,94,0.95)] text-[9px] font-extrabold text-white tracking-tight">
+              <span class="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_6px_#ffffff] animate-pulse inline-block"></span>
+              <span>LIVE</span>
+            </div>
+          </div>
+        ` : '';
+        return `
+        ${roofLiveHtml}
         <div id="wm-cottage-${art.id}" style="display: none; left: 0; top: 0; transform: translate3d(0px, 0px, 0px) translate(-50%, -100%); will-change: transform;"
           class="absolute pointer-events-auto cursor-pointer group z-30"
           onclick="event.stopPropagation(); if (wmDragDist > 5) return; enterGallery('${art.id}')">
@@ -5566,7 +6235,7 @@
             } rotate-45 -mt-1"></div>
           </div>
         </div>
-      `).join('');
+      `;}).join('');
     }
 
     function snapPctOffRoad(pct) {
@@ -5670,7 +6339,7 @@
     }
 
     // ================= 3D GALLERY (WHITE WALLS, LIGHT GRAY FLOOR, WHITE CEILING & BLACK TRACK LIGHTS) =================
-    const GW = 6.0, GD = 6.0, GH = 3.2;
+    let GW = 6.0, GD = 6.0, GH = 3.0;
 
     let gScene, gCamera, gRenderer;
     let gAnimFrameId = null;
@@ -5898,14 +6567,42 @@
     }
 
     function enterGallery(artistId) {
+      const targetArtist = artists.find(a => a.id === artistId);
+      if (!targetArtist) return;
+
+      const galleryView = document.getElementById('viewGallery');
+      const isAlreadyViewingSame =
+        galleryView && !galleryView.classList.contains('hidden') && currentArtist && currentArtist.id === artistId;
+      if (isAlreadyViewingSame) {
+        return;
+      }
+
       playTone('enter');
-      currentArtist = artists.find(a => a.id === artistId);
-      if (!currentArtist) return;
+      if (wmAnimFrameId) {
+        cancelAnimationFrame(wmAnimFrameId);
+        wmAnimFrameId = null;
+      }
+      if (selectedMapBuildingId) {
+        const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
+        if (prevEl) prevEl.style.display = 'none';
+      }
+      selectedMapBuildingId = null;
+      selectedMapBuildingPos = null;
+      currentArtist = targetArtist;
       currentArtist.visitors++;
       saveArtistsData();
+      if (sbClient) {
+        sbClient.from('artists').update({ visitor_count: currentArtist.visitors }).eq('id', currentArtist.id).then(() => {});
+        sbHydrateSponsorships(currentArtist.id);
+      }
 
       document.getElementById('viewWorldMap').classList.add('hidden');
-      document.getElementById('viewGallery').classList.remove('hidden');
+      galleryView.classList.remove('hidden');
+      const globalHud = document.getElementById('globalRightNavHud');
+      if (globalHud) {
+        globalHud.classList.remove('hidden');
+        globalHud.classList.add('flex');
+      }
       document.getElementById('btnBackToMap').classList.remove('hidden');
       document.getElementById('btnBackToMap').classList.add('flex');
       document.getElementById('locationBadge').classList.remove('hidden');
@@ -5914,15 +6611,27 @@
       const studioBtn = document.getElementById('btnGalleryStudio');
       const studioBtnIcon = document.getElementById('btnGalleryStudioIcon');
       const studioBtnTxt = document.getElementById('btnGalleryStudioText');
+      const addArtBtn = document.getElementById('btnGalleryAddArtwork');
       if (currentUser?.artistId === artistId) {
         studioBtn.classList.remove('hidden');
         studioBtn.classList.add('flex');
         const isRegular = !currentUser.isArtist || Boolean(currentArtist.isUserRoom);
         if (studioBtnIcon) studioBtnIcon.innerText = isRegular ? '🏠' : '🎨';
-        if (studioBtnTxt) studioBtnTxt.innerText = isRegular ? '내 큐브 설정' : '작품등록 · 위치설정';
+        if (studioBtnTxt) studioBtnTxt.innerText = isRegular ? '내 큐브 설정' : '내 갤러리 설정';
+        if (addArtBtn) {
+          addArtBtn.classList.toggle('hidden', isRegular);
+          addArtBtn.classList.toggle('flex', !isRegular);
+        }
+        if (!isRegular && !currentArtist.isPlaza && !currentArtist.isCafe) {
+          setArtistActiveInOwnCube(currentArtist.id, true);
+        }
       } else {
         studioBtn.classList.add('hidden');
         studioBtn.classList.remove('flex');
+        if (addArtBtn) {
+          addArtBtn.classList.add('hidden');
+          addArtBtn.classList.remove('flex');
+        }
       }
 
       const artistProps = sponsorships[currentArtist.id] || [];
@@ -6899,7 +7608,7 @@
       tagCtx.font = 'bold 22px sans-serif';
       tagCtx.textAlign = 'center';
       tagCtx.textBaseline = 'middle';
-      tagCtx.fillText(nicknameOverride || (isGuestMannequin ? '게스트' : (currentUser?.nickname || '관람객')), 128, 32);
+      tagCtx.fillText(nicknameOverride || (isGuestMannequin ? '관람객' : (currentUser?.nickname || '관람객')), 128, 32);
 
       const tagTex = new THREE.CanvasTexture(tagCanvas);
       const tagMesh = new THREE.Mesh(
@@ -7030,27 +7739,40 @@
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
       }
-      if (gRenderer) {
-        try { gRenderer.dispose(); } catch (e) {}
+      // Dispose previous scene resources cleanly while REUSING the WebGLRenderer context to eliminate stutter
+      if (gScene) {
+        try {
+          gScene.traverse((obj) => {
+            if (obj.geometry) obj.geometry.dispose();
+            if (obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach((m) => {
+                if (m.map) m.map.dispose();
+                m.dispose();
+              });
+            }
+          });
+        } catch (e) {}
       }
 
       const container = document.getElementById('threeCanvasContainer');
-      container.innerHTML = '';
       clickableMeshes = [];
 
       const isUserRoom = Boolean(artist.isUserRoom);
       const isCafe = Boolean(artist.isCafe);
       const isPlaza = Boolean(artist.isPlaza);
-      const GW = isPlaza ? 14.0 : 6.0;
-      const GD = isPlaza ? 14.0 : 6.0;
-      const GH = isPlaza ? 6.2 : 3.2;
+      GW = isPlaza ? 14.0 : 6.0;
+      GD = isPlaza ? 14.0 : 6.0;
+      GH = isPlaza ? 6.2 : isCafe ? 3.2 : 3.0;
 
       // 1. Scene
       gScene = new THREE.Scene();
       gScene.background = new THREE.Color(isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : 0xeeede6);
 
       // 2. Camera
-      gCamera = new THREE.PerspectiveCamera(54, container.clientWidth / container.clientHeight, 0.1, isPlaza ? 90 : 30);
+      const cw = container.clientWidth || window.innerWidth || 1200;
+      const ch = container.clientHeight || (window.innerHeight - 64) || 800;
+      gCamera = new THREE.PerspectiveCamera(54, cw / ch, 0.1, isPlaza ? 90 : 30);
       if (!preserveView) {
         cameraOrbit = isPlaza
           ? { yaw: 0, pitch: 0.24, distance: 5.4 }
@@ -7060,14 +7782,19 @@
           : { x: 0, z: 1.5, angle: Math.PI };
       }
 
-      // 3. Renderer (Three.js Fairytale Soft Shadows & sRGB ColorSpace matching the 3D Roadmap)
-      gRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      gRenderer.setSize(container.clientWidth, container.clientHeight);
-      gRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-      gRenderer.shadowMap.enabled = true;
-      gRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      if (THREE.SRGBColorSpace) gRenderer.outputColorSpace = THREE.SRGBColorSpace;
-      container.appendChild(gRenderer.domElement);
+      // 3. Renderer (Reuse single WebGLRenderer across cube/gallery transitions for instant, lag-free switching)
+      if (!gRenderer) {
+        gRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        gRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        gRenderer.shadowMap.enabled = true;
+        gRenderer.shadowMap.type = THREE.PCFShadowMap;
+        if (THREE.SRGBColorSpace) gRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      }
+      gRenderer.setSize(cw, ch);
+      if (gRenderer.domElement.parentNode !== container) {
+        container.innerHTML = '';
+        container.appendChild(gRenderer.domElement);
+      }
 
       // 4. Lighting (+5% Brightness & +5% Warm Tone, Perfectly Symmetric so all 4 Pale Ivory Gallery Walls match in color)
       const ambientLight = new THREE.AmbientLight(
@@ -7095,8 +7822,8 @@
         sunDirLight.position.set(-3.8, isPlaza ? 16 : 6.5, 4.8);
       }
       sunDirLight.castShadow = true;
-      sunDirLight.shadow.mapSize.width = 2048;
-      sunDirLight.shadow.mapSize.height = 2048;
+      sunDirLight.shadow.mapSize.width = 1024;
+      sunDirLight.shadow.mapSize.height = 1024;
       sunDirLight.shadow.bias = -0.0003;
       sunDirLight.shadow.camera.near = 0.5;
       sunDirLight.shadow.camera.far = isPlaza ? 42 : 20;
@@ -7119,15 +7846,16 @@
         });
       } else if (!isPlaza) {
         // 4 Perfectly Symmetric Ceiling Track Spotlights (+5% Brightness & +5% Warm Tone) aimed equally at all 4 walls
+        const spotOff = GW * 0.27;
         [
-          [0, -1.65, 0, -GD / 2],
-          [0, 1.65, 0, GD / 2],
-          [1.65, 0, GW / 2, 0],
-          [-1.65, 0, -GW / 2, 0]
+          [0, -spotOff, 0, -GD / 2],
+          [0, spotOff, 0, GD / 2],
+          [spotOff, 0, GW / 2, 0],
+          [-spotOff, 0, -GW / 2, 0]
         ].forEach(([sx, sz, tx, tz]) => {
           const wallSpot = new THREE.SpotLight(0xfff5e3, 0.23, 8.5, Math.PI / 3.0, 0.75, 1.2);
           wallSpot.position.set(sx, GH - 0.05, sz);
-          wallSpot.target.position.set(tx, 1.65, tz);
+          wallSpot.target.position.set(tx, 1.5, tz);
           gScene.add(wallSpot);
           gScene.add(wallSpot.target);
         });
@@ -7135,7 +7863,6 @@
         const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 0.38, 6.5, Math.PI / 5, 0.75, 1.2);
         spotCenterPlinth.position.set(0, GH - 0.05, 0);
         spotCenterPlinth.target.position.set(0, 0.2, 0);
-        spotCenterPlinth.castShadow = true;
         gScene.add(spotCenterPlinth); gScene.add(spotCenterPlinth.target);
       }
 
@@ -7893,8 +8620,9 @@
       }
 
       // (5-B) Plain Flush #8c613b Exit Door on East Wall (민무늬 문 - 패널 및 몰딩 선 제거)
+      const doorZ = -1.85;
       const doorGroup = new THREE.Group();
-      doorGroup.position.set(GW / 2 - 0.01, 0, -1.85);
+      doorGroup.position.set(GW / 2 - 0.01, 0, doorZ);
       doorGroup.rotation.y = -Math.PI / 2;
 
       const doorSolidMat = new THREE.MeshStandardMaterial({ color: 0x8c613b, roughness: 0.48, metalness: 0.02 });
@@ -8079,13 +8807,14 @@
       }
 
       // Frameless Artist Profile Poster installed on the East Wall (포스터 좌측 문 모서리와 우측 벽면 모서리의 정중앙에 배치 + 크기 20% 축소)
-      const doorRightEdgeZ = -1.85 + 0.536; // -1.314m (포스터 좌측의 문 우측 모서리)
-      const eastWallRightCornerZ = GD / 2;  // +3.0m (포스터 우측의 동쪽 벽면 모서리)
-      const posterCenterZ = (doorRightEdgeZ + eastWallRightCornerZ) * 0.5; // +0.843m 정중앙
+      const doorRightEdgeZ = doorZ + 0.536;
+      const eastWallRightCornerZ = GD / 2;
+      const posterCenterZ = (doorRightEdgeZ + eastWallRightCornerZ) * 0.5;
+      const posterY = (isPlaza || isCafe) ? 1.56 : 1.48;
       const posterW = 1.12 * 0.8; // 0.896m (20% 줄임)
       const posterH = 1.52 * 0.8; // 1.216m (20% 줄임)
       const posterGroup = new THREE.Group();
-      posterGroup.position.set(GW / 2 - 0.008, 1.56, posterCenterZ);
+      posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
       posterGroup.rotation.y = -Math.PI / 2;
 
       const posterFront = new THREE.Mesh(
@@ -8114,18 +8843,20 @@
       const { girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, catBodyRoot, catShadow, catPaws, catTailPivot, tagMesh } = galleryRig;
       characterGroup.position.set(charPos.x, 0, charPos.z);
       characterGroup.rotation.y = charPos.angle;
-      const selfGalHitBox = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-      );
-      selfGalHitBox.position.set(0, 0.45, 0);
-      characterGroup.add(selfGalHitBox);
       gScene.add(characterGroup);
-      characterGroup.traverse(ch => {
-        if (ch.isMesh) {
-          clickableMeshes.push({ mesh: ch, type: 'character', data: '__SELF__' });
-        }
-      });
+      if (currentUser) {
+        const selfGalHitBox = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+        );
+        selfGalHitBox.position.set(0, 0.45, 0);
+        characterGroup.add(selfGalHitBox);
+        characterGroup.traverse(ch => {
+          if (ch.isMesh) {
+            clickableMeshes.push({ mesh: ch, type: 'character', data: '__SELF__' });
+          }
+        });
+      }
 
       // Spawn Clickable Host / Visitor Character inside Gallery / Cube / Plaza / Cafe
       let galleryHostRig = null;
@@ -8157,14 +8888,15 @@
       currentGalleryWallObstacles = {
         north: [],
         east: [
-          { uMin: -2.55, uMax: -1.15, yMin: 0.0, yMax: 2.52 },
+          { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
           {
             uMin: posterCenterZ - posterW * 0.5 - 0.11,
             uMax: posterCenterZ + posterW * 0.5 + 0.11,
-            yMin: 1.56 - posterH * 0.5 - 0.11,
-            yMax: 1.56 + posterH * 0.5 + 0.11
+            yMin: posterY - posterH * 0.5 - 0.11,
+            yMax: posterY + posterH * 0.5 + 0.11
           }
         ],
+        south: [],
         west: []
       };
 
@@ -8179,27 +8911,35 @@
         let migratedWestIdx = 0;
 
         artist.artworks.forEach(aw => {
-          let effectiveWall = (aw.wall === 'north' || aw.wall === 'east' || aw.wall === 'west') ? aw.wall : 'north';
+          const artW = Math.max(0.1, Math.min(GW - 0.16, Number(aw.w || 1.2)));
+          const artH = Math.max(0.1, Math.min(GH - 0.2, Number(aw.h || 1.5)));
+          const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+
+          let effectiveWall = (aw.wall === 'north' || aw.wall === 'east' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
           let uCoord = Number(aw.wallPos || 0);
 
           // If an East-wall artwork overlaps the centered poster or exit door, move it cleanly to the West wall
           if (effectiveWall === 'east') {
-            const halfW = (aw.w || 1.4) * 0.5 + 0.08;
+            const halfW = artW * 0.5 + 0.08;
             const overlapsPoster = uCoord + halfW > posterCenterZ - posterW * 0.5 && uCoord - halfW < posterCenterZ + posterW * 0.5;
-            const overlapsDoor = uCoord + halfW > -1.85 - 0.54 && uCoord - halfW < -1.85 + 0.54;
+            const overlapsDoor = uCoord + halfW > doorZ - 0.54 && uCoord - halfW < doorZ + 0.54;
             if (overlapsPoster || overlapsDoor) {
               effectiveWall = 'west';
               if (westCount === 0 && eastCount === 1) {
                 uCoord = 0;
               } else {
-                uCoord = migratedWestIdx % 2 === 0 ? -1.4 : 1.4;
+                uCoord = migratedWestIdx % 2 === 0 ? -1.1 : 1.1;
                 migratedWestIdx++;
               }
             }
           } else if (effectiveWall === 'west' && eastCount > 0 && westCount === 1 && Number(aw.wallPos || 0) === 0) {
-            uCoord = 1.4;
+            uCoord = 1.1;
             migratedWestIdx = 0;
           }
+
+          const wallSpan = (effectiveWall === 'north' || effectiveWall === 'south') ? GW : GD;
+          const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - 0.08);
+          uCoord = Math.max(-maxSafeU, Math.min(maxSafeU, uCoord));
 
           aw._resolvedWall = effectiveWall;
           aw._resolvedU = uCoord;
@@ -8207,22 +8947,25 @@
           const padU = 0.11;
           const padY = 0.11;
           currentGalleryWallObstacles[effectiveWall].push({
-            uMin: uCoord - aw.w * 0.5 - padU,
-            uMax: uCoord + aw.w * 0.5 + padU,
-            yMin: 1.7 - aw.h * 0.5 - 0.16 - padY,
-            yMax: 1.7 + aw.h * 0.5 + padY
+            uMin: uCoord - artW * 0.5 - padU,
+            uMax: uCoord + artW * 0.5 + padU,
+            yMin: artY - artH * 0.5 - 0.16 - padY,
+            yMax: artY + artH * 0.5 + padY
           });
 
-          let pos = new THREE.Vector3(0, 1.7, 0);
+          let pos = new THREE.Vector3(0, artY, 0);
           let rotY = 0;
           if (effectiveWall === 'north') {
-            pos.set(uCoord, 1.7, -GD / 2 + 0.004);
+            pos.set(uCoord, artY, -GD / 2 + 0.004);
             rotY = 0;
           } else if (effectiveWall === 'east') {
-            pos.set(GW / 2 - 0.004, 1.7, uCoord);
+            pos.set(GW / 2 - 0.004, artY, uCoord);
             rotY = -Math.PI / 2;
+          } else if (effectiveWall === 'south') {
+            pos.set(-uCoord, artY, GD / 2 - 0.004);
+            rotY = Math.PI;
           } else if (effectiveWall === 'west') {
-            pos.set(-GW / 2 + 0.004, 1.7, uCoord);
+            pos.set(-GW / 2 + 0.004, artY, uCoord);
             rotY = Math.PI / 2;
           }
 
@@ -8230,33 +8973,50 @@
           artGroup.position.copy(pos);
           artGroup.rotation.y = rotY;
 
-          const labelCv = document.createElement('canvas');
-          labelCv.width = 256;
-          labelCv.height = 80;
-          const lbCtx = labelCv.getContext('2d');
-          lbCtx.fillStyle = '#fcfaf7';
-          lbCtx.fillRect(0, 0, 256, 80);
-          lbCtx.fillStyle = '#292524';
-          lbCtx.font = 'bold 17px sans-serif';
-          lbCtx.textAlign = 'center';
-          lbCtx.fillText((aw.title || 'Untitled').slice(0, 18), 128, 30);
-          lbCtx.fillStyle = '#78716c';
-          lbCtx.font = '13px sans-serif';
-          lbCtx.fillText(`${artist.name}  •  ${aw.medium || 'Oil on canvas'}`, 128, 54);
-          const labelTex = new THREE.CanvasTexture(labelCv);
-          if (THREE.SRGBColorSpace) labelTex.colorSpace = THREE.SRGBColorSpace;
+          const cleanTitle = (aw.title || '').trim();
+          const cleanMedium = (aw.medium || '').trim();
+          if (cleanTitle || cleanMedium) {
+            const labelCv = document.createElement('canvas');
+            labelCv.width = 256;
+            labelCv.height = 80;
+            const lbCtx = labelCv.getContext('2d');
+            lbCtx.fillStyle = '#fcfaf7';
+            lbCtx.fillRect(0, 0, 256, 80);
+            lbCtx.textAlign = 'center';
+            if (cleanTitle && cleanMedium) {
+              lbCtx.fillStyle = '#292524';
+              lbCtx.font = 'bold 17px sans-serif';
+              lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
+              lbCtx.fillStyle = '#78716c';
+              lbCtx.font = '13px sans-serif';
+              lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 54);
+            } else if (cleanTitle) {
+              lbCtx.fillStyle = '#292524';
+              lbCtx.font = 'bold 17px sans-serif';
+              lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
+              lbCtx.fillStyle = '#78716c';
+              lbCtx.font = '13px sans-serif';
+              lbCtx.fillText(artist.name, 128, 56);
+            } else {
+              lbCtx.fillStyle = '#78716c';
+              lbCtx.font = '14px sans-serif';
+              lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 46);
+            }
+            const labelTex = new THREE.CanvasTexture(labelCv);
+            if (THREE.SRGBColorSpace) labelTex.colorSpace = THREE.SRGBColorSpace;
 
-          const labelY = -(aw.h * 0.5 + 0.115);
-          const labelCard = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.31, 0.088),
-            new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.65 })
-          );
-          labelCard.position.set(0, labelY, 0.002);
-          artGroup.add(labelCard);
+            const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
+            const labelCard = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.31, 0.088),
+              new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.65 })
+            );
+            labelCard.position.set(0, labelY, 0.002);
+            artGroup.add(labelCard);
+          }
 
           // Subtle recessed shadow plate behind the protruding frameless canvas
           const shadowPlate = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.1, aw.w - 0.012), Math.max(0.1, aw.h - 0.012), 0.008),
+            new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
             canvasBackShadowMat
           );
           shadowPlate.position.set(0, 0, 0.004);
@@ -8277,7 +9037,7 @@
             canvasMat,
             canvasEdgeMat
           ];
-          const canvas = new THREE.Mesh(new THREE.BoxGeometry(aw.w, aw.h, canvasDepth), canvasMaterials);
+          const canvas = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), canvasMaterials);
           canvas.position.set(0, 0, canvasDepth * 0.5 + 0.004);
           canvas.castShadow = true;
           canvas.receiveShadow = true;
@@ -8456,6 +9216,13 @@
           const dNew = Math.hypot(nx - pg.position.x, nz - pg.position.z);
           const dCur = Math.hypot(curX - pg.position.x, curZ - pg.position.z);
           if (dNew < 0.28 && dNew < dCur) return true;
+        }
+        // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+        if (galleryHostRig && galleryHostRig.characterGroup) {
+          const hp = galleryHostRig.characterGroup.position;
+          const dNew = Math.hypot(nx - hp.x, nz - hp.z);
+          const dCur = Math.hypot(curX - hp.x, curZ - hp.z);
+          if (dNew < 0.15 && dNew < dCur) return true;
         }
         return false;
       }
@@ -9171,7 +9938,7 @@
 
     // RENDER TRUE 360° 3D SPONSORED PROPS (WALL-MOUNTED POST-ITS + NON-OVERLAPPING MULTI-ROW FLOOR PROPS)
     let propMeshes = [];
-    let currentGalleryWallObstacles = { north: [], east: [], west: [] };
+    let currentGalleryWallObstacles = { north: [], east: [], south: [], west: [] };
 
     function renderGallerySponsoredProps() {
       propMeshes.forEach(m => gScene.remove(m));
@@ -9182,9 +9949,9 @@
       const ordered = [...artistProps].reverse();
       const shared = getSponsorSharedTextures();
 
-      const wallPostitCounts = { north: 0, east: 0, west: 0 };
-      const placedPostitCoords = { north: [], east: [], west: [] };
-      const floorCounts = { north: 0, east: 0, west: 0 };
+      const wallPostitCounts = { north: 0, east: 0, south: 0, west: 0 };
+      const placedPostitCoords = { north: [], east: [], south: [], west: [] };
+      const floorCounts = { north: 0, east: 0, south: 0, west: 0 };
 
       const findNonOverlappingPostitPos = (wall, slotIdx, preferredU) => {
         const obstacles = (currentGalleryWallObstacles && currentGalleryWallObstacles[wall]) || [];
@@ -9207,9 +9974,10 @@
           return false;
         };
 
-        const candidateY = [1.68, 1.50, 1.86, 1.32, 2.04, 1.14, 2.22, 0.96, 2.40, 0.78, 2.58];
+        const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
+        const maxPostitU = Math.max(1.2, ((wall === 'north' || wall === 'south') ? GW : GD) * 0.5 - 0.36);
         const candidateU = [];
-        for (let u = -2.56; u <= 2.561; u += 0.16) {
+        for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.16) {
           candidateU.push(Number(u.toFixed(2)));
         }
 
@@ -9244,6 +10012,7 @@
 
       ordered.forEach((prop) => {
         const propType = prop.type || 'bouquet';
+        if (propType === 'guestbook') return;
         let targetWall = prop.wall || (
           prop.x !== undefined && Math.abs(prop.x) > 1.9 && (prop.z === undefined || prop.z > -1.3)
             ? (prop.x > 0 ? 'east' : 'west')
@@ -9269,6 +10038,9 @@
           if (targetWall === 'north') {
             noteGroup.position.set(u, py, -GD / 2 + 0.022 + depthLayer);
             noteGroup.rotation.set(0, 0, tiltZ);
+          } else if (targetWall === 'south') {
+            noteGroup.position.set(-u, py, GD / 2 - 0.022 - depthLayer);
+            noteGroup.rotation.set(0, Math.PI, tiltZ);
           } else {
             const wallX = targetWall === 'east' ? (GW / 2 - 0.022 - depthLayer) : (-GW / 2 + 0.022 + depthLayer);
             noteGroup.position.set(wallX, py, u);
@@ -9328,17 +10100,19 @@
         let px = 0;
         let pz = -2.45;
         // 벽면에서 최대 약 90cm(0.86m) 이내로만 배치하고, 개수가 많아지면 옆으로 살짝 겹치며 쌓이도록 제한
-        if (targetWall === 'north') {
-          const cols = 16;
+        const maxFloorLatX = GW / 2 - 0.38;
+        const maxFloorLatZ = GD / 2 - 0.38;
+        if (targetWall === 'north' || targetWall === 'south') {
+          const cols = 14;
           const col = slot % cols;
           const pass = Math.floor(slot / cols);
           const depthTier = pass % 3; // 0, 1, 2 (3단 얕은 깊이)
           const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
           const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
-          px = Math.max(-2.52, Math.min(2.52, -2.40 + col * 0.32 + lateralShift));
-          pz = -GD / 2 + wallDist;
+          px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
+          pz = targetWall === 'north' ? (-GD / 2 + wallDist) : (GD / 2 - wallDist);
         } else {
-          const cols = 11;
+          const cols = 10;
           const col = slot % cols;
           const pass = Math.floor(slot / cols);
           const depthTier = pass % 3;
@@ -9346,11 +10120,11 @@
           const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
           const sign = targetWall === 'east' ? 1 : -1;
           px = sign * (GW / 2 - wallDist);
-          pz = Math.max(-0.80, Math.min(2.48, -0.70 + col * 0.31 + lateralShift));
+          pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
         }
         propGroup.position.set(px, 0, pz);
         // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
-        propGroup.rotation.y = targetWall === 'east' ? -Math.PI / 2 : targetWall === 'west' ? Math.PI / 2 : 0;
+        propGroup.rotation.y = targetWall === 'east' ? -Math.PI / 2 : targetWall === 'west' ? Math.PI / 2 : targetWall === 'south' ? Math.PI : 0;
 
         gScene.add(propGroup);
         propMeshes.push(propGroup);
@@ -9364,18 +10138,64 @@
     }
 
     function getSponsorItemMeta(typeId) {
+      if (typeId === 'guestbook') return { id: 'guestbook', name: '방명록 응원', emoji: '📖', cost: 0 };
       return SPONSOR_ITEMS.find(i => i.id === typeId) || SPONSOR_ITEMS.find(i => i.id === 'bouquet');
     }
 
     // SPONSOR DETAIL MODAL
+    let currentSponsorDetailSender = null;
+
     function openSponsorDetail(prop) {
       const meta = getSponsorItemMeta(prop.type);
+      currentSponsorDetailSender = prop.sender || '관람객';
       document.getElementById('spDetailEmoji').innerText = meta.emoji;
       document.getElementById('spDetailTitle').innerText = meta.name;
-      document.getElementById('spDetailSender').innerText = prop.sender;
+      document.getElementById('spDetailSender').innerText = currentSponsorDetailSender;
       document.getElementById('spDetailMessage').innerText = `"${prop.message || '작가님의 멋진 창작을 진심으로 응원합니다!'}"`;
       document.getElementById('spDetailTime').innerText = prop.time || '갤러리에 전달됨';
       document.getElementById('modalSponsorDetail').classList.remove('hidden');
+    }
+
+    function openSenderProfileFromSponsorDetail() {
+      const senderName = currentSponsorDetailSender || document.getElementById('spDetailSender')?.innerText?.trim();
+      if (!senderName) return;
+      closeSponsorDetail();
+      if (currentUser && (currentUser.nickname === senderName || currentUser.name === senderName || currentUser.id === senderName)) {
+        openMyOwnCharProfileModal();
+        return;
+      }
+      const matchedArt = artists.find(a => a.name === senderName || a.nickname === senderName || a.id === senderName);
+      if (matchedArt) {
+        openCharProfileModal(matchedArt);
+        return;
+      }
+      const matchedFriend =
+        (friendsData.followers || []).find(f => f.name === senderName || f.id === senderName) ||
+        (friendsData.following || []).find(f => f.name === senderName || f.id === senderName);
+      if (matchedFriend) {
+        openCharProfileById(matchedFriend.id);
+        return;
+      }
+      const matchedUser = users.find(u => u.nickname === senderName || u.name === senderName || u.id === senderName);
+      if (matchedUser) {
+        openCharProfileModal({
+          id: matchedUser.artistId || matchedUser.id,
+          name: matchedUser.nickname || matchedUser.name,
+          buildingName: `${matchedUser.nickname || matchedUser.name}의 큐브`,
+          isUserRoom: !matchedUser.isArtist,
+          bio: '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.',
+          statement: '방문을 환영합니다!'
+        });
+        return;
+      }
+      openCharProfileModal({
+        id: 'user-' + senderName,
+        name: senderName,
+        buildingName: `${senderName}의 큐브`,
+        isUserRoom: true,
+        bio: '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.',
+        statement: '방문을 환영합니다!'
+      });
     }
 
     function closeSponsorDetail() {
@@ -9499,6 +10319,28 @@
       document.getElementById('modalArtLightbox')?.classList.add('hidden');
     }
 
+    function isOwnArtworkArtist() {
+      return Boolean(
+        currentUser &&
+          currentArtist &&
+          (currentUser.artistId === currentArtist.id ||
+            currentUser.nickname === currentArtist.name ||
+            currentUser.name === currentArtist.name)
+      );
+    }
+
+    function syncArtworkModalSponsorVisibility() {
+      const isGuest = !currentUser;
+      const isOwn = isOwnArtworkArtist();
+      const selectorSec = document.getElementById('sponsorSelectorSection');
+      if (selectorSec) selectorSec.classList.toggle('hidden', isOwn);
+      document.getElementById('sponsorGuestLockNotice')?.classList.toggle('hidden', isOwn || !isGuest);
+      document.getElementById('modalUserCoinsWrap')?.classList.toggle('hidden', isOwn || isGuest);
+      document.getElementById('sponsorItemsContainer')?.classList.toggle('hidden', isOwn || isGuest);
+      document.getElementById('sponsorMessageInput')?.classList.toggle('hidden', isOwn || isGuest);
+      document.getElementById('btnSubmitSponsor')?.classList.toggle('hidden', isOwn || isGuest);
+    }
+
     function openRoomGiftModal() {
       if (!currentArtist) return;
       playTone('click');
@@ -9507,10 +10349,21 @@
       const isCafe = Boolean(currentArtist.isCafe);
       const isPlaza = Boolean(currentArtist.isPlaza);
       document.getElementById('modalArtImg').src = 'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1000&auto=format&fit=crop';
-      document.getElementById('modalArtTitle').innerText = isPlaza || isCafe ? `${currentArtist.name} 방문 응원` : `${currentArtist.buildingName} 방문 선물`;
-      document.getElementById('modalArtMedium').innerText = currentArtist.bio || (isPlaza ? '야외 시티 스카이라인 & 분수 광장' : isCafe ? '스페셜티 로스터리 & 디저트 카페' : '포근한 마이룸 아지트');
+      const titleEl = document.getElementById('modalArtTitle');
+      titleEl.innerText = isPlaza || isCafe ? `${currentArtist.name} 방문 응원` : `${currentArtist.buildingName} 방문 선물`;
+      titleEl.classList.remove('hidden');
+      const medEl = document.getElementById('modalArtMedium');
+      medEl.innerText = currentArtist.bio || (isPlaza ? '야외 시티 스카이라인 & 분수 광장' : isCafe ? '스페셜티 로스터리 & 디저트 카페' : '포근한 마이룸 아지트');
+      medEl.classList.remove('hidden');
       document.getElementById('modalArtArtist').innerText = isPlaza ? `${currentArtist.name} (중앙 광장)` : isCafe ? `${currentArtist.name} (로스터리)` : `${currentArtist.name} 님의 마이룸`;
-      document.getElementById('modalArtYear').innerText = isPlaza ? 'PLAZA' : isCafe ? 'CAFE' : 'CUBE';
+      const yearEl = document.getElementById('modalArtYear');
+      yearEl.innerText = isPlaza ? 'PLAZA' : isCafe ? 'CAFE' : 'CUBE';
+      yearEl.classList.remove('hidden');
+      document.getElementById('modalArtYearSep')?.classList.remove('hidden');
+      const descWrap = document.getElementById('modalArtDescWrap');
+      if (descWrap) descWrap.classList.remove('hidden');
+      const descHeading = document.getElementById('modalArtDescHeading');
+      if (descHeading) descHeading.innerText = '방주인의 인사말';
       document.getElementById('modalArtDesc').innerText = `"${currentArtist.statement || '방문해 주셔서 감사합니다!'}"`;
       document.getElementById('modalArtWall').innerText = isPlaza ? '⛲ 중앙 광장 • 방문 선물 & 포스트잇' : isCafe ? '☕ 아트 빌리지 카페 • 방문 선물 & 벽면 포스트잇' : '🏠 마이룸 큐브 • 방문 선물 & 벽면 포스트잇';
 
@@ -9521,6 +10374,7 @@
       document.getElementById('sponsorMessageInput').value = '';
       document.getElementById('modalUserCoins').innerText = '💎 ' + (currentUser?.diamonds ?? 100).toLocaleString() + ' D';
 
+      syncArtworkModalSponsorVisibility();
       document.getElementById('modalArtwork').classList.remove('hidden');
     }
 
@@ -9529,13 +10383,34 @@
       if (!currentSelectedArtwork) return;
       resetModalArtZoom();
 
+      const cleanTitle = (currentSelectedArtwork.title || '').trim();
+      const cleanMedium = (currentSelectedArtwork.medium || '').trim();
+      const cleanYear = (currentSelectedArtwork.year || '').trim();
+      const cleanDesc = (currentSelectedArtwork.desc || currentSelectedArtwork.description || '').trim();
+
       document.getElementById('modalArtImg').src = currentSelectedArtwork.imageUrl;
-      document.getElementById('modalArtTitle').innerText = currentSelectedArtwork.title;
-      document.getElementById('modalArtMedium').innerText = currentSelectedArtwork.medium;
       document.getElementById('modalArtArtist').innerText = currentArtist.name + ' 작가';
-      document.getElementById('modalArtYear').innerText = currentSelectedArtwork.year;
-      document.getElementById('modalArtDesc').innerText = `"${currentSelectedArtwork.desc}"`;
-      document.getElementById('modalArtWall').innerText = `${currentSelectedArtwork.wall === 'north' ? '북쪽 벽면' : currentSelectedArtwork.wall === 'east' ? '동쪽 벽면' : '서쪽 벽면'} • ${currentSelectedArtwork.dimensions}`;
+
+      const titleEl = document.getElementById('modalArtTitle');
+      titleEl.innerText = cleanTitle || '무제';
+      titleEl.classList.remove('hidden');
+
+      const medEl = document.getElementById('modalArtMedium');
+      medEl.innerText = cleanMedium;
+      medEl.classList.toggle('hidden', !cleanMedium);
+
+      const yearEl = document.getElementById('modalArtYear');
+      yearEl.innerText = cleanYear;
+      yearEl.classList.toggle('hidden', !cleanYear);
+      document.getElementById('modalArtYearSep')?.classList.toggle('hidden', !cleanYear);
+
+      const descWrap = document.getElementById('modalArtDescWrap');
+      const descHeading = document.getElementById('modalArtDescHeading');
+      if (descHeading) descHeading.innerText = '작품 설명';
+      document.getElementById('modalArtDesc').innerText = cleanDesc ? `"${cleanDesc}"` : '';
+      if (descWrap) descWrap.classList.toggle('hidden', !cleanDesc);
+
+      document.getElementById('modalArtWall').innerText = `${currentSelectedArtwork.wall === 'north' ? '북쪽 벽면' : currentSelectedArtwork.wall === 'east' ? '동쪽 벽면' : currentSelectedArtwork.wall === 'south' ? '남쪽 벽면' : '서쪽 벽면'} • ${currentSelectedArtwork.dimensions}`;
 
       updateModalCounts();
       renderSponsorOptions();
@@ -9543,6 +10418,7 @@
       document.getElementById('sponsorMessageInput').value = '';
       document.getElementById('modalUserCoins').innerText = '💎 ' + (currentUser?.diamonds ?? 100).toLocaleString() + ' D';
 
+      syncArtworkModalSponsorVisibility();
       document.getElementById('modalArtwork').classList.remove('hidden');
     }
 
@@ -9588,7 +10464,7 @@
 
     function submitSponsorship() {
       const item = SPONSOR_ITEMS.find(i => i.id === selectedSponsorItemId);
-      if (!currentUser) return;
+      if (!currentUser || isOwnArtworkArtist()) return;
 
       const curDiamonds = currentUser.diamonds ?? 100;
       if (curDiamonds < item.cost) {
@@ -9633,6 +10509,7 @@
 
       sponsorships[currentArtist.id].unshift(newProp);
       localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+      sbInsertSponsorship(currentArtist.id, newProp, currentSelectedArtwork);
       document.getElementById('guestbookCount').innerText = sponsorships[currentArtist.id].length;
 
       renderGallerySponsoredProps();
@@ -9664,6 +10541,136 @@
       return pages;
     }
 
+    const GUESTBOOK_DAILY_KEY = 'oag_guestbook_daily_v1';
+
+    function getTodayDateString() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function hasWrittenGuestbookToday(writerKey, targetRoomId) {
+      try {
+        const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
+        if (!saved) return false;
+        const parsed = JSON.parse(saved);
+        return parsed?.[`${writerKey}:${targetRoomId}`] === getTodayDateString();
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function markGuestbookWrittenToday(writerKey, targetRoomId) {
+      try {
+        const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
+        const parsed = saved ? JSON.parse(saved) : {};
+        parsed[`${writerKey}:${targetRoomId}`] = getTodayDateString();
+        localStorage.setItem(GUESTBOOK_DAILY_KEY, JSON.stringify(parsed));
+      } catch (e) {}
+    }
+
+    function isCurrentArtistSelfSpace() {
+      if (!currentArtist || !currentUser) return false;
+      return currentUser.artistId === currentArtist.id || currentUser.nickname === currentArtist.name || currentUser.name === currentArtist.name;
+    }
+
+    function syncGuestbookFormState() {
+      if (!currentArtist) return;
+      const isSelf = isCurrentArtistSelfSpace();
+      const formWrap = document.getElementById('guestbookWriteFormWrap');
+      const ownNotice = document.getElementById('guestbookOwnRoomNotice');
+      const inputEl = document.getElementById('guestbookNoteInput');
+      const submitBtn = document.getElementById('guestbookNoteSubmitBtn');
+      const dailyNotice = document.getElementById('guestbookDailyNotice');
+      if (dailyNotice) dailyNotice.classList.add('hidden');
+
+      if (isSelf) {
+        formWrap?.classList.add('hidden');
+        ownNotice?.classList.add('hidden');
+        return;
+      }
+      ownNotice?.classList.add('hidden');
+      formWrap?.classList.remove('hidden');
+
+      const isGuest = !currentUser;
+      const writerKey = currentUser ? (currentUser.id || currentUser.nickname) : 'guest';
+      const alreadyWrote = !isGuest && hasWrittenGuestbookToday(writerKey, currentArtist.id);
+      const isDisabled = isGuest || alreadyWrote;
+      if (inputEl) {
+        inputEl.disabled = isDisabled;
+        inputEl.placeholder = isGuest
+          ? '로그인 후 방명록을 작성할 수 있습니다.'
+          : alreadyWrote
+          ? '오늘 이미 이 큐브에 방명록을 남겼습니다'
+          : `${currentArtist.name}님에게 한마디를 남겨보세요.`;
+        inputEl.className = isDisabled
+          ? 'flex-1 px-3.5 py-2.5 rounded-xl bg-stone-100 border border-stone-200 text-xs text-stone-400 outline-none cursor-not-allowed'
+          : 'flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#dfd4c5] text-xs text-stone-800 outline-none focus:border-[#7c4f24]';
+      }
+      if (submitBtn) {
+        submitBtn.disabled = isDisabled;
+        submitBtn.className = isDisabled
+          ? 'px-3.5 py-2.5 rounded-xl bg-stone-200 text-stone-400 text-xs font-bold flex-shrink-0 cursor-not-allowed'
+          : 'px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-xs flex-shrink-0 transition-all active:scale-95';
+      }
+    }
+
+    function submitFreeGuestbookNote(e) {
+      e.preventDefault();
+      if (!currentArtist) return;
+      const dailyNotice = document.getElementById('guestbookDailyNotice');
+      if (!currentUser) {
+        if (dailyNotice) {
+          dailyNotice.innerText = '로그인 없이 입장한 관람객은 방명록을 작성할 수 없습니다.';
+          dailyNotice.classList.remove('hidden');
+        }
+        return;
+      }
+      if (isCurrentArtistSelfSpace()) {
+        if (dailyNotice) {
+          dailyNotice.innerText = '자신의 큐브에서는 방명록을 남길 수 없습니다.';
+          dailyNotice.classList.remove('hidden');
+        }
+        return;
+      }
+      const writerKey = currentUser ? (currentUser.id || currentUser.nickname) : 'guest';
+      if (hasWrittenGuestbookToday(writerKey, currentArtist.id)) {
+        if (dailyNotice) {
+          dailyNotice.innerText = '다른 사람의 큐브에서 방명록은 하루에 1개만 남길 수 있습니다.';
+          dailyNotice.classList.remove('hidden');
+        }
+        return;
+      }
+      const inputEl = document.getElementById('guestbookNoteInput');
+      const msg = inputEl?.value.trim();
+      if (!msg) return;
+
+      const senderName = currentUser ? (currentUser.nickname || currentUser.name) : '관람객';
+      if (!sponsorships[currentArtist.id]) sponsorships[currentArtist.id] = [];
+      const newNote = {
+        id: 'gb_' + Date.now(),
+        type: 'guestbook',
+        sender: senderName,
+        artworkTitle: '방명록',
+        message: msg,
+        time: '방금 전'
+      };
+      sponsorships[currentArtist.id].unshift(newNote);
+      localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+      sbInsertSponsorship(currentArtist.id, newNote, null);
+      markGuestbookWrittenToday(writerKey, currentArtist.id);
+      const countEl = document.getElementById('guestbookCount');
+      if (countEl) countEl.innerText = sponsorships[currentArtist.id].length;
+
+      if (inputEl) inputEl.value = '';
+      playTone('gift');
+      syncGuestbookFormState();
+      if (dailyNotice) {
+        dailyNotice.innerText = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';
+        dailyNotice.classList.remove('hidden');
+      }
+      renderGuestbookPage(1);
+    }
+
     function renderGuestbookPage(page) {
       const list = document.getElementById('guestbookList');
       const pagination = document.getElementById('guestbookPagination');
@@ -9671,18 +10678,35 @@
       const totalPages = Math.max(1, Math.ceil(artistProps.length / GUESTBOOK_PAGE_SIZE));
       guestbookCurrentPage = Math.min(Math.max(1, page), totalPages);
 
-      document.getElementById('guestbookTitle').innerText = `${currentArtist.name} 작가의 응원 방명록`;
+      const isRoom = Boolean(currentArtist && currentArtist.isUserRoom);
+      document.getElementById('guestbookTitle').innerText = isRoom
+        ? `${currentArtist.name}의 응원 방명록`
+        : `${currentArtist.name} 작가의 응원 방명록`;
+
+      const subEl = document.getElementById('guestbookSubtitle');
+      const isSelf = isCurrentArtistSelfSpace();
 
       if (artistProps.length === 0) {
-        document.getElementById('guestbookSubtitle').innerText = `총 0개의 따뜻한 후원이 갤러리에 놓여있습니다`;
-        list.innerHTML = `<div class="text-center text-stone-400 py-10 text-xs">아직 전달된 후원이 없습니다.<br>작품을 감상하고 첫 번째 꽃다발이나 화분을 선물해보세요!</div>`;
+        if (subEl) {
+          subEl.innerText = '';
+          subEl.classList.add('hidden');
+        }
+        list.innerHTML = '';
         pagination.innerHTML = '';
         pagination.classList.add('hidden');
         pagination.classList.remove('flex');
         return;
       }
 
-      document.getElementById('guestbookSubtitle').innerText = `총 ${artistProps.length}개의 따뜻한 후원 (${guestbookCurrentPage} / ${totalPages} 페이지)`;
+      if (isRoom || isSelf) {
+        if (subEl) {
+          subEl.innerText = '';
+          subEl.classList.add('hidden');
+        }
+      } else if (subEl) {
+        subEl.classList.remove('hidden');
+        subEl.innerText = `총 ${artistProps.length}개의 방명록 (${guestbookCurrentPage} / ${totalPages} 페이지)`;
+      }
 
       const startIdx = (guestbookCurrentPage - 1) * GUESTBOOK_PAGE_SIZE;
       const pageItems = artistProps.slice(startIdx, startIdx + GUESTBOOK_PAGE_SIZE);
@@ -9695,7 +10719,6 @@
               <span class="text-xs font-bold text-[#4a3525]">${sp.sender} 님</span>
               <span class="text-[10px] text-stone-400 font-mono">${sp.time}</span>
             </div>
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#fef3c7] text-[#92400e] border border-[#fde68a] font-medium">클릭시 확인</span>
           </div>
           <p class="text-xs text-stone-700 pl-7 leading-relaxed">"${sp.message}"</p>
         </div>
@@ -9733,6 +10756,7 @@
     function openGuestbook() {
       playTone('click');
       guestbookCurrentPage = 1;
+      syncGuestbookFormState();
       renderGuestbookPage(1);
       document.getElementById('modalGuestbook').classList.remove('hidden');
     }
@@ -9828,15 +10852,28 @@
     }
 
     function showStudioNotice(msg) {
+      const errBox = document.getElementById('studioErrorNotice');
+      if (errBox) errBox.classList.add('hidden');
       const box = document.getElementById('studioNotice');
       box.innerText = msg;
       box.classList.remove('hidden');
     }
 
-    function openArtistStudioModal() {
+    function showStudioErrorNotice(msg) {
+      const okBox = document.getElementById('studioNotice');
+      if (okBox) okBox.classList.add('hidden');
+      const box = document.getElementById('studioErrorNotice');
+      if (box) {
+        box.innerText = msg;
+        box.classList.remove('hidden');
+      }
+    }
+
+    function openArtistStudioModal(initialTab = 'artworks') {
       if (!currentUser) return;
       playTone('click');
       document.getElementById('studioNotice').classList.add('hidden');
+      document.getElementById('studioErrorNotice')?.classList.add('hidden');
       const myArt = getMyOwnedArtist();
       const isArtistAccount = !!currentUser.isArtist;
 
@@ -9867,25 +10904,23 @@
           document.getElementById('stConvBuilding').value = `${currentUser.nickname}의 큐브`;
         } else {
           document.getElementById('studioHeaderIcon').innerText = '🎨';
-          document.getElementById('studioHeaderTitle').innerText = '작가 등록 & 내 갤러리 개설';
-          document.getElementById('studioHeaderSubtitle').innerText = '작가로 등록하여 나만의 3D 갤러리와 로드맵 건물을 만드세요.';
-          document.getElementById('stConvTopGrid').className = 'grid grid-cols-2 gap-3';
-          document.getElementById('stConvNameWrap')?.classList.remove('hidden');
-          document.getElementById('stConvArtistName').required = true;
-          document.getElementById('stConvNameLabel').innerText = '작가 활동명';
-          document.getElementById('stConvBldgLabel').innerText = '갤러리 건물 명칭';
-          document.getElementById('stConvLocSection')?.classList.remove('hidden');
+          document.getElementById('studioHeaderTitle').innerText = '내 갤러리 개설';
+          document.getElementById('studioHeaderSubtitle').innerText = '나만의 3D 작가 갤러리를 개설해보세요.';
+          document.getElementById('stConvTopGrid').className = 'grid grid-cols-1 gap-3';
+          document.getElementById('stConvNameWrap')?.classList.add('hidden');
+          document.getElementById('stConvArtistName').required = false;
+          document.getElementById('stConvBldgLabel').innerText = '내 갤러리 이름';
+          document.getElementById('stConvLocSection')?.classList.add('hidden');
           document.getElementById('stConvBioWrap')?.classList.remove('hidden');
           const bioLabelEl = document.getElementById('stConvBioLabel');
-          if (bioLabelEl) bioLabelEl.innerText = '작가 소개';
-          document.getElementById('stConvBio').placeholder = '작가 소개';
+          if (bioLabelEl) bioLabelEl.innerText = '프로필';
+          document.getElementById('stConvBio').placeholder = '프로필을 입력하세요';
           const stmtLabelEl = document.getElementById('stConvStatementLabel');
           if (stmtLabelEl) stmtLabelEl.innerText = '전시 서문';
-          document.getElementById('stConvStatement').placeholder = '전시 서문';
-          document.getElementById('stConvLocLabel').innerText = '로드맵 갤러리 위치 (지도 클릭)';
+          document.getElementById('stConvStatement').placeholder = '방문객에게 전하는 전시 서문';
           document.getElementById('stConvSubmitBtn').innerText = '🎨 내 갤러리 개설하기 ✨';
-          document.getElementById('stConvArtistName').value = currentUser.name || currentUser.nickname;
-          document.getElementById('stConvBuilding').value = `${currentUser.nickname}의 아틀리에`;
+          document.getElementById('stConvArtistName').value = currentUser.nickname || currentUser.name;
+          document.getElementById('stConvBuilding').value = `${currentUser.nickname}의 갤러리`;
         }
       } else {
         const isRoomMode = !isArtistAccount || !!myArt.isUserRoom;
@@ -9914,7 +10949,11 @@
         if (isRoomMode) {
           document.getElementById('studioHeaderIcon').innerText = '🏠';
           document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 내 큐브 설정`;
-          document.getElementById('studioHeaderSubtitle').innerText = '내 큐브 이름과 프로필·환영 인사말을 관리하세요.';
+          const subEl = document.getElementById('studioHeaderSubtitle');
+          if (subEl) {
+            subEl.innerText = '내 큐브 이름과 프로필·환영 인사말을 관리하세요.';
+            subEl.classList.remove('hidden');
+          }
           document.getElementById('studioUserCubeNotice').classList.remove('hidden');
           document.getElementById('studioTabBar').classList.add('hidden');
           document.getElementById('studioTabArtworks').classList.add('hidden');
@@ -9925,25 +10964,51 @@
           document.getElementById('stGalBldgLabel').innerText = '내 큐브 이름';
           const saveBtn = document.getElementById('studioSaveInfoBtn');
           if (saveBtn) saveBtn.innerText = '내 큐브 정보 저장';
-          document.getElementById('studioFooterEnterBtn').innerText = '내 3D 큐브 입장하기 ➔';
+          const footerBtn = document.getElementById('studioFooterEnterBtn');
+          if (footerBtn) {
+            footerBtn.innerText = '내 3D 큐브 입장하기 ➔';
+            footerBtn.onclick = () => studioEnterMyGallery();
+          }
           switchStudioTab('location');
         } else {
-          document.getElementById('studioHeaderIcon').innerText = '🎨';
-          document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 작가 스튜디오`;
-          document.getElementById('studioHeaderSubtitle').innerText = '갤러리 작품 등록, 벽면 전시 위치 및 로드맵 건물 위치를 관리하세요.';
+          const isArtworksMode = initialTab !== 'location';
+          cancelEditStudioArtwork(true);
+          document.getElementById('studioHeaderIcon').innerText = isArtworksMode ? '🖼️' : '🎨';
+          document.getElementById('studioHeaderTitle').innerText = isArtworksMode
+            ? `${myArt.buildingName} — 작품 등록`
+            : `${myArt.buildingName} — 내 갤러리 설정`;
+          const subEl = document.getElementById('studioHeaderSubtitle');
+          if (subEl) {
+            if (isArtworksMode) {
+              subEl.innerText = '';
+              subEl.classList.add('hidden');
+            } else {
+              subEl.innerText = '갤러리 이름, 프로필 및 전시 서문을 설정하세요.';
+              subEl.classList.remove('hidden');
+            }
+          }
           document.getElementById('studioUserCubeNotice').classList.add('hidden');
-          document.getElementById('studioTabBar').classList.remove('hidden');
-          document.getElementById('studioRoofSection')?.classList.remove('hidden');
-          document.getElementById('studioMapLocSection')?.classList.remove('hidden');
-          document.getElementById('studioFooterMapBtn')?.classList.remove('hidden');
+          document.getElementById('studioTabBar').classList.add('hidden');
+          document.getElementById('studioRoofSection')?.classList.add('hidden');
+          document.getElementById('studioMapLocSection')?.classList.add('hidden');
+          document.getElementById('studioFooterMapBtn')?.classList.add('hidden');
           document.getElementById('stGalNameLabel').innerText = '작가 활동명';
-          document.getElementById('stGalBldgLabel').innerText = '갤러리 건물 명칭';
+          document.getElementById('stGalBldgLabel').innerText = '갤러리 명칭';
           const saveBtn = document.getElementById('studioSaveInfoBtn');
-          if (saveBtn) saveBtn.innerText = '갤러리 정보 및 로드맵 위치 저장';
-          document.getElementById('studioFooterEnterBtn').innerText = '내 3D 갤러리 입장하기 ➔';
-          syncStudioWallPosRange();
+          if (saveBtn) saveBtn.innerText = '갤러리 정보 저장';
+          const footerBtn = document.getElementById('studioFooterEnterBtn');
+          if (footerBtn) {
+            if (isArtworksMode) {
+              footerBtn.innerText = '완료';
+              footerBtn.onclick = () => closeArtistStudioModal();
+            } else {
+              footerBtn.innerText = '내 3D 갤러리 입장하기 ➔';
+              footerBtn.onclick = () => studioEnterMyGallery();
+            }
+          }
           renderStudioArtworkList();
-          switchStudioTab('artworks');
+          renderStudio4WallElevation();
+          switchStudioTab(isArtworksMode ? 'artworks' : 'location');
         }
       }
 
@@ -9994,36 +11059,21 @@
       const newArtist = {
         id: newArtistId,
         isUserRoom: isRoom,
-        name: isRoom
-          ? (currentUser.nickname || currentUser.name)
-          : (document.getElementById('stConvArtistName').value.trim() || currentUser.nickname || currentUser.name),
-        buildingName: document.getElementById('stConvBuilding').value.trim() || (isRoom ? `${currentUser.nickname}의 큐브` : `${currentUser.nickname} 아틀리에`),
+        hideFromWorldMap: true,
+        name: currentUser.nickname || currentUser.name,
+        buildingName: document.getElementById('stConvBuilding').value.trim() || (isRoom ? `${currentUser.nickname}의 큐브` : `${currentUser.nickname}의 갤러리`),
         roofColor: isRoom ? '#b45309' : '#2b3c53',
         x: Number(document.getElementById('stConvMapX').value || 52),
         y: Number(document.getElementById('stConvMapY').value || 62),
         visitors: 1,
         bio: document.getElementById('stConvBio').value.trim() || (isRoom ? '' : '나만의 3D 코티지 갤러리에서 작품을 선보입니다.'),
         statement: document.getElementById('stConvStatement').value.trim() || (isRoom ? '방문을 환영합니다!' : '공간을 거닐며 작품이 전하는 이야기를 느껴보세요.'),
-        artworks: isRoom ? [] : [
-          {
-            id: 'art-' + Date.now(),
-            title: '첫 번째 전시작',
-            year: '2026',
-            medium: 'Oil on canvas',
-            dimensions: '120 x 150 cm',
-            desc: '작가 등록과 함께 처음 전시된 작품입니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north',
-            wallPos: 0,
-            w: 1.5,
-            h: 1.7,
-            sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
-          }
-        ]
+        artworks: []
       };
 
       artists.push(newArtist);
       saveArtistsData();
+      sbUpsertArtist(newArtist);
       currentUser.isArtist = isArtistAccount;
       currentUser.artistId = newArtistId;
       saveCurrentUserData();
@@ -10032,17 +11082,13 @@
         renderCottageBuildings();
       }
       playTone('gift');
-      if (isRoom) {
-        closeArtistStudioModal();
-        enterGallery(newArtistId);
-        return;
-      }
-      openArtistStudioModal();
-      showStudioNotice('작가 갤러리가 개설되었습니다! 이제 작품을 등록하고 전시 위치를 설정해보세요.');
+      closeArtistStudioModal();
+      enterGallery(newArtistId);
     }
 
     function syncStudioChanges(myArt) {
       saveArtistsData();
+      sbUpsertArtist(myArt);
       if (!document.getElementById('viewWorldMap').classList.contains('hidden')) {
         renderCottageBuildings();
       }
@@ -10053,56 +11099,325 @@
       }
     }
 
-    function clampStudioWallPos(wall, pos) {
-      if (wall === 'north') return Math.max(-1.9, Math.min(1.9, pos));
-      return Math.max(-0.3, Math.min(1.8, pos));
-    }
+    const STUDIO_CUBE_W = 6.0;
+    const STUDIO_CUBE_H = 3.0;
+    const STUDIO_MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
+    const STUDIO_MAX_PER_WALL = 2;
+    let studioEditingArtworkId = null;
+    let studioPendingDeleteArtId = null;
+    let studioArtFileName = '';
+    let studioArtUploadedImgUrl = '';
 
-    function syncStudioWallPosRange() {
-      const wall = document.getElementById('stArtWall').value;
-      const range = document.getElementById('stArtWallPos');
-      const leftBtn = document.getElementById('btnStPosLeft');
-      if (wall === 'north') {
-        range.min = '-1.9';
-        range.max = '1.9';
-        leftBtn.classList.remove('hidden');
-      } else {
-        range.min = '-0.3';
-        range.max = '1.8';
-        leftBtn.classList.add('hidden');
+    function getStudioCurrentImgUrl() {
+      if (studioArtFileName && studioArtUploadedImgUrl) {
+        return studioArtUploadedImgUrl;
       }
-      const clamped = clampStudioWallPos(wall, Number(range.value || 0));
-      range.value = clamped.toFixed(1);
-      document.getElementById('stArtWallPosVal').innerText = clamped.toFixed(1) + 'm';
+      return (document.getElementById('stArtImgUrl')?.value || '').trim();
     }
 
-    function setStudioArtWallPreset(posType) {
-      playTone('click');
-      const wall = document.getElementById('stArtWall').value;
-      const range = document.getElementById('stArtWallPos');
-      let v = 0;
-      if (posType === 'left') v = wall === 'north' ? -1.4 : -0.1;
-      else if (posType === 'center') v = 0;
-      else v = wall === 'north' ? 1.4 : 1.3;
-      range.value = v.toFixed(1);
-      document.getElementById('stArtWallPosVal').innerText = v.toFixed(1) + 'm';
+    function getStudioWallCount(myArt, wall, excludeId = studioEditingArtworkId) {
+      if (!myArt || !Array.isArray(myArt.artworks)) return 0;
+      return myArt.artworks.filter(aw => aw.wall === wall && aw.id !== excludeId).length;
     }
 
-    function setStudioArtPreset(url) {
+    function pickNextAvailableStudioWall(myArt) {
+      const walls = ['north', 'south', 'west'];
+      if (!myArt) return 'north';
+      return walls.find(w => myArt.artworks.filter(aw => aw.wall === w).length < STUDIO_MAX_PER_WALL) || 'north';
+    }
+
+    function getStudioArtPhysicalSize() {
+      const wRaw = parseFloat(document.getElementById('stArtWidthCm')?.value || '');
+      const hRaw = parseFloat(document.getElementById('stArtHeightCm')?.value || '');
+      const hasValidSize = Number.isFinite(wRaw) && wRaw > 0 && Number.isFinite(hRaw) && hRaw > 0;
+      const wCm = Math.max(10, Math.min(580, Number.isFinite(wRaw) && wRaw > 0 ? wRaw : 120));
+      const hCm = Math.max(10, Math.min(280, Number.isFinite(hRaw) && hRaw > 0 ? hRaw : 150));
+      const w = Number((wCm / 100).toFixed(3));
+      const h = Number((hCm / 100).toFixed(3));
+      return { wCm: Math.round(wCm), hCm: Math.round(hCm), w, h, hasValidSize };
+    }
+
+    function computeStudioArtCenterY(heightMeter) {
+      return Math.max(heightMeter * 0.5 + 0.14, Math.min(STUDIO_CUBE_H - heightMeter * 0.5 - 0.08, 1.50));
+    }
+
+    const STUDIO_ARTWORK_GAP_M = 0.14;
+
+    function clampStudioWallPos(wall, pos, widthMeter = 1.2) {
+      const maxU = Math.max(0.02, STUDIO_CUBE_W * 0.5 - (widthMeter || 1.2) * 0.5 - 0.08);
+      return Math.max(-maxU, Math.min(maxU, Number(pos || 0)));
+    }
+
+    function getStudioWallIntervals(myArt, wall, excludeId = studioEditingArtworkId) {
+      if (!myArt || !Array.isArray(myArt.artworks)) return [];
+      return myArt.artworks
+        .filter(aw => aw.wall === wall && aw.id !== excludeId)
+        .map(aw => {
+          const awW = Math.max(0.1, Math.min(STUDIO_CUBE_W - 0.16, Number(aw.w || 1.2)));
+          const awU = clampStudioWallPos(wall, aw.wallPos, awW);
+          return { u: awU, w: awW };
+        });
+    }
+
+    function doesStudioOverlapIntervals(u, w, intervals) {
+      return intervals.some(ex => Math.abs(u - ex.u) < (ex.w + w) * 0.5 + STUDIO_ARTWORK_GAP_M - 0.001);
+    }
+
+    function resolveNonOverlappingStudioU(myArt, wall, desiredU, newW, excludeId = studioEditingArtworkId) {
+      const maxU = Math.max(0.02, STUDIO_CUBE_W * 0.5 - (newW || 1.2) * 0.5 - 0.08);
+      const clampedDesired = Math.max(-maxU, Math.min(maxU, Number(desiredU || 0)));
+      const intervals = getStudioWallIntervals(myArt, wall, excludeId);
+      if (!doesStudioOverlapIntervals(clampedDesired, newW, intervals)) {
+        return { ok: true, u: clampedDesired };
+      }
+      const candidates = [];
+      intervals.forEach(ex => {
+        const minDist = (ex.w + newW) * 0.5 + STUDIO_ARTWORK_GAP_M;
+        const leftCand = ex.u - minDist;
+        const rightCand = ex.u + minDist;
+        if (leftCand >= -maxU - 0.0001 && leftCand <= maxU + 0.0001) {
+          const c = Math.max(-maxU, Math.min(maxU, leftCand));
+          if (!doesStudioOverlapIntervals(c, newW, intervals)) candidates.push(c);
+        }
+        if (rightCand >= -maxU - 0.0001 && rightCand <= maxU + 0.0001) {
+          const c = Math.max(-maxU, Math.min(maxU, rightCand));
+          if (!doesStudioOverlapIntervals(c, newW, intervals)) candidates.push(c);
+        }
+      });
+      if (candidates.length === 0) {
+        return { ok: false, u: clampedDesired };
+      }
+      candidates.sort((a, b) => Math.abs(a - clampedDesired) - Math.abs(b - clampedDesired));
+      return { ok: true, u: candidates[0] };
+    }
+
+    function cancelEditStudioArtwork(silent = false) {
+      studioEditingArtworkId = null;
+      studioArtFileName = '';
+      studioArtUploadedImgUrl = '';
+      const heading = document.getElementById('stArtFormHeading');
+      if (heading) heading.innerText = '+ 새 작품 등록하기';
+      const cancelBtn = document.getElementById('stArtCancelEditBtn');
+      if (cancelBtn) cancelBtn.classList.add('hidden');
+      const submitBtn = document.getElementById('stArtSubmitBtn');
+      if (submitBtn) submitBtn.innerText = '작품 갤러리에 걸기';
+      const myArt = getMyOwnedArtist();
+      const nextWall = pickNextAvailableStudioWall(myArt);
+      const initSpot = resolveNonOverlappingStudioU(myArt, nextWall, 0, 1.2, null);
+      document.getElementById('stArtTitle').value = '';
+      document.getElementById('stArtYear').value = '';
+      document.getElementById('stArtMedium').value = '';
+      document.getElementById('stArtWidthCm').value = '';
+      document.getElementById('stArtHeightCm').value = '';
+      document.getElementById('stArtDesc').value = '';
+      document.getElementById('stArtImgUrl').value = '';
+      const fileInput = document.getElementById('stArtFile');
+      if (fileInput) fileInput.value = '';
+      document.getElementById('stArtWall').value = nextWall;
+      document.getElementById('stArtWallPos').value = initSpot.u.toFixed(2);
+      document.getElementById('studioErrorNotice')?.classList.add('hidden');
+      if (!silent) {
+        playTone('click');
+        renderStudioArtworkList();
+        renderStudio4WallElevation();
+      }
+    }
+
+    function startEditStudioArtwork(artId) {
+      const myArt = getMyOwnedArtist();
+      if (!myArt) return;
+      const aw = myArt.artworks.find(item => item.id === artId);
+      if (!aw) return;
       playTone('click');
-      document.getElementById('stArtImgUrl').value = url;
+      document.getElementById('studioNotice')?.classList.add('hidden');
+      document.getElementById('studioErrorNotice')?.classList.add('hidden');
+      studioEditingArtworkId = aw.id;
+      studioArtFileName = '';
+      studioArtUploadedImgUrl = '';
+      document.getElementById('stArtTitle').value = aw.title || '';
+      document.getElementById('stArtYear').value = aw.year || '';
+      document.getElementById('stArtMedium').value = aw.medium || '';
+      const dimMatch = (aw.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
+      const parsedW = dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.w || 1.2) * 100);
+      const parsedH = dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.h || 1.5) * 100);
+      document.getElementById('stArtWidthCm').value = String(parsedW);
+      document.getElementById('stArtHeightCm').value = String(parsedH);
+      document.getElementById('stArtDesc').value = aw.desc || '';
+      document.getElementById('stArtImgUrl').value = aw.imageUrl || '';
+      const safeWall = aw.wall === 'east' ? 'north' : (aw.wall || 'north');
+      document.getElementById('stArtWall').value = safeWall;
+      document.getElementById('stArtWallPos').value = Number(aw.wallPos || 0).toFixed(2);
+
+      const heading = document.getElementById('stArtFormHeading');
+      if (heading) heading.innerText = '작품 정보 수정하기';
+      const cancelBtn = document.getElementById('stArtCancelEditBtn');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      const submitBtn = document.getElementById('stArtSubmitBtn');
+      if (submitBtn) submitBtn.innerText = '작품 수정 저장';
+
+      renderStudioArtworkList();
+      renderStudio4WallElevation();
+      const scrollBody = document.querySelector('#modalArtistStudio .overflow-y-auto');
+      if (scrollBody) scrollBody.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderStudio4WallElevation() {
+      const grid = document.getElementById('studioWallElevationGrid');
+      if (!grid) return;
+      const myArt = getMyOwnedArtist();
+      const artworks = (myArt && Array.isArray(myArt.artworks)) ? myArt.artworks : [];
+      const { wCm, hCm, w: widthMeter, h: heightMeter, hasValidSize } = getStudioArtPhysicalSize();
+      const rawWall = document.getElementById('stArtWall')?.value || 'north';
+      const selectedWall = rawWall === 'east' ? 'north' : rawWall;
+      if (rawWall === 'east' && document.getElementById('stArtWall')) {
+        document.getElementById('stArtWall').value = 'north';
+      }
+      const rawSelectedU = clampStudioWallPos(selectedWall, Number(document.getElementById('stArtWallPos')?.value || 0), widthMeter);
+      const resolvedPreview = resolveNonOverlappingStudioU(myArt, selectedWall, rawSelectedU, widthMeter, studioEditingArtworkId);
+      const selectedU = resolvedPreview.u;
+      const isPreviewBlockedByOverlap = !resolvedPreview.ok;
+      const previewImg = getStudioCurrentImgUrl();
+      const previewCenterY = computeStudioArtCenterY(heightMeter);
+
+      const WALL_DEFS = [
+        { id: 'north', label: '북쪽 벽', sub: '정면' },
+        { id: 'east', label: '동쪽 벽', sub: '우측' },
+        { id: 'south', label: '남쪽 벽', sub: '후면' },
+        { id: 'west', label: '서쪽 벽', sub: '좌측' }
+      ];
+      const selMeta = WALL_DEFS.find(wd => wd.id === selectedWall) || WALL_DEFS[0];
+      const isSelectedFull = getStudioWallCount(myArt, selectedWall, studioEditingArtworkId) >= STUDIO_MAX_PER_WALL;
+      const badge = document.getElementById('studioElevationSelectionBadge');
+      if (badge) {
+        badge.className = `px-2 py-0.5 rounded-full text-white text-[10px] font-semibold ${isSelectedFull || isPreviewBlockedByOverlap ? 'bg-rose-500' : 'bg-[#7c4f24]'}`;
+        badge.innerText = isSelectedFull
+          ? `${selMeta.label}(${selMeta.sub}) · 설치불가 (최대 2점)`
+          : isPreviewBlockedByOverlap
+          ? `${selMeta.label}(${selMeta.sub}) · 공간 부족 (겹침 불가)`
+          : `${selMeta.label}(${selMeta.sub}) · ${selectedU >= 0 ? '+' + selectedU.toFixed(1) : selectedU.toFixed(1)}m`;
+      }
+
+      const guideLinesHtml = [16.67, 33.33, 50, 66.67, 83.33].map(pct => `
+        <div style="left:${pct}%" class="absolute top-0 bottom-0 border-l ${pct === 50 ? 'border-[#d4c4ae]/80 border-dashed' : 'border-[#e6dccd]/60'} pointer-events-none"></div>
+      `).join('');
+
+      grid.innerHTML = WALL_DEFS.map(wDef => {
+        const isEastBlocked = wDef.id === 'east';
+        const onWall = artworks.filter(aw => aw.wall === wDef.id && aw.id !== studioEditingArtworkId);
+        const isWallFull = !isEastBlocked && onWall.length >= STUDIO_MAX_PER_WALL;
+        const isWallDisabled = isEastBlocked || isWallFull;
+        const isSel = !isWallDisabled && selectedWall === wDef.id;
+        const uToLeftPct = (uVal) => wDef.id === 'west'
+          ? ((-uVal + STUDIO_CUBE_W * 0.5) / STUDIO_CUBE_W) * 100
+          : ((uVal + STUDIO_CUBE_W * 0.5) / STUDIO_CUBE_W) * 100;
+
+        const eastFixedHtml = isEastBlocked ? `
+          <div style="left:${((-1.85 - 1.072 / 2 + STUDIO_CUBE_W * 0.5) / STUDIO_CUBE_W) * 100}%; width:${(1.072 / STUDIO_CUBE_W) * 100}%; bottom:0%; height:${(2.38 / STUDIO_CUBE_H) * 100}%;" class="absolute bg-[#d7cbb8] border border-[#b6a48b] rounded-t-sm flex items-center justify-center pointer-events-none">
+            <span class="text-[8px] font-bold text-[#6e563f]">출입문</span>
+          </div>
+          <div style="left:${((0.843 - 0.896 / 2 + STUDIO_CUBE_W * 0.5) / STUDIO_CUBE_W) * 100}%; width:${(0.896 / STUDIO_CUBE_W) * 100}%; bottom:${((1.48 - 1.216 / 2) / STUDIO_CUBE_H) * 100}%; height:${(1.216 / STUDIO_CUBE_H) * 100}%;" class="absolute bg-[#ebe3d6] border border-[#c3b29b] flex items-center justify-center pointer-events-none">
+            <span class="text-[8px] font-semibold text-[#7a634c]">포스터</span>
+          </div>
+        ` : '';
+
+        const existingHtml = isEastBlocked ? '' : onWall.map(aw => {
+          const awW = Math.max(0.1, Math.min(STUDIO_CUBE_W - 0.16, Number(aw.w || 1.2)));
+          const awH = Math.max(0.1, Math.min(STUDIO_CUBE_H - 0.2, Number(aw.h || 1.5)));
+          const awY = computeStudioArtCenterY(awH);
+          const safeU = clampStudioWallPos(wDef.id, aw.wallPos, awW);
+          const leftPct = uToLeftPct(safeU);
+          const wPct = (awW / STUDIO_CUBE_W) * 100;
+          const hPct = (awH / STUDIO_CUBE_H) * 100;
+          const bPct = ((awY - awH / 2) / STUDIO_CUBE_H) * 100;
+          return `
+            <div style="left:${leftPct}%; width:${wPct}%; bottom:${bPct}%; height:${hPct}%; transform:translateX(-50%);" class="absolute bg-white border border-stone-400 shadow-xs overflow-hidden pointer-events-none opacity-85">
+              <img src="${aw.imageUrl}" class="w-full h-full object-cover" />
+            </div>
+          `;
+        }).join('');
+
+        const previewHtml = isSel ? `
+          <div style="left:${uToLeftPct(selectedU)}%; width:${(widthMeter / STUDIO_CUBE_W) * 100}%; bottom:${((previewCenterY - heightMeter / 2) / STUDIO_CUBE_H) * 100}%; height:${(heightMeter / STUDIO_CUBE_H) * 100}%; transform:translateX(-50%);" class="absolute bg-white border-2 ${isPreviewBlockedByOverlap ? 'border-rose-500 ring-2 ring-rose-400/50' : 'border-[#7c4f24] ring-2 ring-[#d97706]/40'} shadow-md overflow-hidden pointer-events-none z-10">
+            ${previewImg ? `<img src="${previewImg}" class="w-full h-full object-cover" />` : `<div class="w-full h-full bg-[#efe6d8]"></div>`}
+            <div class="absolute inset-x-0 bottom-0 ${isPreviewBlockedByOverlap ? 'bg-rose-600/90' : 'bg-[#7c4f24]/90'} text-white text-[7px] font-bold text-center leading-tight py-0.5 truncate px-0.5">${isPreviewBlockedByOverlap ? '겹침 불가' : hasValidSize ? wCm + '×' + hCm : '가로×세로'}</div>
+          </div>
+        ` : '';
+
+        const countText = isEastBlocked ? '(설치불가)' : (isWallFull ? '2/2점 (최대)' : onWall.length + '/2점');
+        const wallTitle = isEastBlocked
+          ? '동쪽 벽면은 출입문/포스터 구역으로 설치할 수 없습니다'
+          : isWallFull
+          ? '해당 벽면은 최대 2점까지 설치 완료되었습니다'
+          : wDef.label + '(' + wDef.sub + ') 클릭하여 위치 지정';
+
+        return `
+          <div class="rounded-xl border p-2 transition-all ${isWallDisabled ? 'border-[#e2d7c6] bg-[#f4efe7]' : isSel ? 'border-[#7c4f24] bg-white shadow-sm ring-1 ring-[#7c4f24]/30' : 'border-[#dfd2be] bg-[#fcfaf6] hover:border-[#b79a74]'}">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-bold ${isWallDisabled ? 'text-[#8c735e]' : isSel ? 'text-[#7c4f24]' : 'text-[#5c4330]'}">${wDef.label} <span class="font-normal text-[#8c735e]">(${wDef.sub})</span></span>
+              <span class="text-[9px] font-mono ${isEastBlocked || isWallFull ? 'text-rose-500 font-semibold' : 'text-[#a38b73]'}">${countText}</span>
+            </div>
+            <div onclick="handleStudioElevationClick('${wDef.id}', event)" title="${wallTitle}" style="aspect-ratio:2/1;" class="relative w-full rounded-lg border border-[#d6c7b2] bg-gradient-to-b from-[#f3efe8] via-[#fbf9f5] to-[#f2ece2] overflow-hidden select-none ${isWallDisabled ? 'cursor-not-allowed opacity-80' : 'cursor-crosshair'}">
+              ${guideLinesHtml}
+              <div style="bottom:50%;" class="absolute left-0 right-0 border-t border-dotted border-[#c9b79f]/70 pointer-events-none"></div>
+              <div class="absolute bottom-0 left-0 right-0 h-[7%] bg-[#dfd4c4] border-t border-[#c9bba6] pointer-events-none"></div>
+              ${eastFixedHtml}
+              ${existingHtml}
+              ${previewHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handleStudioElevationClick(wall, e) {
+      if (wall === 'east') return; // 동쪽 벽면은 설치 불가
+      const myArt = getMyOwnedArtist();
+      if (getStudioWallCount(myArt, wall, studioEditingArtworkId) >= STUDIO_MAX_PER_WALL) {
+        showStudioErrorNotice('해당 벽면에는 최대 2점까지만 설치할 수 있습니다. 다른 벽면을 선택해주세요.');
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (!rect.width) return;
+      const xPct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const rawU = wall === 'west' ? -((xPct - 0.5) * STUDIO_CUBE_W) : (xPct - 0.5) * STUDIO_CUBE_W;
+      const { w: widthMeter } = getStudioArtPhysicalSize();
+      const resolved = resolveNonOverlappingStudioU(myArt, wall, rawU, widthMeter, studioEditingArtworkId);
+      if (!resolved.ok) {
+        showStudioErrorNotice('기존 작품과 겹치지 않는 공간이 부족합니다. 작품 크기를 줄이거나 다른 벽면을 선택해주세요.');
+        return;
+      }
+      document.getElementById('studioErrorNotice')?.classList.add('hidden');
+      document.getElementById('stArtWall').value = wall;
+      document.getElementById('stArtWallPos').value = resolved.u.toFixed(2);
+      playTone('click');
+      renderStudio4WallElevation();
     }
 
     function handleStudioArtFile(e) {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          document.getElementById('stArtImgUrl').value = reader.result;
-        }
-      };
-      reader.readAsDataURL(file);
+      if (file.size > STUDIO_MAX_UPLOAD_BYTES) {
+        showStudioErrorNotice('파일 용량은 200MB 이하만 업로드할 수 있습니다.');
+        e.target.value = '';
+        return;
+      }
+      document.getElementById('studioErrorNotice')?.classList.add('hidden');
+      studioArtFileName = file.name;
+      if (file.size <= 2 * 1024 * 1024) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            studioArtUploadedImgUrl = reader.result;
+            document.getElementById('stArtImgUrl').value = file.name;
+            renderStudio4WallElevation();
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        studioArtUploadedImgUrl = URL.createObjectURL(file);
+        document.getElementById('stArtImgUrl').value = file.name;
+        renderStudio4WallElevation();
+      }
     }
 
     function handleStudioAddArtwork(e) {
@@ -10110,58 +11425,115 @@
       const myArt = getMyOwnedArtist();
       if (!myArt) return;
       if (!currentUser || !currentUser.isArtist || myArt.isUserRoom) {
-        showStudioNotice('일반 회원 내 큐브(개인 방)에서는 작품을 등록할 수 없습니다. 작가 가입 계정만 작품 전시가 가능합니다.');
+        showStudioErrorNotice('일반 회원 내 큐브(개인 방)에서는 작품을 등록할 수 없습니다. 작가 가입 계정만 작품 전시가 가능합니다.');
         return;
       }
 
-      const size = document.getElementById('stArtSize').value;
-      const dims = size === 'small' ? { w: 1.2, h: 1.4 } : size === 'large' ? { w: 1.8, h: 1.9 } : { w: 1.5, h: 1.7 };
-      const wall = document.getElementById('stArtWall').value;
-      const wallPos = clampStudioWallPos(wall, Number(document.getElementById('stArtWallPos').value || 0));
+      const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
+      if (!hasValidSize) {
+        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+        return;
+      }
+
+      const nextImg = getStudioCurrentImgUrl();
+      if (!nextImg) {
+        showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
+        return;
+      }
+
+      const rawWall = document.getElementById('stArtWall')?.value || 'north';
+      const wall = rawWall === 'east' ? 'north' : rawWall;
+      if (getStudioWallCount(myArt, wall, studioEditingArtworkId) >= STUDIO_MAX_PER_WALL) {
+        showStudioErrorNotice('동쪽 벽을 제외한 각 벽면에는 최대 2점까지만 설치할 수 있습니다. 다른 벽면을 선택해주세요.');
+        return;
+      }
+
+      const rawDesiredU = clampStudioWallPos(wall, Number(document.getElementById('stArtWallPos')?.value || 0), w);
+      const resolvedSpot = resolveNonOverlappingStudioU(myArt, wall, rawDesiredU, w, studioEditingArtworkId);
+      if (!resolvedSpot.ok) {
+        showStudioErrorNotice('기존 작품과 겹치지 않는 공간이 부족합니다. 작품 크기를 줄이거나 다른 벽면을 선택해주세요.');
+        return;
+      }
+      const wallPos = Number(resolvedSpot.u.toFixed(2));
+      const nextTitle = document.getElementById('stArtTitle').value.trim();
+      const nextYear = document.getElementById('stArtYear').value.trim();
+      const nextMedium = document.getElementById('stArtMedium').value.trim();
+      const nextDesc = document.getElementById('stArtDesc').value.trim();
+
+      if (studioEditingArtworkId) {
+        const target = myArt.artworks.find(item => item.id === studioEditingArtworkId);
+        if (target) {
+          target.title = nextTitle;
+          target.year = nextYear;
+          target.medium = nextMedium;
+          target.dimensions = `${wCm} x ${hCm} cm`;
+          target.desc = nextDesc;
+          target.imageUrl = nextImg;
+          target.wall = wall;
+          target.wallPos = wallPos;
+          target.w = w;
+          target.h = h;
+        }
+        syncStudioChanges(myArt);
+        cancelEditStudioArtwork(true);
+        renderStudioArtworkList();
+        renderStudio4WallElevation();
+        playTone('gift');
+        showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!');
+        return;
+      }
 
       const newAw = {
         id: 'art-' + Date.now(),
-        title: document.getElementById('stArtTitle').value.trim() || '무제',
-        year: document.getElementById('stArtYear').value.trim() || '2026',
-        medium: document.getElementById('stArtMedium').value.trim() || 'Oil on canvas',
-        dimensions: document.getElementById('stArtDim').value.trim() || '120 x 150 cm',
-        desc: document.getElementById('stArtDesc').value.trim() || '작가의 감성이 담긴 전시 작품입니다.',
-        imageUrl: document.getElementById('stArtImgUrl').value.trim() || 'https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop',
+        title: nextTitle,
+        year: nextYear,
+        medium: nextMedium,
+        dimensions: `${wCm} x ${hCm} cm`,
+        desc: nextDesc,
+        imageUrl: nextImg,
         wall,
         wallPos,
-        w: dims.w,
-        h: dims.h,
+        w,
+        h,
         sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
       };
 
       myArt.artworks.push(newAw);
       syncStudioChanges(myArt);
+      cancelEditStudioArtwork(true);
       renderStudioArtworkList();
-      document.getElementById('stArtTitle').value = '';
-      document.getElementById('stArtDesc').value = '';
+      renderStudio4WallElevation();
       playTone('gift');
-      showStudioNotice(`'${newAw.title}' 작품이 갤러리에 등록되어 배치되었습니다!`);
+      showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 갤러리에 걸렸습니다!` : '작품이 갤러리에 걸렸습니다!');
     }
 
-    function updateStudioArtworkLocation(artId, newWall, newPos) {
-      const myArt = getMyOwnedArtist();
-      if (!myArt) return;
-      const aw = myArt.artworks.find(item => item.id === artId);
-      if (!aw) return;
-      aw.wall = newWall;
-      aw.wallPos = clampStudioWallPos(newWall, Number(newPos));
-      syncStudioChanges(myArt);
-      renderStudioArtworkList();
+    function openDeleteStudioArtworkConfirm(artId) {
       playTone('click');
-      showStudioNotice(`'${aw.title}' 전시 위치가 변경되었습니다.`);
+      studioPendingDeleteArtId = artId;
+      document.getElementById('modalArtworkDeleteConfirm')?.classList.remove('hidden');
     }
 
-    function deleteStudioArtwork(artId) {
+    function closeDeleteStudioArtworkConfirm() {
+      playTone('click');
+      studioPendingDeleteArtId = null;
+      document.getElementById('modalArtworkDeleteConfirm')?.classList.add('hidden');
+    }
+
+    function confirmDeleteStudioArtwork() {
+      const artId = studioPendingDeleteArtId;
+      studioPendingDeleteArtId = null;
+      document.getElementById('modalArtworkDeleteConfirm')?.classList.add('hidden');
+      if (!artId) return;
       const myArt = getMyOwnedArtist();
       if (!myArt) return;
       myArt.artworks = myArt.artworks.filter(item => item.id !== artId);
+      sbDeleteArtwork(artId);
+      if (studioEditingArtworkId === artId) {
+        cancelEditStudioArtwork(true);
+      }
       syncStudioChanges(myArt);
       renderStudioArtworkList();
+      renderStudio4WallElevation();
       playTone('click');
       showStudioNotice('작품이 전시 목록에서 삭제되었습니다.');
     }
@@ -10176,24 +11548,19 @@
       }
 
       box.innerHTML = myArt.artworks.map(aw => {
-        const minP = aw.wall === 'north' ? -1.9 : -0.3;
-        const maxP = aw.wall === 'north' ? 1.9 : 1.8;
-        const clamped = clampStudioWallPos(aw.wall, aw.wallPos);
+        const isEditing = studioEditingArtworkId === aw.id;
+        const cleanTitle = (aw.title || '').trim();
+        const subMeta = [(aw.medium || '').trim(), (aw.dimensions || '').trim()].filter(Boolean).join(' · ');
         return `
-          <div class="p-3 rounded-xl bg-white border border-[#e3d2b9] flex flex-col sm:flex-row sm:items-center gap-3">
+          <div class="p-3 rounded-xl bg-white border ${isEditing ? 'border-[#7c4f24] ring-1 ring-[#7c4f24]/30' : 'border-[#e3d2b9]'} flex items-center gap-3">
             <img src="${aw.imageUrl}" class="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
             <div class="flex-1 min-w-0">
-              <div class="font-bold text-[#4a3525] truncate">${aw.title}</div>
-              <div class="text-[10px] text-[#8c735e]">${aw.medium} · 현재 ${clamped.toFixed(1)}m</div>
+              ${cleanTitle ? `<div class="font-bold text-[#4a3525] truncate">${cleanTitle}</div>` : ''}
+              ${subMeta ? `<div class="text-[10px] text-[#8c735e] truncate">${subMeta}</div>` : ''}
             </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <select onchange="updateStudioArtworkLocation('${aw.id}', this.value, ${clamped})" class="px-2 py-1 rounded-lg bg-[#faf6f0] border border-[#d8c7b3] text-[11px]">
-                <option value="north" ${aw.wall === 'north' ? 'selected' : ''}>북쪽 벽</option>
-                <option value="east" ${aw.wall === 'east' ? 'selected' : ''}>동쪽 벽</option>
-                <option value="west" ${aw.wall === 'west' ? 'selected' : ''}>서쪽 벽</option>
-              </select>
-              <input type="range" min="${minP}" max="${maxP}" step="0.1" value="${clamped.toFixed(1)}" onchange="updateStudioArtworkLocation('${aw.id}', '${aw.wall}', this.value)" class="w-20 accent-[#7c4f24]" title="벽면 위치 조절" />
-              <button type="button" onclick="deleteStudioArtwork('${aw.id}')" class="px-2 py-1 rounded-lg text-rose-500 hover:bg-rose-50 font-semibold">삭제</button>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button type="button" onclick="startEditStudioArtwork('${aw.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] text-[11px] font-semibold">수정</button>
+              <button type="button" onclick="openDeleteStudioArtworkConfirm('${aw.id}')" class="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-semibold">삭제</button>
             </div>
           </div>
         `;
@@ -10246,9 +11613,11 @@
       myArt.statement = document.getElementById('stGalStatement').value.trim();
 
       syncStudioChanges(myArt);
-      document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 작가 스튜디오`;
+      document.getElementById('studioHeaderTitle').innerText = myArt.isUserRoom
+        ? `${myArt.buildingName} — 내 큐브 설정`
+        : `${myArt.buildingName} — 내 갤러리 설정`;
       playTone('gift');
-      showStudioNotice('갤러리 정보와 로드맵 건물 위치가 저장되었습니다!');
+      showStudioNotice('갤러리 정보가 저장되었습니다!');
     }
 
     function startMapRelocateMode() {
@@ -10278,17 +11647,23 @@
     }
 
     // ================= FRIENDS LIST MODAL (팔로워 / 팔로잉) =================
+    const ONLINE_FRIEND_IDS = new Set(['user-room-1', 'artist-1']);
+
+    function isFriendOnline(friendId) {
+      return ONLINE_FRIEND_IDS.has(friendId);
+    }
+
     const DEFAULT_FRIENDS_DATA = {
       followers: [
-        { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
-        { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true },
-        { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false },
-        { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false }
+        { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+        { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
+        { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+        { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false }
       ],
       following: [
-        { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
-        { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false },
-        { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false }
+        { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+        { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+        { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false }
       ]
     };
 
@@ -10301,14 +11676,30 @@
 
     function openFriendsModal() {
       playTone('click');
+      if (!currentUser) {
+        alert('로그인 후 이용할 수 있습니다.');
+        return;
+      }
+      const panel = document.getElementById('modalFriends');
+      if (!panel) return;
+      if (!panel.classList.contains('hidden')) {
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+        return;
+      }
       activeFriendsTab = 'followers';
       switchFriendsTab('followers');
-      document.getElementById('modalFriends').classList.remove('hidden');
+      panel.classList.remove('hidden');
+      panel.classList.add('flex');
     }
 
     function closeFriendsModal() {
       playTone('click');
-      document.getElementById('modalFriends').classList.add('hidden');
+      const panel = document.getElementById('modalFriends');
+      if (panel) {
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+      }
     }
 
     function switchFriendsTab(tab) {
@@ -10318,11 +11709,11 @@
       const btnFollowing = document.getElementById('friendsTabBtnFollowing');
       if (btnFollowers && btnFollowing) {
         if (tab === 'followers') {
-          btnFollowers.className = 'flex-1 py-2 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all';
-          btnFollowing.className = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
+          btnFollowers.className = 'flex-1 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all';
+          btnFollowing.className = 'flex-1 py-1.5 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
         } else {
-          btnFollowing.className = 'flex-1 py-2 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all';
-          btnFollowers.className = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
+          btnFollowing.className = 'flex-1 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all';
+          btnFollowers.className = 'flex-1 py-1.5 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
         }
       }
       renderFriendsList();
@@ -10373,31 +11764,36 @@
 
       const items = activeFriendsTab === 'followers' ? followersList : followingList;
       if (items.length === 0) {
-        listEl.innerHTML = `<div class="py-10 text-center text-stone-400">표시할 ${activeFriendsTab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.</div>`;
+        listEl.innerHTML = `<div class="py-6 text-center text-stone-400 text-[11px]">표시할 ${activeFriendsTab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.</div>`;
         return;
       }
 
       listEl.innerHTML = items.map(item => {
         const followingNow = isFollowingFriend(item.id);
-        const badgeText = item.isUserRoom ? '유저 큐브' : '작가 갤러리';
+        const isOnlineNow = isFriendOnline(item.id);
+        const badgeText = item.isUserRoom ? '유저' : '작가';
         const badgeCls = item.isUserRoom
           ? 'bg-emerald-100 text-emerald-800'
           : 'bg-amber-100 text-amber-800';
+        const liveIndicatorHtml = (followingNow && isOnlineNow)
+          ? `<div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
+               <span>Live</span>
+             </div>`
+          : '';
         return `
-          <div class="p-3.5 rounded-2xl bg-white border border-[#e3d2b9] flex items-center justify-between gap-2.5 shadow-2xs">
-            <button type="button" onclick="openCharProfileById('${item.id}')" class="min-w-0 text-left group cursor-pointer">
-              <div class="flex items-center gap-1.5">
-                <span class="font-bold text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">${item.name}</span>
-                <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${badgeCls}">${badgeText}</span>
+          <div class="p-2.5 rounded-xl bg-white border border-[#e3d2b9] flex items-center justify-between gap-2 shadow-2xs">
+            <button type="button" onclick="openCharProfileById('${item.id}')" class="min-w-0 text-left group cursor-pointer flex-1">
+              <div class="flex items-center gap-1">
+                <span class="font-bold text-[11px] text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">${item.name}</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 ${badgeCls}">${badgeText}</span>
               </div>
-              <div class="text-[11px] text-[#8c735e] truncate mt-0.5">${item.buildingName} · 프로필 보기</div>
+              <div class="text-[10px] text-[#8c735e] truncate mt-0.5">${item.buildingName}</div>
             </button>
-            <div class="flex items-center gap-1.5 flex-shrink-0">
-              <button type="button" onclick="toggleFollowFriend('${item.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${followingNow ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200' : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200'}">
+            <div class="flex items-center gap-1 flex-shrink-0">
+              ${liveIndicatorHtml}
+              <button type="button" onclick="toggleFollowFriend('${item.id}')" class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all ${followingNow ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200' : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200'}">
                 ${followingNow ? '팔로잉' : '맞팔로우'}
-              </button>
-              <button type="button" onclick="visitFriendSpace('${item.id}')" class="px-2.5 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-semibold transition-all">
-                방문 ➔
               </button>
             </div>
           </div>
@@ -10551,15 +11947,6 @@
 
     function openMyOwnCharProfileModal() {
       if (!currentUser) {
-        openCharProfileModal({
-          id: '__SELF__',
-          name: '게스트',
-          buildingName: '미개설 (로그인 후 큐브 개설 가능)',
-          isUserRoom: true,
-          bio: '로그인 없이 방문 중인 게스트 캐릭터입니다.',
-          statement: '마을과 갤러리를 자유롭게 둘러보세요!',
-          _isSelf: true
-        });
         return;
       }
       let myArt = getMyOwnedArtist();
@@ -10639,7 +12026,7 @@
       const isRoom = Boolean(artObj.isUserRoom);
       const roleBadge = document.getElementById('cpRoleBadge');
       if (roleBadge) {
-        roleBadge.innerText = isRoom ? '일반 유저' : '작가';
+        roleBadge.innerText = isRoom ? '유저' : '작가';
         roleBadge.className = isRoom
           ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800'
           : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
@@ -10733,6 +12120,8 @@
       const btnFers = document.getElementById('cpSocialTabFollowers');
       const btnFing = document.getElementById('cpSocialTabFollowing');
       if (!btnFers || !btnFing) return;
+      btnFers.disabled = false;
+      btnFing.disabled = false;
       btnFers.className = activeCharProfileSocialTab === 'followers'
         ? 'py-2 px-3 rounded-xl border border-[#7c4f24] bg-[#7c4f24] text-white font-bold flex items-center justify-center gap-1.5 transition-all'
         : 'py-2 px-3 rounded-xl border border-[#d8c7b3] bg-white hover:bg-[#faf6f0] text-[#4a3525] font-bold flex items-center justify-center gap-1.5 transition-all';
@@ -10764,20 +12153,29 @@
       if (list.length === 0) {
         listWrap.innerHTML = `<div class="py-4 text-center text-stone-400">표시할 ${tab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.</div>`;
       } else {
-        listWrap.innerHTML = list.map(person => `
-          <button type="button" onclick="openCharProfileById('${person.id}')" class="w-full p-2.5 rounded-xl bg-[#faf6f0] hover:bg-[#f3ead8] border border-[#e3d2b9] flex items-center justify-between gap-2 text-left transition-all">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="font-bold text-[#4a3525] truncate">${person.name}</span>
-                <span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${person.isUserRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                  ${person.isUserRoom ? '유저' : '작가'}
-                </span>
+        listWrap.innerHTML = list.map(person => {
+          const isOnlineNow = isFriendOnline(person.id);
+          const liveBadge = (tab === 'following' && isOnlineNow)
+            ? `<div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex-shrink-0">
+                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
+                 <span>Live</span>
+               </div>`
+            : '';
+          return `
+            <button type="button" onclick="openCharProfileById('${person.id}')" class="w-full p-2.5 rounded-xl bg-[#faf6f0] hover:bg-[#f3ead8] border border-[#e3d2b9] flex items-center justify-between gap-2 text-left transition-all">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-[#4a3525] truncate">${person.name}</span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${person.isUserRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                    ${person.isUserRoom ? '유저' : '작가'}
+                  </span>
+                </div>
+                <div class="text-[10px] text-[#8c735e] truncate">${person.buildingName}</div>
               </div>
-              <div class="text-[10px] text-[#8c735e] truncate">${person.buildingName}</div>
-            </div>
-            <span class="text-[10px] font-bold text-[#7c4f24] flex-shrink-0">프로필 보기 ➔</span>
-          </button>
-        `).join('');
+              ${liveBadge}
+            </button>
+          `;
+        }).join('');
       }
       listWrap.classList.remove('hidden');
     }
@@ -10785,7 +12183,7 @@
     function syncCharProfileFollowButton() {
       const btn = document.getElementById('cpFollowBtn');
       if (!btn || !currentCharProfileTarget) return;
-      if (currentCharProfileTarget._isSelf) {
+      if (!currentUser || currentCharProfileTarget._isSelf) {
         btn.classList.add('hidden');
         return;
       }
@@ -10798,7 +12196,7 @@
     }
 
     function handleCharProfileFollowToggle() {
-      if (!currentCharProfileTarget || currentCharProfileTarget._isSelf) return;
+      if (!currentUser || !currentCharProfileTarget || currentCharProfileTarget._isSelf) return;
       toggleFollowFriend(currentCharProfileTarget.id);
       syncCharProfileFollowButton();
       const social = getSocialListsForTarget(currentCharProfileTarget.id, false);
