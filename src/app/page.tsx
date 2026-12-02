@@ -27,9 +27,12 @@ const ROOF_COLOR_OPTIONS = ['#2b3c53', '#2c4c3e', '#5c2d24', '#333842', '#3b2d54
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, login, signup, playSfx } = useUser();
+  const { user, login, signup, enterGuestMode, playSfx } = useUser();
+  const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'artist_signup'>('login');
+  const [signupStep, setSignupStep] = useState<'info' | 'character'>('info');
+  const [artistSignupStep, setArtistSignupStep] = useState<'info' | 'character' | 'apply'>('info');
   const redirectTargetRef = useRef<string | null>(null);
 
   // Login inputs
@@ -40,21 +43,35 @@ export default function LoginPage() {
   // Signup inputs
   const [suId, setSuId] = useState('');
   const [suPw, setSuPw] = useState('');
+  const [suPwConfirm, setSuPwConfirm] = useState('');
   const [suName, setSuName] = useState('');
   const [suNickname, setSuNickname] = useState('');
   const [suEmail, setSuEmail] = useState('');
   const [suPhone, setSuPhone] = useState('');
+  const [suPrivacyAgreed, setSuPrivacyAgreed] = useState(false);
+  const [suPrivacyOpen, setSuPrivacyOpen] = useState(false);
   const [charCustom, setCharCustom] = useState<CharacterCustom>(DEFAULT_CHAR_CUSTOM);
   const [signupError, setSignupError] = useState<string | null>(null);
 
   // Artist Signup inputs
   const [artId, setArtId] = useState('');
   const [artPw, setArtPw] = useState('');
+  const [artPwConfirm, setArtPwConfirm] = useState('');
   const [artName, setArtName] = useState('');
   const [artNickname, setArtNickname] = useState('');
   const [artEmail, setArtEmail] = useState('');
   const [artPhone, setArtPhone] = useState('');
+  const [artPrivacyAgreed, setArtPrivacyAgreed] = useState(false);
+  const [artPrivacyOpen, setArtPrivacyOpen] = useState(false);
   const [artBuildingName, setArtBuildingName] = useState('');
+  const [artField, setArtField] = useState<'회화' | '사진' | '디자인' | '그래픽'>('회화');
+  const [artInsta, setArtInsta] = useState('');
+  const [artYoutube, setArtYoutube] = useState('');
+  const [artHomepage, setArtHomepage] = useState('');
+  const [artApplyFileName, setArtApplyFileName] = useState('');
+  const [artApplyFileSizeText, setArtApplyFileSizeText] = useState('');
+  const [artApplyTermsAgreed, setArtApplyTermsAgreed] = useState(false);
+  const [artApplyTermsOpen, setArtApplyTermsOpen] = useState(false);
   const [artRoofColor, setArtRoofColor] = useState('#2b3c53');
   const [artBio, setArtBio] = useState('');
   const [artStatement, setArtStatement] = useState('');
@@ -73,37 +90,93 @@ export default function LoginPage() {
     }
   }, [user, router]);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingAuth) return;
     setLoginError(null);
-    const success = login(loginId.trim(), loginPw.trim());
-    if (success) {
-      playSfx('enter');
-      router.push('/worldmap');
-    } else {
-      setLoginError('아이디 또는 비밀번호가 일치하지 않습니다.');
+    setIsSubmittingAuth(true);
+    try {
+      const success = await login(loginId.trim(), loginPw.trim());
+      if (success) {
+        playSfx('enter');
+        router.push('/worldmap');
+      } else {
+        setLoginError('아이디 또는 비밀번호가 일치하지 않습니다.');
+      }
+    } finally {
+      setIsSubmittingAuth(false);
     }
   };
 
-  const handleSignupSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSignupError(null);
-    const success = signup({
-      id: suId.trim(),
-      pw: suPw.trim(),
-      name: suName.trim(),
-      nickname: suNickname.trim(),
-      email: suEmail.trim(),
-      phone: suPhone.trim(),
-      characterCustom: charCustom,
-    });
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const PHONE_REGEX = /^[0-9-]+$/;
 
-    if (success) {
-      playSfx('gift');
-      alert(`회원가입이 완료되었습니다!\n환영합니다, ${suNickname}님! (후원금 2,000P 지급)`);
-      router.push('/worldmap');
-    } else {
-      setSignupError('이미 존재하는 아이디입니다.');
+  const validateBasicSignupInfo = (): boolean => {
+    if (
+      !suId.trim() ||
+      !suPw.trim() ||
+      !suPwConfirm.trim() ||
+      !suName.trim() ||
+      !suNickname.trim() ||
+      !suEmail.trim() ||
+      !suPhone.trim()
+    ) {
+      setSignupError('기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.');
+      return false;
+    }
+    if (!EMAIL_REGEX.test(suEmail.trim())) {
+      setSignupError('이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.');
+      return false;
+    }
+    if (!PHONE_REGEX.test(suPhone.trim())) {
+      setSignupError('핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.');
+      return false;
+    }
+    if (suPw.trim() !== suPwConfirm.trim()) {
+      setSignupError('비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+      return false;
+    }
+    if (!suPrivacyAgreed) {
+      setSignupError('개인정보 수집 및 이용 약관에 동의해주세요.');
+      return false;
+    }
+    setSignupError(null);
+    return true;
+  };
+
+  const handleSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingAuth) return;
+    setSignupError(null);
+    if (signupStep === 'info') {
+      if (validateBasicSignupInfo()) {
+        playSfx('click');
+        setSignupStep('character');
+      }
+      return;
+    }
+    setIsSubmittingAuth(true);
+    try {
+      const success = await signup({
+        id: suId.trim(),
+        pw: suPw.trim(),
+        name: suName.trim(),
+        nickname: suNickname.trim(),
+        email: suEmail.trim(),
+        phone: suPhone.trim(),
+        characterCustom: charCustom,
+      });
+
+      if (success) {
+        playSfx('gift');
+        alert(`회원가입이 완료되었습니다!\n환영합니다, ${suNickname}님! (후원금 2,000P 지급)`);
+        router.push('/worldmap');
+      } else {
+        setSignupError('이미 존재하는 아이디입니다.');
+        setSignupStep('info');
+      }
+    } finally {
+      setIsSubmittingAuth(false);
     }
   };
 
@@ -128,76 +201,112 @@ export default function LoginPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleArtistSignupSubmit = (e: React.FormEvent) => {
+  const validateBasicArtistInfo = (): boolean => {
+    if (
+      !artId.trim() ||
+      !artPw.trim() ||
+      !artPwConfirm.trim() ||
+      !artName.trim() ||
+      !artNickname.trim() ||
+      !artEmail.trim() ||
+      !artPhone.trim()
+    ) {
+      setArtistError('기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.');
+      return false;
+    }
+    if (!EMAIL_REGEX.test(artEmail.trim())) {
+      setArtistError('이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.');
+      return false;
+    }
+    if (!PHONE_REGEX.test(artPhone.trim())) {
+      setArtistError('핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.');
+      return false;
+    }
+    if (artPw.trim() !== artPwConfirm.trim()) {
+      setArtistError('비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+      return false;
+    }
+    if (!artPrivacyAgreed) {
+      setArtistError('개인정보 수집 및 이용 약관에 동의해주세요.');
+      return false;
+    }
+    setArtistError(null);
+    return true;
+  };
+
+  const handleArtistApplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const maxBytes = 200 * 1024 * 1024; // 200MB
+    if (file.size > maxBytes) {
+      setArtistError('첨부파일 용량은 200MB 이하만 가능합니다.');
+      e.target.value = '';
+      setArtApplyFileName('');
+      setArtApplyFileSizeText('');
+      return;
+    }
+    setArtistError(null);
+    setArtApplyFileName(file.name);
+    const mb = (file.size / (1024 * 1024)).toFixed(2);
+    setArtApplyFileSizeText(`${mb} MB`);
+  };
+
+  const handleArtistSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingAuth) return;
     setArtistError(null);
 
-    const newArtistId = `artist-${Date.now()}`;
-    const safeWallPos =
-      artFirstWall === 'north'
-        ? artFirstWallPos
-        : Math.max(-0.15, Math.min(0.75, artFirstWallPos));
-
-    const firstArtwork: Artwork = {
-      id: `art-${Date.now()}-1`,
-      artistId: newArtistId,
-      title: artFirstTitle.trim() || '나의 첫 번째 전시작',
-      year: '2026',
-      medium: artFirstMedium.trim() || 'Mixed media on canvas',
-      dimensions: '110 x 130 cm',
-      description: '작가 등록과 함께 갤러리에 처음 걸린 대표 작품입니다.',
-      imageUrl: artFirstImg.trim() || SAMPLE_ART_IMAGES[0].url,
-      wall: artFirstWall,
-      wallPosition: safeWallPos,
-      widthMeter: 1.45,
-      heightMeter: 1.65,
-      sponsorshipCount: { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
-    };
-
-    const newArtist: Artist = {
-      id: newArtistId,
-      name: artName.trim(),
-      nickname: artNickname.trim(),
-      avatar: '🎨',
-      bio: artBio.trim() || '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.',
-      statement: artStatement.trim() || '공간을 거닐며 작품이 전하는 이야기를 자유롭게 느껴보세요.',
-      themeColor: artRoofColor,
-      buildingType: 'wooden_atelier',
-      buildingName: artBuildingName.trim(),
-      coordinates: { x: artMapX, y: artMapY },
-      visitorCount: 1,
-      artworks: [firstArtwork],
-    };
-
-    const nextTarget = `/gallery/${newArtistId}?studio=1`;
-    redirectTargetRef.current = nextTarget;
-
-    const success = signup({
-      id: artId.trim(),
-      pw: artPw.trim(),
-      name: artName.trim(),
-      nickname: artNickname.trim(),
-      email: artEmail.trim(),
-      phone: artPhone.trim(),
-      isArtist: true,
-      artistId: newArtistId,
-      characterCustom: charCustom,
-    });
-
-    if (!success) {
-      redirectTargetRef.current = null;
-      setArtistError('이미 존재하는 아이디입니다.');
+    if (artistSignupStep === 'info') {
+      if (validateBasicArtistInfo()) {
+        playSfx('click');
+        setArtistSignupStep('character');
+      }
       return;
     }
 
-    const existing = getStoredArtists();
-    saveArtistsToStorage([...existing, newArtist]);
+    if (artistSignupStep === 'character') {
+      if (validateBasicArtistInfo()) {
+        playSfx('click');
+        setArtistSignupStep('apply');
+      }
+      return;
+    }
 
-    playSfx('gift');
-    alert(
-      `작가 등록 및 갤러리 개설이 완료되었습니다!\n'${newArtist.buildingName}' 갤러리로 이동하여 추가 작품 등록 및 위치를 관리하세요.`
-    );
-    router.push(nextTarget);
+    if (!artApplyTermsAgreed) {
+      setArtistError('작가신청 이용약관에 동의해주세요.');
+      return;
+    }
+
+    setIsSubmittingAuth(true);
+    try {
+      const success = await signup({
+        id: artId.trim(),
+        pw: artPw.trim(),
+        name: artName.trim(),
+        nickname: artNickname.trim(),
+        email: artEmail.trim(),
+        phone: artPhone.trim(),
+        isArtist: true,
+        artistField: artField,
+        snsLinks: {
+          instagram: artInsta.trim(),
+          youtube: artYoutube.trim(),
+          homepage: artHomepage.trim(),
+        },
+        characterCustom: charCustom,
+      });
+
+      if (!success) {
+        redirectTargetRef.current = null;
+        setArtistError('이미 존재하는 아이디입니다.');
+        return;
+      }
+
+      playSfx('gift');
+      router.push('/worldmap');
+    } finally {
+      setIsSubmittingAuth(false);
+    }
   };
 
   return (
@@ -214,18 +323,18 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">
             {activeTab === 'login'
-              ? '갤러리 로그인'
+              ? 'ART POP 로그인'
               : activeTab === 'signup'
               ? '신규 회원가입'
               : '작가 등록 & 갤러리 개설'}
           </h1>
-          <p className="text-xs text-stone-500 mt-1.5">
-            {activeTab === 'login'
-              ? '아이디와 비밀번호를 입력하고 가을 코티지 아트 시티에 입장하세요.'
-              : activeTab === 'signup'
-              ? '필수 정보를 입력하여 관람객 패스를 발급받으세요.'
-              : '작가 계정과 로드맵 갤러리 위치, 첫 전시 작품을 한 번에 등록하세요.'}
-          </p>
+          {activeTab !== 'login' && (
+            <p className="text-xs text-stone-500 mt-1.5">
+              {activeTab === 'signup'
+                ? '필수 정보를 입력하여 관람객 패스를 발급받으세요.'
+                : '기본 정보와 캐릭터를 선택한 뒤 작가 등록을 신청하세요.'}
+            </p>
+          )}
         </div>
 
         {/* Top Tab Toggle (로그인 / 회원가입) */}
@@ -247,6 +356,8 @@ export default function LoginPage() {
             onClick={() => {
               playSfx('click');
               setActiveTab('signup');
+              setSignupStep('info');
+              setSignupError(null);
             }}
             className={`flex-1 py-2 rounded-lg transition-all ${
               activeTab === 'signup' ? 'bg-white shadow-xs text-stone-900' : 'text-stone-500 hover:text-stone-900'
@@ -294,8 +405,20 @@ export default function LoginPage() {
               type="submit"
               className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-semibold text-sm shadow-md hover:shadow-lg transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>아트 시티 입장하기</span>
+              <span>마을 입장하기</span>
               <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('enter');
+                enterGuestMode();
+                router.push('/worldmap');
+              }}
+              className="w-full py-3 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>로그인 없이 입장하기</span>
             </button>
 
             <button
@@ -312,381 +435,642 @@ export default function LoginPage() {
           </form>
         )}
 
-        {/* VISITOR SIGNUP FORM */}
+        {/* VISITOR SIGNUP FORM (Step 1: 기본정보 입력 -> Step 2: 캐릭터 선택 탭) */}
         {activeTab === 'signup' && (
           <form onSubmit={handleSignupSubmit} className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">아이디</label>
-                <input
-                  type="text"
-                  required
-                  value={suId}
-                  onChange={(e) => setSuId(e.target.value)}
-                  placeholder="영문/숫자"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호</label>
-                <input
-                  type="password"
-                  required
-                  value={suPw}
-                  onChange={(e) => setSuPw(e.target.value)}
-                  placeholder="비밀번호"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">성명 (이름)</label>
-                <input
-                  type="text"
-                  required
-                  value={suName}
-                  onChange={(e) => setSuName(e.target.value)}
-                  placeholder="홍길동"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">활동 닉네임</label>
-                <input
-                  type="text"
-                  required
-                  value={suNickname}
-                  onChange={(e) => setSuNickname(e.target.value)}
-                  placeholder="아트탐험가"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">이메일 주소</label>
-              <input
-                type="email"
-                required
-                value={suEmail}
-                onChange={(e) => setSuEmail(e.target.value)}
-                placeholder="example@gallery.art"
-                className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">핸드폰 번호</label>
-              <input
-                type="tel"
-                required
-                value={suPhone}
-                onChange={(e) => setSuPhone(e.target.value)}
-                placeholder="010-1234-5678"
-                className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
-              />
-            </div>
-
-            <CharacterCustomizerCard
-              value={charCustom}
-              onChange={setCharCustom}
-              onSfxClick={() => playSfx('click')}
-            />
-
-            {signupError && (
-              <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{signupError}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs shadow-md transition-all mt-3 cursor-pointer"
-            >
-              회원가입 완료하고 입장하기
-            </button>
-          </form>
-        )}
-
-        {/* ARTIST SIGNUP FORM */}
-        {activeTab === 'artist_signup' && (
-          <form onSubmit={handleArtistSignupSubmit} className="space-y-3 text-xs">
-            <div className="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5">
-              <div className="font-bold text-[#4a3525] flex items-center gap-1.5">
-                <span>👤</span>
-                <span>1. 작가 기본 정보</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={artId}
-                  onChange={(e) => setArtId(e.target.value)}
-                  placeholder="아이디 (영문/숫자)"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-                <input
-                  type="password"
-                  required
-                  value={artPw}
-                  onChange={(e) => setArtPw(e.target.value)}
-                  placeholder="비밀번호"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={artName}
-                  onChange={(e) => setArtName(e.target.value)}
-                  placeholder="작가 활동명 (예: 김하늘)"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={artNickname}
-                  onChange={(e) => setArtNickname(e.target.value)}
-                  placeholder="닉네임"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="email"
-                  required
-                  value={artEmail}
-                  onChange={(e) => setArtEmail(e.target.value)}
-                  placeholder="이메일 주소"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-                <input
-                  type="tel"
-                  required
-                  value={artPhone}
-                  onChange={(e) => setArtPhone(e.target.value)}
-                  placeholder="핸드폰 번호"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-              </div>
-            </div>
-
-            <CharacterCustomizerCard
-              value={charCustom}
-              onChange={setCharCustom}
-              onSfxClick={() => playSfx('click')}
-            />
-
-            <div className="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5">
-              <div className="font-bold text-[#4a3525] flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#7c4f24]" />
-                  <span>2. 내 갤러리 건물 & 로드맵 위치 설정</span>
-                </span>
-                <span className="text-[10px] text-[#8c735e] font-mono">
-                  X {artMapX}% · Y {artMapY}%
-                </span>
-              </div>
-
-              <div className="flex gap-2 items-center">
-                <input
-                  type="text"
-                  required
-                  value={artBuildingName}
-                  onChange={(e) => setArtBuildingName(e.target.value)}
-                  placeholder="갤러리 건물 명칭 (예: 노을빛 화실)"
-                  className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-                <div className="flex items-center gap-1">
-                  {ROOF_COLOR_OPTIONS.map((c) => (
-                    <button
-                      type="button"
-                      key={c}
-                      onClick={() => setArtRoofColor(c)}
-                      style={{ backgroundColor: c }}
-                      className={`w-5 h-5 rounded-full border-2 ${
-                        artRoofColor === c ? 'border-amber-500 scale-110' : 'border-white'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Interactive Mini Roadmap Location Picker */}
-              <div
-                onClick={handleMiniMapClick}
-                className="relative h-24 w-full rounded-xl bg-[#d8ab6b] border border-[#b48345] cursor-crosshair overflow-hidden"
-                title="클릭하여 로드맵 내 갤러리 위치를 지정하세요"
+            {/* Step Sub-Tabs */}
+            <div className="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setSignupStep('info');
+                }}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  signupStep === 'info'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#7c4f24] hover:bg-white/60'
+                }`}
               >
-                <div className="absolute bottom-0 right-0 w-24 h-10 bg-[#4fa5e6] rounded-tl-full opacity-80 pointer-events-none" />
-                <span className="absolute top-1.5 left-2 text-[10px] bg-black/45 text-white px-2 py-0.5 rounded-full pointer-events-none">
-                  지도를 클릭해 건물 위치를 정하세요
-                </span>
-                <div
-                  style={{ left: `${artMapX}%`, top: `${artMapY}%`, transform: 'translate(-50%, -50%)' }}
-                  className="absolute pointer-events-none flex flex-col items-center"
-                >
-                  <div
-                    className="w-5 h-5 rounded-md border border-white shadow-md flex items-center justify-center text-[11px]"
-                    style={{ backgroundColor: artRoofColor }}
-                  >
-                    🏡
+                1. 기본 정보 입력
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (validateBasicSignupInfo()) {
+                    playSfx('click');
+                    setSignupStep('character');
+                  }
+                }}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  signupStep === 'character'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#8c735e] hover:text-[#4a3525]'
+                }`}
+              >
+                2. 캐릭터 선택
+              </button>
+            </div>
+
+            {signupStep === 'info' ? (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">아이디</label>
+                    <input
+                      type="text"
+                      required
+                      value={suId}
+                      onChange={(e) => setSuId(e.target.value)}
+                      placeholder="영문/숫자"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">활동 닉네임</label>
+                    <input
+                      type="text"
+                      required
+                      value={suNickname}
+                      onChange={(e) => setSuNickname(e.target.value)}
+                      placeholder="아트탐험가"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
                   </div>
                 </div>
-              </div>
 
-              <input
-                type="text"
-                value={artBio}
-                onChange={(e) => setArtBio(e.target.value)}
-                placeholder="작가 한 줄 소개 (포스터에 표시됨)"
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-              />
-              <input
-                type="text"
-                value={artStatement}
-                onChange={(e) => setArtStatement(e.target.value)}
-                placeholder="전시 서문 (관람객에게 전하고 싶은 메시지)"
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-              />
-            </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">성명(이름)</label>
+                    <input
+                      type="text"
+                      required
+                      value={suName}
+                      onChange={(e) => setSuName(e.target.value)}
+                      placeholder="홍길동"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">이메일주소</label>
+                    <input
+                      type="email"
+                      required
+                      value={suEmail}
+                      onChange={(e) => setSuEmail(e.target.value)}
+                      placeholder="example@gallery.art"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                </div>
 
-            <div className="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5">
-              <div className="font-bold text-[#4a3525] flex items-center gap-1.5">
-                <Palette className="w-3.5 h-3.5 text-[#7c4f24]" />
-                <span>3. 첫 전시 작품 등록 및 벽면 위치</span>
-              </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호</label>
+                    <input
+                      type="password"
+                      required
+                      value={suPw}
+                      onChange={(e) => setSuPw(e.target.value)}
+                      placeholder="비밀번호"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호 확인</label>
+                    <input
+                      type="password"
+                      required
+                      value={suPwConfirm}
+                      onChange={(e) => setSuPwConfirm(e.target.value)}
+                      placeholder="비밀번호 확인"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={artFirstTitle}
-                  onChange={(e) => setArtFirstTitle(e.target.value)}
-                  placeholder="작품 제목"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">핸드폰번호</label>
+                  <input
+                    type="tel"
+                    required
+                    value={suPhone}
+                    onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9-]/g, ''))}
+                    placeholder="010-1234-5678"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                  />
+                </div>
+
+                {/* 개인정보 약관 동의 */}
+                <div className="rounded-xl bg-[#faf6f0] border border-[#e3d2b9] p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                      <input
+                        type="checkbox"
+                        checked={suPrivacyAgreed}
+                        onChange={(e) => setSuPrivacyAgreed(e.target.checked)}
+                        className="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer"
+                      />
+                      <span>[필수] 개인정보 수집 및 이용 약관 동의</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setSuPrivacyOpen((prev) => !prev)}
+                      className="px-2 py-1 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all"
+                      title="약관 전체 내용 보기"
+                    >
+                      <span>{suPrivacyOpen ? '▲' : '▼'}</span>
+                    </button>
+                  </div>
+                  {suPrivacyOpen && (
+                    <div className="mt-2.5 pt-2.5 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-36 overflow-y-auto space-y-1.5 bg-white p-2.5 rounded-lg">
+                      <p className="font-bold text-[#4a3525]">개인정보 수집 및 이용 안내</p>
+                      <p>1. <strong>수집 항목</strong>: 아이디, 성명(이름), 활동 닉네임, 이메일주소, 핸드폰번호</p>
+                      <p>2. <strong>수집 및 이용 목적</strong>: 회원 식별 및 본인 확인, 온라인 갤러리·큐브 개설 및 커뮤니티 서비스 제공, 고객 문의 응대 및 공지사항 전달</p>
+                      <p>3. <strong>보유 및 이용 기간</strong>: 회원 탈퇴 시까지 보유하며, 관계 법령에 따라 보존이 필요한 경우 해당 기간 동안 안전하게 보관합니다.</p>
+                      <p>4. 동의를 거부할 권리가 있으나, 동의 거부 시 신규 회원가입 및 큐브·갤러리 서비스 이용이 제한됩니다.</p>
+                    </div>
+                  )}
+                </div>
+
+                {signupError && (
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{signupError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold text-xs shadow-md transition-all mt-3 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>다음: 내 캐릭터 선택하기</span>
+                  <span>➔</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <CharacterCustomizerCard
+                  value={charCustom}
+                  onChange={setCharCustom}
+                  onSfxClick={() => playSfx('click')}
                 />
-                <input
-                  type="text"
-                  value={artFirstMedium}
-                  onChange={(e) => setArtFirstMedium(e.target.value)}
-                  placeholder="기법/재료"
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-              </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="url"
-                  value={artFirstImg}
-                  onChange={(e) => setArtFirstImg(e.target.value)}
-                  placeholder="작품 이미지 URL"
-                  className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                />
-                <label className="px-2.5 py-2 rounded-xl bg-white border border-[#d8c7b3] hover:bg-stone-50 cursor-pointer flex items-center gap-1 text-[11px] font-semibold">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>업로드</span>
-                  <input type="file" accept="image/*" onChange={handleArtistImageUpload} className="hidden" />
-                </label>
-              </div>
+                {signupError && (
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{signupError}</span>
+                  </div>
+                )}
 
-              <div className="flex gap-1.5">
-                {SAMPLE_ART_IMAGES.map((s) => (
+                <div className="flex gap-2 mt-3">
                   <button
                     type="button"
-                    key={s.label}
-                    onClick={() => setArtFirstImg(s.url)}
-                    className={`flex-1 py-1 px-2 rounded-lg border text-[10px] font-medium ${
-                      artFirstImg === s.url
-                        ? 'border-[#7c4f24] bg-[#7c4f24] text-white'
-                        : 'border-[#d8c7b3] bg-white text-stone-700'
-                    }`}
+                    onClick={() => {
+                      playSfx('click');
+                      setSignupStep('info');
+                    }}
+                    className="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-xs transition-all cursor-pointer"
                   >
-                    {s.label}
+                    ◀ 이전 (기본정보)
                   </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={artFirstWall}
-                  onChange={(e) => {
-                    const nextWall = e.target.value as 'north' | 'east' | 'west';
-                    setArtFirstWall(nextWall);
-                    if (nextWall !== 'north' && artFirstWallPos < -0.15) {
-                      setArtFirstWallPos(0);
-                    }
-                  }}
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none"
-                >
-                  <option value="north">북쪽 벽 (정면)</option>
-                  <option value="east">동쪽 벽 (우측)</option>
-                  <option value="west">서쪽 벽 (좌측)</option>
-                </select>
-
-                <select
-                  value={artFirstWallPos}
-                  onChange={(e) => setArtFirstWallPos(Number(e.target.value))}
-                  className="px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none"
-                >
-                  {artFirstWall === 'north' && <option value={-0.65}>벽면 좌측</option>}
-                  <option value={0}>벽면 중앙</option>
-                  <option value={artFirstWall === 'north' ? 0.65 : 0.55}>벽면 우측</option>
-                </select>
-              </div>
-            </div>
-
-            {artistError && (
-              <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{artistError}</span>
-              </div>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
+                  >
+                    회원가입 완료하고 입장하기
+                  </button>
+                </div>
+              </>
             )}
-
-            <button
-              type="submit"
-              className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
-            >
-              작가 등록 및 내 갤러리 개설하기 ✨
-            </button>
           </form>
         )}
 
-        {/* Bottom Artist Registration Tab */}
-        <div className="mt-6 pt-4 border-t border-[#efe6d8]">
-          {activeTab !== 'artist_signup' ? (
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                setActiveTab('artist_signup');
-              }}
-              className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-500/60 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold transition-all flex items-center justify-between cursor-pointer"
-            >
-              <span className="flex items-center gap-2">
-                <span className="text-base">🎨</span>
-                <span>작가로 작품을 전시하고 싶으신가요?</span>
-              </span>
-              <span className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px]">
-                작가등록 가입탭
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                setActiveTab('login');
-              }}
-              className="w-full py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition-all cursor-pointer"
-            >
-              ◀ 일반 관람객 로그인 / 회원가입으로 돌아가기
-            </button>
-          )}
-        </div>
+        {/* ARTIST SIGNUP FORM (Step 1: 기본정보 -> Step 2: 캐릭터 선택 -> Step 3: 작가 신청) */}
+        {activeTab === 'artist_signup' && (
+          <form onSubmit={handleArtistSignupSubmit} className="space-y-3.5">
+            <div className="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setArtistSignupStep('info');
+                }}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  artistSignupStep === 'info'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#7c4f24] hover:bg-white/60'
+                }`}
+              >
+                1. 기본 정보 입력
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (validateBasicArtistInfo()) {
+                    playSfx('click');
+                    setArtistSignupStep('character');
+                  }
+                }}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  artistSignupStep === 'character'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#8c735e] hover:text-[#4a3525]'
+                }`}
+              >
+                2. 캐릭터 선택
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (validateBasicArtistInfo()) {
+                    playSfx('click');
+                    setArtistSignupStep('apply');
+                  }
+                }}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  artistSignupStep === 'apply'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#8c735e] hover:text-[#4a3525]'
+                }`}
+              >
+                3. 작가 등록
+              </button>
+            </div>
+
+            {artistSignupStep === 'info' ? (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">아이디</label>
+                    <input
+                      type="text"
+                      required
+                      value={artId}
+                      onChange={(e) => setArtId(e.target.value)}
+                      placeholder="영문/숫자"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">활동 닉네임</label>
+                    <input
+                      type="text"
+                      required
+                      value={artNickname}
+                      onChange={(e) => setArtNickname(e.target.value)}
+                      placeholder="아트탐험가"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">성명(이름)</label>
+                    <input
+                      type="text"
+                      required
+                      value={artName}
+                      onChange={(e) => setArtName(e.target.value)}
+                      placeholder="홍길동"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">이메일주소</label>
+                    <input
+                      type="email"
+                      required
+                      value={artEmail}
+                      onChange={(e) => setArtEmail(e.target.value)}
+                      placeholder="example@gallery.art"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호</label>
+                    <input
+                      type="password"
+                      required
+                      value={artPw}
+                      onChange={(e) => setArtPw(e.target.value)}
+                      placeholder="비밀번호"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호 확인</label>
+                    <input
+                      type="password"
+                      required
+                      value={artPwConfirm}
+                      onChange={(e) => setArtPwConfirm(e.target.value)}
+                      placeholder="비밀번호 확인"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">핸드폰번호</label>
+                  <input
+                    type="tel"
+                    required
+                    value={artPhone}
+                    onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9-]/g, ''))}
+                    placeholder="010-1234-5678"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                  />
+                </div>
+
+                {/* 개인정보 약관 동의 */}
+                <div className="rounded-xl bg-[#faf6f0] border border-[#e3d2b9] p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                      <input
+                        type="checkbox"
+                        checked={artPrivacyAgreed}
+                        onChange={(e) => setArtPrivacyAgreed(e.target.checked)}
+                        className="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer"
+                      />
+                      <span>[필수] 개인정보 수집 및 이용 약관 동의</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setArtPrivacyOpen((prev) => !prev)}
+                      className="px-2 py-1 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all"
+                      title="약관 전체 내용 보기"
+                    >
+                      <span>{artPrivacyOpen ? '▲' : '▼'}</span>
+                    </button>
+                  </div>
+                  {artPrivacyOpen && (
+                    <div className="mt-2.5 pt-2.5 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-36 overflow-y-auto space-y-1.5 bg-white p-2.5 rounded-lg">
+                      <p className="font-bold text-[#4a3525]">개인정보 수집 및 이용 안내</p>
+                      <p>1. <strong>수집 항목</strong>: 아이디, 성명(이름), 활동 닉네임, 이메일주소, 핸드폰번호</p>
+                      <p>2. <strong>수집 및 이용 목적</strong>: 회원 식별 및 본인 확인, 온라인 갤러리·큐브 개설 및 커뮤니티 서비스 제공, 고객 문의 응대 및 공지사항 전달</p>
+                      <p>3. <strong>보유 및 이용 기간</strong>: 회원 탈퇴 시까지 보유하며, 관계 법령에 따라 보존이 필요한 경우 해당 기간 동안 안전하게 보관합니다.</p>
+                      <p>4. 동의를 거부할 권리가 있으나, 동의 거부 시 신규 회원가입 및 큐브·갤러리 서비스 이용이 제한됩니다.</p>
+                    </div>
+                  )}
+                </div>
+
+                {artistError && (
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{artistError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold text-xs shadow-md transition-all mt-3 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>다음: 내 캐릭터 선택하기</span>
+                  <span>➔</span>
+                </button>
+              </>
+            ) : artistSignupStep === 'character' ? (
+              <>
+                <CharacterCustomizerCard
+                  value={charCustom}
+                  onChange={setCharCustom}
+                  onSfxClick={() => playSfx('click')}
+                />
+
+                {artistError && (
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{artistError}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2 mt-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setArtistSignupStep('info');
+                    }}
+                    className="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-xs transition-all cursor-pointer"
+                  >
+                    ◀ 이전 (기본정보)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (validateBasicArtistInfo()) {
+                        playSfx('click');
+                        setArtistSignupStep('apply');
+                      }
+                    }}
+                    className="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <span>다음: 작가 등록 신청하기</span>
+                    <span>➔</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="p-4 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-3">
+                  <div className="font-bold text-[#4a3525] flex items-center gap-1.5 text-sm">
+                    <span>📋</span>
+                    <span>3. 작가 등록</span>
+                  </div>
+
+                  {/* 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#5c4330] mb-1.5">
+                      활동분야
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(['회화', '사진', '디자인', '그래픽'] as const).map((fieldItem) => (
+                        <button
+                          key={fieldItem}
+                          type="button"
+                          onClick={() => {
+                            playSfx('click');
+                            setArtField(fieldItem);
+                          }}
+                          className={`py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                            artField === fieldItem
+                              ? 'bg-[#7c4f24] text-white border-[#7c4f24] shadow-xs'
+                              : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]'
+                          }`}
+                        >
+                          {fieldItem}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 인스타 아이디 / 유튜브 URL / 홈페이지 */}
+                  <div className="space-y-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                        인스타 아이디
+                      </label>
+                      <input
+                        type="text"
+                        value={artInsta}
+                        onChange={(e) => setArtInsta(e.target.value)}
+                        placeholder="@instagram_id"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                        유튜브 URL
+                      </label>
+                      <input
+                        type="text"
+                        value={artYoutube}
+                        onChange={(e) => setArtYoutube(e.target.value)}
+                        placeholder="https://www.youtube.com/@channel"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                        홈페이지
+                      </label>
+                      <input
+                        type="text"
+                        value={artHomepage}
+                        onChange={(e) => setArtHomepage(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 파일첨부하기 (작가활동 인증 자료) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-bold text-[#5c4330]">
+                        파일첨부하기 (작가활동 인증 자료)
+                      </label>
+                      <span className="text-[10px] text-[#8c735e]">용량 200MB 이하</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>파일첨부</span>
+                        <input
+                          type="file"
+                          onChange={handleArtistApplyFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                      <div className="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d8c7b3] text-xs text-stone-600 truncate">
+                        {artApplyFileName
+                          ? `${artApplyFileName} (${artApplyFileSizeText})`
+                          : '첨부된 파일 없음 (200MB 이하)'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 작가신청 이용약관 만들고 체크 탭 */}
+                  <div className="rounded-xl bg-white border border-[#d8c7b3] p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-[#4a3525]">
+                        <input
+                          type="checkbox"
+                          checked={artApplyTermsAgreed}
+                          onChange={(e) => setArtApplyTermsAgreed(e.target.checked)}
+                          className="w-4 h-4 accent-[#7c4f24] rounded cursor-pointer"
+                        />
+                        <span>[필수] 작가신청 이용약관 동의</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setArtApplyTermsOpen((prev) => !prev)}
+                        className="px-2 py-0.5 rounded-lg hover:bg-[#efe6d8] text-[#7c4f24] font-bold text-xs flex items-center gap-1 transition-all"
+                        title="약관 전체 내용 보기"
+                      >
+                        <span>{artApplyTermsOpen ? '▲' : '▼'}</span>
+                      </button>
+                    </div>
+                    {artApplyTermsOpen && (
+                      <div className="mt-2 pt-2 border-t border-[#e3d2b9] text-[11px] text-stone-600 leading-relaxed max-h-32 overflow-y-auto space-y-1 bg-[#faf6f0] p-2 rounded-lg">
+                        <p className="font-bold text-[#4a3525]">작가신청 이용약관 안내</p>
+                        <p>1. 본인이 직접 창작하거나 저작권을 보유한 작품 및 포트폴리오로 작가 신청을 진행합니다.</p>
+                        <p>2. 타인의 저작권을 침해하거나 부적절한 콘텐츠를 등록할 경우 작가 자격 및 갤러리 운영이 제한될 수 있습니다.</p>
+                        <p>3. 제출된 활동분야, SNS/홈페이지 정보 및 첨부파일은 작가 심사 및 갤러리 프로필 안내 목적으로 활용됩니다.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {artistError && (
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{artistError}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setArtistSignupStep('character');
+                    }}
+                    className="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-xs transition-all cursor-pointer"
+                  >
+                    ◀ 이전 (캐릭터 선택)
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
+                  >
+                    작가 등록 신청 완료
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+        )}
+
+        {/* Bottom Artist Registration Tab (Visible only on login or artist_signup, hidden on signup) */}
+        {activeTab !== 'signup' && (
+          <div className="mt-6 pt-4 border-t border-[#efe6d8]">
+            {activeTab === 'login' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setActiveTab('artist_signup');
+                }}
+                className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-500/60 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold transition-all flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="text-base">🎨</span>
+                  <span>작가로 작품을 전시하고 싶으신가요?</span>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px]">
+                  작가등록
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setActiveTab('login');
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition-all cursor-pointer"
+              >
+                ◀ 일반 관람객 로그인 / 회원가입으로 돌아가기
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

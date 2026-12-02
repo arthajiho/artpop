@@ -4,7 +4,13 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { INITIAL_ARTISTS } from '@/lib/mockData';
-import { getStoredArtists, saveArtistsToStorage } from '@/lib/supabase';
+import {
+  getStoredArtists,
+  saveArtistsToStorage,
+  fetchArtistsFromSupabase,
+  upsertArtistToSupabase,
+  subscribeWorldMapRealtime,
+} from '@/lib/supabase';
 import { useUser } from '@/context/UserContext';
 import { WorldMapCanvas } from '@/components/worldmap/WorldMapCanvas';
 import { NewGalleryModal } from '@/components/worldmap/NewGalleryModal';
@@ -18,15 +24,29 @@ export default function WorldMapPage() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    let active = true;
     setMounted(true);
     setArtists(getStoredArtists());
+
+    const refreshFromSupabase = async () => {
+      const liveArtists = await fetchArtistsFromSupabase();
+      if (active) {
+        setArtists(liveArtists);
+      }
+    };
+    refreshFromSupabase();
 
     const handleArtistsUpdated = () => {
       setArtists(getStoredArtists());
     };
     window.addEventListener('oag-artists-updated', handleArtistsUpdated);
+    const unsubRealtime = subscribeWorldMapRealtime(() => {
+      refreshFromSupabase();
+    });
     return () => {
+      active = false;
       window.removeEventListener('oag-artists-updated', handleArtistsUpdated);
+      unsubRealtime();
     };
   }, []);
 
@@ -34,6 +54,7 @@ export default function WorldMapPage() {
     const updated = [newArtist, ...artists];
     setArtists(updated);
     saveArtistsToStorage(updated);
+    upsertArtistToSupabase(newArtist);
   };
 
   if (!mounted) {
