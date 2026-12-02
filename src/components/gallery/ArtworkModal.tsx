@@ -22,7 +22,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
   onClose,
   onSponsorshipSuccess,
 }) => {
-  const { user, deductCoins, playSfx } = useUser();
+  const { user, deductDiamonds, playSfx } = useUser();
 
   const isRoomGiftMode = !artwork || Boolean(artist.isUserRoom);
   const [selectedItem, setSelectedItem] = useState<SponsorItemType>(isRoomGiftMode ? 'postit' : 'bouquet');
@@ -98,6 +98,12 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
   }, [isPanningArt, artZoom]);
 
   const currentSponsorItem = SPONSOR_ITEMS.find((item) => item.id === selectedItem)!;
+  const isOwnArtist = Boolean(
+    user &&
+      (user.artistId === artist.id ||
+        user.nickname === artist.name ||
+        user.name === artist.name)
+  );
 
   // Trigger confetti particle explosion
   const triggerConfetti = () => {
@@ -118,10 +124,14 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
       setErrorMessage('로그인이 필요합니다.');
       return;
     }
+    if (isOwnArtist) {
+      return;
+    }
 
-    if (user.coins < currentSponsorItem.cost) {
+    const curDiamonds = user.diamonds ?? 100;
+    if (curDiamonds < currentSponsorItem.cost) {
       setErrorMessage(
-        `토큰이 부족합니다. 상단 바에서 무료 충전(+1,000P)을 눌러주세요! (필요: ${currentSponsorItem.cost}P)`
+        `다이아가 부족합니다. 상단 바에서 다이아 무료 충전(+충전)을 눌러주세요! (필요: 💎 ${currentSponsorItem.cost.toLocaleString()} D)`
       );
       return;
     }
@@ -129,9 +139,9 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    const deducted = deductCoins(currentSponsorItem.cost);
+    const deducted = deductDiamonds(currentSponsorItem.cost);
     if (!deducted) {
-      setErrorMessage('토큰 차감에 실패했습니다.');
+      setErrorMessage('다이아 차감에 실패했습니다.');
       setIsSubmitting(false);
       return;
     }
@@ -182,9 +192,9 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
 
   return (
     <>
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 animate-fadeIn">
       {/* Modal Container */}
-      <div className="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-neutral-100">
+      <div className="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-lg overflow-hidden flex flex-col md:flex-row border border-neutral-100">
         {/* Close Button */}
         <button
           onClick={() => {
@@ -193,7 +203,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
             setIsFullscreenArt(false);
             onClose();
           }}
-          className="absolute top-4 right-4 z-30 w-9 h-9 rounded-full bg-white/95 backdrop-blur-md text-neutral-600 hover:text-neutral-950 flex items-center justify-center shadow-md hover:bg-neutral-100 transition-all"
+          className="absolute top-4 right-4 z-30 w-9 h-9 rounded-full bg-white text-neutral-600 hover:text-neutral-950 flex items-center justify-center shadow-sm hover:bg-neutral-100 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -213,7 +223,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
           {/* Floating Zoom & Inspection Toolbar */}
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold"
+            className="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/85 px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold"
           >
             <button
               type="button"
@@ -276,7 +286,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
             }}
             className="relative flex items-center justify-center max-w-full max-h-full"
           >
-            <div className="relative shadow-2xl rounded-sm overflow-hidden border-[6px] border-neutral-900 ring-1 ring-white/20 bg-black">
+            <div className="relative shadow-2xl overflow-hidden bg-black">
               <img
                 src={displayImgUrl}
                 alt={artwork?.title || artist.buildingName}
@@ -289,9 +299,9 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
           <div className="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-neutral-300 border border-white/10 pointer-events-none">
             휠·더블클릭 확대 / 확대 시 드래그 이동
           </div>
-          <div className="absolute bottom-3.5 left-3.5 text-[11px] px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-neutral-200 border border-white/15 font-mono pointer-events-none">
+          <div className="absolute bottom-3.5 left-3.5 text-[11px] px-2.5 py-1 rounded-full bg-black/85 text-neutral-200 border border-white/15 font-mono pointer-events-none">
             {artwork
-              ? `${artwork.wall === 'north' ? '북쪽 벽면' : artwork.wall === 'east' ? '동쪽 벽면' : '서쪽 벽면'} • ${artwork.dimensions}`
+              ? `${artwork.wall === 'north' ? '북쪽 벽면' : artwork.wall === 'east' ? '동쪽 벽면' : artwork.wall === 'south' ? '남쪽 벽면' : '서쪽 벽면'} • ${artwork.dimensions}`
               : '🏠 마이룸 큐브 • 방문 선물 & 벽면 포스트잇'}
           </div>
         </div>
@@ -304,38 +314,60 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
               <span className="text-xs font-semibold text-neutral-600 uppercase tracking-wider">
                 {artist.isUserRoom ? `${artist.name} 님의 마이룸` : `${artist.name} 작가`}
               </span>
-              {artwork && (
+              {artwork && artwork.year?.trim() && (
                 <>
                   <span className="text-neutral-300">•</span>
-                  <span className="text-xs text-neutral-400">{artwork.year}</span>
+                  <span className="text-xs text-neutral-400">{artwork.year.trim()}</span>
                 </>
               )}
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 tracking-tight mb-1">
-              {artwork ? artwork.title : `${artist.buildingName} 방문 선물`}
-            </h2>
-            <p className="text-xs text-neutral-500 font-medium mb-4">
-              {artwork ? artwork.medium : artist.bio}
-            </p>
-
-            <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-100 mb-5">
-              <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5">
-                {artwork ? '작가의 말 (Artist Statement)' : '방주인의 인사말'}
-              </h4>
-              <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed font-serif">
-                &ldquo;{artwork ? artwork.description : artist.statement}&rdquo;
-              </p>
-            </div>
+            {artwork ? (
+              <>
+                <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 tracking-tight mb-1">
+                  {artwork.title?.trim() || '무제'}
+                </h2>
+                {artwork.medium?.trim() && (
+                  <p className="text-xs text-neutral-500 font-medium mb-4">
+                    {artwork.medium.trim()}
+                  </p>
+                )}
+                {artwork.description?.trim() && (
+                  <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-100 mb-5">
+                    <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5">
+                      작품 설명
+                    </h4>
+                    <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed font-serif">
+                      &ldquo;{artwork.description.trim()}&rdquo;
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 tracking-tight mb-1">
+                  {`${artist.buildingName} 방문 선물`}
+                </h2>
+                {artist.bio?.trim() && (
+                  <p className="text-xs text-neutral-500 font-medium mb-4">
+                    {artist.bio}
+                  </p>
+                )}
+                <div className="bg-neutral-50 rounded-2xl p-4 border border-neutral-100 mb-5">
+                  <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5">
+                    방주인의 인사말
+                  </h4>
+                  <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed font-serif">
+                    &ldquo;{artist.statement}&rdquo;
+                  </p>
+                </div>
+              </>
+            )}
 
             {artwork && (
               <div className="mb-5">
                 <div className="flex items-center justify-between text-xs font-semibold text-neutral-800 mb-2">
-                  <span className="flex items-center gap-1.5">
-                    <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-                    <span>현재까지 전달된 후원</span>
-                  </span>
-                  <span className="text-neutral-400 font-normal text-[11px]">실시간 반영</span>
+                  <span>누적 전달된 후원</span>
                 </div>
                 <div className="grid grid-cols-6 gap-1.5">
                   {SPONSOR_ITEMS.map((item) => (
@@ -354,68 +386,77 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
               </div>
             )}
 
-            {/* Sponsorship Selection Section */}
+            {/* Sponsorship Selection Section (Hidden for own artist artwork) */}
+            {!isOwnArtist && (
             <div className="border-t border-neutral-100 pt-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>작가에게 후원 아이템 보내기</span>
-                </h3>
-                <span className="text-[11px] text-neutral-500">
-                  내 잔액: <strong className="text-amber-600">{user?.coins.toLocaleString() || 0} P</strong>
-                </span>
-              </div>
+              {user ? (
+                <>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+                      <span>후원 아이템 선택</span>
+                    </h3>
+                    <span className="text-[11px] text-neutral-500">
+                      보유 다이아: <strong className="text-sky-600">💎 {(user?.diamonds ?? 100).toLocaleString()} D</strong>
+                    </span>
+                  </div>
 
-              {/* Compact Item selection grid */}
-              <div className="grid grid-cols-3 gap-1.5 mb-2.5">
-                {SPONSOR_ITEMS.map((item) => {
-                  const isSelected = selectedItem === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        playSfx('click');
-                        setSelectedItem(item.id);
-                        setErrorMessage(null);
-                      }}
-                      className={`flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${
-                        isSelected
-                          ? 'border-neutral-900 bg-neutral-900 text-white shadow-sm'
-                          : 'border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-800'
-                      }`}
-                    >
-                      <span className="text-lg leading-none flex-shrink-0">{item.emoji}</span>
-                      <div className="overflow-hidden min-w-0">
-                        <div className="text-[11px] font-bold truncate leading-tight">{item.name}</div>
-                        <div
-                          className={`text-[10px] font-mono leading-tight ${
-                            isSelected ? 'text-amber-300' : 'text-neutral-500'
+                  {/* Compact Item selection grid */}
+                  <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+                    {SPONSOR_ITEMS.map((item) => {
+                      const isSelected = selectedItem === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => {
+                            playSfx('click');
+                            setSelectedItem(item.id);
+                            setErrorMessage(null);
+                          }}
+                          className={`flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${
+                            isSelected
+                              ? 'border-neutral-900 bg-neutral-900 text-white shadow-sm'
+                              : 'border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-800'
                           }`}
                         >
-                          {item.cost.toLocaleString()} P
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                          <span className="text-lg leading-none flex-shrink-0">{item.emoji}</span>
+                          <div className="overflow-hidden min-w-0">
+                            <div className="text-[11px] font-bold truncate leading-tight">{item.name}</div>
+                            <div
+                              className={`text-[10px] font-mono leading-tight ${
+                                isSelected ? 'text-sky-300' : 'text-sky-700'
+                              }`}
+                            >
+                              💎 {item.cost.toLocaleString()} D
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              {/* Item description */}
-              <p className="text-[11px] text-neutral-500 italic mb-3">
-                "{currentSponsorItem.description}"
-              </p>
+                  {/* Item description */}
+                  <p className="text-[11px] text-neutral-500 italic mb-3">
+                    "{currentSponsorItem.description}"
+                  </p>
 
-              {/* Encouragement message input */}
-              <div className="relative mb-3">
-                <input
-                  type="text"
-                  placeholder="작가님께 전할 따뜻한 응원 한마디 (선택)"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  maxLength={80}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 outline-none focus:border-neutral-900 focus:bg-white text-neutral-800 placeholder-neutral-400 transition-all"
-                />
-              </div>
+                  {/* Encouragement message input */}
+                  <div className="relative mb-3">
+                    <input
+                      type="text"
+                      placeholder="작가님께 전할 따뜻한 응원 한마디 (선택)"
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      maxLength={80}
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 outline-none focus:border-neutral-900 focus:bg-white text-neutral-800 placeholder-neutral-400 transition-all"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">
+                  로그인 없이 입장한 관람객은 작품 감상만 가능하며, 후원은 로그인 후 이용할 수 있습니다.
+                </div>
+              )}
 
               {/* Success Notice */}
               {successNotice && (
@@ -433,22 +474,25 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* Sponsor Submit Button */}
-          <div className="pt-3">
-            <button
-              onClick={handleSponsor}
-              disabled={isSubmitting}
-              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-stone-900 via-neutral-900 to-stone-800 text-white font-semibold text-xs sm:text-sm shadow-xl hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <span>{currentSponsorItem.emoji}</span>
-              <span>
-                {currentSponsorItem.name} 보내기 ({currentSponsorItem.cost} P)
-              </span>
-              <Send className="w-3.5 h-3.5 ml-1" />
-            </button>
-          </div>
+          {user && !isOwnArtist && (
+            <div className="pt-3">
+              <button
+                onClick={handleSponsor}
+                disabled={isSubmitting}
+                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-stone-900 via-neutral-900 to-stone-800 text-white font-semibold text-xs sm:text-sm shadow-xl hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <span>{currentSponsorItem.emoji}</span>
+                <span>
+                  {currentSponsorItem.name} 보내기 (💎 {currentSponsorItem.cost.toLocaleString()} D)
+                </span>
+                <Send className="w-3.5 h-3.5 ml-1" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -466,7 +510,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
         <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto flex items-center gap-1.5 bg-black/75 backdrop-blur-md px-3 py-1.5 rounded-2xl border border-white/15 text-white text-xs font-semibold"
+            className="pointer-events-auto flex items-center gap-1.5 bg-black/85 px-3 py-1.5 rounded-2xl border border-white/15 text-white text-xs font-semibold"
           >
             <span className="font-bold text-amber-200 max-w-[180px] sm:max-w-xs truncate mr-1">
               {artwork ? artwork.title : `${artist.buildingName} 방문 선물`}

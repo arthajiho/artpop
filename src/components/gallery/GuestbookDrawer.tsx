@@ -3,16 +3,52 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SponsorshipRecord } from '@/types';
 import { useUser } from '@/context/UserContext';
-import { MessageSquare, X, Gift, ChevronLeft, ChevronRight } from 'lucide-react';
+import { addSponsorshipRecord } from '@/lib/supabase';
+import { MessageSquare, X, Gift, ChevronLeft, ChevronRight, Send } from 'lucide-react';
 
 interface GuestbookDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  artistId: string;
   artistName: string;
+  isUserRoom?: boolean;
+  isOwner?: boolean;
   sponsorships: SponsorshipRecord[];
+  onRecordAdded?: () => void;
+  onSelectRecord?: (record: SponsorshipRecord) => void;
 }
 
 const ITEMS_PER_PAGE = 10;
+const GUESTBOOK_DAILY_KEY = 'oag_guestbook_daily_v1';
+
+function getTodayDateString(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function hasWrittenGuestbookToday(writerKey: string, targetRoomId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
+    if (!saved) return false;
+    const parsed = JSON.parse(saved);
+    return parsed?.[`${writerKey}:${targetRoomId}`] === getTodayDateString();
+  } catch {
+    return false;
+  }
+}
+
+function markGuestbookWrittenToday(writerKey: string, targetRoomId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
+    const parsed = saved ? JSON.parse(saved) : {};
+    parsed[`${writerKey}:${targetRoomId}`] = getTodayDateString();
+    localStorage.setItem(GUESTBOOK_DAILY_KEY, JSON.stringify(parsed));
+  } catch {}
+}
 
 function getVisiblePages(current: number, total: number): number[] {
   if (total <= 5) {
@@ -31,21 +67,37 @@ function getVisiblePages(current: number, total: number): number[] {
 export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
   isOpen,
   onClose,
+  artistId,
   artistName,
+  isUserRoom = false,
+  isOwner = false,
   sponsorships,
+  onRecordAdded,
+  onSelectRecord,
 }) => {
-  const { playSfx } = useUser();
+  const { user, playSfx } = useUser();
   const [currentPage, setCurrentPage] = useState(1);
+  const [noteInput, setNoteInput] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [dailyNotice, setDailyNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const isSelfSpace = Boolean(
+    isOwner || (user && (user.artistId === artistId || user.nickname === artistName || user.name === artistName))
+  );
+  const writerKey = user?.id || user?.nickname || 'guest';
 
   useEffect(() => {
     if (isOpen) {
       setCurrentPage(1);
+      setDailyNotice(null);
       if (listRef.current) listRef.current.scrollTop = 0;
     }
   }, [isOpen, artistName]);
 
   if (!isOpen) return null;
+
+  const alreadyWroteToday = hasWrittenGuestbookToday(writerKey, artistId);
 
   const totalPages = Math.max(1, Math.ceil(sponsorships.length / ITEMS_PER_PAGE));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -61,8 +113,47 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
     if (listRef.current) listRef.current.scrollTop = 0;
   };
 
+  const handleWriteGuestbook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      setDailyNotice('로그인 후 방명록을 작성할 수 있습니다.');
+      return;
+    }
+    if (isSelfSpace) {
+      setDailyNotice('자신의 큐브에서는 방명록을 남길 수 없습니다.');
+      return;
+    }
+    if (alreadyWroteToday) {
+      setDailyNotice('다른 사람의 큐브에서 방명록은 하루에 1개만 남길 수 있습니다.');
+      return;
+    }
+    const trimmed = noteInput.trim();
+    if (!trimmed || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const senderNickname = user?.nickname || user?.name || '관람객';
+      await addSponsorshipRecord(
+        artistId,
+        'guestbook-note',
+        '방명록',
+        senderNickname,
+        'guestbook',
+        '📖',
+        trimmed
+      );
+      markGuestbookWrittenToday(writerKey, artistId);
+      playSfx('gift');
+      setNoteInput('');
+      setDailyNotice('오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)');
+      setCurrentPage(1);
+      onRecordAdded?.();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex justify-end bg-transparent animate-fadeIn">
       {/* Backdrop click to close */}
       <div className="flex-1" onClick={onClose} />
 
@@ -76,13 +167,13 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-sm text-neutral-900">
-                {artistName} 작가의 응원 방명록
+                {isUserRoom ? `${artistName}의 응원 방명록` : `${artistName} 작가의 응원 방명록`}
               </h3>
-              <p className="text-[11px] text-neutral-500">
-                {sponsorships.length > 0
-                  ? `총 ${sponsorships.length}개의 따뜻한 후원 (${safePage} / ${totalPages} 페이지)`
-                  : '총 0개의 따뜻한 후원이 도착했습니다'}
-              </p>
+              {!isUserRoom && !isSelfSpace && sponsorships.length > 0 && (
+                <p className="text-[11px] text-neutral-500">
+                  {`총 ${sponsorships.length}개의 방명록 (${safePage} / ${totalPages} 페이지)`}
+                </p>
+              )}
             </div>
           </div>
 
@@ -97,37 +188,72 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
           </button>
         </div>
 
+        {/* Free Guestbook Writing Form (Hidden for own cube; disabled for unauthenticated guest; 1 per day per other cube) */}
+        {!isSelfSpace && (
+          <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#faf6f0] space-y-2">
+            <form onSubmit={handleWriteGuestbook} className="flex items-center gap-2">
+              <input
+                type="text"
+                disabled={!user || alreadyWroteToday}
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                maxLength={80}
+                placeholder={
+                  !user
+                    ? '로그인 후 방명록을 작성할 수 있습니다.'
+                    : alreadyWroteToday
+                    ? '오늘 이미 이 큐브에 방명록을 남겼습니다'
+                    : `${artistName}님에게 한마디를 남겨보세요.`
+                }
+                className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs outline-none ${
+                  !user || alreadyWroteToday
+                    ? 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed'
+                    : 'bg-white border-[#dfd4c5] text-stone-800 focus:border-[#7c4f24]'
+                }`}
+              />
+              <button
+                type="submit"
+                disabled={!user || !noteInput.trim() || isSubmitting || alreadyWroteToday}
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1 flex-shrink-0 transition-all ${
+                  !user || !noteInput.trim() || isSubmitting || alreadyWroteToday
+                    ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
+                    : 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs active:scale-95'
+                }`}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>방명록 남기기</span>
+              </button>
+            </form>
+            {dailyNotice && (
+              <p className="text-[11px] font-medium text-[#7c4f24] px-1">{dailyNotice}</p>
+            )}
+          </div>
+        )}
+
         {/* Sponsorship / Guestbook List (10 items per page) */}
         <div ref={listRef} className="flex-1 overflow-y-auto p-5 space-y-3.5">
-          {sponsorships.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center text-neutral-400 p-6">
-              <MessageSquare className="w-12 h-12 stroke-1 mb-3 text-neutral-300" />
-              <p className="text-sm font-medium text-neutral-600">아직 남겨진 응원이 없습니다.</p>
-              <p className="text-xs text-neutral-400 mt-1">
-                화이트 큐브의 작품을 클릭하여 첫 번째 후원자가 되어보세요!
-              </p>
-            </div>
-          ) : (
+          {sponsorships.length === 0 ? null : (
             pagedSponsorships.map((record) => (
               <div
                 key={record.id}
-                className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/80 hover:border-neutral-300 transition-all shadow-xs"
+                onClick={() => {
+                  playSfx('click');
+                  onSelectRecord?.(record);
+                }}
+                className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/80 hover:border-[#b45309] cursor-pointer transition-all shadow-xs"
               >
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{record.itemEmoji}</span>
                     <div>
                       <span className="text-xs font-bold text-neutral-900">
-                        {record.senderNickname}
+                        {record.senderNickname} 님
                       </span>
                       <span className="text-[10px] text-neutral-400 ml-1.5 font-mono">
                         {record.createdAt}
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">
-                    {record.artworkTitle}
-                  </span>
                 </div>
                 <p className="text-xs text-neutral-700 leading-relaxed pl-7">
                   &ldquo;{record.message}&rdquo;

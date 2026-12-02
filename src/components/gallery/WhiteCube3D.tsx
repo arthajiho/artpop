@@ -2,9 +2,14 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { Artist, Artwork, CharacterCustom } from '@/types';
+import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
-import { CHAR_SKIN_PRESETS, DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
+import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
+import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import {
+  CharacterProfileTarget,
+  getCharCustomForArtistId,
+} from '@/components/worldmap/CharacterProfileModal';
 
 interface WhiteCube3DProps {
   artist: Artist;
@@ -18,7 +23,30 @@ interface WhiteCube3DProps {
   chatMessage?: { id: number; text: string } | null;
 }
 
-export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
+const normalizeMoveKey = (e: KeyboardEvent): string => {
+  switch (e.code) {
+    case 'KeyW':
+      return 'w';
+    case 'KeyA':
+      return 'a';
+    case 'KeyS':
+      return 's';
+    case 'KeyD':
+      return 'd';
+    case 'ArrowUp':
+      return 'arrowup';
+    case 'ArrowDown':
+      return 'arrowdown';
+    case 'ArrowLeft':
+      return 'arrowleft';
+    case 'ArrowRight':
+      return 'arrowright';
+    default:
+      return e.key.toLowerCase();
+  }
+};
+
+export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   artist,
   onSelectArtwork,
   sponsorships,
@@ -31,23 +59,50 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const { user, playSfx } = useUser();
 
-  const GW = 6.0, GD = 6.0, GH = 3.2;
+  const isPlaza = Boolean(artist.isPlaza);
+  const isCafeCube = Boolean(artist.isCafe);
+  const GW = isPlaza ? 14.0 : 6.0;
+  const GD = isPlaza ? 14.0 : 6.0;
+  const GH = isPlaza ? 6.2 : isCafeCube ? 3.2 : 3.0;
 
-  const clickableObjectsRef = useRef<{ mesh: THREE.Mesh; type: 'artwork' | 'prop' | 'guestbook' | 'door' | 'poster'; data: any }[]>([]);
+  const callbacksRef = useRef({
+    onSelectArtwork,
+    onSelectSponsorProp,
+    onOpenGuestbook,
+    onExitGallery,
+    onOpenStatement,
+    playSfx,
+  });
+  useEffect(() => {
+    callbacksRef.current = {
+      onSelectArtwork,
+      onSelectSponsorProp,
+      onOpenGuestbook,
+      onExitGallery,
+      onOpenStatement,
+      playSfx,
+    };
+  }, [onSelectArtwork, onSelectSponsorProp, onOpenGuestbook, onExitGallery, onOpenStatement, playSfx]);
+
+  const clickableObjectsRef = useRef<{ mesh: THREE.Mesh; type: 'artwork' | 'prop' | 'guestbook' | 'door' | 'poster' | 'character'; data: any }[]>([]);
   const isMouseDownRef = useRef(false);
   const prevMousePosRef = useRef({ x: 0, y: 0 });
   const cameraOrbitRef = useRef(
-    artist.isPlaza ? { yaw: 0.62, pitch: 0.48, distance: 4.2 } : { yaw: 0, pitch: 0.28, distance: 3.0 }
+    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.28, distance: 3.0 }
   );
   const charPosRef = useRef(
-    artist.isPlaza ? { x: 0, z: 0.35, angle: Math.PI } : { x: 0, z: 1.5, angle: Math.PI }
+    artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 1.5, angle: Math.PI }
   );
-  const keysPressedRef = useRef<{ [key: string]: boolean }>({});
+  const clickTargetRef = useRef<{ x: number; z: number } | null>(null);
+  const keysPressedRef = useRef<Set<string>>(new Set());
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
+  const broadcastChatRef = useRef<((text: string) => void) | null>(null);
+  const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
 
   useEffect(() => {
     if (chatMessage?.text) {
       showSpeechBubbleRef.current?.(chatMessage.text);
+      broadcastChatRef.current?.(chatMessage.text);
     }
   }, [chatMessage]);
 
@@ -57,96 +112,107 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
 
     const isUserRoom = Boolean(artist.isUserRoom);
     const isCafe = Boolean(artist.isCafe);
-    const isPlaza = Boolean(artist.isPlaza);
 
     // 1. Scene
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(
-      isPlaza ? 0xdbeafe : isCafe ? 0xf5ead8 : isUserRoom ? 0xfdf3e1 : 0xe8e5de
+      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : 0xeeede6
     );
 
     // 2. Camera
     const aspect = container.clientWidth / container.clientHeight;
     const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, isPlaza ? 90 : 30);
 
-    // 3. Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // 3. Renderer (Three.js Fairytale Shadows & sRGB ColorSpace optimized for 60fps)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. Lighting
+    // 4. Lighting (+5% Brightness & +5% Warm Tone, Perfectly Symmetric so all 4 Pale Ivory Gallery Walls match in color)
     const ambientLight = new THREE.AmbientLight(
-      isPlaza ? 0xfffbeb : isCafe ? 0xfff1dc : isUserRoom ? 0xfff6e5 : 0xfaf8f5,
-      isPlaza ? 0.92 : isCafe ? 0.86 : isUserRoom ? 0.92 : 0.68
+      isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : 0xfff5e3,
+      isPlaza ? 0.68 : isCafe ? 0.80 : 0.61
     );
     scene.add(ambientLight);
 
     const ceilingLight = new THREE.HemisphereLight(
-      isPlaza ? 0xe0f2fe : isCafe ? 0xfff7e6 : 0xf7f5f0,
-      isPlaza ? 0x9ca3af : isCafe ? 0xc2956e : isUserRoom ? 0xd9b99b : 0xcfcdd2,
-      isPlaza ? 0.55 : isCafe ? 0.45 : isUserRoom ? 0.45 : 0.32
+      isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : 0xfff5e3,
+      isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : 0x9ca3af,
+      isPlaza ? 0.30 : isCafe ? 0.42 : 0.275
     );
     ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
     scene.add(ceilingLight);
 
-    if (isPlaza) {
-      const sunDirLight = new THREE.DirectionalLight(0xfff7ed, 0.95);
-      sunDirLight.position.set(-8, 16, 10);
-      sunDirLight.castShadow = true;
-      scene.add(sunDirLight);
-    } else if (isCafe) {
+    const sunDirLight = new THREE.DirectionalLight(
+      isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : 0xfff5e3,
+      isPlaza ? 0.52 : isCafe ? 0.46 : 0.36
+    );
+    // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
+    if (!isPlaza && !isCafe) {
+      sunDirLight.position.set(0, 7.5, 0);
+    } else {
+      sunDirLight.position.set(-3.8, isPlaza ? 16 : 6.5, 4.8);
+    }
+    sunDirLight.castShadow = true;
+    sunDirLight.shadow.mapSize.width = 1024;
+    sunDirLight.shadow.mapSize.height = 1024;
+    sunDirLight.shadow.bias = -0.0003;
+    sunDirLight.shadow.normalBias = 0.015;
+    sunDirLight.shadow.camera.near = 0.5;
+    sunDirLight.shadow.camera.far = isPlaza ? 42 : 20;
+    const shHalf = isPlaza ? 9.5 : 4.5;
+    sunDirLight.shadow.camera.left = -shHalf;
+    sunDirLight.shadow.camera.right = shHalf;
+    sunDirLight.shadow.camera.top = shHalf;
+    sunDirLight.shadow.camera.bottom = -shHalf;
+    scene.add(sunDirLight);
+
+    if (isCafe) {
       [
         [-0.85, GH - 0.55, -2.0],
         [-1.85, GH - 0.55, 0.95],
         [1.85, GH - 0.55, 0.85],
       ].forEach(([lx, ly, lz]) => {
-        const cafeLight = new THREE.PointLight(0xffd28a, 0.72, 6.8);
+        const cafeLight = new THREE.PointLight(0xffd28a, 0.65, 6.8);
         cafeLight.position.set(lx, ly, lz);
         scene.add(cafeLight);
       });
-    } else if (!isUserRoom) {
-      const spotNorth = new THREE.SpotLight(0xfff8ee, 0.85, 7.5, Math.PI / 4, 0.4);
-      spotNorth.position.set(0, GH - 0.15, 0.6);
-      spotNorth.target.position.set(0, 1.7, -GD / 2);
-      scene.add(spotNorth); scene.add(spotNorth.target);
+    } else if (!isPlaza) {
+      // 4 Perfectly Symmetric Ceiling Track Spotlights (+5% Brightness & +5% Warm Tone) aimed equally at all 4 walls
+      const spotOff = GW * 0.27;
+      const symWallSpots: [number, number, number, number][] = [
+        [0, -spotOff, 0, -GD / 2],
+        [0, spotOff, 0, GD / 2],
+        [spotOff, 0, GW / 2, 0],
+        [-spotOff, 0, -GW / 2, 0],
+      ];
+      symWallSpots.forEach(([sx, sz, tx, tz]) => {
+        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.23, 8.5, Math.PI / 3.0, 0.75, 1.2);
+        wallSpot.position.set(sx, GH - 0.05, sz);
+        wallSpot.target.position.set(tx, 1.5, tz);
+        scene.add(wallSpot);
+        scene.add(wallSpot.target);
+      });
 
-      const spotEast = new THREE.SpotLight(0xfff8ee, 0.75, 7.5, Math.PI / 4, 0.4);
-      spotEast.position.set(0.6, GH - 0.15, 0);
-      spotEast.target.position.set(GW / 2, 1.7, 0);
-      scene.add(spotEast); scene.add(spotEast.target);
-
-      const spotWest = new THREE.SpotLight(0xfff8ee, 0.75, 7.5, Math.PI / 4, 0.4);
-      spotWest.position.set(-0.6, GH - 0.15, 0);
-      spotWest.target.position.set(-GW / 2, 1.7, 0);
-      scene.add(spotWest); scene.add(spotWest.target);
-    } else {
-      const warmLampLight = new THREE.PointLight(0xffe0a3, 0.9, 8.5);
-      warmLampLight.position.set(0, GH - 0.35, 0);
-      scene.add(warmLampLight);
+      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 0.38, 6.5, Math.PI / 5, 0.75, 1.2);
+      spotCenterPlinth.position.set(0, GH - 0.05, 0);
+      spotCenterPlinth.target.position.set(0, 0.2, 0);
+      scene.add(spotCenterPlinth);
+      scene.add(spotCenterPlinth.target);
     }
 
-    // 5. ARCHITECTURE (Gallery White Cube OR Outdoor City Plaza OR Village Cafe OR Cozy User Bedroom/Study Cube)
+    // 5. ARCHITECTURE (Clean Light-Gray Floor & 20% Paler Unified Ivory Gallery Walls/Ceiling)
     const floorCanvas = document.createElement('canvas');
     floorCanvas.width = 512; floorCanvas.height = 512;
     const fCtx = floorCanvas.getContext('2d')!;
     if (isPlaza) {
-      fCtx.fillStyle = '#d6d3cd';
+      fCtx.fillStyle = '#c4c9d1';
       fCtx.fillRect(0, 0, 512, 512);
-      for (let py = 0; py < 512; py += 64) {
-        const row = py / 64;
-        for (let px = 0; px < 512; px += 64) {
-          const offset = (row % 2) * 32;
-          const xPos = (px + offset) % 512;
-          fCtx.fillStyle = (row + px / 64) % 2 === 0 ? '#dcd9d2' : '#cecac2';
-          fCtx.fillRect(xPos + 2, py + 2, 60, 60);
-          fCtx.strokeStyle = '#b5b0a6';
-          fCtx.lineWidth = 2;
-          fCtx.strokeRect(xPos + 2, py + 2, 60, 60);
-        }
-      }
     } else if (isCafe) {
       fCtx.fillStyle = '#b57c4a';
       fCtx.fillRect(0, 0, 512, 512);
@@ -162,26 +228,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
           fCtx.strokeRect(xPos, py, 126, 62);
         }
       }
-    } else if (isUserRoom) {
-      fCtx.fillStyle = '#d4a373';
-      fCtx.fillRect(0, 0, 512, 512);
-      for (let py = 0; py < 512; py += 64) {
-        fCtx.fillStyle = (py / 64) % 2 === 0 ? '#d9ab7e' : '#cc9966';
-        fCtx.fillRect(0, py, 512, 62);
-        fCtx.strokeStyle = '#a87644';
-        fCtx.lineWidth = 2;
-        fCtx.beginPath();
-        fCtx.moveTo(0, py + 63);
-        fCtx.lineTo(512, py + 63);
-        fCtx.stroke();
-        const jointX = ((py * 3) % 256) + 96;
-        fCtx.beginPath();
-        fCtx.moveTo(jointX, py);
-        fCtx.lineTo(jointX, py + 64);
-        fCtx.stroke();
-      }
     } else {
-      fCtx.fillStyle = '#e5e7eb';
+      // Solid medium-gray floor (갤러리 및 일반 유저 큐브 동일한 회색 단색 바닥)
+      fCtx.fillStyle = '#9ca3af';
       fCtx.fillRect(0, 0, 512, 512);
     }
 
@@ -189,26 +238,33 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
     floorTexture.colorSpace = THREE.SRGBColorSpace;
     floorTexture.wrapS = THREE.RepeatWrapping;
     floorTexture.wrapT = THREE.RepeatWrapping;
-    floorTexture.repeat.set(isPlaza ? 6 : isCafe ? 4 : isUserRoom ? 3 : 4, isPlaza ? 6 : isCafe ? 4 : isUserRoom ? 3 : 4);
+    floorTexture.repeat.set(
+      isPlaza ? 6 : isCafe ? 4 : 1,
+      isPlaza ? 6 : isCafe ? 4 : 1
+    );
 
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTexture,
-      roughness: isPlaza ? 0.75 : isCafe ? 0.48 : 0.58,
-      metalness: 0.04,
+      roughness: isPlaza ? 0.75 : isCafe ? 0.48 : 0.54,
+      metalness: isPlaza || isCafe ? 0.04 : 0.02,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    if (!isPlaza) {
-      const edgeLineMat = new THREE.MeshBasicMaterial({ color: isCafe ? 0x5c3718 : isUserRoom ? 0xb08968 : 0xa1a1aa });
-      const edgeT = 0.0035;
-      const addBoundaryLine = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-        const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edgeLineMat);
-        lineMesh.position.set(x, y, z);
-        scene.add(lineMesh);
-      };
+    const edgeLineMat = new THREE.MeshBasicMaterial({
+      color: isPlaza ? 0x94a3b8 : isCafe ? 0x5c3718 : 0xcbd5e1,
+    });
+    const edgeT = 0.0035;
+    const addBoundaryLine = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edgeLineMat);
+      lineMesh.position.set(x, y, z);
+      scene.add(lineMesh);
+    };
+    if (isPlaza || isCafe) {
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, -GD / 2 + edgeT / 2);
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, GD / 2 - edgeT / 2);
       addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, edgeT / 2, 0);
@@ -221,557 +277,152 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       addBoundaryLine(edgeT, GH, edgeT, GW / 2 - edgeT / 2, GH / 2, -GD / 2 + edgeT / 2);
       addBoundaryLine(edgeT, GH, edgeT, -GW / 2 + edgeT / 2, GH / 2, GD / 2 - edgeT / 2);
       addBoundaryLine(edgeT, GH, edgeT, GW / 2 - edgeT / 2, GH / 2, GD / 2 - edgeT / 2);
-
-      const wallMat = new THREE.MeshStandardMaterial({
-        color: isCafe ? 0xf5ede0 : isUserRoom ? 0xfaf0dc : 0xf0ede6,
-        roughness: 0.88,
-      });
-      const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
-      wallN.position.set(0, GH / 2, -GD / 2);
-      scene.add(wallN);
-
-      const wallS = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
-      wallS.rotation.y = Math.PI;
-      wallS.position.set(0, GH / 2, GD / 2);
-      scene.add(wallS);
-
-      const wallE = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
-      wallE.rotation.y = -Math.PI / 2;
-      wallE.position.set(GW / 2, GH / 2, 0);
-      scene.add(wallE);
-
-      const wallW = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
-      wallW.rotation.y = Math.PI / 2;
-      wallW.position.set(-GW / 2, GH / 2, 0);
-      scene.add(wallW);
-
-      const ceilMat = new THREE.MeshStandardMaterial({
-        color: isCafe ? 0xfbf7f0 : isUserRoom ? 0xfffcf5 : 0xf3f0ea,
-        roughness: 0.92,
-      });
-      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), ceilMat);
-      ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.y = GH;
-      scene.add(ceiling);
     }
 
+    // 5% Darker Unified Wall & Ceiling Material across all 4 walls (North, South, East, West)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: isPlaza ? 0xcdd2d9 : isCafe ? 0xf5ede0 : 0xeeede6,
+      roughness: 0.90,
+      metalness: 0.0,
+      emissive: isPlaza || isCafe ? 0x000000 : 0xeeede6,
+      emissiveIntensity: isPlaza || isCafe ? 0 : 0.14,
+    });
+    const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
+    wallN.position.set(0, GH / 2, -GD / 2);
+    wallN.receiveShadow = true;
+    scene.add(wallN);
+
+    const wallS = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
+    wallS.rotation.y = Math.PI;
+    wallS.position.set(0, GH / 2, GD / 2);
+    wallS.receiveShadow = true;
+    scene.add(wallS);
+
+    const wallE = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
+    wallE.rotation.y = -Math.PI / 2;
+    wallE.position.set(GW / 2, GH / 2, 0);
+    wallE.receiveShadow = true;
+    scene.add(wallE);
+
+    const wallW = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
+    wallW.rotation.y = Math.PI / 2;
+    wallW.position.set(-GW / 2, GH / 2, 0);
+    wallW.receiveShadow = true;
+    scene.add(wallW);
+
+    const ceilMat = new THREE.MeshStandardMaterial({
+      color: isPlaza ? 0xc4cad2 : isCafe ? 0xfbf7f0 : 0xeeede6,
+      roughness: 0.92,
+      emissive: isPlaza || isCafe ? 0x000000 : 0xeeede6,
+      emissiveIntensity: isPlaza || isCafe ? 0 : 0.14,
+    });
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), ceilMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = GH;
+    scene.add(ceiling);
+
     if (isPlaza) {
-      // === CRISP-OUTLINED 4-WAY CITY INTERSECTION, ZEBRA CROSSWALKS, GRID SIDEWALKS & URBAN SKYLINE ===
-      floor.visible = false;
+      // === WIDE, SPACIOUS EMPTY 2-STORY ARCHITECTURAL SPACE IN SOFT LIGHT-GRAY TONE (더 넓고 차분한 연한 그레이톤 2층 빈 공간) ===
+      const secondFloorY = 3.0;
+      const slabThick = 0.18;
+      const deckDepth = 6.2; // z from -7.0 to -0.8
+      const deckCenterZ = -GD / 2 + deckDepth / 2; // -3.9
 
-      const darkEdgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
-      const addOutlinedBox = (
-        parent: THREE.Object3D,
-        w: number,
-        h: number,
-        d: number,
-        x: number,
-        y: number,
-        z: number,
-        mat: THREE.Material,
-        edgeMat: THREE.LineBasicMaterial = darkEdgeMat
-      ) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-        m.position.set(x, y, z);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        parent.add(m);
-        const edges = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.005, h + 0.005, d + 0.005)),
-          edgeMat
-        );
-        edges.position.set(x, y, z);
-        parent.add(edges);
-        return m;
-      };
-
-      // 1. 1024x1024 High-Resolution 4-Way Asphalt Road Intersection & Zebra Crosswalks Canvas
-      const roadCv = document.createElement('canvas');
-      roadCv.width = 1024;
-      roadCv.height = 1024;
-      const rCtx = roadCv.getContext('2d')!;
-      rCtx.fillStyle = '#475569';
-      rCtx.fillRect(0, 0, 1024, 1024);
-
-      rCtx.strokeStyle = '#1e293b';
-      rCtx.lineWidth = 6;
-      const rA = 416, rB = 608;
-      [
-        [0, rA, rA, rA], [rB, rA, 1024, rA],
-        [0, rB, rA, rB], [rB, rB, 1024, rB],
-        [rA, 0, rA, rA], [rA, rB, rA, 1024],
-        [rB, 0, rB, rA], [rB, rB, rB, 1024],
-      ].forEach(([x1, y1, x2, y2]) => {
-        rCtx.beginPath(); rCtx.moveTo(x1, y1); rCtx.lineTo(x2, y2); rCtx.stroke();
-      });
-
-      rCtx.strokeStyle = '#f8fafc';
-      rCtx.lineWidth = 7;
-      rCtx.setLineDash([28, 22]);
-      [
-        [0, 512, 318, 512], [706, 512, 1024, 512],
-        [512, 0, 512, 318], [512, 706, 512, 1024],
-      ].forEach(([x1, y1, x2, y2]) => {
-        rCtx.beginPath(); rCtx.moveTo(x1, y1); rCtx.lineTo(x2, y2); rCtx.stroke();
-      });
-      rCtx.setLineDash([]);
-
-      rCtx.fillStyle = '#f8fafc';
-      rCtx.fillRect(324, rA + 10, 10, rB - rA - 20);
-      rCtx.fillRect(690, rA + 10, 10, rB - rA - 20);
-      rCtx.fillRect(rA + 10, 324, rB - rA - 20, 10);
-      rCtx.fillRect(rA + 10, 690, rB - rA - 20, 10);
-
-      for (let s = 0; s < 6; s++) {
-        const offset = rA + 16 + s * 28;
-        [346, 618].forEach((cx) => {
-          rCtx.fillStyle = '#f8fafc';
-          rCtx.fillRect(cx, offset, 58, 18);
-          rCtx.strokeStyle = '#1e293b';
-          rCtx.lineWidth = 2.5;
-          rCtx.strokeRect(cx, offset, 58, 18);
-        });
-        [346, 618].forEach((cy) => {
-          rCtx.fillStyle = '#f8fafc';
-          rCtx.fillRect(offset, cy, 18, 58);
-          rCtx.strokeStyle = '#1e293b';
-          rCtx.lineWidth = 2.5;
-          rCtx.strokeRect(offset, cy, 18, 58);
-        });
-      }
-
-      rCtx.save();
-      rCtx.translate(512, 512);
-      rCtx.rotate(-Math.PI / 5.5);
-      rCtx.font = '900 34px sans-serif';
-      rCtx.textAlign = 'center';
-      rCtx.textBaseline = 'middle';
-      rCtx.lineWidth = 7;
-      rCtx.strokeStyle = '#1e293b';
-      rCtx.strokeText('ART VILLAGE CITY', 0, 0);
-      rCtx.fillStyle = '#fef3c7';
-      rCtx.fillText('ART VILLAGE CITY', 0, 0);
-      rCtx.restore();
-
-      const roadTex = new THREE.CanvasTexture(roadCv);
-      roadTex.colorSpace = THREE.SRGBColorSpace;
-      const intersectionPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(18, 18),
-        new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 })
-      );
-      intersectionPlane.rotation.x = -Math.PI / 2;
-      intersectionPlane.position.y = 0.002;
-      intersectionPlane.receiveShadow = true;
-      scene.add(intersectionPlane);
-
-      // 2. Grid-Lined Raised Sidewalk Texture & 4 Double-Curbed Corner Sidewalk Blocks
-      const swCv = document.createElement('canvas');
-      swCv.width = 512;
-      swCv.height = 512;
-      const swCtx = swCv.getContext('2d')!;
-      swCtx.fillStyle = '#f3f1ec';
-      swCtx.fillRect(0, 0, 512, 512);
-      swCtx.strokeStyle = '#cbd5e1';
-      swCtx.lineWidth = 3;
-      for (let g = 0; g <= 512; g += 64) {
-        swCtx.beginPath(); swCtx.moveTo(g, 0); swCtx.lineTo(g, 512); swCtx.stroke();
-        swCtx.beginPath(); swCtx.moveTo(0, g); swCtx.lineTo(512, g); swCtx.stroke();
-      }
-      const swTex = new THREE.CanvasTexture(swCv);
-      swTex.wrapS = THREE.RepeatWrapping;
-      swTex.wrapT = THREE.RepeatWrapping;
-      swTex.repeat.set(4, 4);
-      swTex.colorSpace = THREE.SRGBColorSpace;
-
-      const sidewalkTopMat = new THREE.MeshStandardMaterial({ map: swTex, roughness: 0.72 });
-      const curbStoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.65 });
-      const wallIvoryMat = new THREE.MeshStandardMaterial({ color: 0xfaf8f5, roughness: 0.68 });
-      const wallStoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
-      const wallSandMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.70 });
-      const corniceSlateMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.58 });
-      const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
-      const winLitMat = new THREE.MeshStandardMaterial({
-        color: 0xfef9c3,
-        emissive: 0xfde047,
-        emissiveIntensity: 0.35,
+      const slabMat = new THREE.MeshStandardMaterial({ color: 0xbec4cd, roughness: 0.82 });
+      const slabTrimMat = new THREE.MeshStandardMaterial({ color: 0xadb4bf, roughness: 0.78 });
+      const railMetalMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.4 });
+      const glassBalustradeMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        transparent: true,
+        opacity: 0.3,
         roughness: 0.2,
       });
-      const winSkyMat = new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        emissive: 0xbae6fd,
-        emissiveIntensity: 0.18,
-        roughness: 0.18,
+
+      // 1. 2nd-Floor Mezzanine Slab (z: -7.0 to -0.8, x: -7.0 to +7.0)
+      const secondFloorSlab = new THREE.Mesh(new THREE.BoxGeometry(GW, slabThick, deckDepth), slabMat);
+      secondFloorSlab.position.set(0, secondFloorY - slabThick / 2, deckCenterZ);
+      secondFloorSlab.castShadow = true;
+      secondFloorSlab.receiveShadow = true;
+      scene.add(secondFloorSlab);
+
+      const slabFrontFascia = new THREE.Mesh(new THREE.BoxGeometry(GW, slabThick + 0.02, 0.05), slabTrimMat);
+      slabFrontFascia.position.set(0, secondFloorY - slabThick / 2, -0.8);
+      scene.add(slabFrontFascia);
+
+      // Architectural 1F/2F division line along the walls at y = 3.0m
+      addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, -GD / 2 + edgeT / 2);
+      addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, GD / 2 - edgeT / 2);
+      addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, secondFloorY, 0);
+      addBoundaryLine(edgeT, edgeT, GD, -GW / 2 + edgeT / 2, secondFloorY, 0);
+
+      // Support columns under the 2nd floor front edge
+      [-5.1, 0, 5.1].forEach((cx) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, secondFloorY - slabThick, 16), slabTrimMat);
+        col.position.set(cx, (secondFloorY - slabThick) / 2, -0.88);
+        col.castShadow = true;
+        col.receiveShadow = true;
+        scene.add(col);
       });
 
-      [
-        [-5.35, -5.35],
-        [5.35, -5.35],
-        [-5.35, 5.35],
-        [5.35, 5.35],
-      ].forEach(([sx, sz]) => {
-        addOutlinedBox(scene, 7.36, 0.05, 7.36, sx, 0.025, sz, curbStoneMat);
-        addOutlinedBox(scene, 7.20, 0.05, 7.20, sx, 0.065, sz, sidewalkTopMat);
-      });
+      // 2. 2nd-Floor Balcony Railing (along z = -0.82, from x = -5.1 to +7.0, leaving x = -7.0..-5.1 open for wide stairs)
+      const railStartX = -5.1;
+      const railSpanW = GW / 2 - railStartX; // 12.1m
+      const railCenterX = (railStartX + GW / 2) * 0.5; // 0.95
+      const railH = 0.92;
 
-      const createBillboardMesh = (w: number, h: number, title: string, subtitle: string, accentColor: string) => {
-        const bCv = document.createElement('canvas');
-        bCv.width = 512;
-        bCv.height = 384;
-        const bCtx = bCv.getContext('2d')!;
-        bCtx.fillStyle = '#faf8f5';
-        bCtx.fillRect(0, 0, 512, 384);
-        bCtx.strokeStyle = '#1e293b';
-        bCtx.lineWidth = 14;
-        bCtx.strokeRect(10, 10, 492, 364);
-        bCtx.strokeStyle = accentColor;
-        bCtx.lineWidth = 6;
-        bCtx.strokeRect(28, 28, 456, 328);
+      const glassPanel = new THREE.Mesh(new THREE.BoxGeometry(railSpanW, railH - 0.08, 0.025), glassBalustradeMat);
+      glassPanel.position.set(railCenterX, secondFloorY + (railH - 0.08) / 2 + 0.02, -0.82);
+      scene.add(glassPanel);
 
-        const grad = bCtx.createLinearGradient(36, 36, 476, 348);
-        grad.addColorStop(0, '#e2e8f0');
-        grad.addColorStop(1, '#cbd5e1');
-        bCtx.fillStyle = grad;
-        bCtx.fillRect(34, 34, 444, 316);
+      const topHandrail = new THREE.Mesh(new THREE.BoxGeometry(railSpanW + 0.04, 0.045, 0.06), railMetalMat);
+      topHandrail.position.set(railCenterX, secondFloorY + railH, -0.82);
+      scene.add(topHandrail);
 
-        bCtx.fillStyle = accentColor;
-        bCtx.beginPath();
-        bCtx.arc(170, 190, 82, 0, Math.PI * 2);
-        bCtx.fill();
-        bCtx.strokeStyle = '#1e293b';
-        bCtx.lineWidth = 6;
-        bCtx.stroke();
+      for (let i = 0; i <= 8; i++) {
+        const px = railStartX + (i / 8) * (railSpanW - 0.04);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, railH, 0.04), railMetalMat);
+        post.position.set(px, secondFloorY + railH / 2, -0.82);
+        scene.add(post);
+      }
 
-        bCtx.fillStyle = '#1e293b';
-        bCtx.font = '900 38px sans-serif';
-        bCtx.textAlign = 'left';
-        bCtx.fillText(title, 272, 172);
-        bCtx.fillStyle = '#475569';
-        bCtx.font = 'bold 24px sans-serif';
-        bCtx.fillText(subtitle, 272, 222);
+      // 3. Wide Walkable Staircase on West Side (x: -6.98 to -5.12, rising from z = 4.6 at y = 0 up to z = -0.8 at y = 3.0)
+      const stairW = 1.84;
+      const stairX = -GW / 2 + stairW / 2 + 0.02; // -6.06
+      const stairStartZ = 4.6;
+      const stairEndZ = -0.8;
+      const numSteps = 18;
+      const stepRun = (stairStartZ - stairEndZ) / numSteps; // 0.30m
+      const stepRise = secondFloorY / numSteps; // 0.1667m
 
-        const grp = new THREE.Group();
-        addOutlinedBox(grp, w + 0.16, h + 0.16, 0.10, 0, 0, 0, wallIvoryMat);
-        const screen = new THREE.Mesh(
-          new THREE.PlaneGeometry(w, h),
-          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bCv) })
+      for (let s = 0; s < numSteps; s++) {
+        const stepTopY = (s + 1) * stepRise;
+        const stepZ = stairStartZ - (s + 0.5) * stepRun;
+        // Solid step block extending down to the floor so there are no gaps underneath
+        const stepMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(stairW, stepTopY, stepRun + 0.02),
+          s % 2 === 0 ? slabMat : slabTrimMat
         );
-        screen.position.z = 0.056;
-        grp.add(screen);
-        return grp;
-      };
+        stepMesh.position.set(stairX, stepTopY * 0.5, stepZ);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        scene.add(stepMesh);
+      }
 
-      const buildOutlinedCityBuilding = (
-        bx: number,
-        bz: number,
-        bw: number,
-        bh: number,
-        bd: number,
-        bodyMat: THREE.Material,
-        trimMat: THREE.Material,
-        hasPilasters = true
-      ) => {
-        const bGrp = new THREE.Group();
-        bGrp.position.set(bx, 0.08, bz);
+      // Staircase inner handrail & posts along x = -5.12
+      const stairLen = Math.hypot(stairStartZ - stairEndZ, secondFloorY);
+      const stairAngle = Math.atan2(secondFloorY, stairStartZ - stairEndZ);
+      const stairHandrail = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, stairLen), railMetalMat);
+      stairHandrail.position.set(-5.12, secondFloorY * 0.5 + railH, (stairStartZ + stairEndZ) * 0.5);
+      stairHandrail.rotation.x = stairAngle;
+      scene.add(stairHandrail);
 
-        addOutlinedBox(bGrp, bw, bh, bd, 0, bh / 2, 0, bodyMat);
-        addOutlinedBox(bGrp, bw + 0.20, 0.16, bd + 0.20, 0, bh + 0.08, 0, trimMat);
-        addOutlinedBox(bGrp, bw - 0.24, 0.18, bd - 0.24, 0, bh + 0.25, 0, bodyMat);
-
-        if (hasPilasters) {
-          const pCount = Math.max(3, Math.floor(bw / 0.65) + 1);
-          for (let i = 0; i < pCount; i++) {
-            const px = -bw / 2 + 0.12 + (i * (bw - 0.24)) / Math.max(1, pCount - 1);
-            addOutlinedBox(bGrp, 0.12, bh - 0.12, 0.08, px, bh / 2, bd / 2 + 0.03, trimMat);
-          }
-          const sCount = Math.max(3, Math.floor(bd / 0.65) + 1);
-          for (let i = 0; i < sCount; i++) {
-            const pz = -bd / 2 + 0.12 + (i * (bd - 0.24)) / Math.max(1, sCount - 1);
-            const sideX = bx < 0 ? bw / 2 + 0.03 : -bw / 2 - 0.03;
-            addOutlinedBox(bGrp, 0.08, bh - 0.12, 0.12, sideX, bh / 2, pz, trimMat);
-          }
-        }
-
-        const floors = Math.max(2, Math.floor((bh - 0.5) / 1.05));
-        const cols = Math.max(2, Math.floor((bw - 0.4) / 0.72));
-        for (let f = 0; f < floors; f++) {
-          const wy = 0.85 + f * 1.05;
-          if (wy > bh - 0.45) continue;
-          for (let c = 0; c < cols; c++) {
-            const wx = (c - (cols - 1) / 2) * 0.72;
-            const wMat = (f + c) % 2 === 0 ? winLitMat : winSkyMat;
-            addOutlinedBox(bGrp, 0.42, 0.62, 0.05, wx, wy, bd / 2 + 0.025, wMat);
-            const sideX = bx < 0 ? bw / 2 + 0.025 : -bw / 2 - 0.025;
-            addOutlinedBox(bGrp, 0.05, 0.62, 0.42, sideX, wy, wx * (bd / bw), wMat);
-          }
-        }
-
-        scene.add(bGrp);
-        return bGrp;
-      };
-
-      // === CORNER 1: NORTH-WEST BLOCK ===
-      const nwArch = new THREE.Group();
-      nwArch.position.set(-2.55, 0.08, -3.25);
-      nwArch.rotation.y = Math.PI / 6;
-      [-1.05, 1.05].forEach((px) => {
-        addOutlinedBox(nwArch, 0.28, 2.15, 0.28, px, 1.075, 0, wallIvoryMat);
-        addOutlinedBox(nwArch, 0.36, 0.12, 0.36, px, 0.06, 0, corniceSlateMat);
-        addOutlinedBox(nwArch, 0.36, 0.12, 0.36, px, 2.12, 0, corniceSlateMat);
+      [0, 6, 12, 17].forEach((sIdx) => {
+        const py = (sIdx + 1) * stepRise;
+        const pz = stairStartZ - (sIdx + 0.5) * stepRun;
+        const sPost = new THREE.Mesh(new THREE.BoxGeometry(0.038, railH, 0.038), railMetalMat);
+        sPost.position.set(-5.12, py + railH * 0.5, pz);
+        scene.add(sPost);
       });
-      addOutlinedBox(nwArch, 2.65, 0.48, 0.38, 0, 2.40, 0, wallIvoryMat);
-      addOutlinedBox(nwArch, 2.78, 0.10, 0.46, 0, 2.69, 0, corniceSlateMat);
-
-      const archSignCv = document.createElement('canvas');
-      archSignCv.width = 512;
-      archSignCv.height = 96;
-      const asCtx = archSignCv.getContext('2d')!;
-      asCtx.fillStyle = '#faf8f5';
-      asCtx.fillRect(0, 0, 512, 96);
-      asCtx.strokeStyle = '#1e293b';
-      asCtx.lineWidth = 8;
-      asCtx.strokeRect(4, 4, 504, 88);
-      asCtx.fillStyle = '#1e293b';
-      asCtx.font = '900 42px sans-serif';
-      asCtx.textAlign = 'center';
-      asCtx.textBaseline = 'middle';
-      asCtx.fillText('ART VILLAGE CITY', 256, 48);
-      const archSignMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.48, 0.38),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(archSignCv) })
-      );
-      archSignMesh.position.set(0, 2.40, 0.196);
-      nwArch.add(archSignMesh);
-      scene.add(nwArch);
-
-      buildOutlinedCityBuilding(-4.85, -4.55, 2.8, 4.6, 2.4, wallIvoryMat, corniceSlateMat, true);
-      const nwBillboard = createBillboardMesh(1.85, 1.32, 'ART CITY', 'EXHIBITION', '#0284c7');
-      nwBillboard.position.set(-4.85, 2.65, -3.28);
-      scene.add(nwBillboard);
-
-      const hydrant = new THREE.Group();
-      hydrant.position.set(-3.45, 0.08, -2.25);
-      const hydMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
-      addOutlinedBox(hydrant, 0.18, 0.34, 0.18, 0, 0.17, 0, hydMat);
-      addOutlinedBox(hydrant, 0.24, 0.07, 0.24, 0, 0.36, 0, hydMat);
-      addOutlinedBox(hydrant, 0.26, 0.08, 0.10, 0, 0.22, 0, hydMat);
-      scene.add(hydrant);
-
-      // === CORNER 2: NORTH-EAST BLOCK ===
-      buildOutlinedCityBuilding(2.65, -2.75, 1.75, 3.85, 1.75, wallIvoryMat, corniceSlateMat, true);
-
-      const sculptBldg = buildOutlinedCityBuilding(4.55, -4.45, 2.2, 2.65, 2.2, wallSandMat, corniceSlateMat, false);
-      const roofSculpt = new THREE.Group();
-      roofSculpt.position.set(0, 3.35, 0);
-      roofSculpt.rotation.z = -0.44;
-      roofSculpt.rotation.x = 0.22;
-      addOutlinedBox(roofSculpt, 0.56, 1.55, 0.56, 0, 0, 0, wallIvoryMat);
-      addOutlinedBox(roofSculpt, 0.62, 0.28, 0.62, 0, 0.55, 0, darkFrameMat);
-      const penTipMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35 });
-      addOutlinedBox(roofSculpt, 0.38, 0.52, 0.38, 0, 0.95, 0, penTipMat);
-      addOutlinedBox(roofSculpt, 0.16, 0.28, 0.16, 0, 1.32, 0, darkFrameMat);
-      sculptBldg.add(roofSculpt);
-
-      const vending = new THREE.Group();
-      vending.position.set(3.68, 0.08, -2.35);
-      addOutlinedBox(vending, 0.48, 0.92, 0.38, 0, 0.46, 0, wallStoneMat);
-      addOutlinedBox(vending, 0.34, 0.48, 0.04, 0, 0.56, 0.19, winSkyMat);
-      scene.add(vending);
-      buildOutlinedCityBuilding(5.35, -2.45, 2.1, 3.2, 1.8, wallStoneMat, corniceSlateMat, true);
-
-      // === CORNER 3: SOUTH-WEST BLOCK ===
-      const swBldg = buildOutlinedCityBuilding(-3.55, 3.45, 2.5, 3.6, 2.3, wallSandMat, corniceSlateMat, true);
-      addOutlinedBox(swBldg, 1.65, 0.14, 0.48, 0, 1.25, 1.28, corniceSlateMat);
-      addOutlinedBox(swBldg, 0.95, 1.05, 0.08, 0, 0.55, 1.16, winLitMat);
-      const swBillboard = createBillboardMesh(1.45, 1.15, 'GALLERY', 'OPEN NOW', '#0f766e');
-      swBillboard.rotation.y = Math.PI / 2;
-      swBillboard.position.set(-2.22, 2.35, 3.45);
-      scene.add(swBillboard);
-
-      // === CORNER 4: SOUTH-EAST / FOREGROUND BLOCK ===
-      const glassBooth = new THREE.Group();
-      glassBooth.position.set(2.35, 0.08, 2.85);
-      const boothGlassMat = new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        transparent: true,
-        opacity: 0.36,
-        roughness: 0.12,
-      });
-      addOutlinedBox(glassBooth, 1.48, 0.14, 1.32, 0, 0.07, 0, wallIvoryMat);
-      addOutlinedBox(glassBooth, 1.38, 1.12, 1.22, 0, 0.70, 0, boothGlassMat);
-      addOutlinedBox(glassBooth, 1.52, 0.16, 1.36, 0, 1.34, 0, wallIvoryMat);
-      addOutlinedBox(glassBooth, 0.72, 0.42, 0.56, 0, 0.35, 0, winLitMat);
-      scene.add(glassBooth);
-
-      buildOutlinedCityBuilding(4.85, 3.65, 2.4, 4.4, 2.4, wallIvoryMat, corniceSlateMat, true);
-      const seBillboard = createBillboardMesh(1.35, 1.65, 'MODERN', 'ART FAIR', '#b45309');
-      seBillboard.rotation.y = -Math.PI / 2;
-      seBillboard.position.set(3.56, 2.45, 3.65);
-      scene.add(seBillboard);
-
-      // === 5. ROUND NAVY/WHITE CITY LOGO TOTEM SIGNS ===
-      const totemCv = document.createElement('canvas');
-      totemCv.width = 128;
-      totemCv.height = 128;
-      const tCtx = totemCv.getContext('2d')!;
-      tCtx.fillStyle = '#1e293b';
-      tCtx.beginPath(); tCtx.arc(64, 64, 58, 0, Math.PI * 2); tCtx.fill();
-      tCtx.strokeStyle = '#faf8f5';
-      tCtx.lineWidth = 6;
-      tCtx.stroke();
-      tCtx.fillStyle = '#faf8f5';
-      tCtx.font = '900 44px sans-serif';
-      tCtx.textAlign = 'center';
-      tCtx.textBaseline = 'middle';
-      tCtx.fillText('AV', 64, 66);
-      const totemFaceMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(totemCv), transparent: true });
-
-      [
-        [-3.85, -1.95],
-        [1.95, -2.05],
-        [-2.05, 2.05],
-        [1.95, 3.75],
-      ].forEach(([tx, tz]) => {
-        const totem = new THREE.Group();
-        totem.position.set(tx, 0.08, tz);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 10), darkFrameMat);
-        post.position.y = 0.475;
-        totem.add(post);
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 20), darkFrameMat);
-        disc.rotation.x = Math.PI / 2;
-        disc.position.y = 1.05;
-        totem.add(disc);
-        const faceF = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.50), totemFaceMat);
-        faceF.position.set(0, 1.05, 0.035);
-        totem.add(faceF);
-        const faceB = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.50), totemFaceMat);
-        faceB.rotation.y = Math.PI;
-        faceB.position.set(0, 1.05, -0.035);
-        totem.add(faceB);
-        scene.add(totem);
-      });
-
-      // === 6. CURVED CITY STREETLIGHTS WITH TRANSLUCENT LIGHT CONE BEAMS & GROUND POOLS ===
-      const lampHeadGlowMat = new THREE.MeshStandardMaterial({
-        color: 0xfffbeb,
-        emissive: 0xfde047,
-        emissiveIntensity: 0.9,
-        roughness: 0.2,
-      });
-      const lightConeMat = new THREE.MeshBasicMaterial({
-        color: 0xfffbeb,
-        transparent: true,
-        opacity: 0.17,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const lightPoolMat = new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
-        transparent: true,
-        opacity: 0.24,
-        depthWrite: false,
-      });
-
-      (
-        [
-          [-2.05, -2.05, 1, 1],
-          [2.05, -3.55, -1, 0],
-          [-2.05, 2.85, 1, 0],
-          [3.25, 2.05, 0, -1],
-          [-4.25, -2.05, 0, 1],
-          [4.45, -2.05, 0, 1],
-        ] as [number, number, number, number][]
-      ).forEach(([lx, lz, armDx, armDz]) => {
-        const lamp = new THREE.Group();
-        lamp.position.set(lx, 0.08, lz);
-        addOutlinedBox(lamp, 0.16, 0.14, 0.16, 0, 0.07, 0, corniceSlateMat);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.25, 10), darkFrameMat);
-        pole.position.y = 1.18;
-        pole.castShadow = true;
-        lamp.add(pole);
-
-        const armX = armDx * 0.22;
-        const armZ = armDz * 0.22;
-        addOutlinedBox(
-          lamp,
-          armDx !== 0 ? 0.48 : 0.05,
-          0.045,
-          armDz !== 0 ? 0.48 : 0.05,
-          armX,
-          2.28,
-          armZ,
-          darkFrameMat
-        );
-        const headX = armDx * 0.42;
-        const headZ = armDz * 0.42;
-        addOutlinedBox(lamp, 0.16, 0.05, 0.12, headX, 2.24, headZ, lampHeadGlowMat);
-
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.20, 20, 1, true), lightConeMat);
-        cone.position.set(headX, 1.12, headZ);
-        lamp.add(cone);
-
-        const pool = new THREE.Mesh(new THREE.CircleGeometry(0.68, 24), lightPoolMat);
-        pool.rotation.x = -Math.PI / 2;
-        pool.position.set(headX, 0.006, headZ);
-        lamp.add(pool);
-
-        scene.add(lamp);
-      });
-
-      // === 7. TRAFFIC LIGHTS AT CROSSWALK CORNERS ===
-      const sigRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-      const sigYelMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-      const sigGrnMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-      (
-        [
-          [-1.78, -1.78, 0],
-          [1.78, -1.78, -Math.PI / 2],
-          [-1.78, 1.78, Math.PI / 2],
-          [1.78, 1.78, Math.PI],
-        ] as [number, number, number][]
-      ).forEach(([tx, tz, rotY]) => {
-        const tGrp = new THREE.Group();
-        tGrp.position.set(tx, 0.08, tz);
-        tGrp.rotation.y = rotY;
-        const tPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 1.65, 10), darkFrameMat);
-        tPole.position.y = 0.825;
-        tGrp.add(tPole);
-        addOutlinedBox(tGrp, 0.14, 0.38, 0.12, 0, 1.52, 0, darkFrameMat);
-        (
-          [
-            [1.63, sigRedMat],
-            [1.52, sigYelMat],
-            [1.41, sigGrnMat],
-          ] as [number, THREE.Material][]
-        ).forEach(([sy, sMat]) => {
-          const lens = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), sMat);
-          lens.position.set(0, sy, 0.066);
-          tGrp.add(lens);
-        });
-        scene.add(tGrp);
-      });
-
-      // === 8. BOXY MINI CITY CAR STOPPED AT THE WEST CROSSWALK ===
-      const miniCar = new THREE.Group();
-      miniCar.position.set(-2.55, 0.01, -0.46);
-      const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
-      addOutlinedBox(miniCar, 1.15, 0.36, 0.64, 0, 0.28, 0, carBodyMat);
-      addOutlinedBox(miniCar, 0.68, 0.30, 0.58, -0.06, 0.60, 0, wallIvoryMat);
-      addOutlinedBox(miniCar, 0.04, 0.24, 0.50, 0.29, 0.59, 0, winSkyMat);
-      [
-        [-0.36, -0.32],
-        [0.36, -0.32],
-        [-0.36, 0.32],
-        [0.36, 0.32],
-      ].forEach(([wx, wz]) => {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 14), darkFrameMat);
-        wheel.rotation.x = Math.PI / 2;
-        wheel.position.set(wx, 0.14, wz);
-        miniCar.add(wheel);
-      });
-      [-0.20, 0.20].forEach((hz) => {
-        addOutlinedBox(miniCar, 0.04, 0.09, 0.11, 0.58, 0.30, hz, lampHeadGlowMat);
-      });
-      scene.add(miniCar);
     } else if (isCafe) {
       // Cozy Roastery & Dessert Cafe Interior
       const walnutMat = new THREE.MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.68 });
@@ -1135,265 +786,223 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         neCorner.add(leaf);
       });
       scene.add(neCorner);
-    } else if (!isUserRoom) {
-      const railMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.7 });
-      [0.8, -0.8].forEach((rz) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(GW * 0.75, 0.04, 0.04), railMat);
-        rail.position.set(0, GH - 0.04, rz);
-        scene.add(rail);
-
-        [-1.5, 0, 1.5].forEach((rx) => {
-          const fixture = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 12), railMat);
-          fixture.rotation.x = rz > 0 ? Math.PI / 4 : -Math.PI / 4;
-          fixture.position.set(rx, GH - 0.09, rz);
-          scene.add(fixture);
-        });
-      });
     } else {
-      const oakMat = new THREE.MeshStandardMaterial({ color: 0x855328, roughness: 0.72 });
-      const trimMat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.75 });
-      const rugMat = new THREE.MeshStandardMaterial({ color: 0xede0d4, roughness: 0.92 });
-      const rugTrimMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(artist.themeColor || '#d97706'), roughness: 0.85 });
-      const bedSheetMat = new THREE.MeshStandardMaterial({ color: 0xfffdf9, roughness: 0.8 });
-      const comforterMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(artist.themeColor || '#d97706'), roughness: 0.85 });
-      const sofaMat = new THREE.MeshStandardMaterial({ color: 0xe7d8c9, roughness: 0.88 });
-      const curtainMat = new THREE.MeshStandardMaterial({ color: 0xf5ebe0, roughness: 0.85 });
-      const lampGlowMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde047, emissiveIntensity: 0.55, roughness: 0.3 });
+      // === CONTEMPORARY ART GALLERY & USER CUBE DETAILS (일반 유저 큐브도 갤러리와 동일하게 구성) ===
+      // Toned-Down White Flush Ceiling-Mounted Rectangular Track Lighting System (톤다운된 화이트 레일 및 레일등 + 5% 웜톤/밝기 상향)
+      const trackY = GH - 0.014; // Top of the 0.028m-thick rail sits flush at y = GH (directly attached to ceiling)
+      const trackSpan = GW - 1.90; // 4.10m square perimeter track
+      const halfTrack = trackSpan * 0.5; // 2.05m
+      const railSilverMat = new THREE.MeshStandardMaterial({
+        color: 0xe3dfd7,
+        metalness: 0.06,
+        roughness: 0.58,
+      });
+      const canWhiteMat = new THREE.MeshStandardMaterial({
+        color: 0xe8e4dc,
+        roughness: 0.54,
+        metalness: 0.05,
+      });
+      const lensGlowMat = new THREE.MeshBasicMaterial({
+        color: 0xfff5e3,
+      });
+      const bezelGlowMat = new THREE.MeshStandardMaterial({
+        color: 0xfff0d4,
+        emissive: 0xffe4b8,
+        emissiveIntensity: 0.90,
+        roughness: 0.2,
+      });
 
-      const baseboards: [number, number, number, number, number, number][] = [
-        [GW, 0.09, 0.025, 0, 0.045, -GD / 2 + 0.012],
-        [GW, 0.09, 0.025, 0, 0.045, GD / 2 - 0.012],
-        [0.025, 0.09, GD, GW / 2 - 0.012, 0.045, 0],
-        [0.025, 0.09, GD, -GW / 2 + 0.012, 0.045, 0],
+      // 4 Sides of the Ceiling-Flush Rectangular Perimeter Track Rail (no hanging wires)
+      const trackBars: [number, number, number, number][] = [
+        [trackSpan + 0.04, 0.038, 0, -halfTrack],
+        [trackSpan + 0.04, 0.038, 0, halfTrack],
+        [0.038, trackSpan + 0.04, -halfTrack, 0],
+        [0.038, trackSpan + 0.04, halfTrack, 0],
       ];
-      baseboards.forEach(([bw, bh, bd, bx, by, bz]) => {
-        const bb = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), oakMat);
-        bb.position.set(bx, by, bz);
-        scene.add(bb);
+      trackBars.forEach(([tw, td, tx, tz]) => {
+        const railMesh = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.028, td), railSilverMat);
+        railMesh.position.set(tx, trackY, tz);
+        scene.add(railMesh);
       });
 
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.42, 8), trimMat);
-      cord.position.set(0, GH - 0.21, 0);
-      scene.add(cord);
-      const shade = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 18), lampGlowMat);
-      shade.position.set(0, GH - 0.42, 0);
-      scene.add(shade);
+      // Articulated Cylindrical Track Spotlight Heads mounted directly to the ceiling track rail
+      const addTrackSpotlight = (lx: number, lz: number, aimYaw: number, aimTilt = 0.52) => {
+        const fixGroup = new THREE.Group();
+        fixGroup.position.set(lx, trackY - 0.014, lz);
+        fixGroup.rotation.y = aimYaw;
 
-      const rugOuter = new THREE.Mesh(new THREE.CircleGeometry(1.38, 36), rugTrimMat);
-      rugOuter.rotation.x = -Math.PI / 2;
-      rugOuter.position.y = 0.004;
-      scene.add(rugOuter);
-      const rugInner = new THREE.Mesh(new THREE.CircleGeometry(1.26, 36), rugMat);
-      rugInner.rotation.x = -Math.PI / 2;
-      rugInner.position.y = 0.007;
-      scene.add(rugInner);
+        // Flush track adapter & short stem attached directly to ceiling rail
+        const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.020, 0.032), railSilverMat);
+        adapter.position.y = -0.006;
+        fixGroup.add(adapter);
 
-      const winGroup = new THREE.Group();
-      winGroup.position.set(0.10, 1.78, -GD / 2 + 0.03);
-      winGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.12, 0.05), oakMat));
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 0.98), new THREE.MeshBasicMaterial({ color: 0xcbeafe }));
-      pane.position.z = 0.028;
-      winGroup.add(pane);
-      const barV = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.035), oakMat);
-      barV.position.z = 0.03;
-      winGroup.add(barV);
-      const barH = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.04, 0.035), oakMat);
-      barH.position.z = 0.03;
-      winGroup.add(barH);
-      [-0.68, 0.68].forEach((cx) => {
-        const curtain = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.24, 0.06), curtainMat);
-        curtain.position.set(cx, -0.04, 0.04);
-        winGroup.add(curtain);
-      });
-      const curtainRod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.80, 10), trimMat);
-      curtainRod.rotation.z = Math.PI / 2;
-      curtainRod.position.set(0, 0.62, 0.05);
-      winGroup.add(curtainRod);
-      scene.add(winGroup);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.032, 10), railSilverMat);
+        stem.position.y = -0.022;
+        fixGroup.add(stem);
 
-      const bedGroup = new THREE.Group();
-      bedGroup.position.set(-2.08, 0, -2.05);
-      const bedBase = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 1.78), oakMat);
-      bedBase.position.y = 0.12;
-      bedGroup.add(bedBase);
-      const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.72, 0.08), trimMat);
-      headboard.position.set(0, 0.36, -0.88);
-      bedGroup.add(headboard);
-      const mattress = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.16, 1.70), bedSheetMat);
-      mattress.position.set(0, 0.31, 0);
-      bedGroup.add(mattress);
-      const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.93, 0.17, 1.12), comforterMat);
-      blanket.position.set(0, 0.32, 0.28);
-      bedGroup.add(blanket);
-      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.10, 0.32), bedSheetMat);
-      pillow.position.set(0, 0.43, -0.60);
-      bedGroup.add(pillow);
-      scene.add(bedGroup);
+        // Swivel spotlight cylinder head
+        const headPivot = new THREE.Group();
+        headPivot.position.y = -0.042;
+        headPivot.rotation.x = aimTilt;
+        fixGroup.add(headPivot);
 
-      const nightstand = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.42), oakMat);
-      nightstand.position.set(-1.26, 0.23, -2.58);
-      scene.add(nightstand);
-      const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.16, 10), trimMat);
-      lampStem.position.set(-1.26, 0.54, -2.58);
-      scene.add(lampStem);
-      const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.16, 16), lampGlowMat);
-      lampShade.position.set(-1.26, 0.66, -2.58);
-      scene.add(lampShade);
+        const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.115, 18), canWhiteMat);
+        headPivot.add(canBody);
 
-      const shelfGroup = new THREE.Group();
-      shelfGroup.position.set(1.92, 0, -2.72);
-      const shelfBack = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.48, 0.04), trimMat);
-      shelfBack.position.set(0, 0.74, -0.14);
-      shelfGroup.add(shelfBack);
-      [-0.46, 0.46].forEach((sx) => {
-        const sideP = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.48, 0.32), oakMat);
-        sideP.position.set(sx, 0.74, 0);
-        shelfGroup.add(sideP);
-      });
-      [0.08, 0.52, 0.96, 1.44].forEach((sy) => {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 0.32), oakMat);
-        plank.position.set(0, sy, 0);
-        shelfGroup.add(plank);
-      });
-      const bookCols = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xa855f7, 0xf97316, 0xf43f5e];
-      [0.54, 0.98].forEach((rowY, rIdx) => {
-        for (let b = 0; b < 7; b++) {
-          const bh = 0.22 + ((b + rIdx) % 3) * 0.04;
-          const bk = new THREE.Mesh(
-            new THREE.BoxGeometry(0.075, bh, 0.20),
-            new THREE.MeshStandardMaterial({ color: bookCols[(b + rIdx * 2) % bookCols.length], roughness: 0.7 })
-          );
-          bk.position.set(-0.32 + b * 0.095, rowY + bh / 2 + 0.02, 0);
-          shelfGroup.add(bk);
-        }
-      });
-      scene.add(shelfGroup);
+        const canBackCap = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.012, 16), railSilverMat);
+        canBackCap.position.y = 0.058;
+        headPivot.add(canBackCap);
 
-      const sofaGroup = new THREE.Group();
-      sofaGroup.position.set(-2.48, 0, 0.85);
-      sofaGroup.rotation.y = Math.PI / 2;
-      const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.28, 0.62), sofaMat);
-      sofaSeat.position.y = 0.16;
-      sofaGroup.add(sofaSeat);
-      const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.56, 0.16), sofaMat);
-      sofaBack.position.set(0, 0.38, -0.24);
-      sofaGroup.add(sofaBack);
-      [-0.64, 0.64].forEach((ax) => {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.64), sofaMat);
-        arm.position.set(ax, 0.24, 0);
-        sofaGroup.add(arm);
-      });
-      [-0.36, 0.36].forEach((cx) => {
-        const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.26, 0.10), comforterMat);
-        cushion.position.set(cx, 0.42, -0.10);
-        cushion.rotation.x = 0.2;
-        sofaGroup.add(cushion);
-      });
-      scene.add(sofaGroup);
+        const glowRing = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.035, 0.014, 16), bezelGlowMat);
+        glowRing.position.y = -0.055;
+        headPivot.add(glowRing);
+
+        const bulbDisk = new THREE.Mesh(new THREE.CircleGeometry(0.031, 16), lensGlowMat);
+        bulbDisk.rotation.x = Math.PI / 2;
+        bulbDisk.position.y = -0.063;
+        headPivot.add(bulbDisk);
+
+        scene.add(fixGroup);
+      };
+
+      // North rail spotlights (5 lamps aimed at North wall: aimYaw = 0)
+      [-1.55, -0.78, 0, 0.78, 1.55].forEach((lx) => addTrackSpotlight(lx, -halfTrack, 0, 0.54));
+      // West rail spotlights (4 lamps aimed at West wall: aimYaw = Math.PI / 2)
+      [-1.35, -0.45, 0.45, 1.35].forEach((lz) => addTrackSpotlight(-halfTrack, lz, Math.PI / 2, 0.54));
+      // East rail spotlights (4 lamps aimed at East wall: aimYaw = -Math.PI / 2)
+      [-1.35, -0.45, 0.45, 1.35].forEach((lz) => addTrackSpotlight(halfTrack, lz, -Math.PI / 2, 0.54));
+      // South rail spotlights (3 lamps aimed at South wall & Center Plinth)
+      [-1.1, 1.1].forEach((lx) => addTrackSpotlight(lx, halfTrack, Math.PI, 0.52));
+      addTrackSpotlight(0, halfTrack, 0, -0.42); // Center lamp angled toward the center guestbook pedestal
     }
 
-    // Lower Center Pedestal + Subtle Edge Coloring + Clickable Open Guestbook Notebook
+    // Monolithic Matte-White Center Cube Pedestal + Detailed Open Hardcover Guestbook Notebook (일반 유저 큐브에서는 방명록 제외)
     clickableObjectsRef.current = [];
     const pbX = isPlaza ? 2.35 : 0;
     const pbY = isPlaza ? 0.08 : 0;
     const pbZ = isPlaza ? 1.85 : 0;
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0xedeae4, roughness: 0.35, metalness: 0.02 });
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.405, 0.60), plinthMat);
-    plinth.position.set(pbX, pbY + 0.2025, pbZ);
-    scene.add(plinth);
 
-    const plinthTopPlateMat = new THREE.MeshStandardMaterial({ color: 0xdad5cc, roughness: 0.32 });
-    const plinthTopPlate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.018, 0.62), plinthTopPlateMat);
-    plinthTopPlate.position.set(pbX, pbY + 0.411, pbZ);
-    scene.add(plinthTopPlate);
-
-    const plinthEdgeMat = new THREE.LineBasicMaterial({ color: isPlaza ? 0x1e293b : 0xb5afa4 });
-    const plinthEdges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.602, 0.406, 0.602)),
-      plinthEdgeMat
+    // Subtle dark recessed shadow-gap base reveal under the white cube
+    const plinthShadowBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.61, 0.012, 0.61),
+      new THREE.MeshBasicMaterial({ color: 0x78716c })
     );
-    plinthEdges.position.set(pbX, pbY + 0.203, pbZ);
-    scene.add(plinthEdges);
+    plinthShadowBase.position.set(pbX, pbY + 0.006, pbZ);
 
-    const plinthTopEdges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.622, 0.020, 0.622)),
-      plinthEdgeMat
-    );
-    plinthTopEdges.position.set(pbX, pbY + 0.411, pbZ);
-    scene.add(plinthTopEdges);
+    // Pure monolithic matte-white cube pedestal (no dark wireframe outlines)
+    const plinthMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.46, metalness: 0.01 });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.42, 0.64), plinthMat);
+    plinth.position.set(pbX, pbY + 0.216, pbZ);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
 
     const guestbookGroup = new THREE.Group();
     guestbookGroup.position.set(pbX, pbY, pbZ);
+    guestbookGroup.rotation.y = 0.06; // Subtle natural angle on top of the cube like Reference Photo
+
+    // Reddish-brown leather hardcover binding
     const gbCover = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.022, 0.26),
-      new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.6 })
+      new THREE.BoxGeometry(0.38, 0.012, 0.27),
+      new THREE.MeshStandardMaterial({ color: 0x7c4631, roughness: 0.58 })
     );
-    gbCover.position.set(0, 0.431, 0);
+    gbCover.position.set(0, 0.432, 0);
+    gbCover.castShadow = true;
     guestbookGroup.add(gbCover);
 
-    const gbPageMat = new THREE.MeshStandardMaterial({ color: 0xfffdf7, roughness: 0.85 });
-    const gbPageL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.016, 0.22), gbPageMat);
-    gbPageL.position.set(-0.085, 0.444, 0);
+    // Detailed open book page texture with fine ruled lines & subtle spine shading
+    const pageCv = document.createElement('canvas');
+    pageCv.width = 256;
+    pageCv.height = 256;
+    const pgCtx = pageCv.getContext('2d')!;
+    const pgGrad = pgCtx.createLinearGradient(0, 0, 256, 0);
+    pgGrad.addColorStop(0, '#e8e0d2');
+    pgGrad.addColorStop(0.12, '#fcfaf5');
+    pgGrad.addColorStop(0.88, '#fdfbf7');
+    pgGrad.addColorStop(1, '#e2d9c8');
+    pgCtx.fillStyle = pgGrad;
+    pgCtx.fillRect(0, 0, 256, 256);
+    pgCtx.strokeStyle = 'rgba(160, 148, 134, 0.32)';
+    pgCtx.lineWidth = 2;
+    for (let ly = 36; ly <= 220; ly += 20) {
+      pgCtx.beginPath();
+      pgCtx.moveTo(24, ly);
+      pgCtx.lineTo(232, ly);
+      pgCtx.stroke();
+    }
+    const pageTex = new THREE.CanvasTexture(pageCv);
+    pageTex.colorSpace = THREE.SRGBColorSpace;
+    const gbPageMat = new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.82 });
+
+    const gbPageL = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
+    gbPageL.position.set(-0.090, 0.443, 0);
+    gbPageL.rotation.z = -0.04;
     guestbookGroup.add(gbPageL);
 
-    const gbPageR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.016, 0.22), gbPageMat);
-    gbPageR.position.set(0.085, 0.444, 0);
+    const gbPageR = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
+    gbPageR.position.set(0.090, 0.443, 0);
+    gbPageR.rotation.z = 0.04;
     guestbookGroup.add(gbPageR);
 
     const gbRibbon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.018, 0.02, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })
+      new THREE.BoxGeometry(0.012, 0.019, 0.26),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45 })
     );
-    gbRibbon.position.set(0, 0.446, 0.01);
+    gbRibbon.position.set(0, 0.445, 0.01);
     guestbookGroup.add(gbRibbon);
 
     const gbCanvas = document.createElement('canvas');
     gbCanvas.width = 256; gbCanvas.height = 64;
     const gbCtx = gbCanvas.getContext('2d')!;
-    gbCtx.fillStyle = '#7c4f24';
+    gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
     gbCtx.roundRect(8, 8, 240, 48, 20);
     gbCtx.fill();
-    gbCtx.strokeStyle = '#543110';
-    gbCtx.lineWidth = 4;
+    gbCtx.strokeStyle = '#d6c7b2';
+    gbCtx.lineWidth = 3;
     gbCtx.stroke();
-    gbCtx.fillStyle = '#fff9e6';
-    gbCtx.font = 'bold 21px sans-serif';
+    gbCtx.fillStyle = '#fffdf9';
+    gbCtx.font = 'bold 20px sans-serif';
     gbCtx.textAlign = 'center';
     gbCtx.textBaseline = 'middle';
     gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
 
     const guestbookLabelMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.44, 0.115),
+      new THREE.PlaneGeometry(0.42, 0.105),
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gbCanvas), transparent: true, side: THREE.DoubleSide })
     );
     guestbookLabelMesh.position.set(0, 0.62, 0);
     guestbookGroup.add(guestbookLabelMesh);
 
-    scene.add(guestbookGroup);
-    clickableObjectsRef.current.push({ mesh: plinth, type: 'guestbook', data: null });
-    guestbookGroup.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        clickableObjectsRef.current.push({
-          mesh: child as THREE.Mesh,
-          type: 'guestbook',
-          data: null,
-        });
-      }
-    });
+    if (!isPlaza) {
+      scene.add(plinthShadowBase);
+      scene.add(plinth);
+      scene.add(guestbookGroup);
+      clickableObjectsRef.current.push({ mesh: plinth, type: 'guestbook', data: null });
+      guestbookGroup.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          clickableObjectsRef.current.push({
+            mesh: child as THREE.Mesh,
+            type: 'guestbook',
+            data: null,
+          });
+        }
+      });
+    }
 
-    // Realistic Architectural Exit Door on East Wall (Click to Exit to Roadmap)
+    // High-Detail Line-Accented #8c613b Windowless Architectural Exit Door on East Wall (유리창 없이 선과 몰딩 디테일을 선명하게 살린 #8c613b 문)
+    // 5-B. Plain Flush #8c613b Exit Door on East Wall (민무늬 문)
+    const doorZ = -1.85;
     const doorGroup = new THREE.Group();
-    doorGroup.position.set(GW / 2 - 0.01, 0, -1.85);
+    doorGroup.position.set(GW / 2 - 0.01, 0, doorZ);
     doorGroup.rotation.y = -Math.PI / 2;
 
-    const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x4a321f, roughness: 0.55 });
-    const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x6b472b, roughness: 0.5 });
-    const doorTrimMat = new THREE.MeshStandardMaterial({ color: 0x523620, roughness: 0.5 });
-    const doorPanelMat = new THREE.MeshStandardMaterial({ color: 0x785133, roughness: 0.45 });
+    const doorSolidMat = new THREE.MeshStandardMaterial({ color: 0x8c613b, roughness: 0.48, metalness: 0.02 });
+    const doorFrameCasingMat = new THREE.MeshStandardMaterial({ color: 0x684527, roughness: 0.54, metalness: 0.03 });
+    const doorSeamLineMat = new THREE.MeshBasicMaterial({ color: 0x241205 });
+    const doorGrooveLineMat = new THREE.MeshStandardMaterial({ color: 0x3b2110, roughness: 0.58 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.2 });
     const handleGripMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
-    const hingeMat = new THREE.MeshStandardMaterial({ color: 0x71717a, metalness: 0.7, roughness: 0.3 });
-    const closerMat = new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.6, roughness: 0.35 });
+    const hingeMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.55, roughness: 0.35 });
+    const closerMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.5, roughness: 0.4 });
 
     const addDoorPart = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -1401,24 +1010,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       doorGroup.add(m);
     };
 
-    addDoorPart(0.07, 2.08, 0.045, -0.485, 1.04, 0.01, doorFrameMat);
-    addDoorPart(0.07, 2.08, 0.045, 0.485, 1.04, 0.01, doorFrameMat);
-    addDoorPart(1.06, 0.08, 0.05, 0, 2.08, 0.01, doorFrameMat);
-    addDoorPart(0.90, 2.02, 0.03, 0, 1.01, 0.005, doorLeafMat);
-    addDoorPart(0.64, 0.68, 0.036, 0, 1.48, 0.008, doorTrimMat);
-    addDoorPart(0.54, 0.58, 0.038, 0, 1.48, 0.009, new THREE.MeshStandardMaterial({
-      color: 0xe0f2fe, emissive: 0xbae6fd, emissiveIntensity: 0.25, roughness: 0.15,
-    }));
-    addDoorPart(0.54, 0.025, 0.042, 0, 1.48, 0.01, doorFrameMat);
-    addDoorPart(0.025, 0.58, 0.042, 0, 1.48, 0.01, doorFrameMat);
-    addDoorPart(0.64, 0.66, 0.036, 0, 0.58, 0.008, doorTrimMat);
-    addDoorPart(0.54, 0.56, 0.04, 0, 0.58, 0.01, doorPanelMat);
-    addDoorPart(0.045, 0.16, 0.045, -0.35, 0.98, 0.015, brassMat);
-    addDoorPart(0.025, 0.025, 0.05, -0.35, 1.00, 0.045, handleGripMat);
-    addDoorPart(0.11, 0.022, 0.022, -0.31, 1.00, 0.065, handleGripMat);
-    addDoorPart(0.014, 0.028, 0.048, -0.35, 0.93, 0.015, new THREE.MeshStandardMaterial({ color: 0x18181b }));
-    [0.35, 1.0, 1.75].forEach((hy) => addDoorPart(0.02, 0.08, 0.045, 0.44, hy, 0.012, hingeMat));
-    addDoorPart(0.18, 0.045, 0.05, 0.24, 1.96, 0.025, closerMat);
+    // Clean Outer Door Frame Casing
+    addDoorPart(0.082, 2.11, 0.048, -0.495, 1.055, 0.014, doorFrameCasingMat);
+    addDoorPart(0.082, 2.11, 0.048, 0.495, 1.055, 0.014, doorFrameCasingMat);
+    addDoorPart(1.072, 0.085, 0.052, 0, 2.092, 0.014, doorFrameCasingMat);
+    addDoorPart(0.98, 0.018, 0.046, 0, 0.009, 0.012, doorGrooveLineMat); // Bottom threshold line
+
+    // Smooth Plain Flush #8c613b Door Slab (민무늬 도어 슬래브 - 몰딩 및 패널 선 완전 제거)
+    addDoorPart(0.894, 2.024, 0.030, 0, 1.012, 0.006, doorSolidMat);
+
+    // Lever Handle, Escutcheon, Keyhole, 3 Knuckle Hinges & Overhead Door Closer Arm
+    addDoorPart(0.058, 0.180, 0.014, -0.35, 0.98, 0.024, doorSeamLineMat);
+    addDoorPart(0.046, 0.168, 0.018, -0.35, 0.98, 0.027, brassMat);
+    addDoorPart(0.026, 0.026, 0.045, -0.35, 1.005, 0.048, handleGripMat);
+    addDoorPart(0.115, 0.022, 0.022, -0.305, 1.005, 0.068, handleGripMat);
+    addDoorPart(0.014, 0.030, 0.020, -0.35, 0.93, 0.028, new THREE.MeshStandardMaterial({ color: 0x18181b }));
+    [0.35, 1.01, 1.72].forEach((hy) => addDoorPart(0.024, 0.092, 0.024, 0.448, hy, 0.026, hingeMat));
+    addDoorPart(0.19, 0.048, 0.045, 0.24, 1.96, 0.032, closerMat);
+    addDoorPart(0.17, 0.012, 0.032, 0.28, 2.02, 0.030, hingeMat);
 
     const exitCanvas = document.createElement('canvas');
     exitCanvas.width = 256; exitCanvas.height = 64;
@@ -1449,48 +1058,60 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       }
     });
 
-    // Large Wall Exhibition Poster OR Cozy Room Welcome Board OR Cafe/Plaza Poster on West Wall
+    // Large Wall Exhibition Poster OR User Room Poster OR Cafe/Plaza Poster on East Wall
     const posterCanvas = document.createElement('canvas');
     posterCanvas.width = 720;
     posterCanvas.height = 980;
     const pCtx = posterCanvas.getContext('2d')!;
     const posterAccent = isPlaza ? '#0369a1' : isCafe ? '#78350f' : (artist.themeColor || '#2b3c53');
 
-    pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#fffdf7' : '#fcf9f3';
+    pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#ffffff' : '#fcf9f3';
     pCtx.fillRect(0, 0, 720, 980);
 
-    pCtx.strokeStyle = isPlaza ? '#0284c7' : isCafe ? '#b45309' : isUserRoom ? '#d4a373' : '#dfd5c5';
-    pCtx.lineWidth = 4;
-    pCtx.strokeRect(24, 24, 672, 932);
+    // Top Header Band (일반 유저 큐브의 경우 상단 색상을 흰색 #ffffff 으로 설정)
+    pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
+    pCtx.fillRect(0, 0, 720, 184);
 
-    pCtx.fillStyle = posterAccent;
-    pCtx.fillRect(24, 24, 672, 168);
+    if (isUserRoom) {
+      pCtx.strokeStyle = '#e5ddd0';
+      pCtx.lineWidth = 2;
+      pCtx.beginPath();
+      pCtx.moveTo(48, 184);
+      pCtx.lineTo(672, 184);
+      pCtx.stroke();
 
-    pCtx.fillStyle = 'rgba(255,255,255,0.85)';
-    pCtx.font = 'bold 20px sans-serif';
-    pCtx.fillText(
-      isPlaza
-        ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
-        : isCafe
-        ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
-        : isUserRoom
-        ? 'MY COZY CUBE  •  마이룸 아지트'
-        : 'EXHIBITION POSTER  •  기획 초대전',
-      58,
-      72
-    );
+      pCtx.fillStyle = '#292524';
+      pCtx.font = 'bold 46px sans-serif';
+      pCtx.fillText(`${artist.name}의 방`, 58, 102);
 
-    pCtx.fillStyle = '#ffffff';
-    pCtx.font = 'bold 46px sans-serif';
-    pCtx.fillText(
-      isPlaza || isCafe ? `${artist.name}` : isUserRoom ? `${artist.name} 님의 방` : `${artist.name} 작가전`,
-      58,
-      128
-    );
+      pCtx.fillStyle = '#78716c';
+      pCtx.font = '600 24px sans-serif';
+      pCtx.fillText(artist.buildingName || '', 58, 152);
+    } else {
+      pCtx.fillStyle = 'rgba(255,255,255,0.85)';
+      pCtx.font = 'bold 20px sans-serif';
+      pCtx.fillText(
+        isPlaza
+          ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
+          : isCafe
+          ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
+          : 'EXHIBITION POSTER  •  기획 초대전',
+        58,
+        72
+      );
 
-    pCtx.fillStyle = 'rgba(255,255,255,0.92)';
-    pCtx.font = '600 22px sans-serif';
-    pCtx.fillText(artist.buildingName || '', 58, 166);
+      pCtx.fillStyle = '#ffffff';
+      pCtx.font = 'bold 46px sans-serif';
+      pCtx.fillText(
+        isPlaza || isCafe ? `${artist.name}` : `${artist.name} 작가전`,
+        58,
+        128
+      );
+
+      pCtx.fillStyle = 'rgba(255,255,255,0.92)';
+      pCtx.font = '600 22px sans-serif';
+      pCtx.fillText(artist.buildingName || '', 58, 166);
+    }
 
     const drawPosterWrappedText = (
       ctx: CanvasRenderingContext2D,
@@ -1534,21 +1155,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         : isCafe
         ? '카페 소개  (CAFE INFO)'
         : isUserRoom
-        ? '방주인 소개  (OWNER BIO)'
+        ? '프로필'
         : '작가 소개  (ARTIST BIO)',
       58,
       244
     );
 
-    pCtx.fillStyle = posterAccent;
+    pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
     pCtx.fillRect(58, 258, 64, 4);
 
     pCtx.fillStyle = '#292524';
     pCtx.font = '26px sans-serif';
-    const afterBioY = drawPosterWrappedText(pCtx, artist.bio, 58, 304, 604, 40, 5);
+    const bioDisplayText = isUserRoom ? (artist.bio || '프로필을 작성해보세요.') : artist.bio;
+    const afterBioY = drawPosterWrappedText(pCtx, bioDisplayText, 58, 304, 604, 40, 5);
 
     const stmtBoxY = Math.max(afterBioY + 26, 480);
-    const stmtBoxH = 868 - stmtBoxY;
+    const stmtBoxH = (isUserRoom ? 912 : 868) - stmtBoxY;
     pCtx.fillStyle = '#f2ece1';
     pCtx.roundRect(48, stmtBoxY, 624, stmtBoxH, 16);
     pCtx.fill();
@@ -1564,64 +1186,70 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         : isCafe
         ? '오늘의 추천 & 안내  (CAFE NOTE)'
         : isUserRoom
-        ? '환영 인사말  (WELCOME)'
+        ? '인사말'
         : '전시 서문  (ARTIST STATEMENT)',
       74,
       stmtBoxY + 46
     );
 
     pCtx.fillStyle = '#3f2e21';
-    pCtx.font = '25px serif';
-    drawPosterWrappedText(pCtx, `"${artist.statement}"`, 74, stmtBoxY + 96, 572, 40, 5);
+    pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
+    const stmtDisplayText = isUserRoom
+      ? (artist.statement || '방문을 환영합니다!')
+      : `"${artist.statement}"`;
+    drawPosterWrappedText(pCtx, stmtDisplayText, 74, stmtBoxY + 96, 572, 40, 5);
 
-    pCtx.strokeStyle = '#e5ddd0';
-    pCtx.lineWidth = 2;
-    pCtx.beginPath();
-    pCtx.moveTo(58, 892);
-    pCtx.lineTo(662, 892);
-    pCtx.stroke();
+    if (!isUserRoom) {
+      pCtx.strokeStyle = '#e5ddd0';
+      pCtx.lineWidth = 2;
+      pCtx.beginPath();
+      pCtx.moveTo(58, 892);
+      pCtx.lineTo(662, 892);
+      pCtx.stroke();
 
-    pCtx.fillStyle = '#78716c';
-    pCtx.font = 'bold 21px sans-serif';
-    pCtx.fillText(
-      isPlaza
-        ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
-        : isCafe
-        ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
-        : isUserRoom
-        ? '🏠 마이룸 큐브  •  클릭 시 선물·포스트잇 남기기'
-        : `전시 작품 ${artist.artworks.length}점  •  포스터 클릭 시 상세 보기`,
-      58,
-      932
-    );
+      pCtx.fillStyle = '#78716c';
+      pCtx.font = 'bold 21px sans-serif';
+      pCtx.fillText(
+        isPlaza
+          ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
+          : isCafe
+          ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
+          : `전시 작품 ${artist.artworks.length}점  •  포스터 클릭 시 상세 보기`,
+        58,
+        932
+      );
+    }
 
+    // Frameless Artist Profile Poster installed on the East Wall (포스터 좌측 문 모서리와 우측 벽면 모서리의 정중앙에 배치 + 크기 20% 축소)
+    const doorRightEdgeZ = doorZ + 0.536;
+    const eastWallRightCornerZ = GD / 2;
+    const posterCenterZ = (doorRightEdgeZ + eastWallRightCornerZ) * 0.5;
+    const posterY = isPlaza || isCafe ? 1.56 : 1.48;
+    const posterW = 1.12 * 0.8; // 0.896m (20% 줄임)
+    const posterH = 1.52 * 0.8; // 1.216m (20% 줄임)
     const posterGroup = new THREE.Group();
-    posterGroup.position.set(-GW / 2 + 0.015, 1.56, -1.85);
-    posterGroup.rotation.y = Math.PI / 2;
-
-    const posterBack = new THREE.Mesh(
-      new THREE.BoxGeometry(1.16, 1.56, 0.014),
-      new THREE.MeshStandardMaterial({ color: isCafe || isUserRoom ? 0x6b4226 : 0x27272a, roughness: 0.45 })
-    );
-    posterGroup.add(posterBack);
+    posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
+    posterGroup.rotation.y = -Math.PI / 2;
 
     const posterFront = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.12, 1.52),
+      new THREE.PlaneGeometry(posterW, posterH),
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(posterCanvas) })
     );
-    posterFront.position.set(0, 0, 0.009);
+    posterFront.position.set(0, 0, 0.002);
     posterGroup.add(posterFront);
 
-    scene.add(posterGroup);
-    posterGroup.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        clickableObjectsRef.current.push({
-          mesh: child as THREE.Mesh,
-          type: 'poster',
-          data: null,
-        });
-      }
-    });
+    if (!isPlaza) {
+      scene.add(posterGroup);
+      posterGroup.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          clickableObjectsRef.current.push({
+            mesh: child as THREE.Mesh,
+            type: 'poster',
+            data: null,
+          });
+        }
+      });
+    }
 
     // 6. BUILD TRUE 360° 3D CHIBI CHARACTER & 3D CALICO CAT COMPANION
     const shCanvas = document.createElement('canvas');
@@ -1634,1176 +1262,380 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
     shCtx.fillStyle = shGrad;
     shCtx.fillRect(0, 0, 128, 64);
 
-    const activeCharCustom: CharacterCustom = user?.characterCustom || DEFAULT_CHAR_CUSTOM;
-    const activeSkinPreset = CHAR_SKIN_PRESETS[activeCharCustom.skinColor] || CHAR_SKIN_PRESETS.cream;
-
-    const createDetailed3DFaceTexture = (customCfg: CharacterCustom): THREE.CanvasTexture => {
-      const skinP = CHAR_SKIN_PRESETS[customCfg?.skinColor] || CHAR_SKIN_PRESETS.cream;
-      const eyeShape = customCfg?.eyeShape || 'lucid';
-      const cv = document.createElement('canvas');
-      cv.width = 1024;
-      cv.height = 512;
-      const ctx = cv.getContext('2d')!;
-
-      const bgGrad = ctx.createLinearGradient(0, 110, 0, 420);
-      bgGrad.addColorStop(0, skinP.top);
-      bgGrad.addColorStop(0.55, skinP.mid);
-      bgGrad.addColorStop(1, skinP.bot);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, 1024, 512);
-
-      [442, 582].forEach((ex) => {
-        const es = ctx.createRadialGradient(ex, 222, 6, ex, 224, 48);
-        es.addColorStop(0, 'rgba(205, 120, 95, 0.28)');
-        es.addColorStop(1, 'rgba(205, 120, 95, 0)');
-        ctx.fillStyle = es;
-        ctx.beginPath();
-        ctx.ellipse(ex, 224, 48, 28, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      [406, 618].forEach((bx) => {
-        const bGrad = ctx.createRadialGradient(bx, 304, 5, bx, 304, 46);
-        bGrad.addColorStop(0, 'rgba(255, 128, 152, 0.62)');
-        bGrad.addColorStop(0.65, 'rgba(255, 156, 174, 0.28)');
-        bGrad.addColorStop(1, 'rgba(255, 156, 174, 0)');
-        ctx.fillStyle = bGrad;
-        ctx.beginPath();
-        ctx.ellipse(bx, 304, 46, 25, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = 'rgba(255, 248, 250, 0.85)';
-        ctx.beginPath();
-        ctx.ellipse(bx - 10, 302, 4.5, 2.2, -0.55, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(bx + 6, 304, 4.5, 2.2, -0.55, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      ctx.strokeStyle = '#1d1b27';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(414, 188);
-      ctx.quadraticCurveTo(442, 174, 470, 187);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(554, 187);
-      ctx.quadraticCurveTo(582, 174, 610, 188);
-      ctx.stroke();
-
-      const drawStar4 = (sx: number, sy: number, rOut: number, rIn: number, color: string) => {
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const ang = (i * Math.PI) / 4;
-          const r = i % 2 === 0 ? rOut : rIn;
-          const px = sx + Math.cos(ang) * r;
-          const py = sy + Math.sin(ang) * r;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-      };
-
-      const drawMapleEye = (cx: number, cy: number, isLeft: boolean) => {
-        if (eyeShape === 'smile') {
-          ctx.strokeStyle = '#14131c';
-          ctx.lineWidth = 10;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(cx, cy + 12, 26, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
-          ctx.lineWidth = 5;
-          ctx.beginPath();
-          if (isLeft) {
-            ctx.moveTo(cx - 24, cy + 2);
-            ctx.lineTo(cx - 34, cy - 6);
-          } else {
-            ctx.moveTo(cx + 24, cy + 2);
-            ctx.lineTo(cx + 34, cy - 6);
-          }
-          ctx.stroke();
-          return;
-        }
-
-        const isQuiet = eyeShape === 'quiet';
-        const isSparkle = eyeShape === 'sparkle';
-
-        ctx.strokeStyle = 'rgba(155, 102, 86, 0.45)';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(cx - 28, cy - (isQuiet ? 21 : 27));
-        ctx.quadraticCurveTo(cx, cy - (isQuiet ? 31 : 41), cx + 28, cy - (isQuiet ? 21 : 27));
-        ctx.stroke();
-
-        ctx.fillStyle = '#dde4f0';
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + (isQuiet ? 7 : 3), 33, isQuiet ? 26 : 35, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + (isQuiet ? 8 : 5), 31, isQuiet ? 24 : 32, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        const irisX = cx + (isLeft ? 2 : -2);
-        const irisY = cy + (isQuiet ? 9 : 5);
-        const irisRy = isQuiet ? 22 : 30;
-        const irisGrad = ctx.createLinearGradient(irisX, irisY - irisRy, irisX, irisY + irisRy);
-        if (isSparkle) {
-          irisGrad.addColorStop(0, '#0a1e47');
-          irisGrad.addColorStop(0.38, '#1d4ed8');
-          irisGrad.addColorStop(0.74, '#38bdf8');
-          irisGrad.addColorStop(1, '#fde68a');
-        } else if (isQuiet) {
-          irisGrad.addColorStop(0, '#0f172a');
-          irisGrad.addColorStop(0.45, '#312e81');
-          irisGrad.addColorStop(0.85, '#6366f1');
-          irisGrad.addColorStop(1, '#a5b4fc');
-        } else {
-          irisGrad.addColorStop(0, '#0c0a1d');
-          irisGrad.addColorStop(0.35, '#2b2454');
-          irisGrad.addColorStop(0.68, '#5b4b8a');
-          irisGrad.addColorStop(0.90, '#9c7eb8');
-          irisGrad.addColorStop(1, '#d8b4fe');
-        }
-        ctx.fillStyle = irisGrad;
-        ctx.beginPath();
-        ctx.ellipse(irisX, irisY, 24, irisRy, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(irisX, irisY, 23, irisRy - 1, 0, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.strokeStyle = 'rgba(232, 213, 255, 0.24)';
-        ctx.lineWidth = 2;
-        for (let a = 0; a < 14; a++) {
-          const ang = (a / 14) * Math.PI * 2;
-          ctx.beginPath();
-          ctx.moveTo(irisX + Math.cos(ang) * 9, irisY + Math.sin(ang) * 10);
-          ctx.lineTo(irisX + Math.cos(ang) * 24, irisY + Math.sin(ang) * irisRy);
-          ctx.stroke();
-        }
-        const glowGrad = ctx.createLinearGradient(irisX, irisY + 10, irisX, irisY + irisRy);
-        glowGrad.addColorStop(0, 'rgba(253, 230, 138, 0.0)');
-        glowGrad.addColorStop(1, 'rgba(254, 240, 199, 0.65)');
-        ctx.fillStyle = glowGrad;
-        ctx.beginPath();
-        ctx.ellipse(irisX, irisY + irisRy * 0.62, 17, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (isQuiet) {
-          ctx.fillStyle = skinP.mid;
-          ctx.fillRect(cx - 40, cy - 35, 80, 26);
-        }
-        ctx.restore();
-
-        ctx.fillStyle = '#070612';
-        ctx.beginPath();
-        ctx.ellipse(irisX, irisY + 1, 11.5, isQuiet ? 11.5 : 15, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (isSparkle) {
-          drawStar4(irisX - 7, irisY - 9, 10.5, 3.8, '#ffffff');
-          drawStar4(irisX + 9, irisY + 11, 6.2, 2.2, '#fef08a');
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(irisX - 10, irisY + 13, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.ellipse(irisX - 9, irisY - (isQuiet ? 5 : 12), 9, isQuiet ? 6.5 : 11, -0.25, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(irisX + 10, irisY + 12, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(irisX - 10, irisY + 13, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.strokeStyle = '#0b0a14';
-        ctx.lineWidth = isQuiet ? 9.5 : 9;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        if (isQuiet) {
-          ctx.moveTo(cx - 35, cy - 8);
-          ctx.quadraticCurveTo(cx, cy - 12, cx + 35, cy - 8);
-        } else if (isLeft) {
-          ctx.moveTo(cx - 36, cy - 4);
-          ctx.quadraticCurveTo(cx, cy - 34, cx + 30, cy - 4);
-        } else {
-          ctx.moveTo(cx - 30, cy - 4);
-          ctx.quadraticCurveTo(cx, cy - 34, cx + 36, cy - 4);
-        }
-        ctx.stroke();
-
-        if (!isQuiet) {
-          ctx.lineWidth = 4.6;
-          ctx.beginPath();
-          if (isLeft) {
-            ctx.moveTo(cx - 33, cy - 10);
-            ctx.lineTo(cx - 44, cy - 19);
-            ctx.moveTo(cx - 27, cy - 17);
-            ctx.lineTo(cx - 36, cy - 27);
-          } else {
-            ctx.moveTo(cx + 33, cy - 10);
-            ctx.lineTo(cx + 44, cy - 19);
-            ctx.moveTo(cx + 27, cy - 17);
-            ctx.lineTo(cx + 36, cy - 27);
-          }
-          ctx.stroke();
-        }
-
-        ctx.strokeStyle = 'rgba(110, 72, 70, 0.55)';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.moveTo(cx - 20, cy + (isQuiet ? 32 : 34));
-        ctx.quadraticCurveTo(cx, cy + (isQuiet ? 35 : 38), cx + 20, cy + (isQuiet ? 32 : 34));
-        ctx.stroke();
-      };
-
-      drawMapleEye(442, 246, true);
-      drawMapleEye(582, 246, false);
-
-      const noseBlush = ctx.createRadialGradient(512, 290, 2, 512, 290, 14);
-      noseBlush.addColorStop(0, 'rgba(244, 140, 130, 0.35)');
-      noseBlush.addColorStop(1, 'rgba(244, 140, 130, 0)');
-      ctx.fillStyle = noseBlush;
-      ctx.beginPath();
-      ctx.arc(512, 290, 14, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#d98a78';
-      ctx.beginPath();
-      ctx.ellipse(512, 293, 4.2, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#e11d48';
-      ctx.lineWidth = 4.8;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(494, 323);
-      ctx.quadraticCurveTo(504, 332, 512, 325);
-      ctx.quadraticCurveTo(520, 332, 530, 323);
-      ctx.stroke();
-
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const createHairTexture = (): THREE.CanvasTexture => {
-      const cv = document.createElement('canvas');
-      cv.width = 512;
-      cv.height = 512;
-      const ctx = cv.getContext('2d')!;
-      ctx.fillStyle = '#171722';
-      ctx.fillRect(0, 0, 512, 512);
-      for (let i = 0; i < 260; i++) {
-        const x = (i * 1.98) % 512;
-        ctx.strokeStyle = i % 4 === 0 ? '#2b2d42' : i % 3 === 0 ? '#0e0e16' : i % 2 === 0 ? '#1f2030' : '#232436';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + (i % 5) - 2, 512);
-        ctx.stroke();
-      }
-      const glossGrad = ctx.createLinearGradient(0, 128, 0, 210);
-      glossGrad.addColorStop(0, 'rgba(180, 188, 232, 0)');
-      glossGrad.addColorStop(0.5, 'rgba(198, 206, 250, 0.34)');
-      glossGrad.addColorStop(1, 'rgba(180, 188, 232, 0)');
-      ctx.fillStyle = glossGrad;
-      ctx.beginPath();
-      ctx.moveTo(0, 152);
-      for (let x = 0; x <= 512; x += 32) {
-        ctx.quadraticCurveTo(x + 16, x % 64 === 0 ? 132 : 164, x + 32, 150);
-      }
-      ctx.lineTo(512, 198);
-      for (let x = 512; x >= 0; x -= 32) {
-        ctx.quadraticCurveTo(x - 16, x % 64 === 0 ? 212 : 182, x - 32, 196);
-      }
-      ctx.closePath();
-      ctx.fill();
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const createKnitTexture = (): THREE.CanvasTexture => {
-      const cv = document.createElement('canvas');
-      cv.width = 256;
-      cv.height = 256;
-      const ctx = cv.getContext('2d')!;
-      ctx.fillStyle = '#d4aa7c';
-      ctx.fillRect(0, 0, 256, 256);
-      for (let x = 0; x < 256; x += 16) {
-        ctx.strokeStyle = '#bc9060';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, 256);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255,244,228,0.28)';
-        ctx.lineWidth = 2;
-        for (let y = 0; y < 256; y += 24) {
-          ctx.beginPath();
-          ctx.moveTo(x + 2, y);
-          ctx.lineTo(x + 14, y + 12);
-          ctx.lineTo(x + 2, y + 24);
-          ctx.stroke();
-        }
-      }
-      const tex = new THREE.CanvasTexture(cv);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const createCatFaceTexture = (): THREE.CanvasTexture => {
-      const cv = document.createElement('canvas');
-      cv.width = 512;
-      cv.height = 256;
-      const ctx = cv.getContext('2d')!;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, 512, 256);
-
-      // Calico brown & orange patches on crown/sides
-      ctx.fillStyle = '#78350f';
-      ctx.beginPath();
-      ctx.ellipse(160, 62, 74, 48, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ea580c';
-      ctx.beginPath();
-      ctx.ellipse(348, 66, 68, 46, -0.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Happy ^ ^ eyes
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(216, 134, 18, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(296, 134, 18, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-
-      // Pink blush cheeks
-      [196, 316].forEach((cx) => {
-        const bg = ctx.createRadialGradient(cx, 152, 2, cx, 152, 20);
-        bg.addColorStop(0, 'rgba(251, 146, 165, 0.65)');
-        bg.addColorStop(1, 'rgba(251, 146, 165, 0)');
-        ctx.fillStyle = bg;
-        ctx.beginPath();
-        ctx.ellipse(cx, 152, 20, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Pink nose & 'w' smile
-      ctx.fillStyle = '#fb7185';
-      ctx.beginPath();
-      ctx.moveTo(250, 144);
-      ctx.lineTo(262, 144);
-      ctx.lineTo(256, 152);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(246, 154, 10, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(266, 154, 10, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.stroke();
-
-      // Whiskers
-      ctx.lineWidth = 2.5;
-      [
-        [182, 140, 144, 134],
-        [182, 150, 142, 152],
-        [330, 140, 368, 134],
-        [330, 150, 370, 152],
-      ].forEach(([x1, y1, x2, y2]) => {
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      });
-
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const characterGroup = new THREE.Group();
-
-    const shadowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.36, 0.22),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
-    );
-    shadowMesh.rotation.x = -Math.PI / 2;
-    shadowMesh.position.y = 0.008;
-    characterGroup.add(shadowMesh);
-
-    const girlBodyRoot = new THREE.Group();
-    characterGroup.add(girlBodyRoot);
-
-    const isMaleChar = activeCharCustom.gender === 'male';
-    const customHair = activeCharCustom.hairStyle || (isMaleChar ? 'leaf' : 'bob');
-
-    const skinMat = new THREE.MeshStandardMaterial({ color: activeSkinPreset.three, roughness: 0.72, metalness: 0.02 });
-    const faceMat = new THREE.MeshStandardMaterial({ map: createDetailed3DFaceTexture(activeCharCustom), roughness: 0.72, metalness: 0.02 });
-    const hairMat = new THREE.MeshStandardMaterial({ map: createHairTexture(), roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
-    const sweaterMat = new THREE.MeshStandardMaterial({ map: createKnitTexture(), roughness: 0.82 });
-    const sweaterRibMat = new THREE.MeshStandardMaterial({ color: 0xb08658, roughness: 0.85 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
-    const skirtMat = new THREE.MeshStandardMaterial({ color: 0x181922, roughness: 0.78, side: THREE.DoubleSide });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const tightsMat = new THREE.MeshStandardMaterial({ color: 0x1e202b, roughness: 0.8 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x7c3810, roughness: 0.42, metalness: 0.05 });
-    const soleMat = new THREE.MeshStandardMaterial({ color: 0x261408, roughness: 0.8 });
-    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x4a210a, roughness: 0.48 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
-    const pearlMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0.12 });
-    const beretMat = new THREE.MeshStandardMaterial({ color: isMaleChar ? 0x1e3a5f : 0x9f1239, roughness: 0.75 });
-    const beretBrimMat = new THREE.MeshStandardMaterial({ color: isMaleChar ? 0x0f172a : 0x4c0519, roughness: 0.82 });
-    const ribbonMat = new THREE.MeshStandardMaterial({ color: isMaleChar ? 0x1e3a8a : 0xbe123c, roughness: 0.55 });
-    const pomMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.9 });
-
-    // 1. Head Group (MapleStory 2-Head SD Proportions)
-    const girlHeadGroup = new THREE.Group();
-    girlHeadGroup.position.set(0, 0.326, 0);
-    girlHeadGroup.scale.set(1.14, 1.12, 1.12);
-    girlBodyRoot.add(girlHeadGroup);
-
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, 0.036, 16), skinMat);
-    neck.position.set(0, 0.014, 0);
-    girlHeadGroup.add(neck);
-
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112, 48, 48), faceMat);
-    headMesh.scale.set(1.09, 0.97, 0.97);
-    headMesh.position.set(0, 0.105, 0);
-    headMesh.rotation.y = -Math.PI / 2;
-    girlHeadGroup.add(headMesh);
-
-    [-1, 1].forEach((side) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 16), skinMat);
-      ear.scale.set(0.65, 1.0, 0.55);
-      ear.position.set(side * 0.119, 0.095, -0.004);
-      girlHeadGroup.add(ear);
-    });
-
-    // Crown & Custom 360 Hairstyle Variants
-    const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.122, 36, 36), hairMat);
-    hairTop.scale.set(1.09, 0.96, 1.05);
-    hairTop.position.set(0, 0.128, -0.014);
-    girlHeadGroup.add(hairTop);
-
-    if (customHair === 'long') {
-      const longBack = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.120, 0.146, 0.285, 36, 1, false, Math.PI * 0.32, Math.PI * 1.36),
-        hairMat
-      );
-      longBack.scale.set(1.08, 1.0, 1.04);
-      longBack.position.set(0, 0.016, -0.018);
-      girlHeadGroup.add(longBack);
-
-      const longBackPad = new THREE.Mesh(new THREE.SphereGeometry(0.124, 24, 24), hairMat);
-      longBackPad.scale.set(1.06, 1.45, 0.68);
-      longBackPad.position.set(0, 0.004, -0.068);
-      girlHeadGroup.add(longBackPad);
-
-      [-1, 1].forEach((side) => {
-        const shoulderLock = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 16), hairMat);
-        shoulderLock.scale.set(0.68, 3.1, 0.80);
-        shoulderLock.position.set(side * 0.110, 0.018, 0.046);
-        shoulderLock.rotation.z = side * -0.10;
-        girlHeadGroup.add(shoulderLock);
-      });
-    } else if (customHair === 'twintail') {
-      const baseBack = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.120, 0.126, 0.135, 32, 1, false, Math.PI * 0.35, Math.PI * 1.30),
-        hairMat
-      );
-      baseBack.scale.set(1.06, 1.0, 1.04);
-      baseBack.position.set(0, 0.090, -0.015);
-      girlHeadGroup.add(baseBack);
-
-      [-1, 1].forEach((side) => {
-        const tieRibbon = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.008, 10, 18), ribbonMat);
-        tieRibbon.position.set(side * 0.124, 0.134, -0.010);
-        tieRibbon.rotation.y = side * 0.9;
-        girlHeadGroup.add(tieRibbon);
-
-        const twinGroup = new THREE.Group();
-        twinGroup.position.set(side * 0.132, 0.128, -0.014);
-        twinGroup.rotation.z = side * 0.34;
-        const twinUpper = new THREE.Mesh(new THREE.SphereGeometry(0.036, 18, 18), hairMat);
-        twinUpper.scale.set(0.85, 1.5, 0.85);
-        twinUpper.position.y = -0.042;
-        twinGroup.add(twinUpper);
-        const twinLower = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.145, 14), hairMat);
-        twinLower.rotation.x = Math.PI;
-        twinLower.position.y = -0.118;
-        twinGroup.add(twinLower);
-        girlHeadGroup.add(twinGroup);
-      });
-    } else if (isMaleChar || customHair === 'leaf' || customHair === 'comma' || customHair === 'fluffy') {
-      const shortBack = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.119, 0.115, 0.125, 32, 1, false, Math.PI * 0.36, Math.PI * 1.28),
-        hairMat
-      );
-      shortBack.scale.set(1.07, 1.0, 1.04);
-      shortBack.position.set(0, 0.095, -0.014);
-      girlHeadGroup.add(shortBack);
-
-      const napeCap = new THREE.Mesh(new THREE.SphereGeometry(0.108, 22, 22), hairMat);
-      napeCap.scale.set(1.0, 0.88, 0.65);
-      napeCap.position.set(0, 0.088, -0.064);
-      girlHeadGroup.add(napeCap);
-
-      [-1, 1].forEach((side) => {
-        const sideburn = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.068, 10), hairMat);
-        sideburn.scale.set(0.65, 1.0, 0.8);
-        sideburn.rotation.x = Math.PI;
-        sideburn.position.set(side * 0.111, 0.072, 0.036);
-        girlHeadGroup.add(sideburn);
-      });
-    } else {
-      const hairCurtain = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.120, 0.135, 0.175, 36, 1, false, Math.PI * 0.34, Math.PI * 1.32),
-        hairMat
-      );
-      hairCurtain.scale.set(1.08, 1.0, 1.05);
-      hairCurtain.position.set(0, 0.072, -0.014);
-      girlHeadGroup.add(hairCurtain);
-
-      const hairBackPad = new THREE.Mesh(new THREE.SphereGeometry(0.114, 24, 24), hairMat);
-      hairBackPad.scale.set(1.02, 1.05, 0.68);
-      hairBackPad.position.set(0, 0.062, -0.065);
-      girlHeadGroup.add(hairBackPad);
-
-      const hairCurlRimGroup = new THREE.Group();
-      hairCurlRimGroup.position.set(0, -0.012, -0.014);
-      const hairCurlRim = new THREE.Mesh(new THREE.TorusGeometry(0.123, 0.016, 12, 36, Math.PI * 1.34), hairMat);
-      hairCurlRim.rotation.x = -Math.PI / 2;
-      hairCurlRim.rotation.z = -Math.PI * 0.17;
-      hairCurlRimGroup.add(hairCurlRim);
-      girlHeadGroup.add(hairCurlRimGroup);
-
-      for (let i = 0; i < 12; i++) {
-        const ang = Math.PI * 0.56 + (i / 11) * Math.PI * 0.88;
-        const lock = new THREE.Mesh(new THREE.ConeGeometry(0.021, 0.056, 10), hairMat);
-        lock.scale.set(1.1, 1.0, 0.65);
-        lock.position.set(Math.sin(ang) * 0.128, -0.004 + (i % 2) * 0.008, Math.cos(ang) * 0.124 - 0.014);
-        lock.rotation.set(Math.PI + 0.15, 0, (i - 5.5) * -0.05);
-        girlHeadGroup.add(lock);
-      }
-
-      [-1, 1].forEach((side) => {
-        const sideLock = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), hairMat);
-        sideLock.scale.set(0.65, 2.38, 0.80);
-        sideLock.position.set(side * 0.110, 0.054, 0.048);
-        sideLock.rotation.z = side * -0.12;
-        girlHeadGroup.add(sideLock);
-
-        const curlTip = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 12), hairMat);
-        curlTip.scale.set(0.85, 1.1, 0.9);
-        curlTip.position.set(side * 0.098, -0.014, 0.056);
-        girlHeadGroup.add(curlTip);
-      });
-    }
-
-    // Crown Ahoge (MapleStory cute top hair sprout)
-    const ahoge = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0065, 10, 20, Math.PI * 1.15), hairMat);
-    ahoge.position.set(0.014, 0.236, 0.008);
-    ahoge.rotation.set(0.18, 0.35, -0.45);
-    girlHeadGroup.add(ahoge);
-
-    if (customHair === 'fluffy') {
-      [
-        { x: -0.072, y: 0.172, z: 0.082, r: 0.028 },
-        { x: -0.042, y: 0.184, z: 0.096, r: 0.030 },
-        { x: -0.008, y: 0.188, z: 0.102, r: 0.032 },
-        { x: 0.028, y: 0.185, z: 0.098, r: 0.030 },
-        { x: 0.062, y: 0.175, z: 0.086, r: 0.028 },
-        { x: -0.022, y: 0.214, z: 0.058, r: 0.034 },
-        { x: 0.024, y: 0.214, z: 0.058, r: 0.034 },
-      ].forEach((p) => {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(p.r, 14, 14), hairMat);
-        puff.scale.set(1.05, 0.92, 0.85);
-        puff.position.set(p.x, p.y, p.z);
-        girlHeadGroup.add(puff);
-      });
-    } else if (customHair === 'comma') {
-      const commaCurl = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.012, 10, 20, Math.PI * 1.15), hairMat);
-      commaCurl.position.set(-0.028, 0.156, 0.104);
-      commaCurl.rotation.set(0.2, 0, -0.5);
-      girlHeadGroup.add(commaCurl);
-
-      [
-        { x: 0.024, y: 0.159, z: 0.103, rx: 0.22, rz: 0.12, h: 0.070 },
-        { x: 0.050, y: 0.154, z: 0.094, rx: 0.25, rz: 0.18, h: 0.072 },
-        { x: 0.074, y: 0.146, z: 0.084, rx: 0.28, rz: 0.24, h: 0.076 },
-        { x: -0.074, y: 0.148, z: 0.084, rx: 0.28, rz: -0.22, h: 0.074 },
-      ].forEach((b) => {
-        const bang = new THREE.Mesh(new THREE.ConeGeometry(0.021, b.h, 10), hairMat);
-        bang.scale.set(1.0, 1.0, 0.55);
-        bang.rotation.set(Math.PI - b.rx, 0, b.rz);
-        bang.position.set(b.x, b.y, b.z);
-        girlHeadGroup.add(bang);
-      });
-    } else {
-      [
-        { x: -0.084, y: 0.145, z: 0.082, rx: 0.30, rz: -0.22, h: 0.078 },
-        { x: -0.064, y: 0.152, z: 0.094, rx: 0.26, rz: -0.14, h: 0.072 },
-        { x: -0.042, y: 0.158, z: 0.102, rx: 0.22, rz: -0.07, h: 0.068 },
-        { x: -0.019, y: 0.161, z: 0.106, rx: 0.20, rz: -0.02, h: 0.064 },
-        { x: 0.003, y: 0.162, z: 0.107, rx: 0.20, rz: 0.02, h: 0.063 },
-        { x: 0.024, y: 0.160, z: 0.105, rx: 0.21, rz: 0.05, h: 0.067 },
-        { x: 0.045, y: 0.157, z: 0.100, rx: 0.23, rz: 0.09, h: 0.071 },
-        { x: 0.066, y: 0.151, z: 0.092, rx: 0.27, rz: 0.15, h: 0.075 },
-        { x: 0.085, y: 0.144, z: 0.080, rx: 0.30, rz: 0.22, h: 0.078 },
-      ].forEach((b) => {
-        const bang = new THREE.Mesh(new THREE.ConeGeometry(0.018, b.h, 10), hairMat);
-        bang.scale.set(1.0, 1.0, 0.55);
-        bang.rotation.set(Math.PI - b.rx, 0, b.rz);
-        bang.position.set(b.x, b.y, b.z);
-        girlHeadGroup.add(bang);
-      });
-    }
-
-    // Jaunty Slanted Artist Beret + Gold Star Pin
-    const beretGroup = new THREE.Group();
-    beretGroup.position.set(-0.038, 0.218, -0.010);
-    beretGroup.rotation.set(0.10, 0.08, 0.28);
-    const beretBrim = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.013, 12, 32), beretBrimMat);
-    beretBrim.rotation.x = Math.PI / 2;
-    beretGroup.add(beretBrim);
-    const beretDome = new THREE.Mesh(new THREE.SphereGeometry(0.112, 32, 24), beretMat);
-    beretDome.scale.set(1.12, 0.44, 1.12);
-    beretDome.position.y = 0.022;
-    beretGroup.add(beretDome);
-    const beretStem = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.007, 0.022, 10), beretBrimMat);
-    beretStem.position.set(-0.006, 0.072, -0.004);
-    beretStem.rotation.z = 0.22;
-    beretGroup.add(beretStem);
-    const beretPin = new THREE.Mesh(new THREE.OctahedronGeometry(0.013, 0), goldMat);
-    beretPin.scale.set(1.0, 1.0, 0.45);
-    beretPin.position.set(-0.052, 0.018, 0.095);
-    beretGroup.add(beretPin);
-    girlHeadGroup.add(beretGroup);
-
-    if (!isMaleChar) {
-      const clipBase = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.006, 0.028), hairMat);
-      clipBase.position.set(0.109, 0.126, 0.064);
-      clipBase.rotation.set(-0.35, 0.4, 0);
-      girlHeadGroup.add(clipBase);
-
-      const pearl1 = new THREE.Mesh(new THREE.SphereGeometry(0.011, 14, 14), pearlMat);
-      pearl1.position.set(0.112, 0.130, 0.070);
-      girlHeadGroup.add(pearl1);
-
-      const pearl2 = new THREE.Mesh(new THREE.SphereGeometry(0.009, 14, 14), pearlMat);
-      pearl2.position.set(0.114, 0.116, 0.060);
-      girlHeadGroup.add(pearl2);
-    }
-
-    // 2. Torso: Camel Cable-Knit Sweater + Collared Shirt + Bow or Necktie + Buttons & Brooch
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.080, 0.136, 28), sweaterMat);
-    torso.scale.set(1.12, 1.0, 0.82);
-    torso.position.set(0, 0.262, 0);
-    girlBodyRoot.add(torso);
-
-    const sweaterHem = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.079, 0.024, 28), sweaterRibMat);
-    sweaterHem.scale.set(1.12, 1.0, 0.82);
-    sweaterHem.position.set(0, 0.192, 0);
-    girlBodyRoot.add(sweaterHem);
-
-    const shirtV = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.056, 16), whiteMat);
-    shirtV.scale.set(1.1, 1.0, 0.65);
-    shirtV.rotation.x = Math.PI;
-    shirtV.position.set(0, 0.308, 0.036);
-    girlBodyRoot.add(shirtV);
-
-    [-1, 1].forEach((side) => {
-      const collarFlap = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.012, 0.028), whiteMat);
-      collarFlap.position.set(side * 0.025, 0.324, 0.044);
-      collarFlap.rotation.set(0.32, side * -0.25, side * -0.35);
-      girlBodyRoot.add(collarFlap);
-    });
-
-    if (isMaleChar) {
-      const tieKnot = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.014, 0.010), ribbonMat);
-      tieKnot.position.set(0, 0.302, 0.058);
-      girlBodyRoot.add(tieKnot);
-      const tieBlade = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.052, 0.006), ribbonMat);
-      tieBlade.position.set(0, 0.270, 0.060);
-      girlBodyRoot.add(tieBlade);
-    } else {
-      const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 12), ribbonMat);
-      bowKnot.position.set(0, 0.300, 0.058);
-      girlBodyRoot.add(bowKnot);
-      [-1, 1].forEach((side) => {
-        const bowWing = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.032, 10), ribbonMat);
-        bowWing.scale.set(0.85, 1.0, 0.45);
-        bowWing.position.set(side * 0.019, 0.302, 0.056);
-        bowWing.rotation.z = side * Math.PI * 0.45;
-        girlBodyRoot.add(bowWing);
-
-        const bowTail = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.030, 0.005), ribbonMat);
-        bowTail.position.set(side * 0.011, 0.281, 0.059);
-        bowTail.rotation.z = side * 0.22;
-        girlBodyRoot.add(bowTail);
-      });
-    }
-
-    [0.256, 0.232, 0.208].forEach((by, bi) => {
-      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 10), goldMat);
-      btn.position.set(0, by, 0.062 + bi * 0.002);
-      girlBodyRoot.add(btn);
-    });
-    const chestBrooch = new THREE.Mesh(new THREE.OctahedronGeometry(0.010, 0), goldMat);
-    chestBrooch.scale.set(1.0, 1.0, 0.45);
-    chestBrooch.position.set(-0.042, 0.284, 0.056);
-    girlBodyRoot.add(chestBrooch);
-
-    // 3. Crossbody Brown Leather Bag, Strap Rings & Plush Pom-Pom Charm
-    const bagStrapGroup = new THREE.Group();
-    bagStrapGroup.position.set(0.008, 0.258, 0);
-    bagStrapGroup.rotation.z = -0.74;
-    const bagStrap = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.0075, 10, 40), leatherMat);
-    bagStrap.rotation.x = Math.PI / 2;
-    bagStrap.scale.set(1.18, 0.74, 1.0);
-    bagStrapGroup.add(bagStrap);
-    girlBodyRoot.add(bagStrapGroup);
-
-    const bagBody = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.064, 0.070), leatherMat);
-    bagBody.position.set(0.094, 0.192, 0.006);
-    girlBodyRoot.add(bagBody);
-
-    const bagFlap = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.030, 0.072), leatherMat);
-    bagFlap.position.set(0.095, 0.208, 0.006);
-    girlBodyRoot.add(bagFlap);
-
-    const bagBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.014, 0.014), goldMat);
-    bagBuckle.position.set(0.114, 0.196, 0.006);
-    girlBodyRoot.add(bagBuckle);
-
-    [-0.032, 0.032].forEach((dz) => {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0022, 8, 16), goldMat);
-      ring.rotation.y = Math.PI / 2;
-      ring.position.set(0.096, 0.224, 0.006 + dz);
-      girlBodyRoot.add(ring);
-    });
-
-    const bagPom = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 12), pomMat);
-    bagPom.position.set(0.112, 0.184, 0.042);
-    girlBodyRoot.add(bagPom);
-    const bagCharm = new THREE.Mesh(new THREE.OctahedronGeometry(0.0085, 0), goldMat);
-    bagCharm.position.set(0.114, 0.166, 0.042);
-    girlBodyRoot.add(bagCharm);
-
-    // 4. Articulated 3D Left & Right Arms
-    const createArm = (side: number): THREE.Group => {
-      const armPivot = new THREE.Group();
-      armPivot.position.set(side * 0.092, 0.312, 0);
-      armPivot.rotation.z = side * 0.18;
-
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.026, 0.082, 16), sweaterMat);
-      sleeve.position.set(0, -0.040, 0);
-      armPivot.add(sleeve);
-
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.025, 0.015, 16), sweaterRibMat);
-      cuff.position.set(0, -0.082, 0);
-      armPivot.add(cuff);
-
-      const shirtCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.016, 16), whiteMat);
-      shirtCuff.position.set(0, -0.094, 0);
-      armPivot.add(shirtCuff);
-
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.020, 14, 14), skinMat);
-      hand.position.set(0, -0.110, 0);
-      armPivot.add(hand);
-
-      girlBodyRoot.add(armPivot);
-      return armPivot;
-    };
-
-    const leftArmGroup = createArm(1);
-    const rightArmGroup = createArm(-1);
-
-    // 5. Lower Garment (Female 24-Pleat Skirt vs Male Tailored Slacks Waist)
-    if (isMaleChar) {
-      const pantsWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.082, 0.068, 28), pantsMat);
-      pantsWaist.scale.set(1.10, 1.0, 0.85);
-      pantsWaist.position.set(0, 0.152, 0);
-      girlBodyRoot.add(pantsWaist);
-
-      const beltBand = new THREE.Mesh(new THREE.CylinderGeometry(0.081, 0.081, 0.014, 28), leatherMat);
-      beltBand.scale.set(1.10, 1.0, 0.85);
-      beltBand.position.set(0, 0.180, 0);
-      girlBodyRoot.add(beltBand);
-
-      const beltBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.014, 0.010), goldMat);
-      beltBuckle.position.set(0, 0.180, 0.068);
-      girlBodyRoot.add(beltBuckle);
-    } else {
-      const skirtBase = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.116, 0.128, 32), skirtMat);
-      skirtBase.scale.set(1.08, 1.0, 0.90);
-      skirtBase.position.set(0, 0.124, 0);
-      girlBodyRoot.add(skirtBase);
-
-      for (let i = 0; i < 24; i++) {
-        const a = (i / 24) * Math.PI * 2;
-        const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.128, 0.008), skirtMat);
-        const rMid = 0.098;
-        pleat.position.set(Math.sin(a) * rMid * 1.08, 0.124, Math.cos(a) * rMid * 0.90);
-        pleat.rotation.y = a;
-        pleat.rotation.x = -0.26;
-        girlBodyRoot.add(pleat);
-      }
-
-      const skirtStripeWhite = new THREE.Mesh(new THREE.TorusGeometry(0.114, 0.0032, 8, 36), whiteMat);
-      skirtStripeWhite.rotation.x = Math.PI / 2;
-      skirtStripeWhite.scale.set(1.08, 0.90, 1.0);
-      skirtStripeWhite.position.set(0, 0.074, 0);
-      girlBodyRoot.add(skirtStripeWhite);
-
-      const skirtStripeGold = new THREE.Mesh(new THREE.TorusGeometry(0.116, 0.0024, 8, 36), goldMat);
-      skirtStripeGold.rotation.x = Math.PI / 2;
-      skirtStripeGold.scale.set(1.08, 0.90, 1.0);
-      skirtStripeGold.position.set(0, 0.067, 0);
-      girlBodyRoot.add(skirtStripeGold);
-    }
-
-    // 6. Articulated 3D Legs & Cognac Gold-Buckle Ankle Boots
-    const createLeg = (side: number): THREE.Group => {
-      const legPivot = new THREE.Group();
-      legPivot.position.set(side * 0.038, 0.095, 0);
-
-      if (isMaleChar) {
-        const trouserLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.026, 0.068, 16), pantsMat);
-        trouserLeg.position.set(0, 0.002, 0);
-        legPivot.add(trouserLeg);
-      } else {
-        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.018, 0.052, 14), tightsMat);
-        thigh.position.set(0, -0.020, 0);
-        legPivot.add(thigh);
-
-        const sockCuff = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0065, 8, 18), whiteMat);
-        sockCuff.rotation.x = Math.PI / 2;
-        sockCuff.position.set(0, -0.031, 0);
-        legPivot.add(sockCuff);
-      }
-
-      const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.022, 0.048, 16), bootMat);
-      bootShaft.position.set(0, -0.052, 0);
-      legPivot.add(bootShaft);
-
-      const bootBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.011, 0.012), goldMat);
-      bootBuckle.position.set(side * 0.023, -0.046, 0.004);
-      legPivot.add(bootBuckle);
-
-      [-0.052, -0.062].forEach((ly) => {
-        const lace = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.003, 0.006), whiteMat);
-        lace.position.set(0, ly, 0.022);
-        legPivot.add(lace);
-      });
-
-      const bootFoot = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.022, 0.056), bootMat);
-      bootFoot.position.set(0, -0.079, 0.010);
-      legPivot.add(bootFoot);
-
-      const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.021, 14, 14), bootMat);
-      bootToe.scale.set(1.0, 0.65, 1.0);
-      bootToe.position.set(0, -0.078, 0.036);
-      legPivot.add(bootToe);
-
-      const bootSole = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.010, 0.074), soleMat);
-      bootSole.position.set(0, -0.090, 0.014);
-      legPivot.add(bootSole);
-
-      girlBodyRoot.add(legPivot);
-      return legPivot;
-    };
-
-    const leftLegGroup = createLeg(1);
-    const rightLegGroup = createLeg(-1);
-
-    // MapleStory-Style Dark Translucent Gold-Trimmed Nametag above head
-    const tagCanvas = document.createElement('canvas');
-    tagCanvas.width = 256;
-    tagCanvas.height = 64;
-    const tagCtx = tagCanvas.getContext('2d')!;
-    tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
-    tagCtx.roundRect(10, 10, 236, 44, 18);
-    tagCtx.fill();
-    tagCtx.strokeStyle = '#fbbf24';
-    tagCtx.lineWidth = 3.5;
-    tagCtx.stroke();
-    tagCtx.fillStyle = '#fffbeb';
-    tagCtx.font = 'bold 22px sans-serif';
-    tagCtx.textAlign = 'center';
-    tagCtx.textBaseline = 'middle';
-    tagCtx.fillText('🍁 ' + (user?.nickname || '관람객'), 128, 32);
-
-    const tagTex = new THREE.CanvasTexture(tagCanvas);
-    const tagMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.105),
-      new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
-    );
-    tagMesh.position.set(0, 0.72, 0);
-    characterGroup.add(tagMesh);
-
-    // Overhead Speech Bubble (visible for 2.5s when user sends chat)
-    const speechCanvas = document.createElement('canvas');
-    speechCanvas.width = 512;
-    speechCanvas.height = 180;
-    const speechTex = new THREE.CanvasTexture(speechCanvas);
-    const charSpeechBubbleMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.27),
-      new THREE.MeshBasicMaterial({
-        map: speechTex,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthTest: false,
-      })
-    );
-    charSpeechBubbleMesh.position.set(0, 0.94, 0);
-    charSpeechBubbleMesh.visible = false;
-    charSpeechBubbleMesh.renderOrder = 999;
-    characterGroup.add(charSpeechBubbleMesh);
-
-    let speechTimer: ReturnType<typeof setTimeout> | null = null;
-    showSpeechBubbleRef.current = (text: string) => {
-      const sCtx = speechCanvas.getContext('2d');
-      if (!sCtx) return;
-      sCtx.clearRect(0, 0, 512, 180);
-
-      // Rounded speech pill + pointer tail
-      sCtx.fillStyle = '#fffdf9';
-      sCtx.beginPath();
-      sCtx.roundRect(14, 10, 484, 132, 34);
-      sCtx.fill();
-      sCtx.strokeStyle = '#7c4f24';
-      sCtx.lineWidth = 6;
-      sCtx.stroke();
-
-      sCtx.beginPath();
-      sCtx.moveTo(234, 139);
-      sCtx.lineTo(256, 172);
-      sCtx.lineTo(278, 139);
-      sCtx.closePath();
-      sCtx.fillStyle = '#fffdf9';
-      sCtx.fill();
-      sCtx.beginPath();
-      sCtx.moveTo(232, 141);
-      sCtx.lineTo(256, 172);
-      sCtx.lineTo(280, 141);
-      sCtx.strokeStyle = '#7c4f24';
-      sCtx.lineWidth = 6;
-      sCtx.lineJoin = 'round';
-      sCtx.stroke();
-
-      // Word/char wrap up to 2 lines with "닉네임: 대화"
-      sCtx.fillStyle = '#292524';
-      sCtx.textAlign = 'center';
-      sCtx.textBaseline = 'middle';
-      const nick = user?.nickname || '관람객';
-      const displayMsg = `${nick}: ${text}`;
-      const maxW = 436;
-      sCtx.font = 'bold 26px sans-serif';
-      let lines: string[] = [];
-      if (sCtx.measureText(displayMsg).width <= maxW) {
-        lines = [displayMsg];
-      } else {
-        sCtx.font = 'bold 22px sans-serif';
-        let cur = '';
-        for (let i = 0; i < displayMsg.length; i++) {
-          const next = cur + displayMsg[i];
-          if (sCtx.measureText(next).width > maxW && cur.length > 0) {
-            lines.push(cur);
-            cur = displayMsg[i];
-            if (lines.length === 1) {
-              const rest = displayMsg.slice(i);
-              let trimmedRest = rest;
-              while (sCtx.measureText(trimmedRest).width > maxW && trimmedRest.length > 1) {
-                trimmedRest = trimmedRest.slice(0, -1);
-              }
-              if (trimmedRest.length < rest.length) {
-                trimmedRest = trimmedRest.slice(0, -1) + '…';
-              }
-              lines.push(trimmedRest);
-              cur = '';
-              break;
-            }
-          } else {
-            cur = next;
-          }
-        }
-        if (cur && lines.length < 2) lines.push(cur);
-      }
-
-      if (lines.length === 1) {
-        sCtx.fillText(lines[0], 256, 76);
-      } else {
-        sCtx.fillText(lines[0], 256, 56);
-        sCtx.fillText(lines[1], 256, 98);
-      }
-
-      speechTex.needsUpdate = true;
-      charSpeechBubbleMesh.visible = true;
-      if (speechTimer) clearTimeout(speechTimer);
-      speechTimer = setTimeout(() => {
-        charSpeechBubbleMesh.visible = false;
-      }, 2500);
-    };
-
-    // 7. True 360° 3D Smiling Calico Cat Companion
-    const catGroup = new THREE.Group();
-    catGroup.position.set(0.24, 0, -0.02);
-    characterGroup.add(catGroup);
-
-    const catShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.20, 0.12),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
-    );
-    catShadow.rotation.x = -Math.PI / 2;
-    catShadow.position.y = 0.008;
-    catGroup.add(catShadow);
-
-    const catBodyRoot = new THREE.Group();
-    catGroup.add(catBodyRoot);
-
-    const catOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.72 });
-    const catBrownMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.7 });
-    const redCollarMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
-    const catFaceMat = new THREE.MeshStandardMaterial({ map: createCatFaceTexture(), roughness: 0.72 });
-
-    const catTorso = new THREE.Mesh(new THREE.SphereGeometry(0.052, 24, 24), whiteMat);
-    catTorso.scale.set(0.95, 1.0, 1.15);
-    catTorso.position.set(0, 0.070, -0.015);
-    catBodyRoot.add(catTorso);
-
-    const catSpotBack = new THREE.Mesh(new THREE.SphereGeometry(0.026, 16, 16), catBrownMat);
-    catSpotBack.scale.set(1.1, 0.5, 1.2);
-    catSpotBack.position.set(-0.018, 0.108, -0.036);
-    catBodyRoot.add(catSpotBack);
-
-    const catSpotSide = new THREE.Mesh(new THREE.SphereGeometry(0.024, 16, 16), catOrangeMat);
-    catSpotSide.scale.set(0.55, 0.9, 1.0);
-    catSpotSide.position.set(0.034, 0.072, -0.025);
-    catBodyRoot.add(catSpotSide);
-
-    const catCollar = new THREE.Mesh(new THREE.TorusGeometry(0.040, 0.007, 10, 24), redCollarMat);
-    catCollar.rotation.x = Math.PI / 2;
-    catCollar.position.set(0, 0.106, 0.016);
-    catBodyRoot.add(catCollar);
-
-    const catBell = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), goldMat);
-    catBell.position.set(0, 0.100, 0.056);
-    catBodyRoot.add(catBell);
-
-    const catHead = new THREE.Mesh(new THREE.SphereGeometry(0.058, 32, 32), catFaceMat);
-    catHead.scale.set(1.12, 0.94, 0.98);
-    catHead.position.set(0, 0.145, 0.026);
-    catHead.rotation.y = -Math.PI / 2;
-    catBodyRoot.add(catHead);
-
-    [-1, 1].forEach((side) => {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.040, 12), side < 0 ? whiteMat : catOrangeMat);
-      ear.position.set(side * 0.038, 0.194, 0.022);
-      ear.rotation.z = side * -0.24;
-      catBodyRoot.add(ear);
-
-      const innerEar = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.024, 10), pinkMat);
-      innerEar.position.set(side * 0.038, 0.191, 0.029);
-      innerEar.rotation.z = side * -0.24;
-      catBodyRoot.add(innerEar);
-    });
-
-    const catPaws: THREE.Mesh[] = [
-      [0.025, 0.018],
-      [-0.025, 0.018],
-      [0.026, -0.044],
-      [-0.026, -0.044],
-    ].map(([px, pz]) => {
-      const paw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.036, 12), whiteMat);
-      paw.position.set(px, 0.018, pz);
-      catBodyRoot.add(paw);
-      return paw;
-    });
-
-    const catTailPivot = new THREE.Group();
-    catTailPivot.position.set(0, 0.068, -0.070);
-    catBodyRoot.add(catTailPivot);
-
-    const tailSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.048, 10), catOrangeMat);
-    tailSeg1.position.set(0, 0.020, -0.012);
-    tailSeg1.rotation.x = -0.55;
-    catTailPivot.add(tailSeg1);
-
-    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 12), catBrownMat);
-    tailTip.position.set(0, 0.044, -0.026);
-    catTailPivot.add(tailTip);
-
+    const {
+      characterGroup,
+      girlBodyRoot,
+      girlHeadGroup,
+      leftArmGroup,
+      rightArmGroup,
+      leftLegGroup,
+      rightLegGroup,
+      shadowMesh,
+      catBodyRoot,
+      catShadow,
+      catPaws,
+      catTailPivot,
+      tagMesh,
+      charSpeechBubbleMesh,
+      showSpeechBubble,
+      disposeSpeechTimer,
+    } = build3DCharacterRig(user, 1.0);
+    showSpeechBubbleRef.current = showSpeechBubble;
     characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     characterGroup.rotation.y = charPosRef.current.angle;
     scene.add(characterGroup);
 
-    // 7. Hang Large Artworks on Walls (Only in artist galleries, never in user rooms, village cafe, or plaza)
+    const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+    const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const registerGalleryCharacterClick = (
+      rigGroup: THREE.Group,
+      profileTarget: CharacterProfileTarget
+    ) => {
+      const hitBox = new THREE.Mesh(charHitGeo, charHitMat);
+      hitBox.position.set(0, 0.45, 0);
+      rigGroup.add(hitBox);
+      rigGroup.traverse((ch) => {
+        const m = ch as THREE.Mesh;
+        if (m.isMesh) {
+          clickableObjectsRef.current.push({
+            mesh: m,
+            type: 'character',
+            data: profileTarget,
+          });
+        }
+      });
+    };
+
+    const isMyOwnSpace =
+      user && (user.artistId === artist.id || user.nickname === artist.name);
+    if (user) {
+      registerGalleryCharacterClick(characterGroup, {
+        id: isMyOwnSpace ? artist.id : user.artistId || user.id || 'user-room-1',
+        name: user.nickname || user.name || '관람객',
+        buildingName: isMyOwnSpace
+          ? artist.buildingName
+          : `${user.nickname || '관람객'}의 큐브`,
+        isUserRoom: isMyOwnSpace ? Boolean(artist.isUserRoom) : !user.isArtist,
+        isSelf: true,
+        bio: isMyOwnSpace
+          ? artist.bio
+          : user.isArtist
+          ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
+          : '등록된 프로필 소개가 없습니다.',
+        statement: isMyOwnSpace ? artist.statement : '방문을 환영합니다!',
+        characterCustom: user.characterCustom,
+      });
+    }
+    let hostCharPos: { x: number; z: number } | null = null;
+    if (!isMyOwnSpace) {
+      const hostCustom = getCharCustomForArtistId(artist.id);
+      const hostName = artist.isPlaza || artist.isCafe ? '단풍잎콜렉터' : artist.name;
+      const hostRig = build3DCharacterRig(
+        {
+          id: artist.id,
+          name: hostName,
+          nickname: hostName,
+          email: '',
+          phone: '',
+          coins: 0,
+          characterCustom: hostCustom,
+          createdAt: '',
+        },
+        1.0
+      );
+      const hx = isPlaza ? -2.2 : isCafe ? 0.85 : -1.35;
+      const hz = isPlaza ? 2.4 : isCafe ? 1.15 : 0.85;
+      hostCharPos = { x: hx, z: hz };
+      hostRig.characterGroup.position.set(hx, 0, hz);
+      hostRig.characterGroup.rotation.y = 0.35;
+      scene.add(hostRig.characterGroup);
+      registerGalleryCharacterClick(hostRig.characterGroup, {
+        id: artist.isPlaza || artist.isCafe ? 'user-room-1' : artist.id,
+        name: hostName,
+        buildingName:
+          artist.isPlaza || artist.isCafe ? '단풍잎 다락방 큐브' : artist.buildingName,
+        isUserRoom:
+          artist.isPlaza || artist.isCafe ? true : Boolean(artist.isUserRoom),
+        bio: artist.bio,
+        statement: artist.statement,
+        characterCustom: hostCustom,
+      });
+    }
+
+    // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (120ms Throttled transmit + 60fps Lerp)
+    interface RemotePeerRigEntry {
+      rig: ReturnType<typeof build3DCharacterRig>;
+      curX: number;
+      curY: number;
+      curZ: number;
+      curAngle: number;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      targetAngle: number;
+      isMoving: boolean;
+      walkTime: number;
+      lastSeen: number;
+    }
+    const remotePeers = new Map<string, RemotePeerRigEntry>();
+
+    const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
+      let peer = remotePeers.get(payload.peerId);
+      if (!peer) {
+        const fakeProfile = {
+          id: payload.peerId,
+          name: payload.nickname,
+          nickname: payload.nickname,
+          email: '',
+          phone: '',
+          coins: 0,
+          characterCustom: payload.characterCustom,
+          createdAt: '',
+        };
+        const rig = build3DCharacterRig(fakeProfile, 1.0);
+        rig.characterGroup.position.set(payload.x, payload.y || 0, payload.z);
+        rig.characterGroup.rotation.y = payload.angle;
+        scene.add(rig.characterGroup);
+        registerGalleryCharacterClick(rig.characterGroup, {
+          id: payload.peerId,
+          name: payload.nickname,
+          buildingName: `${payload.nickname}의 큐브`,
+          isUserRoom: true,
+          bio: '전시를 함께 감상 중인 관람객입니다.',
+          statement: '반가워요!',
+          characterCustom: payload.characterCustom,
+        });
+        peer = {
+          rig,
+          curX: payload.x,
+          curY: payload.y || 0,
+          curZ: payload.z,
+          curAngle: payload.angle,
+          targetX: payload.x,
+          targetY: payload.y || 0,
+          targetZ: payload.z,
+          targetAngle: payload.angle,
+          isMoving: payload.isMoving,
+          walkTime: 0,
+          lastSeen: performance.now(),
+        };
+        remotePeers.set(payload.peerId, peer);
+      } else {
+        peer.targetX = payload.x;
+        peer.targetY = payload.y || 0;
+        peer.targetZ = payload.z;
+        peer.targetAngle = payload.angle;
+        peer.isMoving = payload.isMoving;
+        peer.lastSeen = performance.now();
+      }
+    };
+
+    const handlePeerChat = (peerId: string, text: string) => {
+      const peer = remotePeers.get(peerId);
+      if (peer) {
+        peer.rig.showSpeechBubble(text);
+      }
+    };
+
+    const handlePeerLeave = (peerId: string) => {
+      const peer = remotePeers.get(peerId);
+      if (peer) {
+        peer.rig.disposeSpeechTimer();
+        scene.remove(peer.rig.characterGroup);
+        remotePeers.delete(peerId);
+      }
+    };
+
+    const realtimeSync = createRealtimePositionSync({
+      roomId: `gallery:${artist.id}`,
+      peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
+      nickname: user?.nickname || '관람객',
+      characterCustom: user?.characterCustom,
+      onPeerPosition: handlePeerPosition,
+      onPeerChat: handlePeerChat,
+      onPeerLeave: handlePeerLeave,
+    });
+    broadcastChatRef.current = realtimeSync.sendChatBubble;
+
+    // 7. Hang Frameless Protruding Artworks on Walls (테두리가 없는 액자/캔버스처럼 벽면에서 살짝 튀어나오게 입체 배치)
+    interface WallObstacleRect {
+      uMin: number;
+      uMax: number;
+      yMin: number;
+      yMax: number;
+    }
+    const wallObstacleRects: Record<'north' | 'east' | 'south' | 'west', WallObstacleRect[]> = {
+      north: [],
+      east: [
+        // Exit door obstacle on East wall
+        { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
+        // Centered Artist Profile Poster obstacle on East wall (20% reduced size)
+        {
+          uMin: posterCenterZ - posterW * 0.5 - 0.11,
+          uMax: posterCenterZ + posterW * 0.5 + 0.11,
+          yMin: posterY - posterH * 0.5 - 0.11,
+          yMax: posterY + posterH * 0.5 + 0.11,
+        },
+      ],
+      south: [],
+      west: [],
+    };
+    const artworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
+
     if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(artist.artworks)) {
       const textureLoader = new THREE.TextureLoader();
+      const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
+      const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
+      const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth
+
+      const westCount = artist.artworks.filter((a) => a.wall === 'west').length;
+      const eastCount = artist.artworks.filter((a) => a.wall === 'east').length;
+      let migratedWestIdx = 0;
 
       artist.artworks.forEach((art) => {
-        let pos = new THREE.Vector3(0, 1.7, 0);
+        const artW = Math.max(0.1, Math.min(GW - 0.16, art.widthMeter || 1.2));
+        const artH = Math.max(0.1, Math.min(GH - 0.2, art.heightMeter || 1.5));
+        const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+
+        let effectiveWall: 'north' | 'east' | 'south' | 'west' =
+          art.wall === 'north' || art.wall === 'east' || art.wall === 'south' || art.wall === 'west'
+            ? art.wall
+            : 'north';
+        let uCoord =
+          effectiveWall === 'north' || effectiveWall === 'south'
+            ? art.wallPosition * (GW * 0.35)
+            : art.wallPosition * (GD * 0.35);
+
+        // If an East-wall artwork would overlap the centered poster or exit door, place it cleanly on the West wall
+        if (effectiveWall === 'east') {
+          const halfW = artW * 0.5 + 0.08;
+          const overlapsPoster = uCoord + halfW > posterCenterZ - posterW * 0.5 && uCoord - halfW < posterCenterZ + posterW * 0.5;
+          const overlapsDoor = uCoord + halfW > doorZ - 0.54 && uCoord - halfW < doorZ + 0.54;
+          if (overlapsPoster || overlapsDoor) {
+            effectiveWall = 'west';
+            if (westCount === 0 && eastCount === 1) {
+              uCoord = 0;
+            } else {
+              uCoord = migratedWestIdx % 2 === 0 ? -1.1 : 1.1;
+              migratedWestIdx++;
+            }
+          }
+        } else if (effectiveWall === 'west' && eastCount > 0 && westCount === 1 && art.wallPosition === 0) {
+          uCoord = 1.1;
+          migratedWestIdx = 0;
+        }
+
+        const wallSpan = effectiveWall === 'north' || effectiveWall === 'south' ? GW : GD;
+        const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - 0.08);
+        uCoord = Math.max(-maxSafeU, Math.min(maxSafeU, uCoord));
+
+        artworkResolvedCoords.set(art.id, { wall: effectiveWall, u: uCoord });
+
+        // Record artwork + label card bounding box (with 50% smaller post-it safety padding) so post-its never cover it
+        const padU = 0.11;
+        const padY = 0.11;
+        wallObstacleRects[effectiveWall].push({
+          uMin: uCoord - artW * 0.5 - padU,
+          uMax: uCoord + artW * 0.5 + padU,
+          yMin: artY - artH * 0.5 - 0.16 - padY,
+          yMax: artY + artH * 0.5 + padY,
+        });
+
+        let pos = new THREE.Vector3(0, artY, 0);
         let rotY = 0;
 
-        if (art.wall === 'north') {
-          pos.set(art.wallPosition * (GW * 0.35), 1.7, -GD / 2 + 0.03);
+        if (effectiveWall === 'north') {
+          pos.set(uCoord, artY, -GD / 2 + 0.004);
           rotY = 0;
-        } else if (art.wall === 'east') {
-          pos.set(GW / 2 - 0.03, 1.7, art.wallPosition * (GD * 0.35));
+        } else if (effectiveWall === 'east') {
+          pos.set(GW / 2 - 0.004, artY, uCoord);
           rotY = -Math.PI / 2;
-        } else if (art.wall === 'west') {
-          pos.set(-GW / 2 + 0.03, 1.7, art.wallPosition * (GD * 0.35));
+        } else if (effectiveWall === 'south') {
+          pos.set(-uCoord, artY, GD / 2 - 0.004);
+          rotY = Math.PI;
+        } else {
+          pos.set(-GW / 2 + 0.004, artY, uCoord);
           rotY = Math.PI / 2;
         }
 
-        const frameGeo = new THREE.BoxGeometry(art.widthMeter + 0.1, art.heightMeter + 0.1, 0.04);
-        const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b1d0c, roughness: 0.5 });
-        const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-        frameMesh.position.copy(pos);
-        frameMesh.rotation.y = rotY;
-        scene.add(frameMesh);
+        const artGroup = new THREE.Group();
+        artGroup.position.copy(pos);
+        artGroup.rotation.y = rotY;
 
-        const canvasGeo = new THREE.PlaneGeometry(art.widthMeter, art.heightMeter);
-        const canvasMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f5 });
+        // Floating Matte-White Museum Wall Label Card below the frameless artwork (only show if artist wrote title or medium)
+        const cleanTitle = (art.title || '').trim();
+        const cleanMedium = (art.medium || '').trim();
+        if (cleanTitle || cleanMedium) {
+          const labelCv = document.createElement('canvas');
+          labelCv.width = 256;
+          labelCv.height = 80;
+          const lbCtx = labelCv.getContext('2d')!;
+          lbCtx.fillStyle = '#fcfaf7';
+          lbCtx.fillRect(0, 0, 256, 80);
+          lbCtx.textAlign = 'center';
+          if (cleanTitle && cleanMedium) {
+            lbCtx.fillStyle = '#292524';
+            lbCtx.font = 'bold 17px sans-serif';
+            lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
+            lbCtx.fillStyle = '#78716c';
+            lbCtx.font = '13px sans-serif';
+            lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 54);
+          } else if (cleanTitle) {
+            lbCtx.fillStyle = '#292524';
+            lbCtx.font = 'bold 17px sans-serif';
+            lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
+            lbCtx.fillStyle = '#78716c';
+            lbCtx.font = '13px sans-serif';
+            lbCtx.fillText(artist.name, 128, 56);
+          } else {
+            lbCtx.fillStyle = '#78716c';
+            lbCtx.font = '14px sans-serif';
+            lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 46);
+          }
+          const labelTex = new THREE.CanvasTexture(labelCv);
+          labelTex.colorSpace = THREE.SRGBColorSpace;
+
+          const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
+          const labelCard = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.31, 0.088),
+            new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.65 })
+          );
+          labelCard.position.set(0, labelY, 0.002);
+          artGroup.add(labelCard);
+        }
+
+        // Subtle recessed shadow plate behind the protruding frameless canvas
+        const shadowPlate = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+          canvasBackShadowMat
+        );
+        shadowPlate.position.set(0, 0, 0.004);
+        artGroup.add(shadowPlate);
+
+        // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
+        const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
+        const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
         textureLoader.load(art.imageUrl, (loadedTex) => {
+          loadedTex.colorSpace = THREE.SRGBColorSpace;
           canvasMat.map = loadedTex;
           canvasMat.needsUpdate = true;
         });
 
-        const canvasMesh = new THREE.Mesh(canvasGeo, canvasMat);
-        const offset = new THREE.Vector3(0, 0, 0.022).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
-        canvasMesh.position.copy(pos).add(offset);
-        canvasMesh.rotation.y = rotY;
-        scene.add(canvasMesh);
+        const canvasMaterials = [
+          canvasEdgeMat, // +X right edge
+          canvasEdgeMat, // -X left edge
+          canvasEdgeMat, // +Y top edge
+          canvasEdgeMat, // -Y bottom edge
+          canvasMat,     // +Z front artwork face
+          canvasEdgeMat, // -Z back face
+        ];
+        const canvasMesh = new THREE.Mesh(canvasGeo, canvasMaterials);
+        canvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+        canvasMesh.castShadow = true;
+        canvasMesh.receiveShadow = true;
+        artGroup.add(canvasMesh);
+
+        scene.add(artGroup);
 
         clickableObjectsRef.current.push({
           mesh: canvasMesh,
@@ -3372,18 +2204,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       });
 
       const noteTex = new THREE.CanvasTexture(canvas);
+      // 50% reduced post-it size (0.28m -> 0.14m)
       const noteMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, 0.28, 0.012),
+        new THREE.BoxGeometry(0.14, 0.14, 0.006),
         new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.72 })
       );
       group.add(noteMesh);
 
-      // Red push-pin at top center
+      // Red push-pin at top center (50% reduced size)
       const pinHead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.016, 10, 10),
+        new THREE.SphereGeometry(0.008, 10, 10),
         new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 })
       );
-      pinHead.position.set(0, 0.115, 0.016);
+      pinHead.position.set(0, 0.058, 0.008);
       group.add(pinHead);
 
       // Slight deterministic playful tilt so mosaic feels organic
@@ -3392,39 +2225,111 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       return group;
     };
 
-    // Sort chronologically so newly added gifts never shift earlier gifts
-    const orderedSponsorships = [...sponsorships].sort((a: any, b: any) => {
-      const tA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return tA - tB;
-    });
+    // Sort chronologically so newly added gifts never shift earlier gifts (skip in empty 2-story plaza space)
+    const orderedSponsorships = isPlaza
+      ? []
+      : [...sponsorships].sort((a: any, b: any) => {
+          const tA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+          return tA - tB;
+        });
 
-    const wallNames: Array<'north' | 'east' | 'west'> = ['north', 'east', 'west'];
-    const wallPostitCounts: Record<'north' | 'east' | 'west', number> = { north: 0, east: 0, west: 0 };
-    const wallFloorCounts: Record<'north' | 'east' | 'west', number> = { north: 0, east: 0, west: 0 };
+    const wallNames: Array<'north' | 'east' | 'south' | 'west'> = ['north', 'east', 'south', 'west'];
+    const wallPostitCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
+    const placedPostitCoords: Record<'north' | 'east' | 'south' | 'west', Array<{ u: number; y: number }>> = {
+      north: [],
+      east: [],
+      south: [],
+      west: [],
+    };
+    const wallFloorCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
     let floorGlobalIdx = 0;
+
+    const findNonOverlappingPostitPos = (
+      wall: 'north' | 'east' | 'south' | 'west',
+      slotIdx: number,
+      preferredU: number
+    ): { u: number; y: number } => {
+      const obstacles = wallObstacleRects[wall];
+      const placed = placedPostitCoords[wall];
+      const isBlockedByObstacle = (u: number, y: number): boolean => {
+        for (let i = 0; i < obstacles.length; i++) {
+          const ob = obstacles[i];
+          if (u >= ob.uMin && u <= ob.uMax && y >= ob.yMin && y <= ob.yMax) {
+            return true;
+          }
+        }
+        return false;
+      };
+      const isBlockedByPostit = (u: number, y: number): boolean => {
+        for (let i = 0; i < placed.length; i++) {
+          if (Math.abs(u - placed[i].u) < 0.145 && Math.abs(y - placed[i].y) < 0.145) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
+      const maxPostitU = Math.max(1.2, (wall === 'north' || wall === 'south' ? GW : GD) * 0.5 - 0.36);
+      const candidateU: number[] = [];
+      for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
+        candidateU.push(Number(u.toFixed(2)));
+      }
+
+      const validCandidates: Array<{ u: number; y: number; score: number }> = [];
+      for (let yi = 0; yi < candidateY.length; yi++) {
+        const cy = candidateY[yi];
+        for (let ui = 0; ui < candidateU.length; ui++) {
+          const cu = candidateU[ui];
+          if (!isBlockedByObstacle(cu, cy)) {
+            const distU = Math.abs(cu - preferredU);
+            const distY = Math.abs(cy - 1.62) * 0.45;
+            validCandidates.push({ u: cu, y: cy, score: distU + distY });
+          }
+        }
+      }
+      validCandidates.sort((a, b) => a.score - b.score);
+
+      for (let i = 0; i < validCandidates.length; i++) {
+        const c = validCandidates[i];
+        if (!isBlockedByPostit(c.u, c.y)) {
+          placed.push({ u: c.u, y: c.y });
+          return { u: c.u, y: c.y };
+        }
+      }
+
+      if (validCandidates.length > 0) {
+        const fallback = validCandidates[slotIdx % validCandidates.length];
+        return { u: fallback.u, y: fallback.y };
+      }
+      return { u: -2.55, y: 2.85 };
+    };
 
     orderedSponsorships.forEach((prop: any, idx: number) => {
       const propType = prop.itemType || prop.type || 'bouquet';
+      if (propType === 'guestbook') return;
       const senderNick = prop.senderNickname || prop.sender || '관람객';
       const matchedArt = !isUserRoom && !isCafe && !isPlaza && prop.artworkId && Array.isArray(artist.artworks)
         ? artist.artworks.find((a) => a.id === prop.artworkId)
         : undefined;
-      const rawWall = prop.wall || matchedArt?.wall;
-      const targetWall: 'north' | 'east' | 'west' =
-        rawWall === 'north' || rawWall === 'east' || rawWall === 'west'
+      const resolvedArt = matchedArt ? artworkResolvedCoords.get(matchedArt.id) : undefined;
+      const rawWall = resolvedArt?.wall || prop.wall || matchedArt?.wall;
+      const targetWall: 'north' | 'east' | 'south' | 'west' =
+        rawWall === 'north' || rawWall === 'east' || rawWall === 'south' || rawWall === 'west'
           ? rawWall
           : wallNames[idx % 3];
 
-      // 1) Wall-mounted Post-it Mosaic (sticks onto room/gallery walls without overlap)
+      // 1) Wall-mounted Post-it Mosaic (sticks onto room/gallery walls without covering artworks)
       if (propType === 'postit') {
         const wIdx = wallPostitCounts[targetWall]++;
-        const cols = targetWall === 'north' ? 11 : 7;
-        const col = wIdx % cols;
-        const row = Math.floor(wIdx / cols);
-        const yBands = [0.64, 2.74, 0.94, 3.04, 2.42];
-        const py = yBands[row % yBands.length];
-        const stagger = ((row % 2) - 0.5) * 0.14;
+        const preferredU =
+          resolvedArt !== undefined
+            ? resolvedArt.u
+            : matchedArt !== undefined
+            ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+            : ((wIdx % 5) - 2) * 0.9;
+        const { u, y: py } = findNonOverlappingPostitPos(targetWall, wIdx, preferredU);
 
         const postitGroup = createWallMountedPostitMesh(
           prop,
@@ -3433,20 +2338,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
           wIdx
         );
 
-        const wallDepthBump = 0.025 + (row % 2) * 0.002;
+        const wallDepthBump = 0.025 + (wIdx % 3) * 0.002;
         if (targetWall === 'north') {
-          const span = GW * 0.84;
-          const u = (col / (cols - 1) - 0.5) * span + stagger;
           postitGroup.position.set(u, py, -GD / 2 + wallDepthBump);
           postitGroup.rotation.y = 0;
         } else if (targetWall === 'east') {
-          const span = GD * 0.78;
-          const u = (col / (cols - 1) - 0.5) * span + stagger;
           postitGroup.position.set(GW / 2 - wallDepthBump, py, u);
           postitGroup.rotation.y = -Math.PI / 2;
+        } else if (targetWall === 'south') {
+          postitGroup.position.set(-u, py, GD / 2 - wallDepthBump);
+          postitGroup.rotation.y = Math.PI;
         } else {
-          const span = GD * 0.78;
-          const u = (col / (cols - 1) - 0.5) * span + stagger;
           postitGroup.position.set(-GW / 2 + wallDepthBump, py, u);
           postitGroup.rotation.y = Math.PI / 2;
         }
@@ -3510,17 +2412,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       const slot = wallFloorCounts[targetWall]++;
       let px = 0;
       let pz = -2.45;
-      if (targetWall === 'north') {
-        const cols = 16;
+      const maxFloorLatX = GW / 2 - 0.38;
+      const maxFloorLatZ = GD / 2 - 0.38;
+      if (targetWall === 'north' || targetWall === 'south') {
+        const cols = 14;
         const col = slot % cols;
         const pass = Math.floor(slot / cols);
         const depthTier = pass % 3;
         const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
         const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
-        px = Math.max(-2.52, Math.min(2.52, -2.40 + col * 0.32 + lateralShift));
-        pz = -GD / 2 + wallDist;
+        px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
+        pz = targetWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist;
       } else {
-        const cols = 11;
+        const cols = 10;
         const col = slot % cols;
         const pass = Math.floor(slot / cols);
         const depthTier = pass % 3;
@@ -3528,10 +2432,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
         const sign = targetWall === 'east' ? 1 : -1;
         px = sign * (GW / 2 - wallDist);
-        pz = Math.max(-0.80, Math.min(2.48, -0.70 + col * 0.31 + lateralShift));
+        pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
       }
 
       propGroup.position.set(px, 0, pz);
+      // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
+      propGroup.rotation.y =
+        targetWall === 'east'
+          ? -Math.PI / 2
+          : targetWall === 'west'
+          ? Math.PI / 2
+          : targetWall === 'south'
+          ? Math.PI
+          : 0;
 
       scene.add(propGroup);
       propGroups.push(propGroup);
@@ -3617,39 +2530,71 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       if (intersects.length > 0) {
         const hit = clickableObjectsRef.current.find((o) => o.mesh === intersects[0].object);
         if (hit) {
-          playSfx('click');
+          callbacksRef.current.playSfx('click');
           if (hit.type === 'artwork') {
-            onSelectArtwork(hit.data);
+            callbacksRef.current.onSelectArtwork(hit.data);
           } else if (hit.type === 'prop') {
-            onSelectSponsorProp(hit.data);
+            callbacksRef.current.onSelectSponsorProp(hit.data);
           } else if (hit.type === 'guestbook') {
-            onOpenGuestbook?.();
+            callbacksRef.current.onOpenGuestbook?.();
           } else if (hit.type === 'door') {
-            onExitGallery?.();
+            callbacksRef.current.onExitGallery?.();
           } else if (hit.type === 'poster') {
-            onOpenStatement?.();
+            callbacksRef.current.onOpenStatement?.();
+          } else if (hit.type === 'character') {
+            window.dispatchEvent(new CustomEvent('oag-open-char-profile', { detail: hit.data }));
           }
+          return;
+        }
+      }
+
+      // Click-to-move on gallery floor plane (y = charFloorY) via ref + requestAnimationFrame
+      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -charFloorY);
+      const hitPt = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(floorPlane, hitPt)) {
+        const bound = GW / 2 - 0.42;
+        if (Math.abs(hitPt.x) <= bound + 0.15 && Math.abs(hitPt.z) <= bound + 0.15) {
+          clickTargetRef.current = {
+            x: Math.max(-bound, Math.min(bound, hitPt.x)),
+            z: Math.max(-bound, Math.min(bound, hitPt.z)),
+          };
         }
       }
     };
 
     let jumpY = 0;
     let jumpVel = 0;
+    let charFloorY = 0;
 
-    const obstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
-      { minX: pbX - 0.53, maxX: pbX + 0.53, minZ: pbZ - 0.53, maxZ: pbZ + 0.53 }, // 방명록 탁상
-    ];
-    if (isPlaza) {
-      obstacleBoxes.push(
-        { minX: -6.40, maxX: -3.30, minZ: -5.90, maxZ: -3.20 },   // 북서 코너 빌딩
-        { minX: 1.65, maxX: 3.65, minZ: -3.75, maxZ: -1.75 },     // 북동 코너 기둥 타워
-        { minX: 3.35, maxX: 5.75, minZ: -5.65, maxZ: -3.25 },     // 북동 대형 오브제 빌딩
-        { minX: -4.90, maxX: -2.20, minZ: 2.15, maxZ: 4.75 },     // 남서 아케이드 빌딩
-        { minX: 1.50, maxX: 3.20, minZ: 2.08, maxZ: 3.62 },       // 남동 유리 팝업 부스
-        { minX: 3.55, maxX: 6.15, minZ: 2.35, maxZ: 4.95 },       // 남동 클래식 빌딩
-        { minX: -3.22, maxX: -1.88, minZ: -0.88, maxZ: -0.04 }    // 서쪽 횡단보도 정차 미니카
-      );
-    } else if (isCafe) {
+    // Smooth, zero-stuck elevation calculation for the 2-story plaza staircase & mezzanine
+    const getPlazaFloorElevation = (px: number, pz: number, prevFloorY: number, curJumpY: number): number => {
+      if (!isPlaza) return 0;
+      const totalY = prevFloorY + curJumpY;
+      // 1) Inside the West staircase footprint (x <= -5.08, z from -0.8 to 4.65)
+      if (px <= -5.08 && pz >= -0.8 && pz <= 4.65) {
+        const stepIdx = Math.min(17, Math.max(0, Math.floor((4.6 - (pz - 0.08)) / 0.30)));
+        const stepTopH = (stepIdx + 1) * (3.0 / 18);
+        const linearH = Math.max(0, Math.min(3.0, ((4.6 - pz) / 5.4) * 3.0 + 0.167));
+        const stairH = Math.min(3.0, Math.max(stepTopH, linearH));
+        // Always place the character on top of the stair tread so feet never sink
+        if (totalY >= stairH - 0.65 || prevFloorY > 0.02 || pz >= 3.7) {
+          return stairH;
+        }
+      }
+      // 2) In the North 2nd-floor mezzanine region (z <= -0.8)
+      if (pz <= -0.8) {
+        if (totalY >= 2.15 || px <= -5.08) {
+          return 3.0;
+        }
+      }
+      return 0;
+    };
+
+    const obstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> =
+      isPlaza
+        ? []
+        : [{ minX: pbX - 0.53, maxX: pbX + 0.53, minZ: pbZ - 0.53, maxZ: pbZ + 0.53 }];
+    if (isCafe) {
       obstacleBoxes.push(
         { minX: -2.25, maxX: 0.55, minZ: -2.85, maxZ: -1.45 },   // 바리스타 카운터 & 바 스툴
         { minX: -2.65, maxX: -1.25, minZ: -0.45, maxZ: 0.75 },   // 카페 테이블 1
@@ -3657,16 +2602,41 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         { minX: 1.25, maxX: 2.65, minZ: 0.25, maxZ: 1.45 },      // 카페 테이블 3 (라운지)
         { minX: 1.50, maxX: 2.40, minZ: -2.95, maxZ: -2.18 }     // 북동쪽 스피커 & 몬스테라 화분
       );
-    } else if (isUserRoom) {
-      obstacleBoxes.push(
-        { minX: -2.79, maxX: -1.37, minZ: -3.18, maxZ: -0.92 }, // 침대
-        { minX: -1.69, maxX: -0.83, minZ: -3.01, maxZ: -2.15 }, // 협탁
-        { minX: 1.22, maxX: 2.62, minZ: -3.11, maxZ: -2.33 },   // 책장
-        { minX: -3.02, maxX: -1.94, minZ: -0.05, maxZ: 1.75 }   // 소파
-      );
     }
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number): boolean => {
+      if (isPlaza) {
+        const totalY = charFloorY + jumpY;
+        // 1) Support columns on 1st floor (only block if moving closer to column center)
+        if (charFloorY < 2.0) {
+          const cols = [-5.1, 0, 5.1];
+          for (let i = 0; i < cols.length; i++) {
+            const cx = cols[i];
+            const cz = -0.88;
+            const dNew = Math.hypot(nx - cx, nz - cz);
+            const dCur = Math.hypot(curX - cx, curZ - cz);
+            if (dNew < 0.26 && dNew < dCur) return true;
+          }
+        }
+        // 2) Staircase side boundary at x = -5.08 (ONLY checked during horizontal X movement so Z movement can never lock!)
+        if (nx !== curX && nz >= -0.8 && nz <= 4.3) {
+          const stairHAtZ = Math.max(0, Math.min(3.0, ((4.6 - nz) / 5.4) * 3.0));
+          // Walking left from 1F into the side wall of the stairs when too low to step/jump onto that step
+          if (curX > -5.08 && nx <= -5.08 && totalY < stairHAtZ - 0.45) {
+            return true;
+          }
+          // Walking right off the stairs through the handrail (unless jumping over or near bottom steps)
+          if (curX <= -5.08 && nx > -5.08 && charFloorY > 0.45 && jumpY < 0.25) {
+            return true;
+          }
+        }
+        // 3) 2nd-floor balcony railing at z = -0.82 (ONLY checked during southward Z movement on 2F when x > -5.05)
+        if (nz !== curZ && charFloorY >= 2.4 && nx > -5.05) {
+          if (curZ <= -0.88 && nz > -0.88) {
+            return true;
+          }
+        }
+      }
       for (let i = 0; i < obstacleBoxes.length; i++) {
         const b = obstacleBoxes[i];
         if (nx >= b.minX && nx <= b.maxX && nz >= b.minZ && nz <= b.maxZ) {
@@ -3683,6 +2653,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         const dCur = Math.hypot(curX - pg.position.x, curZ - pg.position.z);
         if (dNew < 0.28 && dNew < dCur) return true;
       }
+      // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+      const CHAR_COLLISION_RADIUS = 0.15;
+      if (hostCharPos) {
+        const dNew = Math.hypot(nx - hostCharPos.x, nz - hostCharPos.z);
+        const dCur = Math.hypot(curX - hostCharPos.x, curZ - hostCharPos.z);
+        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
+      }
+      let blockedByPeer = false;
+      remotePeers.forEach((peer) => {
+        if (blockedByPeer) return;
+        const dNew = Math.hypot(nx - peer.curX, nz - peer.curZ);
+        const dCur = Math.hypot(curX - peer.curX, curZ - peer.curZ);
+        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) blockedByPeer = true;
+      });
+      if (blockedByPeer) return true;
       return false;
     };
 
@@ -3696,7 +2681,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         return;
       }
       if (e.key === 'Enter') {
-        keysPressedRef.current = {};
+        keysPressedRef.current.clear();
         return;
       }
       if (e.code === 'Space' || e.key === ' ') {
@@ -3706,24 +2691,34 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         e.preventDefault();
         if (jumpY <= 0.001) {
           jumpVel = 3.5;
-          playSfx('click');
+          callbacksRef.current.playSfx('click');
         }
         return;
       }
-      keysPressedRef.current[e.key.toLowerCase()] = true;
+      const normKey = normalizeMoveKey(e);
+      if (
+        normKey === 'w' ||
+        normKey === 'a' ||
+        normKey === 's' ||
+        normKey === 'd' ||
+        normKey.startsWith('arrow')
+      ) {
+        e.preventDefault();
+        keysPressedRef.current.add(normKey);
+      }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      keysPressedRef.current[e.key.toLowerCase()] = false;
+      keysPressedRef.current.delete(normalizeMoveKey(e));
     };
 
     const handleWindowBlur = () => {
-      keysPressedRef.current = {};
+      keysPressedRef.current.clear();
     };
 
     container.addEventListener('mousedown', handlePointerDown);
     container.addEventListener('wheel', handleWheel, { passive: false });
-    window.addEventListener('mousemove', handlePointerMove);
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('mouseup', handlePointerUp);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
@@ -3750,62 +2745,93 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       }
       const isAirborne = jumpY > 0.02;
 
-      const moveSpeed = 2.4 * dt;
+      const moveSpeed = 1.92 * dt;
       let inputFwd = 0;
       let inputRight = 0;
       const keys = keysPressedRef.current;
 
-      if (keys['w'] || keys['arrowup']) inputFwd += 1;
-      if (keys['s'] || keys['arrowdown']) inputFwd -= 1;
-      if (keys['a'] || keys['arrowleft']) inputRight -= 1;
-      if (keys['d'] || keys['arrowright']) inputRight += 1;
+      // Strictly 4 cardinal directions (East/West/South/North) — no diagonal movement
+      let activeKey = '';
+      keys.forEach((k) => {
+        activeKey = k;
+      });
+      if (activeKey === 'w' || activeKey === 'arrowup') inputFwd = 1;
+      else if (activeKey === 's' || activeKey === 'arrowdown') inputFwd = -1;
+      else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
+      else if (activeKey === 'd' || activeKey === 'arrowright') inputRight = 1;
 
       if (inputFwd !== 0 || inputRight !== 0) {
-        const camFwdX = -Math.sin(cameraOrbitRef.current.yaw);
-        const camFwdZ = -Math.cos(cameraOrbitRef.current.yaw);
-        const camRightX = Math.cos(cameraOrbitRef.current.yaw);
-        const camRightZ = -Math.sin(cameraOrbitRef.current.yaw);
+        clickTargetRef.current = null;
+      }
 
-        const moveDirX = camFwdX * inputFwd + camRightX * inputRight;
-        const moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
-        const moveLen = Math.hypot(moveDirX, moveDirZ);
+      let moveDirX = 0;
+      let moveDirZ = 0;
+      if (inputFwd !== 0 || inputRight !== 0) {
+        const cardinalYaw = Math.round(cameraOrbitRef.current.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
+        const camFwdX = -Math.sin(cardinalYaw);
+        const camFwdZ = -Math.cos(cardinalYaw);
+        const camRightX = Math.cos(cardinalYaw);
+        const camRightZ = -Math.sin(cardinalYaw);
 
-        if (moveLen > 0) {
-          const ndx = moveDirX / moveLen;
-          const ndz = moveDirZ / moveLen;
-          const bound = isPlaza ? 4.35 : GW / 2 - 0.42;
-
-          const candX = Math.max(-bound, Math.min(bound, charPosRef.current.x + ndx * moveSpeed));
-          if (!isPositionBlocked(candX, charPosRef.current.z, charPosRef.current.x, charPosRef.current.z)) {
-            charPosRef.current.x = candX;
-          }
-          const candZ = Math.max(-bound, Math.min(bound, charPosRef.current.z + ndz * moveSpeed));
-          if (!isPositionBlocked(charPosRef.current.x, candZ, charPosRef.current.x, charPosRef.current.z)) {
-            charPosRef.current.z = candZ;
-          }
-
-          const targetAngle = Math.atan2(ndx, ndz);
-          let diff = targetAngle - charPosRef.current.angle;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          charPosRef.current.angle += diff * Math.min(1, dt * 14);
-
-          walkAnimTime += dt * 11;
-          const swing = Math.sin(walkAnimTime);
-          leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
-          rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
-          leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
-          rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
-          girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
-          girlHeadGroup.rotation.z = swing * 0.03;
-
-          catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-          catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-          catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-          catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-          catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
-          catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
+        moveDirX = camFwdX * inputFwd + camRightX * inputRight;
+        moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
+      } else if (clickTargetRef.current) {
+        const dx = clickTargetRef.current.x - charPosRef.current.x;
+        const dz = clickTargetRef.current.z - charPosRef.current.z;
+        if (Math.hypot(dx, dz) <= 0.1) {
+          clickTargetRef.current = null;
+        } else if (Math.abs(dx) >= Math.abs(dz)) {
+          moveDirX = Math.sign(dx);
+        } else {
+          moveDirZ = Math.sign(dz);
         }
+      }
+
+      const moveLen = Math.hypot(moveDirX, moveDirZ);
+      let isMovingNow = false;
+
+      if (moveLen > 0) {
+        isMovingNow = true;
+        const ndx = moveDirX / moveLen;
+        const ndz = moveDirZ / moveLen;
+        const bound = GW / 2 - 0.42;
+
+        const prevX = charPosRef.current.x;
+        const prevZ = charPosRef.current.z;
+        const candX = Math.max(-bound, Math.min(bound, charPosRef.current.x + ndx * moveSpeed));
+        if (!isPositionBlocked(candX, charPosRef.current.z, charPosRef.current.x, charPosRef.current.z)) {
+          charPosRef.current.x = candX;
+        }
+        const candZ = Math.max(-bound, Math.min(bound, charPosRef.current.z + ndz * moveSpeed));
+        if (!isPositionBlocked(charPosRef.current.x, candZ, charPosRef.current.x, charPosRef.current.z)) {
+          charPosRef.current.z = candZ;
+        }
+        if (clickTargetRef.current && Math.hypot(charPosRef.current.x - prevX, charPosRef.current.z - prevZ) < 0.0005) {
+          clickTargetRef.current = null;
+        }
+        charFloorY = getPlazaFloorElevation(charPosRef.current.x, charPosRef.current.z, charFloorY, jumpY);
+
+        const targetAngle = Math.atan2(ndx, ndz);
+        let diff = targetAngle - charPosRef.current.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        charPosRef.current.angle += diff * Math.min(1, dt * 14);
+
+        walkAnimTime += dt * 11;
+        const swing = Math.sin(walkAnimTime);
+        leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
+        rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
+        leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
+        rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
+        girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
+        girlHeadGroup.rotation.z = swing * 0.03;
+
+        catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
+        catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
+        catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
+        catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
+        catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
+        catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
       } else {
         const settle = Math.min(1, dt * 12);
         leftArmGroup.rotation.x = isAirborne ? -0.72 : leftArmGroup.rotation.x * (1 - settle);
@@ -3816,18 +2842,20 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
         girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(idleTime * 2.2) * 0.004);
         catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(idleTime * 2.6 + 1) * 0.003);
         catTailPivot.rotation.z = Math.sin(idleTime * 4.5) * 0.28;
-        catPaws.forEach((paw) => {
-          paw.position.y = 0.018;
-        });
+        catPaws[0].position.y = 0.018;
+        catPaws[1].position.y = 0.018;
+        catPaws[2].position.y = 0.018;
+        catPaws[3].position.y = 0.018;
       }
 
-      leftArmGroup.rotation.z = 0.18;
-      rightArmGroup.rotation.z = -0.18;
+      leftArmGroup.rotation.z = 0.11;
+      rightArmGroup.rotation.z = -0.11;
       const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
       shadowMesh.scale.set(shadowScale, shadowScale, 1);
       catShadow.scale.set(shadowScale, shadowScale, 1);
 
       characterGroup.position.x = charPosRef.current.x;
+      characterGroup.position.y = charFloorY;
       characterGroup.position.z = charPosRef.current.z;
       characterGroup.rotation.y = charPosRef.current.angle;
       tagMesh.position.y = 0.72 + jumpY;
@@ -3835,8 +2863,55 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       charSpeechBubbleMesh.position.y = 0.94 + jumpY;
       charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
       guestbookLabelMesh.rotation.y = cameraOrbitRef.current.yaw;
-      propTagMeshes.forEach((pTag) => {
-        pTag.rotation.y = cameraOrbitRef.current.yaw;
+
+      // Throttled (120ms) real-time position sync + 60fps smooth Lerp interpolation of remote peers
+      realtimeSync.sendPositionThrottled({
+        x: charPosRef.current.x,
+        y: charFloorY + jumpY,
+        z: charPosRef.current.z,
+        angle: charPosRef.current.angle,
+        isMoving: isMovingNow,
+      });
+
+      const lerpFactor = Math.min(1, dt * 11.5);
+      const nowPerf = performance.now();
+      remotePeers.forEach((peer, peerId) => {
+        if (nowPerf - peer.lastSeen > 30000) {
+          peer.rig.disposeSpeechTimer();
+          scene.remove(peer.rig.characterGroup);
+          remotePeers.delete(peerId);
+          return;
+        }
+        peer.curX += (peer.targetX - peer.curX) * lerpFactor;
+        peer.curY += (peer.targetY - peer.curY) * lerpFactor;
+        peer.curZ += (peer.targetZ - peer.curZ) * lerpFactor;
+        let aDiff = peer.targetAngle - peer.curAngle;
+        while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+        while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+        peer.curAngle += aDiff * Math.min(1, dt * 14);
+
+        peer.rig.characterGroup.position.set(peer.curX, peer.curY, peer.curZ);
+        peer.rig.characterGroup.rotation.y = peer.curAngle;
+        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.curAngle;
+        peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.curAngle;
+
+        const distToTarget = Math.hypot(peer.targetX - peer.curX, peer.targetZ - peer.curZ);
+        if (peer.isMoving || distToTarget > 0.03) {
+          peer.walkTime += dt * 11;
+          const sw = Math.sin(peer.walkTime);
+          peer.rig.leftArmGroup.rotation.x = sw * 0.52;
+          peer.rig.rightArmGroup.rotation.x = -sw * 0.52;
+          peer.rig.leftLegGroup.rotation.x = -sw * 0.58;
+          peer.rig.rightLegGroup.rotation.x = sw * 0.58;
+          peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016;
+        } else {
+          const st = Math.min(1, dt * 12);
+          peer.rig.leftArmGroup.rotation.x *= 1 - st;
+          peer.rig.rightArmGroup.rotation.x *= 1 - st;
+          peer.rig.leftLegGroup.rotation.x *= 1 - st;
+          peer.rig.rightLegGroup.rotation.x *= 1 - st;
+          peer.rig.girlBodyRoot.position.y = Math.sin(idleTime * 2.2) * 0.004;
+        }
       });
 
       const camOrbit = cameraOrbitRef.current;
@@ -3844,16 +2919,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       const rawCamX = charPos.x + Math.sin(camOrbit.yaw) * camOrbit.distance * Math.cos(camOrbit.pitch);
       const rawCamZ = charPos.z + Math.cos(camOrbit.yaw) * camOrbit.distance * Math.cos(camOrbit.pitch);
       const wallMargin = 0.14;
-      const camX = isPlaza ? rawCamX : Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
-      const camZ = isPlaza ? rawCamZ : Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
+      const camX = Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
+      const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
 
       const upRatio = camOrbit.pitch < 0 ? Math.min(1, -camOrbit.pitch / 1.15) : 0;
-      const maxCamY = isPlaza ? 8.5 : GH - 0.12;
+      const maxCamY = GH - 0.12;
       const camY =
         camOrbit.pitch < 0
-          ? 1.0 - upRatio * 0.58
-          : Math.min(maxCamY, 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
-      const lookAtY = camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : 0.62;
+          ? charFloorY + 1.0 - upRatio * 0.58
+          : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
+      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : 0.62);
 
       camera.position.set(camX, camY, camZ);
       camera.lookAt(charPos.x, lookAtY, charPos.z);
@@ -3865,8 +2940,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
 
     return () => {
       cancelAnimationFrame(animationFrameId);
-      if (speechTimer) clearTimeout(speechTimer);
+      disposeSpeechTimer();
+      realtimeSync.dispose();
+      remotePeers.forEach((peer) => {
+        peer.rig.disposeSpeechTimer();
+        scene.remove(peer.rig.characterGroup);
+      });
+      remotePeers.clear();
       showSpeechBubbleRef.current = null;
+      broadcastChatRef.current = null;
       container.removeEventListener('mousedown', handlePointerDown);
       container.removeEventListener('wheel', handleWheel);
       window.removeEventListener('mousemove', handlePointerMove);
@@ -3876,11 +2958,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = ({
       window.removeEventListener('blur', handleWindowBlur);
       renderer.dispose();
     };
-  }, [artist, onSelectArtwork, sponsorships, onSelectSponsorProp, onOpenGuestbook, onExitGallery, onOpenStatement, playSfx, user]);
+  }, [artist, sponsorships, user]);
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">
       <div ref={mountRef} className="w-full h-full cursor-grab" />
     </div>
   );
-};
+});
+WhiteCube3D.displayName = 'WhiteCube3D';
