@@ -83,8 +83,8 @@ export const NewGalleryModal: React.FC<NewGalleryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn">
-      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl p-6 sm:p-8 border border-neutral-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 animate-fadeIn">
+      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-lg p-6 sm:p-8 border border-neutral-100">
         <button
           onClick={() => {
             playSfx('click');

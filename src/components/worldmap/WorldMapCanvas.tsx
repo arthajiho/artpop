@@ -1,1699 +1,377 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { useUser } from '@/context/UserContext';
+import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
 import { Search } from 'lucide-react';
 import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
+import {
+  CharacterProfileModal,
+  CharacterProfileTarget,
+  getCharCustomForArtistId,
+} from './CharacterProfileModal';
 
 interface WorldMapProps {
   artists: Artist[];
   onOpenNewGalleryModal: () => void;
 }
 
-export const WorldMapCanvas: React.FC<WorldMapProps> = ({ artists }) => {
-  const router = useRouter();
-  const { user, playSfx } = useUser();
+interface ClickableBuildingEntry {
+  mesh: THREE.Mesh;
+  artist: Artist;
+  worldX: number;
+  worldZ: number;
+  roofH: number;
+}
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [mapZoom, setMapZoom] = useState(1.0);
-  const [chatInput, setChatInput] = useState('');
-  const zoomRef = useRef(1.0);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const mapRef = useRef<HTMLDivElement>(null);
-  const threeMapRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
-  const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
-  const charPosRef = useRef({ x: 0, z: 1.8, angle: Math.PI });
-  const wmOrbitRef = useRef({ yaw: 0.56, pitch: 0.46, distance: 4.8 });
-  const keysPressedRef = useRef<{ [key: string]: boolean }>({});
-  const dragDistRef = useRef(0);
-  const cottageDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const clickableMeshesRef = useRef<Array<{ mesh: THREE.Mesh; artist: Artist }>>([]);
+const normalizeMoveKey = (e: KeyboardEvent): string => {
+  switch (e.code) {
+    case 'KeyW':
+      return 'w';
+    case 'KeyA':
+      return 'a';
+    case 'KeyS':
+      return 's';
+    case 'KeyD':
+      return 'd';
+    case 'ArrowUp':
+      return 'arrowup';
+    case 'ArrowDown':
+      return 'arrowdown';
+    case 'ArrowLeft':
+      return 'arrowleft';
+    case 'ArrowRight':
+      return 'arrowright';
+    default:
+      return e.key.toLowerCase();
+  }
+};
 
-  const handleChatSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = chatInput.trim();
-    keysPressedRef.current = {};
-    if (!trimmed) {
-      chatInputRef.current?.blur();
-      setTimeout(() => chatInputRef.current?.blur(), 0);
-      return;
-    }
-    playSfx('click');
-    showSpeechBubbleRef.current?.(trimmed);
-    setChatInput('');
-    chatInputRef.current?.blur();
-    setTimeout(() => chatInputRef.current?.blur(), 0);
-  };
+// 1. Memoized Static 3D WebGL Viewport Container (Never re-renders on UI state changes)
+const MemoizedThreeViewport = React.memo(
+  React.forwardRef<HTMLDivElement>((_, ref) => (
+    <div ref={ref} className="absolute inset-0 pointer-events-none" />
+  ))
+);
+MemoizedThreeViewport.displayName = 'MemoizedThreeViewport';
 
-  const handleEnterRandomUserRoom = () => {
-    const userRooms = artists.filter((a) => a.isUserRoom);
-    const pool = userRooms.length > 0 ? userRooms : artists;
-    if (pool.length === 0) return;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
-    playSfx('enter');
-    router.push(`/gallery/${picked.id}`);
-  };
+// 2. Memoized Static Building Nametag List & Roof Live Badges (Positioned via transform: translate3d without CSS transition)
+const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['artist-1']);
 
-  const clampZoom = (z: number) => Math.max(0.25, Math.min(1.80, Number(z.toFixed(3))));
-
-  useEffect(() => {
-    zoomRef.current = mapZoom;
-    if (mapZoom <= 0.65) {
-      wmOrbitRef.current.distance = 25.5;
-      wmOrbitRef.current.pitch = 0.84;
-      wmOrbitRef.current.yaw = 0;
-    } else if (Math.abs(mapZoom - 0.88) < 0.02 || Math.abs(mapZoom - 1.0) < 0.02) {
-      wmOrbitRef.current.distance = 5.2;
-      wmOrbitRef.current.pitch = 0.48;
-    } else {
-      wmOrbitRef.current.distance = Math.max(1.2, Math.min(32.0, 5.2 / mapZoom));
-    }
-    if (cameraRef.current) {
-      cameraRef.current.fov = Math.max(32, Math.min(72, 54 + (wmOrbitRef.current.distance - 5.2) * 0.7));
-      cameraRef.current.updateProjectionMatrix();
-    }
-  }, [mapZoom]);
-
-  useEffect(() => {
-    const el = mapRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      wmOrbitRef.current.distance = Math.max(1.2, Math.min(32.0, wmOrbitRef.current.distance + e.deltaY * 0.0075));
-      const pct = clampZoom(5.2 / wmOrbitRef.current.distance);
-      zoomRef.current = pct;
-      setMapZoom(pct);
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  const handleMapClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!mapRef.current || dragDistRef.current > 5) return;
-    if (cameraRef.current && clickableMeshesRef.current.length > 0) {
-      const rect = mapRef.current.getBoundingClientRect();
-      const raycaster = new THREE.Raycaster();
-      const mouseVec = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      raycaster.setFromCamera(mouseVec, cameraRef.current);
-      const hits = raycaster.intersectObjects(clickableMeshesRef.current.map((b) => b.mesh));
-      if (hits.length > 0) {
-        const found = clickableMeshesRef.current.find((b) => b.mesh === hits[0].object);
-        if (found) {
-          handleEnterGallery(found.artist);
-          return;
-        }
+export function isArtistActiveInOwnCube(artistId: string): boolean {
+  if (ACTIVE_IN_CUBE_ARTIST_IDS.has(artistId)) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('oag_active_artist_cubes_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.includes(artistId)) return true;
       }
-    }
-    playSfx('click');
-  };
+    } catch {}
+  }
+  return false;
+}
 
-  const handleEnterGallery = (artist: Artist) => {
-    playSfx('enter');
-    router.push(`/gallery/${artist.id}`);
-  };
+interface BuildingTagsProps {
+  artists: Artist[];
+  cottageDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
+  cottageLiveDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
+  dragDistRef: React.MutableRefObject<number>;
+  onEnterGallery: (artist: Artist) => void;
+}
 
-  const searchResults = searchTerm.trim()
-    ? artists.filter(
-        (a) =>
-          a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          a.nickname.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          a.buildingName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          a.bio.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : [];
-
-  // 로드맵에는 기본적으로 작가 갤러리만 표시 (유저 큐브는 검색 또는 랜덤 유저방으로 입장)
-  const filteredArtists = artists.filter((a) => {
-    if (a.isUserRoom) return false;
-    const matchesQuery =
-      !searchTerm.trim() ||
-      a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.nickname.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.buildingName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.bio.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesQuery;
-  });
-
-  // Build & Sync 3D Autumn Cottage Village Roadmap Diorama
-  useEffect(() => {
-    const container = threeMapRef.current;
-    if (!container) return;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x93c5fd);
-
-    const w = container.clientWidth || 1200;
-    const h = container.clientHeight || 800;
-    const aspect = w / h;
-    const halfH = 13.5;
-    let halfW = halfH * aspect;
-    const WORLD_HALF_X = 24.0;
-    const WORLD_HALF_Z = 20.0;
-
-    const snapPctOffRoad = (pct: number) => {
-      const roadLines = [14, 38, 62, 86];
-      const minClear = 6.5;
-      let val = Math.round(Math.min(95, Math.max(5, pct)));
-      for (const rl of roadLines) {
-        if (Math.abs(val - rl) < minClear) {
-          val = val < rl ? Math.round(rl - minClear) : Math.round(rl + minClear);
-        }
-      }
-      return Math.min(95, Math.max(5, val));
-    };
-
-    // 3rd-Person Perspective Camera Following Character (Supports Wide Multi-Block Bird's-Eye Zoom!)
-    const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, 220);
-    cameraRef.current = camera;
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
-
-    const ambientLight = new THREE.AmbientLight(0xfff8eb, 0.94);
-    scene.add(ambientLight);
-
-    const sunLight = new THREE.DirectionalLight(0xfff3db, 0.88);
-    sunLight.position.set(-22, 38, 24);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
-    sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 120;
-    sunLight.shadow.camera.left = -38;
-    sunLight.shadow.camera.right = 38;
-    sunLight.shadow.camera.top = 32;
-    sunLight.shadow.camera.bottom = -32;
-    scene.add(sunLight);
-
-    const groundCv = document.createElement('canvas');
-    groundCv.width = 1024;
-    groundCv.height = 768;
-    const gCtx = groundCv.getContext('2d')!;
-    gCtx.fillStyle = '#65a30d';
-    gCtx.fillRect(0, 0, 1024, 768);
-
-    for (let i = 0; i < 650; i++) {
-      const lx = (Math.sin(i * 12.9898) * 0.5 + 0.5) * 1024;
-      const ly = (Math.cos(i * 78.233) * 0.5 + 0.5) * 768;
-      if (i % 5 === 0) {
-        gCtx.fillStyle = 'rgba(132, 204, 22, 0.35)';
-        gCtx.beginPath();
-        gCtx.ellipse(lx, ly, 28, 18, i * 0.4, 0, Math.PI * 2);
-        gCtx.fill();
-      } else {
-        gCtx.fillStyle = i % 3 === 0 ? '#84cc16' : i % 3 === 1 ? '#4d7c0f' : '#a3e635';
-        gCtx.globalAlpha = 0.45;
-        gCtx.beginPath();
-        gCtx.ellipse(lx, ly, 4.0, 2.5, i, 0, Math.PI * 2);
-        gCtx.fill();
-        gCtx.globalAlpha = 1.0;
-      }
-    }
-
-    const groundTex = new THREE.CanvasTexture(groundCv);
-    groundTex.wrapS = THREE.RepeatWrapping;
-    groundTex.wrapT = THREE.RepeatWrapping;
-    groundTex.repeat.set(8, 8);
-    groundTex.colorSpace = THREE.SRGBColorSpace;
-
-    const groundPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 140),
-      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92 })
-    );
-    groundPlane.rotation.x = -Math.PI / 2;
-    groundPlane.receiveShadow = true;
-    scene.add(groundPlane);
-
-    const riverCliffMat = new THREE.MeshStandardMaterial({ color: 0xa6733b, roughness: 0.9 });
-    const riverMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.1 });
-    const waveMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.75 });
-
-    const cliffBank = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.2, 0.45, 24), riverCliffMat);
-    cliffBank.position.set(39.0, -0.08, -24.0);
-    cliffBank.scale.set(1.4, 1.0, 0.9);
-    scene.add(cliffBank);
-
-    const riverWater = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 0.25, 24), riverMat);
-    riverWater.position.set(39.2, -0.06, -24.0);
-    riverWater.scale.set(1.4, 1.0, 0.9);
-    scene.add(riverWater);
-
-    const riverWaves: THREE.Mesh[] = [];
-    for (let i = 0; i < 8; i++) {
-      const wave = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.02, 0.14), waveMat);
-      wave.position.set(34.5 + i * 1.1, 0.08, -26.0 + (i % 3) * 1.3);
-      wave.rotation.y = -0.35;
-      scene.add(wave);
-      riverWaves.push(wave);
-    }
-
-    const toRawWorldX = (xPct: number) => ((xPct - 50) / 50) * WORLD_HALF_X;
-    const toRawWorldZ = (yPct: number) => ((yPct - 50) / 50) * WORLD_HALF_Z;
-    const toWorldX = (xPct: number) => toRawWorldX(snapPctOffRoad(xPct));
-    const toWorldZ = (yPct: number) => toRawWorldZ(snapPctOffRoad(yPct));
-
-    // 3D Scenery Builders
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.85 });
-    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3714, roughness: 0.85 });
-
-    const animatedCrowns: THREE.Group[] = [];
-    const buildAppleTree = (xPct: number, yPct: number, colorHex: number, scale = 1) => {
-      const tree = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.95, 10), woodMat);
-      trunk.position.y = 0.48;
-      trunk.castShadow = true;
-      tree.add(trunk);
-
-      const crown = new THREE.Group();
-      crown.position.y = 1.25;
-      const leafMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.82 });
-      const blobs: [number, number, number, number][] = [
-        [0, 0.12, 0, 0.62],
-        [-0.36, -0.08, 0.12, 0.45],
-        [0.36, -0.04, 0.10, 0.46],
-        [0, 0.0, -0.32, 0.45],
-        [0, 0.38, 0.08, 0.42],
-      ];
-      blobs.forEach(([bx, by, bz, br]) => {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(br, 14, 14), leafMat);
-        m.position.set(bx, by, bz);
-        m.castShadow = true;
-        crown.add(m);
-      });
-
-      tree.add(crown);
-      animatedCrowns.push(crown);
-      tree.scale.setScalar(scale);
-      tree.position.set(toRawWorldX(xPct), 0.10, toRawWorldZ(yPct));
-      scene.add(tree);
-    };
-
-    const outerTrees: [number, number, number, number][] = [
-      [2, 5, 0x15803d, 0.95], [98, 5, 0x16a34a, 1.0], [2, 95, 0x15803d, 0.95], [98, 95, 0x16a34a, 1.0],
-      [26, 26, 0x16a34a, 0.85], [50, 26, 0x15803d, 0.85], [74, 26, 0x16a34a, 0.85],
-      [26, 50, 0x15803d, 0.85], [74, 50, 0x16a34a, 0.85],
-      [26, 74, 0x16a34a, 0.85], [50, 74, 0x15803d, 0.85], [74, 74, 0x16a34a, 0.85],
-    ];
-    outerTrees.forEach(([tx, ty, tcol, ts]) => buildAppleTree(tx, ty, tcol, ts));
-
-    // 3D Notice Board
-    const noticeBoard = new THREE.Group();
-    [-0.32, 0.32].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), darkWoodMat);
-      post.position.set(px, 0.45, 0);
-      noticeBoard.add(post);
-    });
-    const boardPanel = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.58, 0.08), woodMat);
-    boardPanel.position.set(0, 0.72, 0);
-    boardPanel.castShadow = true;
-    noticeBoard.add(boardPanel);
-    const boardInner = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.44, 0.09),
-      new THREE.MeshStandardMaterial({ color: 0xe0b987, roughness: 0.9 })
-    );
-    boardInner.position.set(0, 0.72, 0);
-    noticeBoard.add(boardInner);
-    const boardRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(1.02, 0.14, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x2c4c3e, roughness: 0.8 })
-    );
-    boardRoof.position.set(0, 1.06, 0);
-    noticeBoard.add(boardRoof);
-    noticeBoard.position.set(toRawWorldX(48), 0.10, toRawWorldZ(53));
-    scene.add(noticeBoard);
-
-    // 3D Wooden Park Bench
-    const bench = new THREE.Group();
-    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.42), woodMat);
-    benchSeat.position.set(0, 0.34, 0);
-    benchSeat.castShadow = true;
-    bench.add(benchSeat);
-    const benchBack = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.36, 0.07), woodMat);
-    benchBack.position.set(0, 0.56, -0.18);
-    benchBack.rotation.x = -0.14;
-    bench.add(benchBack);
-    [-0.44, 0.44].forEach((lx) => {
-      [-0.15, 0.15].forEach((lz) => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.07), darkWoodMat);
-        leg.position.set(lx, 0.17, lz);
-        bench.add(leg);
-      });
-    });
-    bench.position.set(toRawWorldX(52), 0.10, toRawWorldZ(53));
-    scene.add(bench);
-
-    // 3D Log Fence
-    const fence = new THREE.Group();
-    for (let i = 0; i < 4; i++) {
-      const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.55, 10), darkWoodMat);
-      fPost.position.set((i - 1.5) * 0.65, 0.275, 0);
-      fPost.castShadow = true;
-      fence.add(fPost);
-    }
-    [0.24, 0.42].forEach((ry) => {
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 8), woodMat);
-      rail.rotation.z = Math.PI / 2;
-      rail.position.set(0, ry, 0);
-      fence.add(rail);
-    });
-    fence.position.set(toRawWorldX(96), 0.10, toRawWorldZ(96));
-    fence.rotation.y = 0.28;
-    scene.add(fence);
-
-    // 3D Flower Beds
-    const buildFlowerCluster = (xPct: number, yPct: number, colors: number[]) => {
-      const patch = new THREE.Group();
-      const stemM = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
-      colors.forEach((col, i) => {
-        const fx = ((i % 3) - 1) * 0.24;
-        const fz = (Math.floor(i / 3) - 0.5) * 0.22;
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), stemM);
-        stem.position.set(fx, 0.09, fz);
-        patch.add(stem);
-        const blossom = new THREE.Mesh(
-          new THREE.SphereGeometry(0.09, 10, 10),
-          new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 })
-        );
-        blossom.position.set(fx, 0.20, fz);
-        patch.add(blossom);
-      });
-      patch.position.set(toRawWorldX(xPct), 0.10, toRawWorldZ(yPct));
-      scene.add(patch);
-    };
-    buildFlowerCluster(26, 24, [0xf43f5e, 0xfef08a, 0xa855f7, 0xfb7185, 0xffffff, 0xfacc15]);
-    buildFlowerCluster(50, 24, [0xffffff, 0xfef08a, 0xf472b6]);
-    buildFlowerCluster(26, 76, [0xfef08a, 0xf43f5e, 0xffffff, 0xfacc15]);
-    buildFlowerCluster(74, 76, [0xa855f7, 0xf472b6, 0xffffff, 0xfef08a]);
-
-    // Awning Texture for 3D Cottages
-    const awnCv = document.createElement('canvas');
-    awnCv.width = 256;
-    awnCv.height = 64;
-    const aCtx = awnCv.getContext('2d')!;
-    for (let s = 0; s < 8; s++) {
-      aCtx.fillStyle = s % 2 === 0 ? '#fff8eb' : '#fde68a';
-      aCtx.fillRect(s * 32, 0, 32, 64);
-    }
-    const awningTex = new THREE.CanvasTexture(awnCv);
-    awningTex.colorSpace = THREE.SRGBColorSpace;
-    const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.7 });
-
-    // Shared Cottage Materials
-    const wallCreamMat = new THREE.MeshStandardMaterial({ color: 0xfdf6e9, roughness: 0.82 });
-    const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f4, roughness: 0.45 });
-    const marbleColumnMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
-    const pilasterMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 });
-    const winGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      emissive: 0xfacc15,
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-    });
-    const doorBlueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 });
-    const mahoganyMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.45 });
-    const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.85 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.25 });
-    const potClayMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.75 });
-    const potGreenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 });
-
-    const cottageEntries: { group: THREE.Group; artist: Artist }[] = [];
-
-    const build3DCottage = (artist: Artist) => {
-      const cottage = new THREE.Group();
-      const roofColor = new THREE.Color(artist.themeColor || '#2b3c53');
-      const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.65 });
-
-      if (artist.isGrand) {
-        const terrace = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.14, 1.32), marbleMat);
-        terrace.position.set(0, 0.07, 0.04);
-        terrace.castShadow = true;
-        terrace.receiveShadow = true;
-        cottage.add(terrace);
-
-        const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(1.60, 0.035, 1.36), goldMat);
-        goldTrim.position.set(0, 0.13, 0.04);
-        cottage.add(goldTrim);
-
-        const stepLow = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.26), marbleMat);
-        stepLow.position.set(0, 0.025, 0.74);
-        cottage.add(stepLow);
-        const stepMid = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 0.18), marbleMat);
-        stepMid.position.set(0, 0.06, 0.66);
-        cottage.add(stepMid);
-        const carpet = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.44), redCarpetMat);
-        carpet.position.set(0, 0.09, 0.68);
-        carpet.rotation.x = 0.18;
-        cottage.add(carpet);
-
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.06, 1.02), wallCreamMat);
-        body.position.set(0, 0.67, -0.02);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        cottage.add(body);
-
-        [-0.64, 0.64].forEach((px) => {
-          [-0.49, 0.45].forEach((pz) => {
-            const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.06, 0.10), pilasterMat);
-            pilaster.position.set(px, 0.67, pz);
-            cottage.add(pilaster);
-          });
-        });
-
-        const midBelt = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 1.08), goldMat);
-        midBelt.position.set(0, 0.72, -0.02);
-        cottage.add(midBelt);
-        const topBelt = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.06, 1.10), marbleMat);
-        topBelt.position.set(0, 1.21, -0.02);
-        cottage.add(topBelt);
-
-        [-0.27, 0.27].forEach((cx) => {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.64, 14), marbleColumnMat);
-          col.position.set(cx, 0.46, 0.62);
-          col.castShadow = true;
-          cottage.add(col);
-          const colBase = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.05, 0.15), marbleMat);
-          colBase.position.set(cx, 0.16, 0.62);
-          cottage.add(colBase);
-        });
-        const balconyDeck = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.30), marbleMat);
-        balconyDeck.position.set(0, 0.80, 0.58);
-        cottage.add(balconyDeck);
-        const balconyRail = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.08, 0.03), goldMat);
-        balconyRail.position.set(0, 0.87, 0.71);
-        cottage.add(balconyRail);
-
-        const doubleDoor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.54, 0.05), mahoganyMat);
-        doubleDoor.position.set(0, 0.41, 0.49);
-        cottage.add(doubleDoor);
-        [-0.04, 0.04].forEach((kx) => {
-          const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), goldMat);
-          knob.position.set(kx, 0.40, 0.525);
-          cottage.add(knob);
-        });
-
-        [-0.46, 0.46].forEach((wx) => {
-          const w1Frame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.05), pilasterMat);
-          w1Frame.position.set(wx, 0.44, 0.49);
-          cottage.add(w1Frame);
-          const w1Pane = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.25, 0.06), winGlowMat);
-          w1Pane.position.set(wx, 0.44, 0.495);
-          cottage.add(w1Pane);
-        });
-        [-0.44, 0, 0.44].forEach((wx, idx) => {
-          const w2W = idx === 1 ? 0.28 : 0.22;
-          const w2Frame = new THREE.Mesh(new THREE.BoxGeometry(w2W + 0.06, 0.32, 0.05), goldMat);
-          w2Frame.position.set(wx, 0.99, 0.49);
-          cottage.add(w2Frame);
-          const w2Pane = new THREE.Mesh(new THREE.BoxGeometry(w2W, 0.26, 0.06), winGlowMat);
-          w2Pane.position.set(wx, 0.99, 0.495);
-          cottage.add(w2Pane);
-        });
-
-        const gable = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 1.02, 3), wallCreamMat);
-        gable.rotation.x = -Math.PI / 2;
-        gable.scale.set(1.0, 1.0, 0.48);
-        gable.position.set(0, 1.38, -0.02);
-        cottage.add(gable);
-        const rosette = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), goldMat);
-        rosette.position.set(0, 1.36, 0.51);
-        cottage.add(rosette);
-
-        const gSlopeAngle = Math.atan2(0.56, 0.70);
-        const gSlabW = Math.hypot(0.56, 0.70) + 0.16;
-        [-1, 1].forEach((side) => {
-          const slab = new THREE.Mesh(new THREE.BoxGeometry(gSlabW, 0.09, 1.24), roofMat);
-          slab.position.set(side * 0.36, 1.44, -0.02);
-          slab.rotation.z = side * -gSlopeAngle;
-          slab.castShadow = true;
-          cottage.add(slab);
-        });
-
-        const cupolaBase = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.28, 0.40), marbleColumnMat);
-        cupolaBase.position.set(0, 1.74, -0.02);
-        cupolaBase.castShadow = true;
-        cottage.add(cupolaBase);
-        const cupolaGlow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.42), winGlowMat);
-        cupolaGlow.position.set(0, 1.75, -0.02);
-        cottage.add(cupolaGlow);
-        const cupolaDome = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.28, 4), goldMat);
-        cupolaDome.position.set(0, 2.00, -0.02);
-        cupolaDome.rotation.y = Math.PI / 4;
-        cottage.add(cupolaDome);
-        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), goldMat);
-        finial.position.set(0, 2.16, -0.02);
-        cottage.add(finial);
-
-        [-0.58, 0.58].forEach((ux) => {
-          const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.16, 12), marbleColumnMat);
-          urn.position.set(ux, 0.22, 0.58);
-          cottage.add(urn);
-          const bush1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), potGreenMat);
-          bush1.position.set(ux, 0.36, 0.58);
-          cottage.add(bush1);
-          const bush2 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), potGreenMat);
-          bush2.position.set(ux, 0.49, 0.58);
-          cottage.add(bush2);
-        });
-
-        cottage.scale.setScalar(0.95);
-      } else if (artist.isCafe) {
-        // Cozy Village Roastery & Dessert Cafe Exterior
-        const cafeDeckMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.78 });
-        const cafeWainscotMat = new THREE.MeshStandardMaterial({ color: 0x4e2d18, roughness: 0.72 });
-        const cafeAwningGreenMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.65 });
-        const cafeCupMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.3 });
-        const cafeCoffeeMat = new THREE.MeshStandardMaterial({ color: 0x3b1d0a, roughness: 0.25 });
-
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.10, 1.46), cafeDeckMat);
-        deck.position.set(0, 0.05, 0.16);
-        deck.castShadow = true;
-        deck.receiveShadow = true;
-        cottage.add(deck);
-
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.84, 1.02), wallCreamMat);
-        body.position.set(0, 0.52, -0.05);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        cottage.add(body);
-
-        const wainscot = new THREE.Mesh(new THREE.BoxGeometry(1.40, 0.30, 1.04), cafeWainscotMat);
-        wainscot.position.set(0, 0.25, -0.05);
-        cottage.add(wainscot);
-
-        // Flat Roastery Roof + Trim
-        const roofBase = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.16, 1.16), roofMat);
-        roofBase.position.set(0, 1.02, -0.05);
-        roofBase.castShadow = true;
-        cottage.add(roofBase);
-        const signboard = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.16, 0.10), cafeWainscotMat);
-        signboard.position.set(0, 1.18, 0.42);
-        cottage.add(signboard);
-
-        // Rooftop Giant 3D Coffee Cup & Saucer Sign + Steam
-        const signSaucer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.20, 0.04, 18), cafeCupMat);
-        signSaucer.position.set(0, 1.14, -0.08);
-        cottage.add(signSaucer);
-        const signCup = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.14, 0.24, 18), cafeCupMat);
-        signCup.position.set(0, 1.28, -0.08);
-        signCup.castShadow = true;
-        cottage.add(signCup);
-        const signCoffee = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.02, 16), cafeCoffeeMat);
-        signCoffee.position.set(0, 1.395, -0.08);
-        cottage.add(signCoffee);
-        const signHandle = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 8, 14, Math.PI), cafeCupMat);
-        signHandle.rotation.z = -Math.PI / 2;
-        signHandle.position.set(0.20, 1.28, -0.08);
-        cottage.add(signHandle);
-        [0, 1, 2].forEach((si) => {
-          const steam = new THREE.Mesh(
-            new THREE.SphereGeometry(0.045 - si * 0.008, 8, 8),
-            new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, roughness: 0.9 })
+const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
+  ({ artists, cottageDomRefs, cottageLiveDomRefs, dragDistRef, onEnterGallery }) => {
+    return (
+      <div className="relative w-full h-full pointer-events-none z-10">
+        {artists.map((artist) => {
+          const showRoofLive =
+            !artist.isUserRoom && !artist.isPlaza && !artist.isCafe && isArtistActiveInOwnCube(artist.id);
+          return (
+            <React.Fragment key={artist.id}>
+              {showRoofLive && (
+                <div
+                  ref={(el) => {
+                    cottageLiveDomRefs.current[artist.id] = el;
+                  }}
+                  style={{
+                    display: 'none',
+                    left: 0,
+                    top: 0,
+                    transform: 'translate3d(0px, 0px, 0px) translate(-50%, -100%)',
+                    willChange: 'transform',
+                  }}
+                  className="absolute z-20 pointer-events-none"
+                >
+                  <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#22c55e] border-2 border-white shadow-[0_0_12px_rgba(34,197,94,0.95)] text-[9px] font-extrabold text-white tracking-tight">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_6px_#ffffff] animate-pulse inline-block" />
+                    <span>LIVE</span>
+                  </div>
+                </div>
+              )}
+              <div
+                ref={(el) => {
+                  cottageDomRefs.current[artist.id] = el;
+                }}
+                style={{
+                  display: 'none',
+                  left: 0,
+                  top: 0,
+                  transform: 'translate3d(0px, 0px, 0px) translate(-50%, -100%)',
+                  willChange: 'transform',
+                }}
+                className="absolute z-30 group pointer-events-auto cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (dragDistRef.current > 5) return;
+                  onEnterGallery(artist);
+                }}
+              >
+                <div className="flex flex-col items-center whitespace-nowrap">
+                  <div
+                    className={`flex items-center px-3 py-1 rounded-full shadow-md text-[11px] font-bold ${
+                      artist.isPlaza
+                        ? 'bg-sky-800 text-sky-50 border-2 border-sky-300'
+                        : artist.isCafe
+                        ? 'bg-[#5c3012] text-[#fef3c7] border-2 border-amber-400'
+                        : artist.isGrand
+                        ? 'bg-[#6b421d] text-[#fff9e6] border-2 border-amber-400'
+                        : artist.isUserRoom
+                        ? 'bg-emerald-700 text-white border border-emerald-300'
+                        : 'bg-[#7c4f24] text-[#fff9e6] border border-[#543110] group-hover:bg-[#925d2b]'
+                    }`}
+                  >
+                    <span className="text-white">{artist.isPlaza ? '아트팝' : artist.name}</span>
+                    <span className="text-[#e0b987] text-[9px] mx-1.5">|</span>
+                    <span className="text-amber-100/90 text-[10px]">
+                      {artist.isPlaza ? '아트팝 시티 광장' : artist.buildingName}
+                    </span>
+                    <span className="ml-2 text-[9px] bg-amber-300 text-[#3e2613] px-2 py-0.5 rounded-full font-extrabold">
+                      입장 ➔
+                    </span>
+                  </div>
+                  <div
+                    className={`w-2.5 h-2.5 rotate-45 -mt-1 ${
+                      artist.isPlaza
+                        ? 'bg-sky-300 border-r border-b border-sky-700'
+                        : artist.isCafe || artist.isGrand
+                        ? 'bg-amber-400 border-r border-b border-amber-700'
+                        : artist.isUserRoom
+                        ? 'bg-emerald-700 border-r border-b border-emerald-950'
+                        : 'bg-[#543110] border-r border-b border-black'
+                    }`}
+                  />
+                </div>
+              </div>
+            </React.Fragment>
           );
-          steam.position.set((si - 1) * 0.05, 1.50 + si * 0.09, -0.08);
-          cottage.add(steam);
-        });
-
-        // Striped Cafe Awning (Green & Cream)
-        const awningFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, 0.42), awningMat);
-        awningFrame.position.set(0, 0.78, 0.62);
-        awningFrame.rotation.x = 0.34;
-        cottage.add(awningFrame);
-        for (let s = 0; s < 7; s++) {
-          if (s % 2 === 0) {
-            const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.058, 0.43), cafeAwningGreenMat);
-            stripe.position.set((s - 3) * 0.20, 0.78, 0.62);
-            stripe.rotation.x = 0.34;
-            cottage.add(stripe);
-          }
-        }
-
-        // Wide Cafe Display Window & Glass Entry Door
-        const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.05), darkWoodMat);
-        winFrame.position.set(-0.24, 0.50, 0.46);
-        cottage.add(winFrame);
-        const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.34, 0.06), winGlowMat);
-        winPane.position.set(-0.24, 0.50, 0.465);
-        cottage.add(winPane);
-
-        const cafeDoor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.05), cafeWainscotMat);
-        cafeDoor.position.set(0.36, 0.38, 0.46);
-        cottage.add(cafeDoor);
-        const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 0.06), winGlowMat);
-        doorGlass.position.set(0.36, 0.48, 0.465);
-        cottage.add(doorGlass);
-
-        // Outdoor Bistro Terrace Table & 2 Mini Cups on Front Deck
-        const patioLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.22, 8), darkWoodMat);
-        patioLeg.position.set(-0.36, 0.21, 0.66);
-        cottage.add(patioLeg);
-        const patioTop = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 14), cafeCupMat);
-        patioTop.position.set(-0.36, 0.33, 0.66);
-        cottage.add(patioTop);
-        [-0.07, 0.07].forEach((cx) => {
-          const tinyCup = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.05, 8), cafeCupMat);
-          tinyCup.position.set(-0.36 + cx, 0.37, 0.66);
-          cottage.add(tinyCup);
-        });
-
-        [-0.64, 0.64].forEach((px) => {
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), potClayMat);
-          pot.position.set(px, 0.17, 0.64);
-          cottage.add(pot);
-          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 10), potGreenMat);
-          bush.position.set(px, 0.29, 0.64);
-          cottage.add(bush);
-        });
-
-        cottage.scale.setScalar(0.95);
-      } else if (artist.isPlaza) {
-        // === 3D CENTRAL CITY PLAZA LANDMARK (CRISP-OUTLINED ARCHWAY + GLASS PAVILION + STREETLIGHT CONES) ===
-        const plazaEdgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
-        const addPlazaOutlinedBox = (
-          parent: THREE.Object3D,
-          w: number,
-          h: number,
-          d: number,
-          x: number,
-          y: number,
-          z: number,
-          mat: THREE.Material
-        ) => {
-          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-          m.position.set(x, y, z);
-          m.castShadow = true;
-          m.receiveShadow = true;
-          parent.add(m);
-          const edges = new THREE.LineSegments(
-            new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.005, h + 0.005, d + 0.005)),
-            plazaEdgeMat
-          );
-          edges.position.set(x, y, z);
-          parent.add(edges);
-          return m;
-        };
-
-        const plazaSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.65 });
-        const plazaCurbMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.6 });
-        const plazaGlassMat = new THREE.MeshStandardMaterial({
-          color: 0xe0f2fe,
-          transparent: true,
-          opacity: 0.42,
-          roughness: 0.15,
-        });
-        const ironLampMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 });
-
-        addPlazaOutlinedBox(cottage, 1.88, 0.07, 1.56, 0, 0.035, 0.06, plazaCurbMat);
-        addPlazaOutlinedBox(cottage, 1.74, 0.06, 1.42, 0, 0.085, 0.06, plazaSidewalkMat);
-
-        [-0.64, 0.64].forEach((px) => {
-          addPlazaOutlinedBox(cottage, 0.22, 1.22, 0.22, px, 0.72, -0.36, marbleColumnMat);
-          addPlazaOutlinedBox(cottage, 0.28, 0.09, 0.28, px, 0.15, -0.36, plazaCurbMat);
-          addPlazaOutlinedBox(cottage, 0.28, 0.09, 0.28, px, 1.30, -0.36, plazaCurbMat);
-        });
-        addPlazaOutlinedBox(cottage, 1.66, 0.32, 0.28, 0, 1.48, -0.36, wallCreamMat);
-        addPlazaOutlinedBox(cottage, 1.74, 0.08, 0.34, 0, 1.68, -0.36, roofMat);
-
-        const pSignCv = document.createElement('canvas');
-        pSignCv.width = 512;
-        pSignCv.height = 112;
-        const psCtx = pSignCv.getContext('2d');
-        if (psCtx) {
-          psCtx.fillStyle = '#faf8f5';
-          psCtx.fillRect(0, 0, 512, 112);
-          psCtx.strokeStyle = '#1e293b';
-          psCtx.lineWidth = 8;
-          psCtx.strokeRect(4, 4, 504, 104);
-          psCtx.fillStyle = '#1e293b';
-          psCtx.font = '900 40px sans-serif';
-          psCtx.textAlign = 'center';
-          psCtx.textBaseline = 'middle';
-          psCtx.fillText('ART VILLAGE CITY', 256, 56);
-        }
-        const pSignPlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(1.54, 0.25),
-          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pSignCv) })
-        );
-        pSignPlane.position.set(0, 1.48, -0.215);
-        cottage.add(pSignPlane);
-
-        addPlazaOutlinedBox(cottage, 0.88, 0.10, 0.76, 0, 0.16, 0.22, wallCreamMat);
-        addPlazaOutlinedBox(cottage, 0.82, 0.64, 0.70, 0, 0.53, 0.22, plazaGlassMat);
-        addPlazaOutlinedBox(cottage, 0.92, 0.10, 0.80, 0, 0.90, 0.22, wallCreamMat);
-        addPlazaOutlinedBox(cottage, 0.44, 0.24, 0.36, 0, 0.32, 0.22, winGlowMat);
-
-        const coneBeamMat = new THREE.MeshBasicMaterial({
-          color: 0xfffbeb,
-          transparent: true,
-          opacity: 0.18,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        [-0.74, 0.74].forEach((lx) => {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.12, 8), ironLampMat);
-          pole.position.set(lx, 0.67, 0.48);
-          cottage.add(pole);
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.03), ironLampMat);
-          arm.position.set(lx > 0 ? lx - 0.09 : lx + 0.09, 1.22, 0.48);
-          cottage.add(arm);
-          const headX = lx > 0 ? lx - 0.18 : lx + 0.18;
-          const globe = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 0.07), winGlowMat);
-          globe.position.set(headX, 1.20, 0.48);
-          cottage.add(globe);
-          const beam = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.08, 16, 1, true), coneBeamMat);
-          beam.position.set(headX, 0.66, 0.48);
-          cottage.add(beam);
-        });
-
-        cottage.scale.setScalar(0.95);
-      } else {
-        // Main house wall
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.76, 1.02), wallCreamMat);
-        body.position.set(0, 0.38, 0);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        cottage.add(body);
-
-        // Pitched Gable Wall
-        const gable = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.67, 1.00, 3), wallCreamMat);
-        gable.rotation.x = -Math.PI / 2;
-        gable.scale.set(1.0, 1.0, 0.55);
-        gable.position.set(0, 0.94, 0);
-        cottage.add(gable);
-
-        // Two Pitched Roof Slabs + Ridge
-        const slopeAngle = Math.atan2(0.56, 0.58);
-        const slabW = Math.hypot(0.56, 0.58) + 0.16;
-        [-1, 1].forEach((side) => {
-          const slab = new THREE.Mesh(new THREE.BoxGeometry(slabW, 0.08, 1.24), roofMat);
-          slab.position.set(side * 0.31, 1.04, 0);
-          slab.rotation.z = side * -slopeAngle;
-          slab.castShadow = true;
-          cottage.add(slab);
-        });
-        const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 1.26), roofMat);
-        ridge.position.set(0, 1.30, 0);
-        cottage.add(ridge);
-
-        // Striped Front Awning
-        const awning = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.06, 0.34), awningMat);
-        awning.position.set(0, 0.68, 0.60);
-        awning.rotation.x = 0.35;
-        cottage.add(awning);
-
-        // Glowing Front Window & Lantern
-        const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.05), darkWoodMat);
-        winFrame.position.set(-0.26, 0.42, 0.51);
-        cottage.add(winFrame);
-        const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.25, 0.06), winGlowMat);
-        winPane.position.set(-0.26, 0.42, 0.515);
-        cottage.add(winPane);
-
-        const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), winGlowMat);
-        lantern.position.set(0.42, 0.54, 0.56);
-        cottage.add(lantern);
-
-        // Blue Front Door + Gold Handle + Doorstep
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.48, 0.05), doorBlueMat);
-        door.position.set(0.16, 0.25, 0.51);
-        cottage.add(door);
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), goldMat);
-        knob.position.set(0.25, 0.24, 0.545);
-        cottage.add(knob);
-        const step = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.24), stoneMat);
-        step.position.set(0.16, 0.03, 0.62);
-        cottage.add(step);
-
-        // Flanking Miniature Flower Pots
-        [-0.46, 0.46].forEach((px, idx) => {
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), potClayMat);
-          pot.position.set(px, 0.07, 0.60);
-          cottage.add(pot);
-          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), potGreenMat);
-          bush.position.set(px, 0.18, 0.60);
-          cottage.add(bush);
-          const flower = new THREE.Mesh(
-            new THREE.SphereGeometry(0.045, 8, 8),
-            new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xf472b6 : 0xfef08a })
-          );
-          flower.position.set(px, 0.25, 0.60);
-          cottage.add(flower);
-        });
-
-        cottage.scale.setScalar(0.88);
-      }
-
-      cottage.position.set(toWorldX(artist.coordinates.x), 0.10, toWorldZ(artist.coordinates.y));
-      scene.add(cottage);
-      cottageEntries.push({ group: cottage, artist });
-    };
-
-    filteredArtists.forEach(build3DCottage);
-
-    clickableMeshesRef.current = [];
-    cottageEntries.forEach(({ group, artist }) => {
-      group.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          clickableMeshesRef.current.push({ mesh: child as THREE.Mesh, artist });
-        }
-      });
-    });
-
-    // Add Crisp Architectural Dark Outlines (EdgesGeometry) to All Village Buildings & Landmarks
-    const wmOutlineEdgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
-    cottageEntries.forEach(({ group, artist }) => {
-      if (artist.isPlaza) return;
-      const boxChildren: THREE.Mesh[] = [];
-      group.traverse((child) => {
-        const m = child as THREE.Mesh;
-        if (m.isMesh && m.geometry && m.geometry.type === 'BoxGeometry') {
-          boxChildren.push(m);
-        }
-      });
-      boxChildren.forEach((m) => {
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), wmOutlineEdgeMat);
-        edges.position.copy(m.position);
-        edges.rotation.copy(m.rotation);
-        edges.scale.copy(m.scale);
-        if (m.parent) m.parent.add(edges);
-      });
-    });
-
-    // === WIDE MULTI-BLOCK CITY ROAD NETWORK (4 VERTICAL & 4 HORIZONTAL 2-LANE STREETS + 64 ZEBRA CROSSWALKS + 25 RAISED CITY BLOCKS) ===
-    const cityGridW = 64.0;
-    const cityGridD = 52.0;
-    const pctToCvX = (xPct: number) => ((toRawWorldX(xPct) + cityGridW / 2) / cityGridW) * 2048;
-    const pctToCvY = (yPct: number) => ((toRawWorldZ(yPct) + cityGridD / 2) / cityGridD) * 2048;
-
-    const roadGridCv = document.createElement('canvas');
-    roadGridCv.width = 2048;
-    roadGridCv.height = 2048;
-    const rgCtx = roadGridCv.getContext('2d');
-    if (rgCtx) {
-      rgCtx.fillStyle = '#475569';
-      rgCtx.fillRect(0, 0, 2048, 2048);
-
-      const roadPcts = [14, 38, 62, 86];
-      const roadHalfPct = 3.2;
-      const rPxW = ((roadHalfPct * 2) / 100) * WORLD_HALF_X * 2 * (2048 / cityGridW);
-      const rPxH = ((roadHalfPct * 2) / 100) * WORLD_HALF_Z * 2 * (2048 / cityGridD);
-
-      rgCtx.strokeStyle = '#f8fafc';
-      rgCtx.lineWidth = 5;
-      rgCtx.setLineDash([22, 18]);
-      roadPcts.forEach((rxPct) => {
-        const cx = pctToCvX(rxPct);
-        rgCtx.beginPath();
-        rgCtx.moveTo(cx, 0);
-        rgCtx.lineTo(cx, 2048);
-        rgCtx.stroke();
-      });
-      roadPcts.forEach((ryPct) => {
-        const cy = pctToCvY(ryPct);
-        rgCtx.beginPath();
-        rgCtx.moveTo(0, cy);
-        rgCtx.lineTo(2048, cy);
-        rgCtx.stroke();
-      });
-      rgCtx.setLineDash([]);
-
-      roadPcts.forEach((rxPct) => {
-        const cx = pctToCvX(rxPct);
-        roadPcts.forEach((ryPct) => {
-          const cy = pctToCvY(ryPct);
-          rgCtx.fillStyle = '#475569';
-          rgCtx.fillRect(cx - rPxW * 0.85, cy - rPxH * 0.85, rPxW * 1.7, rPxH * 1.7);
-
-          rgCtx.fillStyle = '#f8fafc';
-          rgCtx.fillRect(cx - rPxW * 0.82, cy - rPxH * 0.44, 5, rPxH * 0.88);
-          rgCtx.fillRect(cx + rPxW * 0.82 - 5, cy - rPxH * 0.44, 5, rPxH * 0.88);
-          rgCtx.fillRect(cx - rPxW * 0.44, cy - rPxH * 0.82, rPxW * 0.88, 5);
-          rgCtx.fillRect(cx - rPxW * 0.44, cy + rPxH * 0.82 - 5, rPxW * 0.88, 5);
-
-          for (let s = 0; s < 5; s++) {
-            const frac = -0.36 + s * 0.18;
-            [-0.64, 0.50].forEach((side) => {
-              rgCtx.fillStyle = '#f8fafc';
-              rgCtx.fillRect(cx + side * rPxW, cy + frac * rPxH - 4, rPxW * 0.16, 8);
-            });
-            [-0.64, 0.50].forEach((side) => {
-              rgCtx.fillStyle = '#f8fafc';
-              rgCtx.fillRect(cx + frac * rPxW - 4, cy + side * rPxH, 8, rPxH * 0.16);
-            });
-          }
-        });
-      });
-    }
-
-    const roadGridTex = new THREE.CanvasTexture(roadGridCv);
-    roadGridTex.colorSpace = THREE.SRGBColorSpace;
-    const cityRoadPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(cityGridW, cityGridD),
-      new THREE.MeshStandardMaterial({ map: roadGridTex, roughness: 0.85 })
+        })}
+      </div>
     );
-    cityRoadPlane.rotation.x = -Math.PI / 2;
-    cityRoadPlane.position.set(0, 0.006, 0);
-    cityRoadPlane.receiveShadow = true;
-    scene.add(cityRoadPlane);
+  }
+);
+MemoizedBuildingTags.displayName = 'MemoizedBuildingTags';
 
-    const wmCurbMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.68 });
-    const wmSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.72 });
-    const wmLawnMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.85 });
-    const wmLawnLightMat = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.85 });
-    const addWmOutlinedBox = (
-      parent: THREE.Object3D,
-      bw: number,
-      bh: number,
-      bd: number,
-      bx: number,
-      by: number,
-      bz: number,
-      mat: THREE.Material
-    ) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
-      m.position.set(bx, by, bz);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      parent.add(m);
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(bw + 0.006, bh + 0.006, bd + 0.006)),
-        wmOutlineEdgeMat
-      );
-      edges.position.set(bx, by, bz);
-      parent.add(edges);
-      return m;
-    };
+// 3. Memoized Zoom Controls HUD (Updates label via ref during wheel scroll to prevent React re-renders)
+interface ZoomControlsProps {
+  zoomLabelRef: React.MutableRefObject<HTMLSpanElement | null>;
+  onStepZoom: (delta: number) => void;
+  onSetZoom: (targetZoom: number) => void;
+}
 
-    const blockColsPct: [number, number][] = [
-      [-14.5, 10.4],
-      [17.6, 34.4],
-      [41.6, 58.4],
-      [65.6, 82.4],
-      [89.6, 114.5],
-    ];
-    const blockRowsPct: [number, number][] = [
-      [-12.5, 10.4],
-      [17.6, 34.4],
-      [41.6, 58.4],
-      [65.6, 82.4],
-      [89.6, 112.5],
-    ];
+const MemoizedZoomControls = React.memo<ZoomControlsProps>(({ zoomLabelRef, onStepZoom, onSetZoom }) => (
+  <div className="pointer-events-auto bg-[#fffdf9] px-2.5 py-1.5 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-1.5 text-xs font-bold text-[#543b24]">
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onStepZoom(-0.12);
+      }}
+      className="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center"
+      title="축소"
+    >
+      ➖
+    </button>
+    <span ref={zoomLabelRef} className="min-w-[42px] text-center font-mono text-[11px] text-stone-700">
+      100%
+    </span>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onStepZoom(0.12);
+      }}
+      className="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center"
+      title="확대"
+    >
+      ➕
+    </button>
+    <div className="w-px h-4 bg-[#dfd2be] mx-0.5" />
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSetZoom(0.5);
+      }}
+      className="px-2.5 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px]"
+    >
+      전체보기
+    </button>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSetZoom(0.88);
+      }}
+      className="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px]"
+    >
+      기본
+    </button>
+  </div>
+));
+MemoizedZoomControls.displayName = 'MemoizedZoomControls';
 
-    blockColsPct.forEach(([xMinP, xMaxP], ci) => {
-      const wx1 = toRawWorldX(xMinP);
-      const wx2 = toRawWorldX(xMaxP);
-      const bw = wx2 - wx1;
-      const bcx = (wx1 + wx2) * 0.5;
-      blockRowsPct.forEach(([yMinP, yMaxP], ri) => {
-        const wz1 = toRawWorldZ(yMinP);
-        const wz2 = toRawWorldZ(yMaxP);
-        const bd = wz2 - wz1;
-        const bcz = (wz1 + wz2) * 0.5;
+// 4. Memoized Search & Random Room Panel (Isolated state so typing never re-renders the 3D map)
+interface FriendEntry {
+  id: string;
+  name: string;
+  buildingName: string;
+  isUserRoom: boolean;
+  isOnline?: boolean;
+}
 
-        addWmOutlinedBox(scene, bw, 0.08, bd, bcx, 0.04, bcz, wmSidewalkMat);
+const ONLINE_FRIEND_IDS = new Set(['user-room-1', 'artist-1']);
 
-        const isCenterPlazaBlock = ci === 2 && ri === 2;
-        addWmOutlinedBox(
-          scene,
-          Math.max(1.0, bw - 0.85),
-          0.03,
-          Math.max(1.0, bd - 0.85),
-          bcx,
-          0.095,
-          bcz,
-          isCenterPlazaBlock ? wmCurbMat : (ci + ri) % 2 === 0 ? wmLawnMat : wmLawnLightMat
-        );
-      });
-    });
+const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
+  followers: [
+    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
+    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
+  ],
+  following: [
+    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
+  ],
+};
 
-    const extraBuildingObstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
-    const bldgPalette = [0xc2593f, 0xe7e5e4, 0xd97706, 0x9a5b32, 0x64748b, 0xf5f0e6, 0xb45309];
-    const roofDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
-    const roofTerraMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.6 });
-    const roofBrownMat = new THREE.MeshStandardMaterial({ color: 0x5c3714, roughness: 0.65 });
-    const winDayMat = new THREE.MeshStandardMaterial({
-      color: 0xe0f2fe,
-      emissive: 0xbae6fd,
-      emissiveIntensity: 0.22,
-      roughness: 0.2,
-    });
-    const winWarmMat = new THREE.MeshStandardMaterial({
-      color: 0xfef9c3,
-      emissive: 0xfde047,
-      emissiveIntensity: 0.35,
-      roughness: 0.2,
-    });
-    const solarMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.5, roughness: 0.25 });
-    const hvacMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 });
-    const hedgeGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
-    const parkPathMat = new THREE.MeshStandardMaterial({ color: 0xe6ccb2, roughness: 0.82 });
+interface SearchPanelProps {
+  artists: Artist[];
+  isLoggedIn?: boolean;
+  onEnterGallery: (artist: Artist) => void;
+  onEnterRandomUserRoom: () => void;
+  onEnterRandomArtistRoom: () => void;
+}
 
-    const buildDecorativeCityLot = (wx: number, wz: number, seedIdx: number, isOuterBlock: boolean) => {
-      const lotGrp = new THREE.Group();
-      lotGrp.position.set(wx, 0.10, wz);
-      const styleType = seedIdx % 5;
-      const wallCol = bldgPalette[seedIdx % bldgPalette.length];
-      const wallMat = new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.72 });
+const MemoizedSearchPanel = React.memo<SearchPanelProps>(
+  ({ artists, isLoggedIn = false, onEnterGallery, onEnterRandomUserRoom, onEnterRandomArtistRoom }) => {
+    const [searchTerm, setSearchTerm] = useState('');
+    const [isFriendsOpen, setIsFriendsOpen] = useState(false);
+    const [friendsTab, setFriendsTab] = useState<'followers' | 'following'>('followers');
+    const [friendsData, setFriendsData] = useState<{ followers: FriendEntry[]; following: FriendEntry[] }>(
+      DEFAULT_FRIENDS_DATA
+    );
+    const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
 
-      if (!isOuterBlock && styleType === 4) {
-        addWmOutlinedBox(lotGrp, 2.2, 0.025, 0.42, 0, 0.015, 0, parkPathMat);
-        addWmOutlinedBox(lotGrp, 0.42, 0.025, 2.0, 0, 0.015, 0, parkPathMat);
-        addWmOutlinedBox(lotGrp, 0.75, 0.03, 0.75, 0, 0.02, 0, wmCurbMat);
+    useEffect(() => {
+      try {
+        const saved = localStorage.getItem('art_friends_v1');
+        if (saved) {
+          setFriendsData(JSON.parse(saved));
+        }
+      } catch {}
+    }, []);
 
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.75, 8), woodMat);
-        trunk.position.y = 0.38;
-        lotGrp.add(trunk);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 12), hedgeGreenMat);
-        crown.position.y = 0.95;
-        lotGrp.add(crown);
+    useEffect(() => {
+      const onOpenCharProfile = (ev: Event) => {
+        const customEv = ev as CustomEvent<CharacterProfileTarget>;
+        if (customEv.detail) {
+          setSelectedCharProfile(customEv.detail);
+        }
+      };
+      window.addEventListener('oag-open-char-profile', onOpenCharProfile);
+      return () => window.removeEventListener('oag-open-char-profile', onOpenCharProfile);
+    }, []);
 
-        [
-          [-0.78, -0.68],
-          [0.78, -0.68],
-          [-0.78, 0.68],
-          [0.78, 0.68],
-        ].forEach(([hx, hz]) => {
-          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), hedgeGreenMat);
-          bush.position.set(hx, 0.20, hz);
-          lotGrp.add(bush);
-        });
-        scene.add(lotGrp);
-        extraBuildingObstacles.push({ minX: wx - 0.45, maxX: wx + 0.45, minZ: wz - 0.45, maxZ: wz + 0.45 });
-        return;
-      }
+    const isFollowingFriend = useCallback(
+      (friendId: string) => friendsData.following.some((f) => f.id === friendId),
+      [friendsData.following]
+    );
 
-      if (styleType === 0 || styleType === 2 || isOuterBlock) {
-        const bw = isOuterBlock ? 2.15 : 1.72;
-        const bd = isOuterBlock ? 1.85 : 1.48;
-        const floors = isOuterBlock ? 3 + (seedIdx % 3) : 2 + (seedIdx % 2);
-        const bh = floors * 0.78 + 0.25;
-
-        addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, wallMat);
-        addWmOutlinedBox(lotGrp, bw + 0.14, 0.12, bd + 0.14, 0, bh + 0.06, 0, wmCurbMat);
-        addWmOutlinedBox(lotGrp, bw - 0.16, 0.06, bd - 0.16, 0, bh + 0.13, 0, roofDarkMat);
-
-        addWmOutlinedBox(lotGrp, 0.38, 0.22, 0.32, -bw * 0.22, bh + 0.24, -bd * 0.18, hvacMat);
-        const solarPanel = addWmOutlinedBox(lotGrp, 0.48, 0.04, 0.34, bw * 0.20, bh + 0.22, 0.12, solarMat);
-        solarPanel.rotation.x = 0.28;
-
-        for (let f = 0; f < floors; f++) {
-          const wy = 0.52 + f * 0.76;
-          [-bw * 0.26, 0, bw * 0.26].forEach((wxOff, wi) => {
-            const wMat = (f + wi + seedIdx) % 2 === 0 ? winWarmMat : winDayMat;
-            addWmOutlinedBox(lotGrp, 0.28, 0.38, 0.04, wxOff, wy, bd / 2 + 0.02, wMat);
-            addWmOutlinedBox(lotGrp, 0.28, 0.38, 0.04, wxOff, wy, -bd / 2 - 0.02, wMat);
+    const handleOpenFriendProfile = useCallback(
+      (friend: FriendEntry) => {
+        const matchedArtist = artists.find((a) => a.id === friend.id);
+        if (matchedArtist) {
+          setSelectedCharProfile({
+            id: matchedArtist.id,
+            name: matchedArtist.name,
+            buildingName: matchedArtist.buildingName,
+            isUserRoom: Boolean(matchedArtist.isUserRoom),
+            bio: matchedArtist.bio,
+            statement: matchedArtist.statement,
           });
-        }
-
-        scene.add(lotGrp);
-        extraBuildingObstacles.push({
-          minX: wx - bw * 0.56,
-          maxX: wx + bw * 0.56,
-          minZ: wz - bd * 0.56,
-          maxZ: wz + bd * 0.56,
-        });
-      } else if (styleType === 1) {
-        [-0.58, 0.58].forEach((hxOff, hi) => {
-          const subH = new THREE.Group();
-          subH.position.set(hxOff, 0, hi === 0 ? -0.12 : 0.12);
-          const hMat = new THREE.MeshStandardMaterial({
-            color: bldgPalette[(seedIdx + hi * 2) % bldgPalette.length],
-            roughness: 0.75,
-          });
-          addWmOutlinedBox(subH, 0.92, 0.72, 0.86, 0, 0.36, 0, hMat);
-          const rMat = hi === 0 ? roofTerraMat : roofBrownMat;
-          [-1, 1].forEach((side) => {
-            const rSlab = addWmOutlinedBox(subH, 0.62, 0.07, 0.96, side * 0.24, 0.88, 0, rMat);
-            rSlab.rotation.z = side * -0.58;
-          });
-          addWmOutlinedBox(subH, 0.22, 0.26, 0.04, -0.18, 0.40, 0.44, winWarmMat);
-          addWmOutlinedBox(subH, 0.18, 0.38, 0.04, 0.20, 0.20, 0.44, roofBrownMat);
-          lotGrp.add(subH);
-        });
-        const yardTree = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), hedgeGreenMat);
-        yardTree.position.set(0, 0.32, 0.52);
-        lotGrp.add(yardTree);
-
-        scene.add(lotGrp);
-        extraBuildingObstacles.push({ minX: wx - 1.15, maxX: wx + 1.15, minZ: wz - 0.75, maxZ: wz + 0.75 });
-      } else {
-        const bw = 1.95, bh = 1.45, bd = 1.38;
-        addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, wallMat);
-        addWmOutlinedBox(lotGrp, 0.68, bh + 0.28, bd + 0.10, 0, (bh + 0.28) / 2, 0.04, wallMat);
-        addWmOutlinedBox(lotGrp, bw + 0.14, 0.12, bd + 0.14, 0, bh + 0.06, 0, wmCurbMat);
-        addWmOutlinedBox(lotGrp, 0.78, 0.12, bd + 0.18, 0, bh + 0.34, 0.04, roofDarkMat);
-        [-0.62, 0.62].forEach((wxOff) => {
-          addWmOutlinedBox(lotGrp, 0.32, 0.36, 0.04, wxOff, 0.48, bd / 2 + 0.02, winDayMat);
-          addWmOutlinedBox(lotGrp, 0.32, 0.36, 0.04, wxOff, 1.02, bd / 2 + 0.02, winWarmMat);
-        });
-        addWmOutlinedBox(lotGrp, 0.36, 0.48, 0.05, 0, 0.25, bd / 2 + 0.06, roofBrownMat);
-
-        scene.add(lotGrp);
-        extraBuildingObstacles.push({ minX: wx - 1.08, maxX: wx + 1.08, minZ: wz - 0.80, maxZ: wz + 0.80 });
-      }
-    };
-
-    const blockSubLotPctsX: [number, number][] = [
-      [-7, 5],
-      [22, 30],
-      [46, 54],
-      [70, 78],
-      [95, 107],
-    ];
-    const blockSubLotPctsY: [number, number][] = [
-      [-5, 5],
-      [22, 30],
-      [46, 54],
-      [70, 78],
-      [95, 105],
-    ];
-
-    let lotSeed = 0;
-    blockSubLotPctsX.forEach((xPair, bci) => {
-      blockSubLotPctsY.forEach((yPair, bri) => {
-        const isOuter = bci === 0 || bci === 4 || bri === 0 || bri === 4;
-        const isCenterBlock = bci === 2 && bri === 2;
-        xPair.forEach((lxPct) => {
-          yPair.forEach((lyPct) => {
-            lotSeed++;
-            if (isCenterBlock) return;
-            const wx = toRawWorldX(lxPct);
-            const wz = toRawWorldZ(lyPct);
-            const occupied = cottageEntries.some(({ artist }) => {
-              const ax = toWorldX(artist.coordinates.x);
-              const az = toWorldZ(artist.coordinates.y);
-              return Math.hypot(ax - wx, az - wz) < 2.15;
-            });
-            if (!occupied) {
-              buildDecorativeCityLot(wx, wz, lotSeed, isOuter);
-            }
-          });
-        });
-      });
-    });
-
-    const carWinMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.2 });
-    const wheelDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const buildRoadVehicle = (wx: number, wz: number, rotY: number, colorHex: number, isBus = false) => {
-      const vGrp = new THREE.Group();
-      vGrp.position.set(wx, 0.01, wz);
-      vGrp.rotation.y = rotY;
-      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35 });
-      const len = isBus ? 1.55 : 0.86;
-      const wid = isBus ? 0.54 : 0.46;
-      const hgt = isBus ? 0.52 : 0.28;
-      addWmOutlinedBox(vGrp, len, hgt, wid, 0, hgt / 2 + 0.08, 0, bodyMat);
-      if (!isBus) {
-        addWmOutlinedBox(vGrp, len * 0.55, 0.22, wid * 0.88, -0.05, hgt + 0.18, 0, bodyMat);
-        addWmOutlinedBox(vGrp, len * 0.58, 0.18, wid * 0.82, -0.05, hgt + 0.18, 0, carWinMat);
-      } else {
-        addWmOutlinedBox(vGrp, len * 0.88, 0.22, wid * 0.94, 0, hgt * 0.72 + 0.08, 0, carWinMat);
-      }
-      [-len * 0.32, len * 0.32].forEach((wxOff) => {
-        [-wid * 0.48, wid * 0.48].forEach((wzOff) => {
-          const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.06, 10), wheelDarkMat);
-          wh.rotation.x = Math.PI / 2;
-          wh.position.set(wxOff, 0.10, wzOff);
-          vGrp.add(wh);
-        });
-      });
-      scene.add(vGrp);
-    };
-
-    (
-      [
-        [26, 37.1, 0, 0xfacc15, false],
-        [50, 38.9, Math.PI, 0x3b82f6, false],
-        [74, 37.1, 0, 0xef4444, false],
-        [26, 62.9, Math.PI, 0xf8fafc, true],
-        [50, 61.1, 0, 0xfacc15, false],
-        [74, 62.9, Math.PI, 0x10b981, true],
-        [26, 13.1, 0, 0xef4444, false],
-        [74, 86.9, Math.PI, 0xfacc15, false],
-        [37.1, 26, Math.PI / 2, 0x3b82f6, false],
-        [38.9, 50, -Math.PI / 2, 0xef4444, false],
-        [37.1, 74, Math.PI / 2, 0xfacc15, false],
-        [62.9, 26, -Math.PI / 2, 0xf8fafc, true],
-        [61.1, 50, Math.PI / 2, 0x3b82f6, false],
-        [62.9, 74, -Math.PI / 2, 0xef4444, false],
-        [13.1, 50, Math.PI / 2, 0xfacc15, false],
-        [86.9, 50, -Math.PI / 2, 0x3b82f6, false],
-      ] as [number, number, number, number, boolean][]
-    ).forEach(([vxPct, vyPct, rotY, col, isBus]) => {
-      buildRoadVehicle(toRawWorldX(vxPct), toRawWorldZ(vyPct), rotY, col, isBus);
-    });
-
-    const wmPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.35 });
-    const wmLampGlowMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde047, emissiveIntensity: 0.85 });
-    const wmConeMat = new THREE.MeshBasicMaterial({
-      color: 0xfffbeb,
-      transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    (
-      [
-        [34.2, 34.2, 1],
-        [41.8, 34.2, -1],
-        [58.2, 34.2, 1],
-        [65.8, 34.2, -1],
-        [34.2, 65.8, 1],
-        [41.8, 65.8, -1],
-        [58.2, 65.8, 1],
-        [65.8, 65.8, -1],
-      ] as [number, number, number][]
-    ).forEach(([lxPct, lzPct, dirX]) => {
-      const sLamp = new THREE.Group();
-      sLamp.position.set(toRawWorldX(lxPct), 0.08, toRawWorldZ(lzPct));
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.85, 8), wmPoleMat);
-      pole.position.y = 0.92;
-      sLamp.add(pole);
-      addWmOutlinedBox(sLamp, 0.38, 0.04, 0.04, dirX * 0.18, 1.86, 0, wmPoleMat);
-      addWmOutlinedBox(sLamp, 0.14, 0.04, 0.09, dirX * 0.34, 1.83, 0, wmLampGlowMat);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.54, 1.80, 14, 1, true), wmConeMat);
-      cone.position.set(dirX * 0.34, 0.92, 0);
-      sLamp.add(cone);
-      scene.add(sLamp);
-    });
-
-    const skyCloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    [
-      [-16, 13.5, -18],
-      [2, 14.2, -20],
-      [18, 13.0, -16],
-      [-20, 12.8, 4],
-      [20, 13.4, 6],
-    ].forEach(([cx, cy, cz]) => {
-      const cl = new THREE.Group();
-      cl.position.set(cx, cy, cz);
-      [
-        [0, 0, 0, 1.15],
-        [-0.85, -0.1, 0.1, 0.85],
-        [0.85, -0.08, -0.1, 0.88],
-      ].forEach(([px, py, pz, pr]) => {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(pr, 12, 12), skyCloudMat);
-        puff.position.set(px, py, pz);
-        cl.add(puff);
-      });
-      scene.add(cl);
-    });
-
-    // Build 3D MapleStory Character & Calico Cat Companion on the Village Map (Same 1.0 Scale as Gallery!)
-    const charRig = build3DCharacterRig(user, 1.0);
-    charRig.characterGroup.position.set(charPosRef.current.x, 0.08, charPosRef.current.z);
-    charRig.characterGroup.rotation.y = charPosRef.current.angle;
-    scene.add(charRig.characterGroup);
-    showSpeechBubbleRef.current = charRig.showSpeechBubble;
-
-    // Build Obstacle Collision Boxes for All Village Houses, Extra City Buildings, Trees & River
-    const obstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
-    const syncObstacles = () => {
-      obstacleBoxes.length = 0;
-      cottageEntries.forEach(({ artist }) => {
-        const wx = toWorldX(artist.coordinates.x);
-        const wz = toWorldZ(artist.coordinates.y);
-        const rx = artist.isGrand || artist.isCafe || artist.isPlaza ? 0.85 : 0.68;
-        const rz = artist.isGrand || artist.isCafe || artist.isPlaza ? 0.72 : 0.58;
-        obstacleBoxes.push({ minX: wx - rx, maxX: wx + rx, minZ: wz - rz, maxZ: wz + rz });
-      });
-      extraBuildingObstacles.forEach((ob) => obstacleBoxes.push(ob));
-      outerTrees.forEach(([tx, ty]) => {
-        const wx = toRawWorldX(tx);
-        const wz = toRawWorldZ(ty);
-        obstacleBoxes.push({ minX: wx - 0.45, maxX: wx + 0.45, minZ: wz - 0.45, maxZ: wz + 0.45 });
-      });
-    };
-    syncObstacles();
-
-    const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number): boolean => {
-      if (Math.hypot(nx - 39.0, nz + 24.0) < 9.2) {
-        return true;
-      }
-      for (let i = 0; i < obstacleBoxes.length; i++) {
-        const b = obstacleBoxes[i];
-        if (nx >= b.minX && nx <= b.maxX && nz >= b.minZ && nz <= b.maxZ) {
-          const wasInside = curX >= b.minX && curX <= b.maxX && curZ >= b.minZ && curZ <= b.maxZ;
-          if (!wasInside) return true;
-          const cx = (b.minX + b.maxX) * 0.5;
-          const cz = (b.minZ + b.maxZ) * 0.5;
-          if (Math.hypot(nx - cx, nz - cz) < Math.hypot(curX - cx, curZ - cz)) return true;
-        }
-      }
-      return false;
-    };
-
-    // Mouse Drag Camera Orbit on Village Map
-    let isPointerDown = false;
-    let prevMouse = { x: 0, y: 0 };
-    const mapAreaEl = mapRef.current;
-
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      if (
-        document.activeElement instanceof HTMLElement &&
-        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
-      ) {
-        document.activeElement.blur();
-      }
-      isPointerDown = true;
-      dragDistRef.current = 0;
-      prevMouse = { x: e.clientX, y: e.clientY };
-    };
-
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isPointerDown) return;
-      const dx = e.clientX - prevMouse.x;
-      const dy = e.clientY - prevMouse.y;
-      dragDistRef.current += Math.hypot(dx, dy);
-      prevMouse = { x: e.clientX, y: e.clientY };
-      wmOrbitRef.current.yaw -= dx * 0.006;
-      wmOrbitRef.current.pitch = Math.max(-0.65, Math.min(1.15, wmOrbitRef.current.pitch + dy * 0.0055));
-    };
-
-    const onMouseUp = () => {
-      isPointerDown = false;
-    };
-
-    // Keyboard Movement, Spacebar Jump & Enter Chat Focus
-    let jumpY = 0;
-    let jumpVel = 0;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const targetTag = (e.target as HTMLElement | null)?.tagName;
-      const activeTag = document.activeElement?.tagName;
-      if (
-        (targetTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag)) ||
-        (activeTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag))
-      ) {
-        return;
-      }
-      if (e.key === 'Enter') {
-        if (activeTag && ['BUTTON', 'A'].includes(activeTag) && document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-        e.preventDefault();
-        keysPressedRef.current = {};
-        chatInputRef.current?.focus();
-        return;
-      }
-      if (e.code === 'Space' || e.key === ' ') {
-        if (activeTag && ['BUTTON', 'A'].includes(activeTag) && document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-        e.preventDefault();
-        if (jumpY <= 0.001) {
-          jumpVel = 3.8;
-          playSfx('click');
-        }
-        return;
-      }
-      keysPressedRef.current[e.key.toLowerCase()] = true;
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      keysPressedRef.current[e.key.toLowerCase()] = false;
-    };
-
-    const onWindowBlur = () => {
-      keysPressedRef.current = {};
-    };
-
-    mapAreaEl?.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onWindowBlur);
-
-    // Floating Autumn Maple Leaves
-    const mapleMat = new THREE.MeshBasicMaterial({ color: 0xea580c, side: THREE.DoubleSide });
-    const mapleLeaves = Array.from({ length: 24 }).map((_, i) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), mapleMat);
-      m.position.set(
-        ((i * 4.3) % 44) - 22,
-        2 + (i % 4),
-        ((i * 3.1) % 34) - 17
-      );
-      scene.add(m);
-      return m;
-    });
-
-    const handleResize = () => {
-      const nw = container.clientWidth || 1200;
-      const nh = container.clientHeight || 800;
-      halfW = halfH * (nw / nh);
-      camera.aspect = nw / nh;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nw, nh);
-      cottageEntries.forEach(({ group, artist }) => {
-        group.position.set(toWorldX(artist.coordinates.x), 0.10, toWorldZ(artist.coordinates.y));
-      });
-      syncObstacles();
-    };
-    window.addEventListener('resize', handleResize);
-
-    let animId = 0;
-    let walkAnimTime = 0;
-    const clock = new THREE.Clock();
-    const projVec = new THREE.Vector3();
-
-    const animateMap = () => {
-      animId = requestAnimationFrame(animateMap);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.getElapsedTime();
-
-      // Jump physics
-      if (jumpY > 0 || jumpVel > 0) {
-        jumpY += jumpVel * dt;
-        jumpVel -= 11.0 * dt;
-        if (jumpY <= 0) {
-          jumpY = 0;
-          jumpVel = 0;
-        }
-      }
-      const isAirborne = jumpY > 0.02;
-
-      // Character WASD / Arrow movement relative to camera yaw
-      const moveSpeed = 3.8 * dt;
-      let inputFwd = 0;
-      let inputRight = 0;
-      const keys = keysPressedRef.current;
-      if (keys['w'] || keys['arrowup']) inputFwd += 1;
-      if (keys['s'] || keys['arrowdown']) inputFwd -= 1;
-      if (keys['a'] || keys['arrowleft']) inputRight -= 1;
-      if (keys['d'] || keys['arrowright']) inputRight += 1;
-
-      const orbit = wmOrbitRef.current;
-      const cPos = charPosRef.current;
-
-      if (inputFwd !== 0 || inputRight !== 0) {
-        const camFwdX = -Math.sin(orbit.yaw);
-        const camFwdZ = -Math.cos(orbit.yaw);
-        const camRightX = Math.cos(orbit.yaw);
-        const camRightZ = -Math.sin(orbit.yaw);
-
-        const moveDirX = camFwdX * inputFwd + camRightX * inputRight;
-        const moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
-        const moveLen = Math.hypot(moveDirX, moveDirZ);
-
-        if (moveLen > 0) {
-          const ndx = moveDirX / moveLen;
-          const ndz = moveDirZ / moveLen;
-          const boundX = 27.5;
-          const boundZ = 22.5;
-
-          const candX = Math.max(-boundX, Math.min(boundX, cPos.x + ndx * moveSpeed));
-          if (!isPositionBlocked(candX, cPos.z, cPos.x, cPos.z)) {
-            cPos.x = candX;
-          }
-          const candZ = Math.max(-boundZ, Math.min(boundZ, cPos.z + ndz * moveSpeed));
-          if (!isPositionBlocked(cPos.x, candZ, cPos.x, cPos.z)) {
-            cPos.z = candZ;
-          }
-
-          const targetAngle = Math.atan2(ndx, ndz);
-          let diff = targetAngle - cPos.angle;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          cPos.angle += diff * Math.min(1, dt * 14);
-
-          walkAnimTime += dt * 11;
-          const swing = Math.sin(walkAnimTime);
-          charRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
-          charRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
-          charRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
-          charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
-          charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
-          charRig.girlHeadGroup.rotation.z = swing * 0.03;
-
-          charRig.catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-          charRig.catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-          charRig.catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-          charRig.catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-          charRig.catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
-          charRig.catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
-        }
-      } else {
-        const settle = Math.min(1, dt * 12);
-        charRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : charRig.leftArmGroup.rotation.x * (1 - settle);
-        charRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : charRig.rightArmGroup.rotation.x * (1 - settle);
-        charRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : charRig.leftLegGroup.rotation.x * (1 - settle);
-        charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : charRig.rightLegGroup.rotation.x * (1 - settle);
-        charRig.girlHeadGroup.rotation.z *= 1 - settle;
-        charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
-        charRig.catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(t * 2.6 + 1) * 0.003);
-        charRig.catTailPivot.rotation.z = Math.sin(t * 4.5) * 0.28;
-        charRig.catPaws.forEach((paw) => {
-          paw.position.y = 0.018;
-        });
-      }
-
-      charRig.leftArmGroup.rotation.z = 0.18;
-      charRig.rightArmGroup.rotation.z = -0.18;
-      const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
-      charRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
-      charRig.catShadow.scale.set(shadowScale, shadowScale, 1);
-
-      charRig.characterGroup.position.x = cPos.x;
-      charRig.characterGroup.position.z = cPos.z;
-      charRig.characterGroup.rotation.y = cPos.angle;
-      charRig.tagMesh.position.y = 0.72 + jumpY;
-      charRig.tagMesh.rotation.y = orbit.yaw - cPos.angle;
-      charRig.charSpeechBubbleMesh.position.y = 0.94 + jumpY;
-      charRig.charSpeechBubbleMesh.rotation.y = orbit.yaw - cPos.angle;
-
-      // Update 3rd-Person Perspective Camera Following Character (Just Like Gallery!)
-      const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
-      const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
-      const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
-      const camYNow =
-        orbit.pitch < 0
-          ? Math.max(0.28, 1.08 - upRatio * 0.55)
-          : Math.min(38.0, 1.08 + Math.sin(orbit.pitch) * orbit.distance);
-      const lookAtY = orbit.pitch < 0 ? 0.70 + upRatio * 2.2 : 0.70;
-      camera.position.set(camX, camYNow, camZNow);
-      camera.lookAt(cPos.x, lookAtY, cPos.z);
-
-      // Sync Floating Cottage HTML Nametags with 3D Roof Positions
-      cottageEntries.forEach(({ group, artist }) => {
-        const domEl = cottageDomRefs.current[artist.id];
-        if (!domEl) return;
-        const roofH = artist.isGrand || artist.isCafe || artist.isPlaza ? 1.85 : 1.45;
-        projVec.set(group.position.x, roofH, group.position.z);
-        projVec.project(camera);
-        if (projVec.z > 1.0 || projVec.z < -1.0) {
-          domEl.style.display = 'none';
         } else {
-          domEl.style.display = 'block';
-          const sx = (projVec.x * 0.5 + 0.5) * 100;
-          const sy = (-projVec.y * 0.5 + 0.5) * 100;
-          domEl.style.left = `${sx}%`;
-          domEl.style.top = `${sy}%`;
+          setSelectedCharProfile({
+            id: friend.id,
+            name: friend.name,
+            buildingName: friend.buildingName,
+            isUserRoom: friend.isUserRoom,
+            bio: friend.isUserRoom
+              ? '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.'
+              : '나만의 3D 갤러리에서 작품을 선보이는 작가입니다.',
+            statement: '방문을 환영합니다! 편하게 놀러 오세요.',
+          });
         }
-      });
+      },
+      [artists]
+    );
 
-      animatedCrowns.forEach((cr, i) => {
-        cr.rotation.z = Math.sin(t * 1.4 + i) * 0.03;
+    const handleToggleFollow = (friend: FriendEntry) => {
+      setFriendsData((prev) => {
+        const exists = prev.following.some((f) => f.id === friend.id);
+        const nextFollowing = exists
+          ? prev.following.filter((f) => f.id !== friend.id)
+          : [...prev.following, friend];
+        const next = { ...prev, following: nextFollowing };
+        try {
+          localStorage.setItem('art_friends_v1', JSON.stringify(next));
+        } catch {}
+        return next;
       });
-      riverWaves.forEach((wMesh, i) => {
-        wMesh.position.x += Math.sin(t * 1.8 + i) * 0.002;
-      });
-      mapleLeaves.forEach((leaf, i) => {
-        leaf.position.y -= 0.015;
-        leaf.position.x += Math.sin(t * 2 + i) * 0.01;
-        leaf.rotation.z += 0.03;
-        if (leaf.position.y < 0.05) leaf.position.y = 4.5;
-      });
-      renderer.render(scene, camera);
     };
-    animateMap();
 
-    return () => {
-      cancelAnimationFrame(animId);
-      charRig.disposeSpeechTimer();
-      showSpeechBubbleRef.current = null;
-      mapAreaEl?.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onWindowBlur);
-      window.removeEventListener('resize', handleResize);
-      cameraRef.current = null;
-      renderer.dispose();
+    const handleVisitFriend = (friendId: string) => {
+      const target = artists.find((a) => a.id === friendId);
+      setIsFriendsOpen(false);
+      if (target) {
+        onEnterGallery(target);
+      }
     };
-  }, [filteredArtists, user, playSfx]);
 
-  return (
-    <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#d8ab6b] select-none">
-      {/* Top Search & Zoom HUD */}
-      <div className="absolute top-4 left-6 right-6 z-20 flex flex-wrap items-start justify-between gap-2.5 pointer-events-none">
-        {/* Left: Zoom Controls */}
-        <div className="pointer-events-auto bg-[#fffdf9]/95 backdrop-blur-md px-2.5 py-1.5 rounded-2xl shadow-md border border-[#dfd2be] flex items-center gap-1.5 text-xs font-bold text-[#543b24]">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMapZoom((z) => clampZoom(z - 0.12));
-            }}
-            className="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center transition-colors"
-            title="축소"
-          >
-            ➖
-          </button>
-          <span className="min-w-[42px] text-center font-mono text-[11px] text-stone-700">
-            {Math.round(mapZoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMapZoom((z) => clampZoom(z + 0.12));
-            }}
-            className="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center transition-colors"
-            title="확대"
-          >
-            ➕
-          </button>
-          <div className="w-px h-4 bg-[#dfd2be] mx-0.5" />
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMapZoom(0.62);
-            }}
-            className="px-2.5 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] transition-colors"
-          >
-            전체보기
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMapZoom(0.88);
-            }}
-            className="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] transition-colors"
-          >
-            기본
-          </button>
-        </div>
+    const searchResults = useMemo(() => {
+      const q = searchTerm.trim().toLowerCase();
+      if (!q) return [];
+      return artists.filter(
+        (a) =>
+          a.name.toLowerCase().includes(q) ||
+          a.nickname.toLowerCase().includes(q) ||
+          a.buildingName.toLowerCase().includes(q) ||
+          a.bio.toLowerCase().includes(q)
+      );
+    }, [artists, searchTerm]);
 
-        {/* Right: Search Input + Random User Room Directly Underneath */}
+    const activeFriendsList =
+      friendsTab === 'followers' ? friendsData.followers : friendsData.following;
+
+    return (
+      <>
         <div className="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
           <div className="relative w-64 sm:w-72">
-            <div className="bg-[#fffdf9]/95 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-md border border-[#dfd2be] flex items-center gap-2 w-full">
+            <div className="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
               <Search className="w-4 h-4 text-stone-400 flex-shrink-0" />
               <input
                 type="text"
@@ -1714,7 +392,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = ({ artists }) => {
             </div>
 
             {searchTerm.trim() && (
-              <div className="absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9]/98 backdrop-blur-md rounded-2xl shadow-xl border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs">
+              <div className="absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9] rounded-2xl shadow-md border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs">
                 {searchResults.length === 0 ? (
                   <div className="p-3 text-center text-stone-400">일치하는 유저나 갤러리가 없습니다.</div>
                 ) : (
@@ -1724,13 +402,23 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = ({ artists }) => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleEnterGallery(res);
+                        onEnterGallery(res);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[#f3ead8] text-left transition-colors"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[#f3ead8] text-left"
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                          <span>{res.isPlaza ? '⛲' : res.isCafe ? '☕' : res.isUserRoom ? '🏠' : res.isGrand ? '🏛️' : '🎨'}</span>
+                          <span>
+                            {res.isPlaza
+                              ? '⛲'
+                              : res.isCafe
+                              ? '☕'
+                              : res.isUserRoom
+                              ? '🏠'
+                              : res.isGrand
+                              ? '🏛️'
+                              : '🎨'}
+                          </span>
                           <span>{res.name}</span>
                           <span
                             className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
@@ -1748,7 +436,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = ({ artists }) => {
                         </div>
                         <div className="text-[11px] text-[#8c735e] truncate">{res.buildingName}</div>
                       </div>
-                      <span className="text-[10px] text-amber-700 font-semibold flex-shrink-0">입장 ➔</span>
                     </button>
                   ))
                 )}
@@ -1756,147 +443,2973 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = ({ artists }) => {
             )}
           </div>
 
+          <div className="grid grid-cols-2 gap-1.5 w-64 sm:w-72">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEnterRandomUserRoom();
+              }}
+              className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm active:scale-95"
+            >
+              <span>랜덤 유저방 들어가기</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEnterRandomArtistRoom();
+              }}
+              className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-sm active:scale-95"
+            >
+              <span>랜덤 작가방 들어가기</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              handleEnterRandomUserRoom();
+              if (!isLoggedIn) {
+                alert('로그인 후 이용할 수 있습니다.');
+                return;
+              }
+              setIsFriendsOpen((prev) => {
+                if (!prev) setFriendsTab('followers');
+                return !prev;
+              });
             }}
-            className="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md transition-all active:scale-95"
+            className="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-sm active:scale-95"
           >
-            <span>🎲</span>
-            <span>랜덤 유저방 들어가기</span>
+            <span>친구목록 보기</span>
           </button>
+
+          {isFriendsOpen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-64 sm:w-72 max-h-[58vh] bg-[#fcf9f3] rounded-2xl shadow-lg border border-[#dfd2be] flex flex-col overflow-hidden text-stone-900 animate-fadeIn pointer-events-auto"
+            >
+              <div className="px-3.5 py-2.5 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
+                <h3 className="text-xs font-bold text-[#4a3525]">친구목록</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsFriendsOpen(false)}
+                  className="p-1 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5 text-xs leading-none"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="px-3 pt-2.5">
+                <div className="flex rounded-xl bg-[#efe6d8] p-1 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setFriendsTab('followers')}
+                    className={`flex-1 py-1.5 rounded-lg transition-all ${
+                      friendsTab === 'followers'
+                        ? 'bg-white text-[#4a3525] shadow-xs'
+                        : 'text-[#8c735e] hover:text-[#4a3525]'
+                    }`}
+                  >
+                    팔로워 ({friendsData.followers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFriendsTab('following')}
+                    className={`flex-1 py-1.5 rounded-lg transition-all ${
+                      friendsTab === 'following'
+                        ? 'bg-white text-[#4a3525] shadow-xs'
+                        : 'text-[#8c735e] hover:text-[#4a3525]'
+                    }`}
+                  >
+                    팔로잉 ({friendsData.following.length})
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
+                {activeFriendsList.length === 0 ? (
+                  <div className="py-6 text-center text-stone-400 text-[11px]">
+                    표시할 {friendsTab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.
+                  </div>
+                ) : (
+                  activeFriendsList.map((item) => {
+                    const followingNow = isFollowingFriend(item.id);
+                    const isOnlineNow = ONLINE_FRIEND_IDS.has(item.id);
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-xl bg-white border border-[#e3d2b9] flex items-center justify-between gap-2 shadow-2xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenFriendProfile(item)}
+                          className="min-w-0 text-left group cursor-pointer flex-1"
+                        >
+                          <div className="flex items-center gap-1">
+                            <span className="font-bold text-[11px] text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">
+                              {item.name}
+                            </span>
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 ${
+                                item.isUserRoom
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {item.isUserRoom ? '유저' : '작가'}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-[#8c735e] truncate mt-0.5">
+                            {item.buildingName}
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          {followingNow && isOnlineNow && (
+                            <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
+                              <span>Live</span>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFollow(item)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all ${
+                              followingNow
+                                ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
+                                : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200'
+                            }`}
+                          >
+                            {followingNow ? '팔로잉' : '맞팔로우'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
         </div>
+
+        <CharacterProfileModal
+          target={selectedCharProfile}
+          isSelf={Boolean(selectedCharProfile?.isSelf)}
+          isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile.id) : false}
+          onToggleFollow={(target) =>
+            handleToggleFollow({
+              id: target.id,
+              name: target.name,
+              buildingName: target.buildingName,
+              isUserRoom: Boolean(target.isUserRoom),
+            })
+          }
+          onSelectPerson={(person) => {
+            const matchedArtist = artists.find((a) => a.id === person.id);
+            if (matchedArtist) {
+              setSelectedCharProfile({
+                id: matchedArtist.id,
+                name: matchedArtist.name,
+                buildingName: matchedArtist.buildingName,
+                isUserRoom: Boolean(matchedArtist.isUserRoom),
+                bio: matchedArtist.bio,
+                statement: matchedArtist.statement,
+              });
+            } else {
+              setSelectedCharProfile(person);
+            }
+          }}
+          onVisitSpace={(targetId) => {
+            setSelectedCharProfile(null);
+            handleVisitFriend(targetId);
+          }}
+          onClose={() => setSelectedCharProfile(null)}
+        />
+      </>
+    );
+  }
+);
+MemoizedSearchPanel.displayName = 'MemoizedSearchPanel';
+
+// 5. Memoized Chat Bar (Isolated state so typing never re-renders the 3D map)
+interface MapChatBarProps {
+  chatInputRef: React.MutableRefObject<HTMLInputElement | null>;
+  onSendChat: (text: string) => void;
+  disabled?: boolean;
+}
+
+const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendChat, disabled = false }) => {
+  const [chatInput, setChatInput] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (disabled) return;
+    const trimmed = chatInput.trim();
+    onSendChat(trimmed);
+    setChatInput('');
+    chatInputRef.current?.blur();
+    setTimeout(() => chatInputRef.current?.blur(), 0);
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-sm border border-stone-200 w-72 sm:w-96"
+    >
+      <span className="text-sm">💬</span>
+      <input
+        ref={chatInputRef}
+        type="text"
+        disabled={disabled}
+        value={disabled ? '' : chatInput}
+        onChange={(e) => {
+          if (!disabled) setChatInput(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            (e.currentTarget as HTMLInputElement).blur();
+          } else if (e.key === 'Enter') {
+            e.stopPropagation();
+          }
+        }}
+        maxLength={40}
+        placeholder={disabled ? '로그인 후 채팅을 이용할 수 있습니다.' : '대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)...'}
+        className={`flex-1 text-xs bg-transparent outline-none ${
+          disabled ? 'text-stone-400 placeholder-stone-400 cursor-not-allowed' : 'text-stone-800 placeholder-stone-400'
+        }`}
+      />
+      <button
+        type="submit"
+        disabled={disabled}
+        className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+          disabled
+            ? 'bg-stone-300 text-stone-500 cursor-not-allowed'
+            : 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] active:scale-95'
+        }`}
+      >
+        말하기
+      </button>
+    </form>
+  );
+});
+MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
+
+// 6. Memoized Static Mini-Map HUD (Pin position updated strictly via GPU transform: translate3d in requestAnimationFrame)
+interface MiniMapProps {
+  villageArtists: Artist[];
+  miniMapPinRef: React.MutableRefObject<HTMLDivElement | null>;
+  miniMapCoordsRef: React.MutableRefObject<HTMLSpanElement | null>;
+}
+
+const MemoizedMiniMap = React.memo<MiniMapProps>(({ villageArtists, miniMapPinRef, miniMapCoordsRef }) => (
+  <div className="absolute bottom-5 right-5 z-30 pointer-events-none select-none">
+    <div className="bg-white rounded-2xl p-2.5 shadow-sm border-2 border-[#c2955d] w-40 sm:w-44">
+      <div className="flex items-center justify-between mb-1.5 px-0.5">
+        <span className="text-[11px] font-bold text-[#4a2e16] flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse inline-block" />
+          <span>미니맵 • 현재 위치</span>
+        </span>
+        <span ref={miniMapCoordsRef} className="text-[10px] font-mono font-semibold text-stone-500">
+          50, 55
+        </span>
+      </div>
+
+      <div className="relative w-full aspect-[48/42] rounded-xl overflow-hidden bg-[#d8ab6b] border border-[#b5874c]">
+        {/* 10x10 Village Road Grid Lines */}
+        {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((pct) => (
+          <React.Fragment key={pct}>
+            <div
+              style={{ left: `${pct}%` }}
+              className="absolute top-0 bottom-0 w-[1.5px] -translate-x-1/2 bg-[#c59658]/80"
+            />
+            <div
+              style={{ top: `${pct}%` }}
+              className="absolute left-0 right-0 h-[1.5px] -translate-y-1/2 bg-[#c59658]/80"
+            />
+          </React.Fragment>
+        ))}
+
+        {/* Central Gray Stone Plaza Zone (40% ~ 60%) */}
+        <div
+          style={{ left: '40%', top: '40%', width: '20%', height: '20%' }}
+          className="absolute bg-[#b4bcc8] border border-[#949ca8] rounded-[3px] flex items-center justify-center"
+        >
+          <div className="w-2 h-2 rounded-full bg-sky-400 border border-white" />
+        </div>
+
+        {/* Real-Time Player Current Location Pin (Updated via GPU translate3d without CSS transition) */}
+        <div
+          ref={miniMapPinRef}
+          style={{
+            left: 0,
+            top: 0,
+            transform: 'translate3d(70px, 68px, 0px) translate(-50%, -50%)',
+            transition: 'none',
+            willChange: 'transform',
+          }}
+          className="absolute z-10 flex items-center justify-center"
+        >
+          <span className="absolute w-4 h-4 rounded-full bg-rose-500/40 animate-ping" />
+          <span className="relative w-2.5 h-2.5 rounded-full bg-rose-600 border-2 border-white" />
+        </div>
+      </div>
+    </div>
+  </div>
+));
+MemoizedMiniMap.displayName = 'MemoizedMiniMap';
+
+export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) => {
+  const router = useRouter();
+  const { user, playSfx } = useUser();
+
+  const zoomRef = useRef(1.0);
+  const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const threeMapRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
+  const broadcastChatRef = useRef<((text: string) => void) | null>(null);
+  const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
+  const charPosRef = useRef({ x: 0, z: 3.8, angle: -0.25 });
+  const clickTargetRef = useRef<{ x: number; z: number } | null>(null);
+  const wmOrbitRef = useRef({ yaw: 0.0, pitch: 0.46, distance: 5.2 });
+  const miniMapPinRef = useRef<HTMLDivElement | null>(null);
+  const miniMapCoordsRef = useRef<HTMLSpanElement | null>(null);
+
+  // Use Set<string> for immediate, zero-latency keyboard movement tracking
+  const keysPressedRef = useRef<Set<string>>(new Set());
+  const dragDistRef = useRef(0);
+  const cottageDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const cottageLiveDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const clickableMeshesRef = useRef<THREE.Mesh[]>([]);
+  const meshToBuildingMapRef = useRef<WeakMap<THREE.Object3D, ClickableBuildingEntry>>(new WeakMap());
+  const clickableCharMeshesRef = useRef<THREE.Object3D[]>([]);
+  const meshToCharProfileMapRef = useRef<WeakMap<THREE.Object3D, CharacterProfileTarget>>(new WeakMap());
+  const selectedBuildingRef = useRef<{ artistId: string; x: number; y: number; z: number } | null>(null);
+
+  // Memoize non-userRoom and non-hidden village artists so the 3D scene only updates if the artist list itself changes
+  const villageArtists = useMemo(
+    () => artists.filter((a) => !a.isUserRoom && !a.hideFromWorldMap),
+    [artists]
+  );
+
+  const clampZoom = useCallback((z: number) => Math.max(0.5, Math.min(1.8, Number(z.toFixed(3)))), []);
+
+  const applyZoomToCamera = useCallback(
+    (nextZoom: number) => {
+      const clamped = clampZoom(nextZoom);
+      zoomRef.current = clamped;
+      if (zoomLabelRef.current) {
+        zoomLabelRef.current.textContent = `${Math.round(clamped * 100)}%`;
+      }
+      if (clamped <= 0.52) {
+        wmOrbitRef.current.distance = 10.4;
+        wmOrbitRef.current.pitch = 0.78;
+        wmOrbitRef.current.yaw = 0;
+      } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
+        wmOrbitRef.current.distance = 5.2;
+        wmOrbitRef.current.pitch = 0.48;
+      } else {
+        wmOrbitRef.current.distance = Math.max(2.8, Math.min(10.4, 5.2 / clamped));
+      }
+      if (cameraRef.current) {
+        cameraRef.current.fov = Math.max(32, Math.min(72, 54 + (wmOrbitRef.current.distance - 5.2) * 0.7));
+        cameraRef.current.updateProjectionMatrix();
+      }
+    },
+    [clampZoom]
+  );
+
+  const handleStepZoom = useCallback(
+    (delta: number) => {
+      applyZoomToCamera(zoomRef.current + delta);
+    },
+    [applyZoomToCamera]
+  );
+
+  const handleSendChat = useCallback(
+    (trimmed: string) => {
+      keysPressedRef.current.clear();
+      if (!user || !trimmed) return;
+      playSfx('click');
+      showSpeechBubbleRef.current?.(trimmed);
+      broadcastChatRef.current?.(trimmed);
+    },
+    [user, playSfx]
+  );
+
+  const handleEnterGallery = useCallback(
+    (artist: Artist) => {
+      if (selectedBuildingRef.current) {
+        const prevEl = cottageDomRefs.current[selectedBuildingRef.current.artistId];
+        if (prevEl) prevEl.style.display = 'none';
+        selectedBuildingRef.current = null;
+      }
+      const curEl = cottageDomRefs.current[artist.id];
+      if (curEl) curEl.style.display = 'none';
+      playSfx('enter');
+      router.push(`/gallery/${artist.id}`);
+    },
+    [playSfx, router]
+  );
+
+  const handleEnterRandomUserRoom = useCallback(() => {
+    const userRooms = artists.filter((a) => a.isUserRoom);
+    const pool = userRooms.length > 0 ? userRooms : artists;
+    if (pool.length === 0) return;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    playSfx('enter');
+    router.push(`/gallery/${picked.id}`);
+  }, [artists, playSfx, router]);
+
+  const handleEnterRandomArtistRoom = useCallback(() => {
+    const artistRooms = artists.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+    const pool = artistRooms.length > 0 ? artistRooms : artists;
+    if (pool.length === 0) return;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    playSfx('enter');
+    router.push(`/gallery/${picked.id}`);
+  }, [artists, playSfx, router]);
+
+  useEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      wmOrbitRef.current.distance = Math.max(2.8, Math.min(10.4, wmOrbitRef.current.distance + e.deltaY * 0.0075));
+      const pct = clampZoom(5.2 / wmOrbitRef.current.distance);
+      zoomRef.current = pct;
+      if (zoomLabelRef.current) {
+        zoomLabelRef.current.textContent = `${Math.round(pct * 100)}%`;
+      }
+      if (cameraRef.current) {
+        cameraRef.current.fov = Math.max(32, Math.min(72, 54 + (wmOrbitRef.current.distance - 5.2) * 0.7));
+        cameraRef.current.updateProjectionMatrix();
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [clampZoom]);
+
+  const handleMapClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!mapRef.current || dragDistRef.current > 5) return;
+      if (
+        cameraRef.current &&
+        (clickableMeshesRef.current.length > 0 || clickableCharMeshesRef.current.length > 0)
+      ) {
+        const rect = mapRef.current.getBoundingClientRect();
+        const raycaster = new THREE.Raycaster();
+        const mouseVec = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        raycaster.setFromCamera(mouseVec, cameraRef.current);
+
+        // Check clickable other characters first
+        if (clickableCharMeshesRef.current.length > 0) {
+          const charHits = raycaster.intersectObjects(clickableCharMeshesRef.current, true);
+          if (charHits.length > 0) {
+            let curObj: THREE.Object3D | null = charHits[0].object;
+            let foundProfile: CharacterProfileTarget | undefined;
+            while (curObj && !foundProfile) {
+              foundProfile = meshToCharProfileMapRef.current.get(curObj);
+              curObj = curObj.parent;
+            }
+            if (foundProfile) {
+              playSfx('click');
+              window.dispatchEvent(new CustomEvent('oag-open-char-profile', { detail: foundProfile }));
+              return;
+            }
+          }
+        }
+
+        const hits = raycaster.intersectObjects(clickableMeshesRef.current, false);
+        if (hits.length > 0) {
+          const found = meshToBuildingMapRef.current.get(hits[0].object);
+          if (found) {
+            const cur = selectedBuildingRef.current;
+            const isSameSpot =
+              cur &&
+              cur.artistId === found.artist.id &&
+              Math.hypot(cur.x - found.worldX, cur.z - found.worldZ) < 0.25;
+            if (isSameSpot) {
+              handleEnterGallery(found.artist);
+            } else {
+              if (cur && cur.artistId !== found.artist.id) {
+                const prevEl = cottageDomRefs.current[cur.artistId];
+                if (prevEl) prevEl.style.display = 'none';
+              }
+              selectedBuildingRef.current = {
+                artistId: found.artist.id,
+                x: found.worldX,
+                y: found.roofH,
+                z: found.worldZ,
+              };
+              playSfx('click');
+            }
+            return;
+          }
+        } else {
+          if (selectedBuildingRef.current) {
+            const prevEl = cottageDomRefs.current[selectedBuildingRef.current.artistId];
+            if (prevEl) prevEl.style.display = 'none';
+          }
+          selectedBuildingRef.current = null;
+
+          // Ray-plane intersection with ground plane (y = 0.08) for smooth click-to-move via ref + rAF
+          const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.08);
+          const hitPt = new THREE.Vector3();
+          if (raycaster.ray.intersectPlane(groundPlane, hitPt)) {
+            const tx = Math.max(-47.5, Math.min(47.5, hitPt.x));
+            const tz = Math.max(-41.5, Math.min(41.5, hitPt.z));
+            clickTargetRef.current = { x: tx, z: tz };
+          }
+        }
+      }
+      playSfx('click');
+    },
+    [handleEnterGallery, playSfx]
+  );
+
+  // Build & Sync 3D Autumn Cottage Village Roadmap Diorama (Optimized for Instant Load & 60fps)
+  useEffect(() => {
+    const container = threeMapRef.current;
+    if (!container) return;
+
+    // Helper to adjust color saturation (0.9x) and brightness (밝기 5% 감소 반영)
+    const desaturateHex = (hex: number, satScale = 0.9, lightBoost = 1.10): number => {
+      const c = new THREE.Color(hex);
+      const hsl = { h: 0, s: 0, l: 0 };
+      c.getHSL(hsl);
+      c.setHSL(hsl.h, Math.min(1, hsl.s * satScale), Math.min(1, hsl.l * lightBoost));
+      return c.getHex();
+    };
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(desaturateHex(0x93c5fd, 0.9));
+
+    const w = container.clientWidth || 1200;
+    const h = container.clientHeight || 800;
+    const aspect = w / h;
+    const WORLD_HALF_X = 48.0;
+    const WORLD_HALF_Z = 42.0;
+
+    const snapPctOffRoad = (pct: number) => {
+      const roadLines = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+      const minClear = 1.6;
+      let val = Math.min(99, Math.max(1, pct));
+      for (const rl of roadLines) {
+        if (Math.abs(val - rl) < minClear) {
+          val = val < rl ? rl - minClear : rl + minClear;
+        }
+      }
+      return Math.round(Math.min(99, Math.max(1, val)) * 10) / 10;
+    };
+
+    const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, 320);
+    cameraRef.current = camera;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Bake static village shadows once at initialization (zero per-frame shadow re-render overhead!)
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    // Warm, Balanced Fairytale Daylight & Soft Shadows (로드맵 전체 밝기 5% 하향 조정 + GPU 60fps 그림자 최적화)
+    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 0.85);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff9ed, 0.85);
+    sunLight.position.set(-24, 42, 26);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.bias = -0.0003;
+    sunLight.shadow.normalBias = 0.015;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 140;
+    sunLight.shadow.camera.left = -55;
+    sunLight.shadow.camera.right = 55;
+    sunLight.shadow.camera.top = 50;
+    sunLight.shadow.camera.bottom = -50;
+    scene.add(sunLight);
+
+    // Geometry & Edges cache for zero redundant geometry allocations across 100 blocks & 900 buildings
+    const boxGeoCache = new Map<string, THREE.BoxGeometry>();
+    const edgesGeoCache = new Map<string, THREE.EdgesGeometry>();
+    const getBoxGeo = (bw: number, bh: number, bd: number): THREE.BoxGeometry => {
+      const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
+      let geo = boxGeoCache.get(key);
+      if (!geo) {
+        geo = new THREE.BoxGeometry(bw, bh, bd);
+        boxGeoCache.set(key, geo);
+      }
+      return geo;
+    };
+    const getEdgesGeo = (bw: number, bh: number, bd: number): THREE.EdgesGeometry => {
+      const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
+      let eGeo = edgesGeoCache.get(key);
+      if (!eGeo) {
+        eGeo = new THREE.EdgesGeometry(getBoxGeo(bw, bh, bd));
+        edgesGeoCache.set(key, eGeo);
+      }
+      return eGeo;
+    };
+
+    // Smooth Meadow Grass Texture (-5% Brightness Adjustment)
+    const groundCv = document.createElement('canvas');
+    groundCv.width = 256;
+    groundCv.height = 256;
+    const gCtx = groundCv.getContext('2d')!;
+    const meadowGrad = gCtx.createLinearGradient(0, 0, 256, 256);
+    meadowGrad.addColorStop(0, '#88b25e');
+    meadowGrad.addColorStop(0.5, '#7ea854');
+    meadowGrad.addColorStop(1, '#739c4b');
+    gCtx.fillStyle = meadowGrad;
+    gCtx.fillRect(0, 0, 256, 256);
+
+    for (let i = 0; i < 65; i++) {
+      const lx = (Math.sin(i * 12.9898) * 0.5 + 0.5) * 256;
+      const ly = (Math.cos(i * 78.233) * 0.5 + 0.5) * 256;
+      gCtx.fillStyle = i % 2 === 0 ? 'rgba(154, 196, 112, 0.24)' : 'rgba(168, 208, 126, 0.18)';
+      gCtx.beginPath();
+      gCtx.ellipse(lx, ly, 20, 14, i * 0.4, 0, Math.PI * 2);
+      gCtx.fill();
+    }
+
+    const groundTex = new THREE.CanvasTexture(groundCv);
+    groundTex.wrapS = THREE.RepeatWrapping;
+    groundTex.wrapT = THREE.RepeatWrapping;
+    groundTex.repeat.set(18, 18);
+    groundTex.colorSpace = THREE.SRGBColorSpace;
+
+    const groundPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 210),
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92 })
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.receiveShadow = true;
+    scene.add(groundPlane);
+
+    const riverCliffMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xa6733b, 0.9), roughness: 0.9 });
+    const riverMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x38bdf8, 0.9), roughness: 0.28, metalness: 0.08 });
+    const waveMat = new THREE.MeshBasicMaterial({ color: desaturateHex(0xbae6fd, 0.9), transparent: true, opacity: 0.72 });
+
+    const cliffBank = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 10.2, 0.45, 24), riverCliffMat);
+    cliffBank.position.set(51.0, -0.08, -32.0);
+    cliffBank.scale.set(1.4, 1.0, 0.9);
+    scene.add(cliffBank);
+
+    const riverWater = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 8.8, 0.25, 24), riverMat);
+    riverWater.position.set(51.2, -0.06, -32.0);
+    riverWater.scale.set(1.4, 1.0, 0.9);
+    scene.add(riverWater);
+
+    const waveGeo = getBoxGeo(0.95, 0.02, 0.14);
+    const riverWaves: THREE.Mesh[] = [];
+    for (let i = 0; i < 8; i++) {
+      const wave = new THREE.Mesh(waveGeo, waveMat);
+      wave.position.set(46.5 + i * 1.1, 0.08, -34.0 + (i % 3) * 1.3);
+      wave.rotation.y = -0.35;
+      scene.add(wave);
+      riverWaves.push(wave);
+    }
+
+    const toRawWorldX = (xPct: number) => ((xPct - 50) / 50) * WORLD_HALF_X;
+    const toRawWorldZ = (yPct: number) => ((yPct - 50) / 50) * WORLD_HALF_Z;
+    const toWorldX = (xPct: number) => toRawWorldX(snapPctOffRoad(xPct));
+    const toWorldZ = (yPct: number) => toRawWorldZ(snapPctOffRoad(yPct));
+
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3714, roughness: 0.85 });
+    const animatedCrowns: THREE.Group[] = [];
+    const outerTrees: [number, number, number, number][] = [];
+
+    // Awning Texture for 3D Cottages (20% Reduced Saturation)
+    const awnCv = document.createElement('canvas');
+    awnCv.width = 128;
+    awnCv.height = 32;
+    const aCtx = awnCv.getContext('2d')!;
+    for (let s = 0; s < 8; s++) {
+      aCtx.fillStyle = s % 2 === 0 ? '#f7eee0' : '#d69736';
+      aCtx.fillRect(s * 16, 0, 16, 32);
+    }
+    const awningTex = new THREE.CanvasTexture(awnCv);
+    awningTex.colorSpace = THREE.SRGBColorSpace;
+    const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
+
+    // Shared Cottage Materials (+10% Brightness & Saturation for Warm, Balanced Village Tone)
+    const wallCreamMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xf5d7b3, 0.9), roughness: 0.8 });
+    const marbleMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xeedec8, 0.9), roughness: 0.5 });
+    const marbleColumnMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xfaf0e1, 0.9), roughness: 0.4 });
+    const pilasterMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xdcc5aa, 0.9), roughness: 0.55 });
+    const winGlowMat = new THREE.MeshStandardMaterial({
+      color: desaturateHex(0xe0f2fe, 0.9),
+      emissive: desaturateHex(0xbae6fd, 0.9),
+      emissiveIntensity: 0.26,
+      roughness: 0.28,
+    });
+    const doorBlueMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x1d4ed8, 0.9), roughness: 0.55 });
+    const mahoganyMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x5c2006, 0.9), roughness: 0.5 });
+    const redCarpetMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xb91c1c, 0.9), roughness: 0.82 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xc2b29f, 0.9), roughness: 0.82 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xf59e0b, 0.9), metalness: 0.7, roughness: 0.3 });
+    const potClayMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xd9480f, 0.9), roughness: 0.75 });
+    const potGreenMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x15803d, 0.9), roughness: 0.72 });
+    const wmOutlineEdgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
+
+    // Solid Triangular-Prism Gable Geometry Cache & Seamless Gable Roof Builder (Eliminates all roof-to-wall gaps!)
+    const gableGeoCache = new Map<string, THREE.BufferGeometry>();
+    const getSolidGableGeo = (gw: number, gh: number, gd: number): THREE.BufferGeometry => {
+      const key = `${gw.toFixed(3)}_${gh.toFixed(3)}_${gd.toFixed(3)}`;
+      let geo = gableGeoCache.get(key);
+      if (!geo) {
+        const shape = new THREE.Shape();
+        shape.moveTo(-gw * 0.5, 0);
+        shape.lineTo(gw * 0.5, 0);
+        shape.lineTo(0, gh);
+        shape.closePath();
+        geo = new THREE.ExtrudeGeometry(shape, { depth: gd, bevelEnabled: false });
+        geo.translate(0, 0, -gd * 0.5);
+        geo.computeVertexNormals();
+        gableGeoCache.set(key, geo);
+      }
+      return geo;
+    };
+
+    const addSeamlessGableRoof = (
+      parent: THREE.Object3D,
+      bw: number,
+      bh: number,
+      bd: number,
+      zCenter: number,
+      roofRise: number,
+      gableWallMat: THREE.Material,
+      roofSlopeMat: THREE.Material,
+      ridgeCapMat: THREE.Material,
+      eavesTrimMat: THREE.Material
+    ) => {
+      // 1. Eaves cornice trim right at the top of the walls (seals horizontal seam)
+      const eavesTrim = new THREE.Mesh(getBoxGeo(bw + 0.08, 0.055, bd + 0.08), eavesTrimMat);
+      eavesTrim.position.set(0, bh, zCenter);
+      parent.add(eavesTrim);
+
+      // 2. Solid extruded triangular gable wall from y = bh - 0.02 up to y = bh + roofRise (100% solid, zero gap)
+      const gablePrism = new THREE.Mesh(getSolidGableGeo(bw, roofRise + 0.02, bd), gableWallMat);
+      gablePrism.position.set(0, bh - 0.02, zCenter);
+      gablePrism.castShadow = true;
+      gablePrism.receiveShadow = true;
+      parent.add(gablePrism);
+
+      // 3. Flush sloped roof slabs + 3D layered tile/slate shingle courses (기와/슬레이트 지붕 입체 단)
+      const halfSpan = bw * 0.5;
+      const slopeAngle = Math.atan2(roofRise, halfSpan);
+      const overhang = 0.1;
+      const slabLen = Math.hypot(roofRise, halfSpan) + overhang;
+      const slabThick = 0.075;
+      const midX = halfSpan * 0.5 + Math.cos(slopeAngle) * (overhang * 0.35);
+      const midY = bh + roofRise * 0.5 - Math.sin(slopeAngle) * (overhang * 0.35) + slabThick * 0.35;
+
+      [-1, 1].forEach((side) => {
+        const slab = new THREE.Mesh(getBoxGeo(slabLen, slabThick, bd + 0.14), roofSlopeMat);
+        slab.position.set(side * midX, midY, zCenter);
+        slab.rotation.z = side * -slopeAngle;
+        slab.castShadow = true;
+        slab.receiveShadow = true;
+        parent.add(slab);
+
+        // 3D stepped slate/tile courses along the roof slope
+        for (let row = 0; row < 3; row++) {
+          const frac = 0.24 + row * 0.28;
+          const tileX = side * (halfSpan * frac);
+          const tileY = bh + roofRise * (1 - frac) + 0.052;
+          const tileCourse = new THREE.Mesh(getBoxGeo(0.14, 0.026, bd + 0.155), roofSlopeMat);
+          tileCourse.position.set(tileX, tileY, zCenter);
+          tileCourse.rotation.z = side * -slopeAngle;
+          parent.add(tileCourse);
+        }
+      });
+
+      // 4. 3D Sculpted Ridge Beam & Ridge Cap Tiles (용마루 기와)
+      const ridge = new THREE.Mesh(getBoxGeo(0.14, 0.08, bd + 0.18), ridgeCapMat);
+      ridge.position.set(0, bh + roofRise + 0.022, zCenter);
+      parent.add(ridge);
+    };
+
+    // Shared 3D Signboard & Chimney Materials (입체 간판 & 굴뚝 머티리얼)
+    const signBracketIronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.35 });
+    const signWoodFrameMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1a, roughness: 0.68 });
+    const signCreamBoardMat = new THREE.MeshStandardMaterial({ color: 0xfff8e7, roughness: 0.52 });
+    const chimneyBrickMat = new THREE.MeshStandardMaterial({ color: 0xa84a32, roughness: 0.82 });
+
+    // Helper: Add 3D Projecting Hanging Signboard + Front Lintel Sign Plaque (입체 간판)
+    const add3DBuildingSignboard = (
+      parent: THREE.Object3D,
+      frontZ: number,
+      lintelY: number,
+      sideX: number,
+      accentMat: THREE.Material,
+      includeChimney = false,
+      roofBaseY = 0.74
+    ) => {
+      // 1) Front Facade 3D Framed Lintel Signboard Plaque (정면 입체 현판 간판)
+      const lintelFrame = new THREE.Mesh(getBoxGeo(0.56, 0.13, 0.045), signWoodFrameMat);
+      lintelFrame.position.set(0, lintelY, frontZ);
+      lintelFrame.castShadow = true;
+      parent.add(lintelFrame);
+
+      const lintelBoard = new THREE.Mesh(getBoxGeo(0.49, 0.088, 0.054), signCreamBoardMat);
+      lintelBoard.position.set(0, lintelY, frontZ + 0.004);
+      parent.add(lintelBoard);
+
+      const lintelEmblem = new THREE.Mesh(getBoxGeo(0.32, 0.032, 0.062), accentMat);
+      lintelEmblem.position.set(0, lintelY, frontZ + 0.008);
+      parent.add(lintelEmblem);
+
+      // 2) Side Projecting 3D Hanging Signboard on Wrought-Iron Bracket (돌출 입체 걸이 간판)
+      const bracketArm = new THREE.Mesh(getBoxGeo(0.24, 0.024, 0.024), signBracketIronMat);
+      bracketArm.position.set(sideX + 0.11, lintelY - 0.04, frontZ - 0.05);
+      parent.add(bracketArm);
+
+      const bracketScroll = new THREE.Mesh(getBoxGeo(0.14, 0.018, 0.018), signBracketIronMat);
+      bracketScroll.position.set(sideX + 0.07, lintelY - 0.10, frontZ - 0.05);
+      bracketScroll.rotation.z = 0.62;
+      parent.add(bracketScroll);
+
+      const hangBoardFrame = new THREE.Mesh(getBoxGeo(0.17, 0.13, 0.036), signWoodFrameMat);
+      hangBoardFrame.position.set(sideX + 0.14, lintelY - 0.13, frontZ - 0.05);
+      hangBoardFrame.castShadow = true;
+      parent.add(hangBoardFrame);
+
+      const hangBoardFace = new THREE.Mesh(getBoxGeo(0.135, 0.095, 0.044), signCreamBoardMat);
+      hangBoardFace.position.set(sideX + 0.14, lintelY - 0.13, frontZ - 0.05);
+      parent.add(hangBoardFace);
+
+      const hangBoardDot = new THREE.Mesh(getBoxGeo(0.065, 0.045, 0.05), accentMat);
+      hangBoardDot.position.set(sideX + 0.14, lintelY - 0.13, frontZ - 0.05);
+      parent.add(hangBoardDot);
+
+      // 3) Optional 3D Cozy Brick Chimney Stack on Roof
+      if (includeChimney) {
+        const chimneyShaft = new THREE.Mesh(getBoxGeo(0.15, 0.28, 0.15), chimneyBrickMat);
+        chimneyShaft.position.set(-0.32, roofBaseY + 0.22, -0.18);
+        chimneyShaft.castShadow = true;
+        parent.add(chimneyShaft);
+
+        const chimneyCap = new THREE.Mesh(getBoxGeo(0.19, 0.035, 0.19), stoneMat);
+        chimneyCap.position.set(-0.32, roofBaseY + 0.37, -0.18);
+        parent.add(chimneyCap);
+      }
+    };
+
+    const cottageEntries: { group: THREE.Group; artist: Artist }[] = [];
+    clickableMeshesRef.current = [];
+    meshToBuildingMapRef.current = new WeakMap();
+
+    const registerClickableMesh = (
+      mesh: THREE.Mesh,
+      artist: Artist,
+      worldX: number,
+      worldZ: number,
+      roofH: number
+    ) => {
+      clickableMeshesRef.current.push(mesh);
+      meshToBuildingMapRef.current.set(mesh, { mesh, artist, worldX, worldZ, roofH });
+    };
+
+    // Pre-compute all 3x3 building lot slots across the 10x10 districts (excluding the 4 merged center Plaza districts)
+    const blockColsPct: [number, number][] = [];
+    const blockRowsPct: [number, number][] = [];
+    for (let i = 0; i < 10; i++) {
+      const minP = i === 0 ? 0.9 : i * 10 + 0.9;
+      const maxP = i === 9 ? 99.1 : (i + 1) * 10 - 0.9;
+      blockColsPct.push([minP, maxP]);
+      blockRowsPct.push([minP, maxP]);
+    }
+
+    const isCenterPlazaCell = (ci: number, ri: number) => (ci === 4 || ci === 5) && (ri === 4 || ri === 5);
+
+    interface BuildingLotSlot {
+      wx: number;
+      wz: number;
+      occupied: boolean;
+      seed: number;
+    }
+    const allBuildingLotSlots: BuildingLotSlot[] = [];
+    let slotSeedCounter = 0;
+    blockColsPct.forEach(([xMinP, xMaxP], ci) => {
+      const xSlots = [
+        xMinP + (xMaxP - xMinP) * 0.19,
+        (xMinP + xMaxP) * 0.5,
+        xMinP + (xMaxP - xMinP) * 0.81,
+      ];
+      blockRowsPct.forEach(([yMinP, yMaxP], ri) => {
+        if (isCenterPlazaCell(ci, ri)) return;
+        const ySlots = [
+          yMinP + (yMaxP - yMinP) * 0.19,
+          (yMinP + yMaxP) * 0.5,
+          yMinP + (yMaxP - yMinP) * 0.81,
+        ];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            slotSeedCounter++;
+            allBuildingLotSlots.push({
+              wx: toRawWorldX(xSlots[c]),
+              wz: toRawWorldZ(ySlots[r]),
+              occupied: false,
+              seed: slotSeedCounter,
+            });
+          }
+        }
+      });
+    });
+
+    const claimNearestLotSlot = (targetX: number, targetZ: number): { wx: number; wz: number } => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < allBuildingLotSlots.length; i++) {
+        if (allBuildingLotSlots[i].occupied) continue;
+        const d = Math.hypot(allBuildingLotSlots[i].wx - targetX, allBuildingLotSlots[i].wz - targetZ);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        allBuildingLotSlots[bestIdx].occupied = true;
+        return { wx: allBuildingLotSlots[bestIdx].wx, wz: allBuildingLotSlots[bestIdx].wz };
+      }
+      return { wx: targetX, wz: targetZ };
+    };
+
+    // 12 Roof Colors with Procedural Slate/Tile Shingle Roof Texture (전체 채도 20% 감소 반영)
+    const roofColorHexPool = [
+      0xc73e3e, // 빨강
+      0x2563eb, // 파랑
+      0x288f4e, // 초록
+      0xeab308, // 노랑
+      0x78350f, // 갈색
+      0x64748b, // 회색
+      0x1e3a8a, // 남색
+      0x7738ad, // 보라
+      0xea580c, // 주황
+      0x38bdf8, // 하늘색
+      0x84cc16, // 연두색
+      0x18181b, // 검은색
+    ].map((hex) => desaturateHex(hex, 0.9));
+    const createSlateTileRoofMaterial = (hex: number): THREE.MeshStandardMaterial => {
+      const cv = document.createElement('canvas');
+      cv.width = 128;
+      cv.height = 128;
+      const ctx = cv.getContext('2d')!;
+      const baseColor = new THREE.Color(hex);
+      ctx.fillStyle = `#${baseColor.getHexString()}`;
+      ctx.fillRect(0, 0, 128, 128);
+
+      // Horizontal overlapping slate/tile shingle rows & vertical tile joints (기와/슬레이트 지붕 패턴)
+      for (let row = 0; row < 8; row++) {
+        const y = row * 16;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+        ctx.fillRect(0, y + 13, 128, 3);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+        ctx.fillRect(0, y, 128, 2);
+        const offset = (row % 2) * 16;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        for (let col = 0; col < 128; col += 32) {
+          ctx.fillRect((col + offset) % 128, y, 2, 14);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58 });
+    };
+    const roofPaletteMats = roofColorHexPool.map(createSlateTileRoofMaterial);
+    const pickIrregularRoofMat = (wx: number, wz: number, seed: number) => {
+      const ix = Math.round((wx + 60) * 13.7);
+      const iz = Math.round((wz + 60) * 17.3);
+      let h = (ix * 374761393 + iz * 668265263 + seed * 1442695041) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      h = h ^ (h >>> 16);
+      const idx = Math.abs(h) % roofPaletteMats.length;
+      return roofPaletteMats[idx];
+    };
+
+    let artistCottageSeed = 0;
+    const build3DCottage = (artist: Artist) => {
+      // The Central Plaza (artist.isPlaza) is represented by the merged central square & fountain at (0,0)
+      if (artist.isPlaza) return;
+      artistCottageSeed++;
+
+      const cottage = new THREE.Group();
+      const desiredX = toWorldX(artist.coordinates.x);
+      const desiredZ = toWorldZ(artist.coordinates.y);
+      const { wx, wz } = claimNearestLotSlot(desiredX, desiredZ);
+      const roofMat = pickIrregularRoofMat(wx, wz, artistCottageSeed * 29 + 7);
+
+      if (artist.isGrand) {
+        // 1-Story Classical Art Gallery (1층 구조, 기와/슬레이트 지붕 + 입체 간판)
+        const terrace = new THREE.Mesh(getBoxGeo(1.44, 0.1, 1.2), marbleMat);
+        terrace.position.set(0, 0.05, 0.03);
+        cottage.add(terrace);
+
+        const goldTrim = new THREE.Mesh(getBoxGeo(1.48, 0.03, 1.24), goldMat);
+        goldTrim.position.set(0, 0.1, 0.03);
+        cottage.add(goldTrim);
+
+        const stepLow = new THREE.Mesh(getBoxGeo(0.58, 0.045, 0.22), marbleMat);
+        stepLow.position.set(0, 0.022, 0.66);
+        cottage.add(stepLow);
+        const carpet = new THREE.Mesh(getBoxGeo(0.28, 0.02, 0.34), redCarpetMat);
+        carpet.position.set(0, 0.065, 0.62);
+        carpet.rotation.x = 0.14;
+        cottage.add(carpet);
+
+        const body = new THREE.Mesh(getBoxGeo(1.26, 0.76, 0.96), wallCreamMat);
+        body.position.set(0, 0.48, -0.02);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        cottage.add(body);
+
+        [-0.59, 0.59].forEach((px) => {
+          [-0.45, 0.41].forEach((pz) => {
+            const pilaster = new THREE.Mesh(getBoxGeo(0.09, 0.76, 0.09), pilasterMat);
+            pilaster.position.set(px, 0.48, pz);
+            cottage.add(pilaster);
+          });
+        });
+
+        [-0.25, 0.25].forEach((cx) => {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.055, 0.68, 10), marbleColumnMat);
+          col.position.set(cx, 0.46, 0.55);
+          cottage.add(col);
+          const colBase = new THREE.Mesh(getBoxGeo(0.13, 0.045, 0.13), marbleMat);
+          colBase.position.set(cx, 0.12, 0.55);
+          cottage.add(colBase);
+        });
+        const porticoBeam = new THREE.Mesh(getBoxGeo(0.68, 0.06, 0.24), marbleMat);
+        porticoBeam.position.set(0, 0.83, 0.53);
+        cottage.add(porticoBeam);
+
+        const doubleDoor = new THREE.Mesh(getBoxGeo(0.32, 0.52, 0.05), mahoganyMat);
+        doubleDoor.position.set(0, 0.36, 0.46);
+        cottage.add(doubleDoor);
+
+        [-0.42, 0.42].forEach((wx) => {
+          const w1Frame = new THREE.Mesh(getBoxGeo(0.24, 0.32, 0.05), goldMat);
+          w1Frame.position.set(wx, 0.46, 0.46);
+          cottage.add(w1Frame);
+          const w1Pane = new THREE.Mesh(getBoxGeo(0.18, 0.25, 0.06), winGlowMat);
+          w1Pane.position.set(wx, 0.46, 0.465);
+          cottage.add(w1Pane);
+        });
+
+        addSeamlessGableRoof(cottage, 1.26, 0.86, 0.96, -0.02, 0.38, wallCreamMat, roofMat, goldMat, goldMat);
+        add3DBuildingSignboard(cottage, 0.64, 0.91, 0.63, goldMat, true, 0.86);
+
+        cottage.scale.setScalar(0.88);
+      } else if (artist.isCafe) {
+        const cafeDeckMat = new THREE.MeshStandardMaterial({ color: 0x854d1e, roughness: 0.75 });
+        const cafeWainscotMat = new THREE.MeshStandardMaterial({ color: 0x542c12, roughness: 0.7 });
+        const cafeAwningGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.62 });
+        const cafeCupMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.3 });
+        const cafeCoffeeMat = new THREE.MeshStandardMaterial({ color: 0x3b1d0a, roughness: 0.25 });
+
+        const deck = new THREE.Mesh(getBoxGeo(1.48, 0.09, 1.32), cafeDeckMat);
+        deck.position.set(0, 0.045, 0.12);
+        cottage.add(deck);
+
+        const body = new THREE.Mesh(getBoxGeo(1.28, 0.76, 0.96), wallCreamMat);
+        body.position.set(0, 0.47, -0.04);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        cottage.add(body);
+
+        const wainscot = new THREE.Mesh(getBoxGeo(1.3, 0.26, 0.98), cafeWainscotMat);
+        wainscot.position.set(0, 0.22, -0.04);
+        cottage.add(wainscot);
+
+        const roofBase = new THREE.Mesh(getBoxGeo(1.42, 0.14, 1.1), roofMat);
+        roofBase.position.set(0, 0.91, -0.04);
+        roofBase.castShadow = true;
+        cottage.add(roofBase);
+        const signboard = new THREE.Mesh(getBoxGeo(0.96, 0.16, 0.09), cafeWainscotMat);
+        signboard.position.set(0, 1.05, 0.4);
+        cottage.add(signboard);
+        const signInnerBoard = new THREE.Mesh(getBoxGeo(0.88, 0.11, 0.10), signCreamBoardMat);
+        signInnerBoard.position.set(0, 1.05, 0.405);
+        cottage.add(signInnerBoard);
+
+        const signSaucer = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.04, 14), cafeCupMat);
+        signSaucer.position.set(0, 1.01, -0.06);
+        cottage.add(signSaucer);
+        const signCup = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.13, 0.2, 14), cafeCupMat);
+        signCup.position.set(0, 1.13, -0.06);
+        cottage.add(signCup);
+        const signCoffee = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.02, 12), cafeCoffeeMat);
+        signCoffee.position.set(0, 1.235, -0.06);
+        cottage.add(signCoffee);
+
+        const awningFrame = new THREE.Mesh(getBoxGeo(1.3, 0.05, 0.38), awningMat);
+        awningFrame.position.set(0, 0.72, 0.56);
+        awningFrame.rotation.x = 0.34;
+        cottage.add(awningFrame);
+        for (let s = 0; s < 7; s++) {
+          if (s % 2 === 0) {
+            const stripe = new THREE.Mesh(getBoxGeo(0.17, 0.058, 0.39), cafeAwningGreenMat);
+            stripe.position.set((s - 3) * 0.18, 0.72, 0.56);
+            stripe.rotation.x = 0.34;
+            cottage.add(stripe);
+          }
+        }
+
+        const winFrame = new THREE.Mesh(getBoxGeo(0.62, 0.38, 0.05), darkWoodMat);
+        winFrame.position.set(-0.22, 0.46, 0.44);
+        cottage.add(winFrame);
+        const winPane = new THREE.Mesh(getBoxGeo(0.54, 0.3, 0.06), winGlowMat);
+        winPane.position.set(-0.22, 0.46, 0.445);
+        cottage.add(winPane);
+
+        const cafeDoor = new THREE.Mesh(getBoxGeo(0.3, 0.5, 0.05), cafeWainscotMat);
+        cafeDoor.position.set(0.34, 0.34, 0.44);
+        cottage.add(cafeDoor);
+
+        cottage.scale.setScalar(0.88);
+      } else {
+        const body = new THREE.Mesh(getBoxGeo(1.16, 0.74, 0.96), wallCreamMat);
+        body.position.set(0, 0.37, 0);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        cottage.add(body);
+
+        // Seamless Gable Slate/Tile Roof + 3D Projecting Signboard & Brick Chimney
+        addSeamlessGableRoof(cottage, 1.16, 0.74, 0.96, 0, 0.38, wallCreamMat, roofMat, roofMat, pilasterMat);
+        add3DBuildingSignboard(cottage, 0.49, 0.80, 0.58, roofMat, true, 0.74);
+
+        const awning = new THREE.Mesh(getBoxGeo(1.06, 0.055, 0.32), awningMat);
+        awning.position.set(0, 0.66, 0.56);
+        awning.rotation.x = 0.35;
+        cottage.add(awning);
+
+        const winFrame = new THREE.Mesh(getBoxGeo(0.34, 0.3, 0.05), darkWoodMat);
+        winFrame.position.set(-0.26, 0.41, 0.48);
+        cottage.add(winFrame);
+        const winPane = new THREE.Mesh(getBoxGeo(0.27, 0.24, 0.06), winGlowMat);
+        winPane.position.set(-0.26, 0.41, 0.485);
+        cottage.add(winPane);
+
+        // Window Flower Box under cottage window
+        const flowerBox = new THREE.Mesh(getBoxGeo(0.36, 0.07, 0.09), signWoodFrameMat);
+        flowerBox.position.set(-0.26, 0.24, 0.52);
+        cottage.add(flowerBox);
+        const flowerHedge = new THREE.Mesh(getBoxGeo(0.32, 0.06, 0.07), potGreenMat);
+        flowerHedge.position.set(-0.26, 0.29, 0.52);
+        cottage.add(flowerHedge);
+
+        const door = new THREE.Mesh(getBoxGeo(0.28, 0.46, 0.05), doorBlueMat);
+        door.position.set(0.16, 0.24, 0.48);
+        cottage.add(door);
+        const step = new THREE.Mesh(getBoxGeo(0.4, 0.05, 0.22), stoneMat);
+        step.position.set(0.16, 0.025, 0.58);
+        cottage.add(step);
+
+        [-0.44, 0.44].forEach((px) => {
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.13, 8), potClayMat);
+          pot.position.set(px, 0.065, 0.56);
+          cottage.add(pot);
+          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), potGreenMat);
+          bush.position.set(px, 0.17, 0.56);
+          cottage.add(bush);
+        });
+
+        cottage.scale.setScalar(0.86);
+      }
+
+      // Position artist building on its claimed non-overlapping 3x3 lot slot
+      cottage.position.set(wx, 0.1, wz);
+      scene.add(cottage);
+      cottageEntries.push({ group: cottage, artist });
+
+      const roofH = 1.4;
+      // Register main bounding meshes for fast raycasting & freeze static matrices
+      cottage.updateMatrixWorld(true);
+      cottage.traverse((child) => {
+        child.matrixAutoUpdate = false;
+        const m = child as THREE.Mesh;
+        if (m.isMesh) {
+          registerClickableMesh(m, artist, wx, wz, roofH);
+        }
+      });
+    };
+
+    villageArtists.forEach(build3DCottage);
+
+    // === FAIRYTALE VILLAGE ROADWAYS, GRAY SIDEWALK CURBS & SMOOTH LINE-FREE GRASS LAWNS (+10% Brightness & Saturation) ===
+    const cityGridW = 120.0;
+    const cityGridD = 105.0;
+    const unifiedBeigeRoadMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xb59b76, 0.9), roughness: 0.94 });
+    const cityRoadPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(cityGridW, cityGridD),
+      unifiedBeigeRoadMat
+    );
+    cityRoadPlane.rotation.x = -Math.PI / 2;
+    cityRoadPlane.position.set(0, 0.006, 0);
+    cityRoadPlane.receiveShadow = true;
+    scene.add(cityRoadPlane);
+
+    // Gray stone sidewalk curb material (회색 보도 경계석) & smooth lawn materials (밝기 5% 감소 반영)
+    const wmCurbMat = new THREE.MeshStandardMaterial({ color: 0x929ba8, roughness: 0.86 });
+    const wmSidewalkMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xb59b76, 0.9), roughness: 0.94 });
+    const wmLawnMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x92b86c, roughness: 0.88 });
+    const wmLawnLightMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x9ec478, roughness: 0.88 });
+
+    const addCachedOutlinedBox = (
+      parent: THREE.Object3D,
+      bw: number,
+      bh: number,
+      bd: number,
+      bx: number,
+      by: number,
+      bz: number,
+      mat: THREE.Material,
+      castShadow = false,
+      receiveShadow = false
+    ) => {
+      const m = new THREE.Mesh(getBoxGeo(bw, bh, bd), mat);
+      m.position.set(bx, by, bz);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      parent.add(m);
+      return m;
+    };
+
+    // Build the 96 surrounding districts: Paved sidewalk apron + 3D Gray Sidewalk Curbs (회색 보도 경계석) + Smooth Grass Lawn without grid lines
+    blockColsPct.forEach(([xMinP, xMaxP], ci) => {
+      const wx1 = toRawWorldX(xMinP);
+      const wx2 = toRawWorldX(xMaxP);
+      const bw = wx2 - wx1;
+      const bcx = (wx1 + wx2) * 0.5;
+      blockRowsPct.forEach(([yMinP, yMaxP], ri) => {
+        if (isCenterPlazaCell(ci, ri)) return;
+        const wz1 = toRawWorldZ(yMinP);
+        const wz2 = toRawWorldZ(yMaxP);
+        const bd = wz2 - wz1;
+        const bcz = (wz1 + wz2) * 0.5;
+
+        // Outer sidewalk base
+        const sidewalkMesh = new THREE.Mesh(getBoxGeo(bw, 0.08, bd), wmSidewalkMat);
+        sidewalkMesh.position.set(bcx, 0.04, bcz);
+        sidewalkMesh.receiveShadow = true;
+        scene.add(sidewalkMesh);
+
+        // 3D Gray Sidewalk Curb Stone Border (회색 보도 경계석)
+        const curbMesh = new THREE.Mesh(
+          getBoxGeo(Math.max(0.68, bw - 0.32), 0.096, Math.max(0.68, bd - 0.32)),
+          wmCurbMat
+        );
+        curbMesh.position.set(bcx, 0.048, bcz);
+        curbMesh.receiveShadow = true;
+        scene.add(curbMesh);
+
+        // Smooth Grass Lawn Pad inside the Gray Curb (격자무늬 선 없이 매끄러운 잔디 바닥)
+        const lawnMesh = new THREE.Mesh(
+          getBoxGeo(Math.max(0.6, bw - 0.48), 0.032, Math.max(0.6, bd - 0.48)),
+          (ci + ri) % 2 === 0 ? wmLawnMat : wmLawnLightMat
+        );
+        lawnMesh.position.set(bcx, 0.096, bcz);
+        lawnMesh.receiveShadow = true;
+        scene.add(lawnMesh);
+      });
+    });
+
+    // === MERGED CENTRAL PLAZA (광장 구역: 선명하고 확실한 회색 바닥) ===
+    const plazaWX1 = toRawWorldX(40.9);
+    const plazaWX2 = toRawWorldX(59.1);
+    const plazaWZ1 = toRawWorldZ(40.9);
+    const plazaWZ2 = toRawWorldZ(59.1);
+    const plazaW = plazaWX2 - plazaWX1;
+    const plazaD = plazaWZ2 - plazaWZ1;
+
+    // Distinct soft light-gray plaza floor & curb border (광장 구역: 흰색으로 날아가지 않는 확실한 연한 그레이색)
+    const wmPlazaGrayBaseMat = new THREE.MeshStandardMaterial({ color: 0x6e7682, roughness: 0.94 });
+    addCachedOutlinedBox(scene, plazaW, 0.08, plazaD, 0, 0.04, 0, wmPlazaGrayBaseMat, false, true);
+
+    const plazaDeckMat = new THREE.MeshStandardMaterial({ color: 0x7d8692, roughness: 0.94 });
+    addCachedOutlinedBox(scene, plazaW - 0.45, 0.032, plazaD - 0.45, 0, 0.096, 0, plazaDeckMat, false, true);
+
+    // === GRAND CENTRAL PLAZA FOUNTAIN (광장 중앙 분수대 - 위에서 아래로 쏟아져 흐르는 폭포수 형태) at (0, 0) ===
+    const fountainGroup = new THREE.Group();
+    fountainGroup.position.set(0, 0.11, 0);
+
+    const fountainStoneMat = new THREE.MeshStandardMaterial({ color: 0xf5f2eb, roughness: 0.45 });
+    const fountainTrimMat = new THREE.MeshStandardMaterial({ color: 0xe2d9c8, roughness: 0.52 });
+    const fountainWaterMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.24,
+      roughness: 0.15,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const fountainSprayMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const fountainFoamMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+
+    // Outer stepped circular marble basin
+    const fOuterStep = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.68, 0.12, 28), fountainTrimMat);
+    fOuterStep.position.y = 0.06;
+    fOuterStep.receiveShadow = true;
+    fountainGroup.add(fOuterStep);
+
+    const fBasinWall = new THREE.Mesh(new THREE.CylinderGeometry(2.28, 2.38, 0.36, 28), fountainStoneMat);
+    fBasinWall.position.y = 0.24;
+    fBasinWall.castShadow = true;
+    fBasinWall.receiveShadow = true;
+    fountainGroup.add(fBasinWall);
+
+    const fBasinLip = new THREE.Mesh(new THREE.TorusGeometry(2.26, 0.09, 10, 28), goldMat);
+    fBasinLip.rotation.x = Math.PI / 2;
+    fBasinLip.position.y = 0.42;
+    fountainGroup.add(fBasinLip);
+
+    const fPoolWater = new THREE.Mesh(new THREE.CylinderGeometry(2.16, 2.16, 0.08, 28), fountainWaterMat);
+    fPoolWater.position.y = 0.36;
+    fountainGroup.add(fPoolWater);
+
+    // Center tiered sculpted pedestal & bowls
+    const fBasePedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.76, 0.56, 20), fountainStoneMat);
+    fBasePedestal.position.y = 0.58;
+    fBasePedestal.castShadow = true;
+    fountainGroup.add(fBasePedestal);
+
+    const fMidBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 0.48, 0.24, 24), fountainStoneMat);
+    fMidBowl.position.y = 0.94;
+    fMidBowl.castShadow = true;
+    fountainGroup.add(fMidBowl);
+
+    const fMidWater = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.06, 0.05, 24), fountainWaterMat);
+    fMidWater.position.y = 1.05;
+    fountainGroup.add(fMidWater);
+
+    const fUpperCol = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.62, 16), fountainStoneMat);
+    fUpperCol.position.y = 1.35;
+    fUpperCol.castShadow = true;
+    fountainGroup.add(fUpperCol);
+
+    const fTopBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.24, 0.18, 20), fountainStoneMat);
+    fTopBowl.position.y = 1.72;
+    fTopBowl.castShadow = true;
+    fountainGroup.add(fTopBowl);
+
+    const fTopWater = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.04, 20), fountainWaterMat);
+    fTopWater.position.y = 1.8;
+    fountainGroup.add(fTopWater);
+
+    // Popcorn-shaped top finial & bubbling crown at the very top of the fountain (맨위 뾰족한 부분을 팝콘 모양으로 수정)
+    const fPopcornTopGroup = new THREE.Group();
+    fPopcornTopGroup.position.set(0, 1.88, 0);
+    const popcornCreamMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.52 });
+    const popcornButterMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.48 });
+    const popcornPuffGeo = new THREE.SphereGeometry(0.11, 12, 10);
+    // Warm inner kernel core
+    const corePuff = new THREE.Mesh(popcornPuffGeo, popcornButterMat);
+    corePuff.position.set(0, 0.08, 0);
+    corePuff.scale.set(1.25, 1.15, 1.25);
+    fPopcornTopGroup.add(corePuff);
+    // Fluffy popped outer lobes forming a classic popcorn shape
+    [
+      { x: 0.0, y: 0.2, z: 0.0, sx: 1.1, sy: 1.05, sz: 1.1 },
+      { x: 0.11, y: 0.13, z: 0.04, sx: 0.95, sy: 0.9, sz: 0.92 },
+      { x: -0.11, y: 0.14, z: 0.05, sx: 0.92, sy: 0.95, sz: 0.9 },
+      { x: 0.04, y: 0.12, z: 0.11, sx: 0.9, sy: 0.88, sz: 0.95 },
+      { x: -0.04, y: 0.13, z: -0.11, sx: 0.94, sy: 0.9, sz: 0.92 },
+      { x: 0.09, y: 0.05, z: -0.08, sx: 0.85, sy: 0.82, sz: 0.85 },
+      { x: -0.09, y: 0.05, z: -0.07, sx: 0.85, sy: 0.82, sz: 0.85 },
+      { x: 0.0, y: 0.04, z: 0.12, sx: 0.88, sy: 0.8, sz: 0.86 },
+    ].forEach((p, idx) => {
+      const lobe = new THREE.Mesh(popcornPuffGeo, idx % 3 === 0 ? popcornButterMat : popcornCreamMat);
+      lobe.position.set(p.x, p.y, p.z);
+      lobe.scale.set(p.sx, p.sy, p.sz);
+      lobe.castShadow = true;
+      fPopcornTopGroup.add(lobe);
+    });
+    fountainGroup.add(fPopcornTopGroup);
+
+    // Animated downward-flowing waterfall streak texture
+    const flowCv = document.createElement('canvas');
+    flowCv.width = 64;
+    flowCv.height = 64;
+    const fCtx = flowCv.getContext('2d')!;
+    fCtx.fillStyle = 'rgba(125, 211, 252, 0.62)';
+    fCtx.fillRect(0, 0, 64, 64);
+    for (let sx = 0; sx < 64; sx += 8) {
+      fCtx.fillStyle = sx % 16 === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(224, 242, 254, 0.85)';
+      fCtx.fillRect(sx, 0, 3, 28);
+      fCtx.fillRect((sx + 4) % 64, 32, 3, 28);
+    }
+    const fountainFlowTex = new THREE.CanvasTexture(flowCv);
+    fountainFlowTex.wrapS = THREE.RepeatWrapping;
+    fountainFlowTex.wrapT = THREE.RepeatWrapping;
+    fountainFlowTex.repeat.set(6, 2);
+    fountainFlowTex.colorSpace = THREE.SRGBColorSpace;
+    const fountainWaterfallMat = new THREE.MeshBasicMaterial({
+      map: fountainFlowTex,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+    });
+
+    // Downward-flowing waterfall curtains & streams (위로 솟지 않고 수반 가장자리를 타고 아래로 흐르는 물줄기)
+    // 1. Upper waterfall curtain pouring DOWN from top bowl rim (y=1.78, r=0.63) into mid bowl (y=1.05, r=0.88)
+    const fTopPlume = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.63, 0.88, 0.73, 24, 1, true),
+      fountainWaterfallMat
+    );
+    fTopPlume.position.y = 1.415;
+    fountainGroup.add(fTopPlume);
+
+    // 2. Lower waterfall curtain pouring DOWN from mid bowl rim (y=1.02, r=1.17) into main pool (y=0.38, r=1.56)
+    const fCrownSpray = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.17, 1.56, 0.64, 28, 1, true),
+      fountainWaterfallMat
+    );
+    fCrownSpray.position.y = 0.7;
+    fountainGroup.add(fCrownSpray);
+
+    const fountainCascadeJets: THREE.Mesh[] = [];
+    // Upper tier downward falling streams (top attached to upper bowl rim r=0.63, bottom falling outward to mid bowl r=0.88)
+    const upperJetGeo = new THREE.CylinderGeometry(0.036, 0.072, 0.77, 8);
+    for (let j = 0; j < 12; j++) {
+      const ang = (j * Math.PI) / 6;
+      const uJet = new THREE.Mesh(upperJetGeo, fountainWaterfallMat);
+      uJet.position.set(Math.cos(ang) * 0.76, 1.415, Math.sin(ang) * 0.76);
+      uJet.rotation.z = Math.cos(ang) * 0.32;
+      uJet.rotation.x = -Math.sin(ang) * 0.32;
+      fountainGroup.add(uJet);
+      fountainCascadeJets.push(uJet);
+    }
+
+    // Lower tier downward falling streams (top attached to mid bowl rim r=1.17, bottom falling outward to lower basin r=1.56)
+    const jetGeo = new THREE.CylinderGeometry(0.048, 0.095, 0.76, 8);
+    for (let j = 0; j < 16; j++) {
+      const ang = (j * Math.PI) / 8;
+      const jet = new THREE.Mesh(jetGeo, fountainWaterfallMat);
+      jet.position.set(Math.cos(ang) * 1.37, 0.7, Math.sin(ang) * 1.37);
+      jet.rotation.z = Math.cos(ang) * 0.54;
+      jet.rotation.x = -Math.sin(ang) * 0.54;
+      fountainGroup.add(jet);
+      fountainCascadeJets.push(jet);
+    }
+
+    // Animated falling water rings that travel strictly DOWNWARD along the upper & lower waterfalls
+    const fountainFallingRings: Array<{ mesh: THREE.Mesh; tier: 'upper' | 'lower'; phase: number }> = [];
+    for (let i = 0; i < 3; i++) {
+      const uRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.022, 6, 24), fountainFoamMat);
+      uRing.rotation.x = Math.PI / 2;
+      fountainGroup.add(uRing);
+      fountainFallingRings.push({ mesh: uRing, tier: 'upper', phase: i / 3 });
+
+      const lRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.028, 6, 28), fountainFoamMat);
+      lRing.rotation.x = Math.PI / 2;
+      fountainGroup.add(lRing);
+      fountainFallingRings.push({ mesh: lRing, tier: 'lower', phase: i / 3 });
+    }
+
+    const fountainRipples: THREE.Mesh[] = [];
+    [0.88, 1.56, 1.88].forEach((rRad, idx) => {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(rRad, idx === 1 ? 0.042 : 0.026, 8, 28),
+        idx === 1 ? fountainFoamMat : fountainSprayMat
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = idx === 0 ? 1.06 : 0.415;
+      fountainGroup.add(ring);
+      fountainRipples.push(ring);
+    });
+
+    scene.add(fountainGroup);
+
+    const plazaArtist = villageArtists.find((a) => a.isPlaza);
+    if (plazaArtist) {
+      fountainGroup.traverse((child) => {
+        const m = child as THREE.Mesh;
+        if (m.isMesh) {
+          registerClickableMesh(m, plazaArtist, 0, 0, 2.55);
+        }
+      });
+    }
+
+    // Pre-generate Baked 1-Story Facade Textures for Background Block Buildings (베이지/그레이/화이트 외벽, 12색 불규칙 지붕, 하늘색/흰색 유리창)
+    const extraBuildingObstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+    const benchObstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; topY: number }> = [];
+    const bldgPaletteHex = ['#f8fafc', '#e6dec8', '#94a3b8', '#d8cbb8', '#cbd5e1', '#f2ece1', '#7c8a99'];
+
+    const createBakedFacadeMaterial = (wallHex: string, seed: number) => {
+      const cv = document.createElement('canvas');
+      cv.width = 128;
+      cv.height = 128;
+      const ctx = cv.getContext('2d')!;
+      ctx.fillStyle = wallHex;
+      ctx.fillRect(0, 0, 128, 128);
+
+      // Subtle 1-story wainscot base trim
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.14)';
+      ctx.fillRect(0, 94, 128, 34);
+
+      // Single-story front entrance door in center
+      ctx.fillStyle = '#4e270c';
+      ctx.fillRect(50, 56, 28, 72);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(50, 56, 28, 72);
+
+      // Single-story left & right ground-floor windows (Sky-Blue or White only, no yellow!)
+      [14, 88].forEach((wx, idx) => {
+        const isWhiteGlass = (idx + seed) % 2 === 0;
+        ctx.fillStyle = isWhiteGlass ? '#f8fafc' : '#bae6fd';
+        ctx.fillRect(wx, 44, 26, 38);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(wx, 44, 26, 38);
+      });
+
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68 });
+    };
+
+    const bakedFacadeMats: THREE.MeshStandardMaterial[] = bldgPaletteHex.map((hex, idx) =>
+      createBakedFacadeMaterial(hex, idx)
+    );
+
+    const clickableArtistPool = villageArtists.filter((a) => !a.isPlaza);
+    const fallbackArtistPool = clickableArtistPool.length > 0 ? clickableArtistPool : artists;
+
+    // Build 1-Story Perimeter Block Building (모든 건물 1층 구조, 지붕 틈새 제거, 12색 불규칙 지붕)
+    const buildPerimeterBlockBuilding = (wx: number, wz: number, seedIdx: number) => {
+      const lotGrp = new THREE.Group();
+      lotGrp.position.set(wx, 0.1, wz);
+      const styleType = Math.abs((seedIdx * 7 + Math.round(wx + wz)) % 3);
+      const facadeMat = bakedFacadeMats[Math.abs(seedIdx * 11 + Math.round(wx)) % bakedFacadeMats.length];
+      const rMat = pickIrregularRoofMat(wx, wz, seedIdx);
+      let roofH = 1.25;
+      let mainMesh: THREE.Mesh;
+
+      if (styleType === 0) {
+        // 1-Story Cozy Slate-Roof Atelier + 3D Projecting Signboard
+        const bw = 1.16;
+        const bh = 0.72;
+        const bd = 0.94;
+        roofH = 1.24;
+
+        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.30, facadeMat, rMat, rMat, pilasterMat);
+        add3DBuildingSignboard(lotGrp, 0.48, 0.62, 0.58, rMat, false, bh);
+        extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
+      } else if (styleType === 1) {
+        // 1-Story Pitched Gable Cottage + Tile Roof, Chimney & 3D Projecting Signboard
+        const bw = 1.14;
+        const bh = 0.72;
+        const bd = 0.92;
+        roofH = 1.26;
+        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.34, facadeMat, rMat, rMat, pilasterMat);
+        add3DBuildingSignboard(lotGrp, 0.47, 0.62, 0.57, rMat, true, bh);
+        extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
+      } else {
+        // 1-Story Mansard/Stepped Slate Studio Cottage + 3D Projecting Signboard
+        const bw = 1.16;
+        const bh = 0.74;
+        const bd = 0.94;
+        roofH = 1.25;
+        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.28, facadeMat, rMat, rMat, pilasterMat);
+        add3DBuildingSignboard(lotGrp, 0.48, 0.64, -0.86, rMat, false, bh);
+        extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
+      }
+
+      scene.add(lotGrp);
+
+      if (fallbackArtistPool.length > 0) {
+        const linkedArtist = fallbackArtistPool[seedIdx % fallbackArtistPool.length];
+        registerClickableMesh(mainMesh, linkedArtist, wx, wz, roofH);
+      }
+    };
+
+    // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
+    allBuildingLotSlots.forEach((slot) => {
+      if (!slot.occupied) {
+        buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
+      }
+    });
+
+    // --- Realistic Street Assets: 30% Shorter Streetlights, Road-Facing Benches, Leafy Curb-Free 30% Shorter Trees ---
+    const ironLampMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.75, roughness: 0.35 });
+    const lampGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    });
+
+    // Streetlight geometry scaled down by 30% in height (from 2.13m to ~1.49m)
+    const lampBaseGeo = new THREE.CylinderGeometry(0.075, 0.105, 0.13, 8);
+    const lampPoleGeo = new THREE.CylinderGeometry(0.026, 0.04, 1.28, 8);
+    const lampArmGeo = getBoxGeo(0.3, 0.03, 0.03);
+    const lampBraceGeo = getBoxGeo(0.2, 0.018, 0.018);
+    const lampCapGeo = new THREE.ConeGeometry(0.105, 0.08, 6);
+    const lampGlassGeo = new THREE.CylinderGeometry(0.068, 0.046, 0.125, 6);
+
+    const buildRealisticStreetlight = (x: number, z: number, armDirX = 1) => {
+      const lamp = new THREE.Group();
+      lamp.position.set(x, 0.08, z);
+
+      const basePedestal = new THREE.Mesh(lampBaseGeo, ironLampMat);
+      basePedestal.position.y = 0.065;
+      lamp.add(basePedestal);
+
+      const mainPole = new THREE.Mesh(lampPoleGeo, ironLampMat);
+      mainPole.position.y = 0.75;
+      lamp.add(mainPole);
+
+      const armBar = new THREE.Mesh(lampArmGeo, ironLampMat);
+      armBar.position.set(armDirX * 0.15, 1.4, 0);
+      lamp.add(armBar);
+
+      const scrollBrace = new THREE.Mesh(lampBraceGeo, ironLampMat);
+      scrollBrace.position.set(armDirX * 0.1, 1.3, 0);
+      scrollBrace.rotation.z = armDirX * 0.65;
+      lamp.add(scrollBrace);
+
+      const headX = armDirX * 0.3;
+      const lanternCap = new THREE.Mesh(lampCapGeo, ironLampMat);
+      lanternCap.position.set(headX, 1.48, 0);
+      lamp.add(lanternCap);
+
+      const lanternGlass = new THREE.Mesh(lampGlassGeo, lampGlassMat);
+      lanternGlass.position.set(headX, 1.39, 0);
+      lamp.add(lanternGlass);
+
+      scene.add(lamp);
+      extraBuildingObstacles.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22 });
+    };
+
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.65 });
+    const benchIronMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.8, roughness: 0.35 });
+    const benchLegGeo = getBoxGeo(0.04, 0.25, 0.32);
+    const benchSeatPlankGeo = getBoxGeo(0.92, 0.032, 0.095);
+
+    const buildRealisticBench = (x: number, z: number, rotY = 0) => {
+      const bench = new THREE.Group();
+      bench.position.set(x, 0.08, z);
+      bench.rotation.y = rotY;
+
+      // Backless bench legs (등받이 제거)
+      [-0.4, 0.4].forEach((sx) => {
+        const leg = new THREE.Mesh(benchLegGeo, benchIronMat);
+        leg.position.set(sx, 0.125, 0);
+        bench.add(leg);
+      });
+
+      // 3 flat wooden seat slats (no backrest)
+      [-0.1, 0, 0.1].forEach((sz) => {
+        const plank = new THREE.Mesh(benchSeatPlankGeo, benchWoodMat);
+        plank.position.set(0, 0.26, sz);
+        bench.add(plank);
+      });
+
+      scene.add(bench);
+
+      // Register oriented bench collision & jump-landing platform box
+      const isRotatedAlongZ = Math.abs(Math.sin(rotY)) > 0.7;
+      const halfX = isRotatedAlongZ ? 0.26 : 0.52;
+      const halfZ = isRotatedAlongZ ? 0.52 : 0.26;
+      benchObstacles.push({
+        minX: x - halfX,
+        maxX: x + halfX,
+        minZ: z - halfZ,
+        maxZ: z + halfZ,
+        topY: 0.28,
+      });
+    };
+
+    // === LEAFY ROADSIDE TREES (경계석/화단 제거, 높이 30% 축소, 나뭇잎이 하나하나 살아있는 수관) ===
+    const treeBarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    const treeSpeciesPalettes = [
+      // Lush Zelkova Green (+10% Brightness & Saturation)
+      [
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x1e4d20, 0.9), roughness: 0.8, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x2e6f2e, 0.9), roughness: 0.78, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x46963e, 0.9), roughness: 0.75, flatShading: true }),
+      ],
+      // Deep Forest Maple Green (+10% Brightness & Saturation)
+      [
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x144534, 0.9), roughness: 0.8, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x22694f, 0.9), roughness: 0.78, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x368f6b, 0.9), roughness: 0.75, flatShading: true }),
+      ],
+      // Golden Autumn Ginkgo (+10% Brightness & Saturation)
+      [
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0xb45309, 0.9), roughness: 0.78, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0xd97706, 0.9), roughness: 0.76, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0xfbbf24, 0.9), roughness: 0.74, flatShading: true }),
+      ],
+      // Crimson Sunset Maple (+10% Brightness & Saturation)
+      [
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0x991b1b, 0.9), roughness: 0.78, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0xc2410c, 0.9), roughness: 0.76, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: desaturateHex(0xea580c, 0.9), roughness: 0.74, flatShading: true }),
+      ],
+    ];
+
+    // 30% shorter trunk & branches, growing directly from the ground (no curb or planter box!)
+    const treeRootFlareGeo = new THREE.CylinderGeometry(0.08, 0.135, 0.18, 8);
+    const treeTrunkGeo = new THREE.CylinderGeometry(0.052, 0.088, 0.76, 8);
+    const treeBranchGeo = new THREE.CylinderGeometry(0.022, 0.044, 0.42, 6);
+    const treeTwigGeo = new THREE.CylinderGeometry(0.014, 0.025, 0.28, 5);
+
+    // Pre-build 3 shared merged BufferGeometries of ~210 individual pointed 3D leaf blades (나뭇잎 클러스터)
+    const buildMergedLeafLayerGeos = (): [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry] => {
+      // Base pointed 3D leaf blade (diamond-shaped leaf with midrib ridge, NOT a blunt sphere)
+      const baseLeaf = new THREE.ConeGeometry(0.078, 0.175, 4);
+      baseLeaf.scale(1.0, 1.0, 0.28);
+      baseLeaf.rotateX(Math.PI * 0.36);
+
+      const boughCenters: Array<{ x: number; y: number; z: number; r: number }> = [
+        { x: 0.0, y: 0.08, z: 0.0, r: 0.24 },
+        { x: -0.26, y: 0.02, z: 0.15, r: 0.21 },
+        { x: 0.27, y: 0.03, z: 0.13, r: 0.21 },
+        { x: 0.03, y: 0.02, z: -0.26, r: 0.21 },
+        { x: -0.21, y: 0.05, z: -0.18, r: 0.19 },
+        { x: 0.22, y: 0.06, z: -0.16, r: 0.19 },
+        { x: -0.16, y: 0.23, z: 0.09, r: 0.18 },
+        { x: 0.17, y: 0.24, z: -0.07, r: 0.18 },
+        { x: 0.0, y: 0.36, z: 0.01, r: 0.16 },
+      ];
+
+      const layerArrays: Array<{ pos: number[]; norm: number[] }> = [
+        { pos: [], norm: [] },
+        { pos: [], norm: [] },
+        { pos: [], norm: [] },
+      ];
+
+      const nonIndexedLeaf = baseLeaf.toNonIndexed();
+      const srcPos = nonIndexedLeaf.getAttribute('position');
+      const srcNorm = nonIndexedLeaf.getAttribute('normal');
+      const dummy = new THREE.Object3D();
+      const v = new THREE.Vector3();
+      const n = new THREE.Vector3();
+      const normalMat = new THREE.Matrix3();
+
+      let leafIdx = 0;
+      boughCenters.forEach((bough, bIdx) => {
+        const leavesPerBough = 12;
+        for (let i = 0; i < leavesPerBough; i++) {
+          leafIdx++;
+          const goldenYaw = i * 2.39996 + bIdx * 0.7;
+          const elev = (i / leavesPerBough) * 1.5 - 0.35;
+          const dist = bough.r * (0.45 + ((i * 7) % 11) * 0.055);
+
+          const lx = bough.x + Math.cos(goldenYaw) * Math.cos(elev) * dist;
+          const ly = bough.y + Math.sin(elev) * dist * 0.82;
+          const lz = bough.z + Math.sin(goldenYaw) * Math.cos(elev) * dist;
+
+          dummy.position.set(lx, ly, lz);
+          // Point each leaf blade outward from the bough center with natural flutter tilt
+          const outYaw = Math.atan2(lx, lz);
+          const droopPitch = 0.25 - elev * 0.45 + ((leafIdx % 3) - 1) * 0.14;
+          const twistRoll = ((leafIdx % 5) - 2) * 0.18;
+          dummy.rotation.set(droopPitch, outYaw, twistRoll);
+          const leafScale = 0.96 + (leafIdx % 4) * 0.12;
+          dummy.scale.setScalar(leafScale);
+          dummy.updateMatrix();
+          normalMat.getNormalMatrix(dummy.matrix);
+
+          const shadeLayer: 0 | 1 | 2 = ly > 0.24 || (i > 8 && bIdx >= 6) ? 2 : ly > 0.06 || i % 2 === 0 ? 1 : 0;
+          const target = layerArrays[shadeLayer];
+
+          for (let vi = 0; vi < srcPos.count; vi++) {
+            v.fromBufferAttribute(srcPos, vi).applyMatrix4(dummy.matrix);
+            n.fromBufferAttribute(srcNorm, vi).applyMatrix3(normalMat).normalize();
+            target.pos.push(v.x, v.y, v.z);
+            target.norm.push(n.x, n.y, n.z);
+          }
+        }
+      });
+
+      baseLeaf.dispose();
+      nonIndexedLeaf.dispose();
+
+      return layerArrays.map((layer) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(layer.pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(layer.norm, 3));
+        return g;
+      }) as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+    };
+
+    const leafLayerGeos = buildMergedLeafLayerGeos();
+
+    const buildRealisticRoadsideTree = (rawX: number, rawZ: number, seed: number) => {
+      let x = rawX;
+      const z = rawZ;
+      // 정면으로 봤을 때 건물 바로 앞을 가리지 않도록 건물 사이 공간으로 재배치
+      for (let i = 0; i < allBuildingLotSlots.length; i++) {
+        const lot = allBuildingLotSlots[i];
+        if (Math.abs(x - lot.wx) < 0.85 && z >= lot.wz - 0.15 && z <= lot.wz + 2.15) {
+          x = lot.wx + (seed % 2 === 0 ? -1.16 : 1.16);
+          break;
+        }
+      }
+      const tree = new THREE.Group();
+      tree.position.set(x, 0.08, z);
+
+      // Grows directly from ground (no planter curb or flowerbed!)
+      const rootFlare = new THREE.Mesh(treeRootFlareGeo, treeBarkMat);
+      rootFlare.position.y = 0.09;
+      tree.add(rootFlare);
+
+      const trunk = new THREE.Mesh(treeTrunkGeo, treeBarkMat);
+      trunk.position.y = 0.44;
+      trunk.castShadow = true;
+      tree.add(trunk);
+
+      // Spreading primary & secondary branches reaching into the leafy boughs
+      [
+        { bx: -0.12, by: 0.78, bz: 0.07, rx: 0.34, rz: 0.52 },
+        { bx: 0.13, by: 0.8, bz: 0.06, rx: 0.28, rz: -0.54 },
+        { bx: 0.02, by: 0.79, bz: -0.12, rx: -0.52, rz: 0.08 },
+        { bx: -0.1, by: 0.84, bz: -0.09, rx: -0.36, rz: 0.42 },
+      ].forEach(({ bx, by, bz, rx, rz }) => {
+        const branch = new THREE.Mesh(treeBranchGeo, treeBarkMat);
+        branch.position.set(bx, by, bz);
+        branch.rotation.set(rx, 0, rz);
+        tree.add(branch);
+      });
+
+      [
+        { tx: -0.22, ty: 0.94, tz: 0.12, rx: 0.42, rz: 0.65 },
+        { tx: 0.22, ty: 0.95, tz: 0.1, rx: 0.36, rz: -0.68 },
+        { tx: 0.03, ty: 0.96, tz: -0.2, rx: -0.64, rz: 0.12 },
+      ].forEach(({ tx, ty, tz, rx, rz }) => {
+        const twig = new THREE.Mesh(treeTwigGeo, treeBarkMat);
+        twig.position.set(tx, ty, tz);
+        twig.rotation.set(rx, 0, rz);
+        tree.add(twig);
+      });
+
+      // Leafy canopy at 30% reduced height (y = 0.96, top ~1.48m)
+      const crown = new THREE.Group();
+      crown.position.y = 0.96;
+      crown.rotation.y = (seed * 1.37) % (Math.PI * 2);
+      const scaleVar = 0.94 + (seed % 4) * 0.04;
+      crown.scale.setScalar(scaleVar);
+
+      const palette = treeSpeciesPalettes[seed % treeSpeciesPalettes.length];
+      for (let layerIdx = 0; layerIdx < 3; layerIdx++) {
+        const leafMesh = new THREE.Mesh(leafLayerGeos[layerIdx], palette[layerIdx]);
+        leafMesh.castShadow = true;
+        leafMesh.receiveShadow = true;
+        crown.add(leafMesh);
+      }
+
+      tree.add(crown);
+      animatedCrowns.push(crown);
+      scene.add(tree);
+
+      outerTrees.push([x, z, 0.36, 0.36]);
+    };
+
+    // Place Streetlights, Extra Roadside Trees (2 per vertical segment + horizontal road trees), and Street-Facing Benches
+    const roadPctsList = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+    let streetSeed = 0;
+    roadPctsList.forEach((rxP, rxi) => {
+      const roadSideX = rxi % 2 === 0 ? rxP + 1.08 : rxP - 1.08;
+      const wx = toRawWorldX(roadSideX);
+      const armDir = rxi % 2 === 0 ? -1 : 1;
+      const benchRoadFacingRotY = armDir * (Math.PI / 2);
+
+      for (let segment = 0; segment < 10; segment++) {
+        // Road 50 does not exist inside the merged Central Plaza (segments 4 and 5)
+        if (rxP === 50 && (segment === 4 || segment === 5)) continue;
+        streetSeed++;
+        const baseYP = segment * 10;
+        buildRealisticStreetlight(wx, toRawWorldZ(baseYP + 1.5), armDir);
+        buildRealisticRoadsideTree(wx, toRawWorldZ(baseYP + 3.5), streetSeed);
+        buildRealisticRoadsideTree(wx, toRawWorldZ(baseYP + 6.2), streetSeed + 17);
+        buildRealisticBench(wx, toRawWorldZ(baseYP + 8.4), benchRoadFacingRotY);
+      }
+    });
+
+    // Additional Roadside Trees along Horizontal Roads (건물 정면 중앙(5.0%)을 피해 건물 사이 빈 공간(3.73% / 6.27%)으로 배치)
+    roadPctsList.forEach((ryP, ryi) => {
+      const roadSideY = ryi % 2 === 0 ? ryP + 1.08 : ryP - 1.08;
+      const wz = toRawWorldZ(roadSideY);
+      for (let colSeg = 0; colSeg < 10; colSeg++) {
+        // Skip inside the merged Central Plaza
+        if ((ryP === 40 || ryP === 50 || ryP === 60) && (colSeg === 4 || colSeg === 5)) continue;
+        streetSeed++;
+        const baseXP = colSeg * 10;
+        const treeXPct = colSeg % 2 === 0 ? baseXP + 3.73 : baseXP + 6.27;
+        buildRealisticRoadsideTree(toRawWorldX(treeXPct), wz, streetSeed + 31);
+      }
+    });
+
+    // Place Streetlamps & Fountain-Facing Benches inside the Central Plaza (Corner trees & grass removed!)
+    [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ].forEach(([sx, sz]) => {
+      buildRealisticStreetlight(sx * 4.8, sz * 4.2, -sx);
+    });
+    // Plaza benches arranged around the central fountain facing the fountain at (0, 0)
+    buildRealisticBench(0, -4.5, 0); // North bench facing South (+Z) toward fountain
+    buildRealisticBench(0, 4.8, Math.PI); // South bench facing North (-Z) toward fountain
+    buildRealisticBench(-5.2, 0, Math.PI / 2); // West bench facing East (+X) toward fountain
+    buildRealisticBench(5.2, 0, -Math.PI / 2); // East bench facing West (-X) toward fountain
+
+    const skyCloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const cloudSphereGeo = new THREE.SphereGeometry(1.0, 10, 10);
+    [
+      [-16, 13.5, -18],
+      [2, 14.2, -20],
+      [18, 13.0, -16],
+      [-20, 12.8, 4],
+      [20, 13.4, 6],
+    ].forEach(([cx, cy, cz]) => {
+      const cl = new THREE.Group();
+      cl.position.set(cx, cy, cz);
+      [
+        [0, 0, 0, 1.15],
+        [-0.85, -0.1, 0.1, 0.85],
+        [0.85, -0.08, -0.1, 0.88],
+      ].forEach(([px, py, pz, pr]) => {
+        const puff = new THREE.Mesh(cloudSphereGeo, skyCloudMat);
+        puff.scale.setScalar(pr);
+        puff.position.set(px, py, pz);
+        cl.add(puff);
+      });
+      scene.add(cl);
+    });
+
+    // === BATCH MERGE STATIC VILLAGE GEOMETRIES BY MATERIAL & FREEZE MATRICES (25,000+ Meshes -> ~40 Batched Meshes!) ===
+    const clickableSet = new Set<THREE.Object3D>(clickableMeshesRef.current);
+    const dynamicRoots = new Set<THREE.Object3D>([fountainGroup, ...riverWaves]);
+
+    scene.updateMatrixWorld(true);
+
+    interface MergeBucket {
+      material: THREE.Material;
+      castShadow: boolean;
+      receiveShadow: boolean;
+      positions: number[];
+      normals: number[];
+      uvs: number[];
+      hasUv: boolean;
+      meshesToRemove: THREE.Mesh[];
+    }
+    const mergeBuckets = new Map<string, MergeBucket>();
+    const matIdMap = new WeakMap<THREE.Material, number>();
+    let nextMatId = 1;
+    const tempV = new THREE.Vector3();
+    const tempN = new THREE.Vector3();
+    const tempNormalMat = new THREE.Matrix3();
+
+    const isInsideDynamicRoot = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (dynamicRoots.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (clickableSet.has(mesh)) {
+        mesh.matrixAutoUpdate = false;
+        return;
+      }
+      if (isInsideDynamicRoot(mesh)) return;
+      if (Array.isArray(mesh.material)) return;
+      const geo = mesh.geometry;
+      if (!geo || !geo.getAttribute('position')) return;
+
+      let mId = matIdMap.get(mesh.material);
+      if (!mId) {
+        mId = nextMatId++;
+        matIdMap.set(mesh.material, mId);
+      }
+      const hasUv = Boolean(geo.getAttribute('uv'));
+      const key = `${mId}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}_${hasUv ? 1 : 0}`;
+      let bucket = mergeBuckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: mesh.material,
+          castShadow: mesh.castShadow,
+          receiveShadow: mesh.receiveShadow,
+          positions: [],
+          normals: [],
+          uvs: [],
+          hasUv,
+          meshesToRemove: [],
+        };
+        mergeBuckets.set(key, bucket);
+      }
+      bucket.meshesToRemove.push(mesh);
+    });
+
+    const batchedGeosToDispose: THREE.BufferGeometry[] = [];
+    mergeBuckets.forEach((bucket) => {
+      if (bucket.meshesToRemove.length <= 1) return;
+      bucket.meshesToRemove.forEach((mesh) => {
+        const nonIndexed = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+        const posAttr = nonIndexed.getAttribute('position');
+        const normAttr = nonIndexed.getAttribute('normal');
+        const uvAttr = nonIndexed.getAttribute('uv');
+        tempNormalMat.getNormalMatrix(mesh.matrixWorld);
+
+        for (let i = 0; i < posAttr.count; i++) {
+          tempV.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+          bucket.positions.push(tempV.x, tempV.y, tempV.z);
+          if (normAttr) {
+            tempN.fromBufferAttribute(normAttr, i).applyMatrix3(tempNormalMat).normalize();
+            bucket.normals.push(tempN.x, tempN.y, tempN.z);
+          } else {
+            bucket.normals.push(0, 1, 0);
+          }
+          if (bucket.hasUv && uvAttr) {
+            bucket.uvs.push(uvAttr.getX(i), uvAttr.getY(i));
+          }
+        }
+        if (nonIndexed !== mesh.geometry) {
+          nonIndexed.dispose();
+        }
+        mesh.parent?.remove(mesh);
+      });
+
+      const mergedGeo = new THREE.BufferGeometry();
+      mergedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
+      mergedGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bucket.normals, 3));
+      if (bucket.hasUv && bucket.uvs.length > 0) {
+        mergedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uvs, 2));
+      }
+      batchedGeosToDispose.push(mergedGeo);
+
+      const batchedMesh = new THREE.Mesh(mergedGeo, bucket.material);
+      batchedMesh.castShadow = bucket.castShadow;
+      batchedMesh.receiveShadow = bucket.receiveShadow;
+      batchedMesh.matrixAutoUpdate = false;
+      batchedMesh.updateMatrixWorld(true);
+      scene.add(batchedMesh);
+    });
+
+    // Freeze matrixAutoUpdate on all remaining static containers
+    scene.traverse((obj) => {
+      if (!isInsideDynamicRoot(obj) && obj !== scene) {
+        obj.matrixAutoUpdate = false;
+      }
+    });
+
+    // Build 3D Character & Calico Cat Companion
+    const charRig = build3DCharacterRig(user, 1.0);
+    charRig.characterGroup.position.set(charPosRef.current.x, 0.08, charPosRef.current.z);
+    charRig.characterGroup.rotation.y = charPosRef.current.angle;
+    scene.add(charRig.characterGroup);
+    showSpeechBubbleRef.current = charRig.showSpeechBubble;
+
+    // Spawn Clickable Other Characters (유저 및 작가 캐릭터) around the Village Plaza & Roads
+    clickableCharMeshesRef.current = [];
+    meshToCharProfileMapRef.current = new WeakMap();
+    const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+    const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const registerCharacterRigForClick = (
+      rigGroup: THREE.Group,
+      profileTarget: CharacterProfileTarget
+    ) => {
+      const hitBox = new THREE.Mesh(charHitGeo, charHitMat);
+      hitBox.position.set(0, 0.45, 0);
+      rigGroup.add(hitBox);
+      rigGroup.traverse((ch) => {
+        if ((ch as THREE.Mesh).isMesh) {
+          clickableCharMeshesRef.current.push(ch);
+          meshToCharProfileMapRef.current.set(ch, profileTarget);
+        }
+      });
+    };
+
+    const myOwnArt = user
+      ? artists.find((a) => a.id === user.artistId || a.name === user.nickname || a.name === user.name)
+      : undefined;
+    if (user) {
+      registerCharacterRigForClick(charRig.characterGroup, {
+        id: myOwnArt?.id || user.artistId || user.id || 'user-room-1',
+        name: user.nickname || user.name || '관람객',
+        buildingName: myOwnArt?.buildingName || `${user.nickname || '관람객'}의 큐브`,
+        isUserRoom: myOwnArt ? Boolean(myOwnArt.isUserRoom) : !user.isArtist,
+        isSelf: true,
+        bio:
+          myOwnArt?.bio ||
+          (user.isArtist
+            ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
+            : '등록된 프로필 소개가 없습니다.'),
+        statement: myOwnArt?.statement || '방문을 환영합니다!',
+        characterCustom: user.characterCustom,
+      });
+    }
+
+    const otherCharConfigs = [
+      { id: 'user-room-1', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45 },
+      { id: 'user-room-2', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5 },
+      { id: 'artist-1', name: '이은우', x: -3.4, z: -2.1, angle: 2.4 },
+      { id: 'artist-2', name: '박서연', x: 3.5, z: -2.2, angle: -2.3 },
+    ];
+    const npcCharRigs: Array<{ rig: ReturnType<typeof build3DCharacterRig>; angle: number }> = [];
+    otherCharConfigs.forEach((cfg) => {
+      if (user && (user.artistId === cfg.id || user.nickname === cfg.name)) return;
+      const matchedArt = artists.find((a) => a.id === cfg.id);
+      const customCfg = getCharCustomForArtistId(cfg.id);
+      const npcRig = build3DCharacterRig(
+        {
+          id: cfg.id,
+          name: cfg.name,
+          nickname: cfg.name,
+          email: '',
+          phone: '',
+          coins: 0,
+          characterCustom: customCfg,
+          createdAt: '',
+        },
+        1.0
+      );
+      npcRig.characterGroup.position.set(cfg.x, 0.112, cfg.z);
+      npcRig.characterGroup.rotation.y = cfg.angle;
+      scene.add(npcRig.characterGroup);
+      npcCharRigs.push({ rig: npcRig, angle: cfg.angle });
+      registerCharacterRigForClick(npcRig.characterGroup, {
+        id: cfg.id,
+        name: matchedArt?.name || cfg.name,
+        buildingName: matchedArt?.buildingName || `${cfg.name}의 공간`,
+        isUserRoom: matchedArt ? Boolean(matchedArt.isUserRoom) : cfg.id.startsWith('user-room'),
+        bio: matchedArt?.bio,
+        statement: matchedArt?.statement,
+        characterCustom: customCfg,
+      });
+    });
+
+    // Real-time multi-user position sync (120ms Throttled transmit + 60fps Lerp interpolation)
+    interface RemotePeerRigEntry {
+      rig: ReturnType<typeof build3DCharacterRig>;
+      curX: number;
+      curY: number;
+      curZ: number;
+      curAngle: number;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      targetAngle: number;
+      isMoving: boolean;
+      walkTime: number;
+      lastSeen: number;
+    }
+    const remotePeers = new Map<string, RemotePeerRigEntry>();
+
+    const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
+      let peer = remotePeers.get(payload.peerId);
+      if (!peer) {
+        const fakeProfile = {
+          id: payload.peerId,
+          name: payload.nickname,
+          nickname: payload.nickname,
+          email: '',
+          phone: '',
+          coins: 0,
+          characterCustom: payload.characterCustom,
+          createdAt: '',
+        };
+        const rig = build3DCharacterRig(fakeProfile, 1.0);
+        rig.characterGroup.position.set(payload.x, payload.y || 0.08, payload.z);
+        rig.characterGroup.rotation.y = payload.angle;
+        scene.add(rig.characterGroup);
+        const matchedPeerArt = artists.find(
+          (a) => a.name === payload.nickname || a.nickname === payload.nickname
+        );
+        registerCharacterRigForClick(rig.characterGroup, {
+          id: matchedPeerArt?.id || payload.peerId,
+          name: payload.nickname,
+          buildingName: matchedPeerArt?.buildingName || `${payload.nickname}의 큐브`,
+          isUserRoom: matchedPeerArt ? Boolean(matchedPeerArt.isUserRoom) : true,
+          bio: matchedPeerArt?.bio || '마을을 산책 중인 관람객입니다.',
+          statement: matchedPeerArt?.statement || '반가워요! 함께 전시를 감상해요.',
+          characterCustom: payload.characterCustom,
+        });
+        peer = {
+          rig,
+          curX: payload.x,
+          curY: payload.y || 0.08,
+          curZ: payload.z,
+          curAngle: payload.angle,
+          targetX: payload.x,
+          targetY: payload.y || 0.08,
+          targetZ: payload.z,
+          targetAngle: payload.angle,
+          isMoving: payload.isMoving,
+          walkTime: 0,
+          lastSeen: performance.now(),
+        };
+        remotePeers.set(payload.peerId, peer);
+      } else {
+        peer.targetX = payload.x;
+        peer.targetY = payload.y || 0.08;
+        peer.targetZ = payload.z;
+        peer.targetAngle = payload.angle;
+        peer.isMoving = payload.isMoving;
+        peer.lastSeen = performance.now();
+      }
+    };
+
+    const handlePeerChat = (peerId: string, text: string) => {
+      const peer = remotePeers.get(peerId);
+      if (peer) {
+        peer.rig.showSpeechBubble(text);
+      }
+    };
+
+    const handlePeerLeave = (peerId: string) => {
+      const peer = remotePeers.get(peerId);
+      if (peer) {
+        peer.rig.disposeSpeechTimer();
+        scene.remove(peer.rig.characterGroup);
+        remotePeers.delete(peerId);
+      }
+    };
+
+    const realtimeSync = createRealtimePositionSync({
+      roomId: 'worldmap',
+      peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
+      nickname: user?.nickname || '관람객',
+      characterCustom: user?.characterCustom,
+      onPeerPosition: handlePeerPosition,
+      onPeerChat: handlePeerChat,
+      onPeerLeave: handlePeerLeave,
+    });
+    broadcastChatRef.current = realtimeSync.sendChatBubble;
+
+    // Build Obstacle Collision Boxes & O(1) Spatial Hash Grid (20x20 cells) for Zero-Latency Collision Checks
+    const obstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+    const cottageStepBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; topY: number }> = [];
+    const GRID_COLS = 20;
+    const GRID_ROWS = 20;
+    const obstacleSpatialGrid: Array<Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>> = Array.from(
+      { length: GRID_COLS * GRID_ROWS },
+      () => []
+    );
+
+    const getSpatialCellCoords = (wx: number, wz: number): [number, number] => {
+      const gx = Math.min(GRID_COLS - 1, Math.max(0, Math.floor(((wx + 60) / 120) * GRID_COLS)));
+      const gz = Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(((wz + 54) / 108) * GRID_ROWS)));
+      return [gx, gz];
+    };
+
+    const insertBoxIntoGrid = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) => {
+      const [x0, z0] = getSpatialCellCoords(b.minX, b.minZ);
+      const [x1, z1] = getSpatialCellCoords(b.maxX, b.maxZ);
+      for (let gz = z0; gz <= z1; gz++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          obstacleSpatialGrid[gz * GRID_COLS + gx].push(b);
+        }
+      }
+    };
+
+    const syncObstacles = () => {
+      obstacleBoxes.length = 0;
+      cottageStepBoxes.length = 0;
+      for (let i = 0; i < obstacleSpatialGrid.length; i++) {
+        obstacleSpatialGrid[i].length = 0;
+      }
+      cottageEntries.forEach(({ group, artist }) => {
+        const wx = group.position.x;
+        const wz = group.position.z;
+        const rx = artist.isGrand || artist.isCafe ? 0.72 : 0.62;
+        const rz = artist.isGrand || artist.isCafe ? 0.62 : 0.52;
+        const box = { minX: wx - rx, maxX: wx + rx, minZ: wz - rz, maxZ: wz + rz };
+        obstacleBoxes.push(box);
+        insertBoxIntoGrid(box);
+        if (artist.isGrand) {
+          cottageStepBoxes.push({ minX: wx - 0.78, maxX: wx + 0.78, minZ: wz - 0.66, maxZ: wz + 0.76, topY: 0.19 });
+        } else if (artist.isCafe) {
+          cottageStepBoxes.push({ minX: wx - 0.78, maxX: wx + 0.78, minZ: wz - 0.66, maxZ: wz + 0.78, topY: 0.185 });
+        } else {
+          cottageStepBoxes.push({ minX: wx - 0.66, maxX: wx + 0.66, minZ: wz - 0.56, maxZ: wz + 0.68, topY: 0.15 });
+        }
+      });
+      extraBuildingObstacles.forEach((ob) => {
+        obstacleBoxes.push(ob);
+        insertBoxIntoGrid(ob);
+      });
+      outerTrees.forEach(([wx, wz]) => {
+        const box = { minX: wx - 0.42, maxX: wx + 0.42, minZ: wz - 0.42, maxZ: wz + 0.42 };
+        obstacleBoxes.push(box);
+        insertBoxIntoGrid(box);
+      });
+    };
+    syncObstacles();
+
+    const halfPlazaW = plazaW * 0.5;
+    const halfPlazaD = plazaD * 0.5;
+    const getPointTerrainHeight = (px: number, pz: number): number => {
+      let h = 0.008; // Base beige road plane height (0.006 + 0.002 clearance)
+      // 1) Central Plaza stepped platform (base curb: 0.08, inner gray deck: 0.11)
+      if (Math.abs(px) <= halfPlazaW && Math.abs(pz) <= halfPlazaD) {
+        h = Math.max(h, 0.082);
+        if (Math.abs(px) <= halfPlazaW - 0.25 && Math.abs(pz) <= halfPlazaD - 0.25) {
+          h = Math.max(h, 0.112);
+        }
+        if (Math.hypot(px, pz) <= 2.75) {
+          h = Math.max(h, 0.232);
+        }
+      }
+      // 2) 96 Surrounding District Blocks (outer sidewalk: 0.08, inner lawn slab: 0.11)
+      const xPct = (px / WORLD_HALF_X) * 50 + 50;
+      const zPct = (pz / WORLD_HALF_Z) * 50 + 50;
+      if (xPct >= 0.9 && xPct <= 99.1 && zPct >= 0.9 && zPct <= 99.1) {
+        const ci = Math.min(9, Math.max(0, Math.floor(xPct / 10)));
+        const ri = Math.min(9, Math.max(0, Math.floor(zPct / 10)));
+        if (!isCenterPlazaCell(ci, ri)) {
+          const wx1 = toRawWorldX(blockColsPct[ci][0]);
+          const wx2 = toRawWorldX(blockColsPct[ci][1]);
+          const wz1 = toRawWorldZ(blockRowsPct[ri][0]);
+          const wz2 = toRawWorldZ(blockRowsPct[ri][1]);
+          if (px >= wx1 && px <= wx2 && pz >= wz1 && pz <= wz2) {
+            h = Math.max(h, 0.082);
+            if (px >= wx1 + 0.225 && px <= wx2 - 0.225 && pz >= wz1 + 0.225 && pz <= wz2 - 0.225) {
+              h = Math.max(h, 0.112);
+            }
+          }
+        }
+      }
+      // 3) Cottage entrance steps / terraces / decks
+      for (let i = 0; i < cottageStepBoxes.length; i++) {
+        const cb = cottageStepBoxes[i];
+        if (px >= cb.minX && px <= cb.maxX && pz >= cb.minZ && pz <= cb.maxZ) {
+          h = Math.max(h, cb.topY);
+        }
+      }
+      return h;
+    };
+
+    const getTerrainHeight = (px: number, pz: number): number => {
+      return Math.max(
+        getPointTerrainHeight(px, pz),
+        getPointTerrainHeight(px + 0.10, pz),
+        getPointTerrainHeight(px - 0.10, pz),
+        getPointTerrainHeight(px, pz + 0.10),
+        getPointTerrainHeight(px, pz - 0.10)
+      );
+    };
+    charRig.characterGroup.position.y = getTerrainHeight(charPosRef.current.x, charPosRef.current.z);
+
+    const getBenchSupportHeight = (px: number, pz: number, curJumpY: number): number => {
+      if (curJumpY < 0.2) return 0;
+      for (let i = 0; i < benchObstacles.length; i++) {
+        const b = benchObstacles[i];
+        if (px >= b.minX && px <= b.maxX && pz >= b.minZ && pz <= b.maxZ) {
+          return b.topY;
+        }
+      }
+      return 0;
+    };
+
+    const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number, curJumpY: number): boolean => {
+      if (Math.hypot(nx - 51.0, nz + 32.0) < 9.5) {
+        return true;
+      }
+      // Central Plaza Fountain collision radius at (0, 0)
+      if (Math.hypot(nx, nz) < 2.65) {
+        if (Math.hypot(curX, curZ) >= 2.65 || Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
+          return true;
+        }
+      }
+      // O(1) Spatial Hash Grid lookup: check only the cell containing (nx, nz)
+      const [gx, gz] = getSpatialCellCoords(nx, nz);
+      const cellBoxes = obstacleSpatialGrid[gz * GRID_COLS + gx];
+      for (let i = 0; i < cellBoxes.length; i++) {
+        const b = cellBoxes[i];
+        if (nx >= b.minX && nx <= b.maxX && nz >= b.minZ && nz <= b.maxZ) {
+          const wasInside = curX >= b.minX && curX <= b.maxX && curZ >= b.minZ && curZ <= b.maxZ;
+          if (!wasInside) return true;
+          const cx = (b.minX + b.maxX) * 0.5;
+          const cz = (b.minZ + b.maxZ) * 0.5;
+          if (Math.hypot(nx - cx, nz - cz) < Math.hypot(curX - cx, curZ - cz)) return true;
+        }
+      }
+      // Bench collision: blocks character when walking on the ground, allows climbing on top when jumping (curJumpY >= 0.22)!
+      if (curJumpY < 0.22) {
+        for (let i = 0; i < benchObstacles.length; i++) {
+          const b = benchObstacles[i];
+          if (nx >= b.minX && nx <= b.maxX && nz >= b.minZ && nz <= b.maxZ) {
+            const wasInside = curX >= b.minX && curX <= b.maxX && curZ >= b.minZ && curZ <= b.maxZ;
+            if (!wasInside) return true;
+            const cx = (b.minX + b.maxX) * 0.5;
+            const cz = (b.minZ + b.maxZ) * 0.5;
+            if (Math.hypot(nx - cx, nz - cz) < Math.hypot(curX - cx, curZ - cz)) return true;
+          }
+        }
+      }
+      // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+      const CHAR_COLLISION_RADIUS = 0.15;
+      for (let i = 0; i < npcCharRigs.length; i++) {
+        const p = npcCharRigs[i].rig.characterGroup.position;
+        const dNew = Math.hypot(nx - p.x, nz - p.z);
+        const dCur = Math.hypot(curX - p.x, curZ - p.z);
+        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
+      }
+      let blockedByPeer = false;
+      remotePeers.forEach((peer) => {
+        if (blockedByPeer) return;
+        const dNew = Math.hypot(nx - peer.curX, nz - peer.curZ);
+        const dCur = Math.hypot(curX - peer.curX, curZ - peer.curZ);
+        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) blockedByPeer = true;
+      });
+      if (blockedByPeer) return true;
+      return false;
+    };
+
+    // Mouse Drag Camera Orbit & Throttled Hover Raycast
+    let isPointerDown = false;
+    let prevMouse = { x: 0, y: 0 };
+    let lastHoverCheckTime = 0;
+    const hoverRaycaster = new THREE.Raycaster();
+    const hoverMouseVec = new THREE.Vector2();
+    const mapAreaEl = mapRef.current;
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      if (
+        document.activeElement instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+      ) {
+        document.activeElement.blur();
+      }
+      isPointerDown = true;
+      dragDistRef.current = 0;
+      prevMouse = { x: e.clientX, y: e.clientY };
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isPointerDown) {
+        const now = performance.now();
+        if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
+        lastHoverCheckTime = now;
+
+        if (mapAreaEl && cameraRef.current && clickableMeshesRef.current.length > 0) {
+          const rect = mapAreaEl.getBoundingClientRect();
+          if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            hoverMouseVec.set(
+              ((e.clientX - rect.left) / rect.width) * 2 - 1,
+              -((e.clientY - rect.top) / rect.height) * 2 + 1
+            );
+            hoverRaycaster.setFromCamera(hoverMouseVec, cameraRef.current);
+            const hits = hoverRaycaster.intersectObjects(clickableMeshesRef.current, false);
+            mapAreaEl.style.cursor = hits.length > 0 ? 'pointer' : 'default';
+          }
+        }
+        return;
+      }
+      const dx = e.clientX - prevMouse.x;
+      const dy = e.clientY - prevMouse.y;
+      dragDistRef.current += Math.hypot(dx, dy);
+      prevMouse = { x: e.clientX, y: e.clientY };
+      wmOrbitRef.current.yaw -= dx * 0.006;
+      wmOrbitRef.current.pitch = Math.max(-0.65, Math.min(1.15, wmOrbitRef.current.pitch + dy * 0.0055));
+    };
+
+    const onMouseUp = () => {
+      isPointerDown = false;
+    };
+
+    // Immediate Set-based Keyboard Movement, Spacebar Jump & Enter Chat Focus
+    let jumpY = 0;
+    let jumpVel = 0;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      const activeTag = document.activeElement?.tagName;
+      if (
+        (targetTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag)) ||
+        (activeTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag))
+      ) {
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (!user) return;
+        if (activeTag && ['BUTTON', 'A'].includes(activeTag) && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        e.preventDefault();
+        keysPressedRef.current.clear();
+        chatInputRef.current?.focus();
+        return;
+      }
+      if (e.code === 'Space' || e.key === ' ') {
+        if (activeTag && ['BUTTON', 'A'].includes(activeTag) && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        e.preventDefault();
+        const curFloorY = getBenchSupportHeight(charPosRef.current.x, charPosRef.current.z, jumpY);
+        if (jumpY <= curFloorY + 0.01) {
+          jumpVel = 3.8;
+          playSfx('click');
+        }
+        return;
+      }
+      const normKey = normalizeMoveKey(e);
+      if (
+        normKey === 'w' ||
+        normKey === 'a' ||
+        normKey === 's' ||
+        normKey === 'd' ||
+        normKey.startsWith('arrow')
+      ) {
+        e.preventDefault();
+        if (!keysPressedRef.current.has(normKey)) {
+          keysPressedRef.current.add(normKey);
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysPressedRef.current.delete(normalizeMoveKey(e));
+    };
+
+    const onWindowBlur = () => {
+      keysPressedRef.current.clear();
+    };
+
+    mapAreaEl?.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+
+    let viewW = w;
+    let viewH = h;
+    let cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
+    let cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
+    let lastMiniMapCoordText = '';
+    const handleResize = () => {
+      viewW = container.clientWidth || 1200;
+      viewH = container.clientHeight || 800;
+      cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
+      cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
+      camera.aspect = viewW / viewH;
+      camera.updateProjectionMatrix();
+      renderer.setSize(viewW, viewH);
+    };
+    window.addEventListener('resize', handleResize);
+
+    let animId = 0;
+    let walkAnimTime = 0;
+    const clock = new THREE.Clock();
+    const projVec = new THREE.Vector3();
+
+    const animateMap = () => {
+      animId = requestAnimationFrame(animateMap);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      const orbit = wmOrbitRef.current;
+      const cPos = charPosRef.current;
+
+      const supportY = getBenchSupportHeight(cPos.x, cPos.z, jumpY);
+      if (jumpY > supportY || jumpVel > 0) {
+        jumpY += jumpVel * dt;
+        jumpVel -= 11.0 * dt;
+        const nextSupportY = getBenchSupportHeight(cPos.x, cPos.z, jumpY);
+        if (jumpY <= nextSupportY && jumpVel <= 0) {
+          jumpY = nextSupportY;
+          jumpVel = 0;
+        } else if (jumpY <= 0) {
+          jumpY = 0;
+          jumpVel = 0;
+        }
+      }
+      const isAirborne = jumpY > supportY + 0.02;
+
+      // 60fps Set-based WASD / Arrow movement OR Click-to-Move via useRef + requestAnimationFrame
+      const moveSpeed = 3.04 * dt;
+      let inputFwd = 0;
+      let inputRight = 0;
+      const keys = keysPressedRef.current;
+      let activeKey = '';
+      keys.forEach((k) => {
+        activeKey = k;
+      });
+      if (activeKey === 'w' || activeKey === 'arrowup') inputFwd = 1;
+      else if (activeKey === 's' || activeKey === 'arrowdown') inputFwd = -1;
+      else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
+      else if (activeKey === 'd' || activeKey === 'arrowright') inputRight = 1;
+
+      if (inputFwd !== 0 || inputRight !== 0) {
+        clickTargetRef.current = null; // Cancel click-to-move when keyboard movement is pressed
+      }
+
+      let moveDirX = 0;
+      let moveDirZ = 0;
+      if (inputFwd !== 0 || inputRight !== 0) {
+        // Snap movement axes to the nearest 90° cardinal direction (North/South/East/West)
+        const cardinalYaw = Math.round(orbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
+        const camFwdX = -Math.sin(cardinalYaw);
+        const camFwdZ = -Math.cos(cardinalYaw);
+        const camRightX = Math.cos(cardinalYaw);
+        const camRightZ = -Math.sin(cardinalYaw);
+
+        moveDirX = camFwdX * inputFwd + camRightX * inputRight;
+        moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
+      } else if (clickTargetRef.current) {
+        const dx = clickTargetRef.current.x - cPos.x;
+        const dz = clickTargetRef.current.z - cPos.z;
+        if (Math.hypot(dx, dz) <= 0.12) {
+          clickTargetRef.current = null;
+        } else if (Math.abs(dx) >= Math.abs(dz)) {
+          moveDirX = Math.sign(dx);
+        } else {
+          moveDirZ = Math.sign(dz);
+        }
+      }
+
+      const moveLen = Math.hypot(moveDirX, moveDirZ);
+      let isMovingNow = false;
+
+      if (moveLen > 0) {
+        isMovingNow = true;
+        const ndx = moveDirX / moveLen;
+        const ndz = moveDirZ / moveLen;
+        const boundX = 47.5;
+        const boundZ = 41.5;
+
+        const prevX = cPos.x;
+        const prevZ = cPos.z;
+        const candX = Math.max(-boundX, Math.min(boundX, cPos.x + ndx * moveSpeed));
+        if (!isPositionBlocked(candX, cPos.z, cPos.x, cPos.z, jumpY)) {
+          cPos.x = candX;
+        }
+        const candZ = Math.max(-boundZ, Math.min(boundZ, cPos.z + ndz * moveSpeed));
+        if (!isPositionBlocked(cPos.x, candZ, cPos.x, cPos.z, jumpY)) {
+          cPos.z = candZ;
+        }
+        if (clickTargetRef.current && Math.hypot(cPos.x - prevX, cPos.z - prevZ) < 0.0005) {
+          clickTargetRef.current = null; // Clear target if blocked by obstacle
+        }
+
+        const targetAngle = Math.atan2(ndx, ndz);
+        let diff = targetAngle - cPos.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        cPos.angle += diff * Math.min(1, dt * 15);
+
+        walkAnimTime += dt * 11;
+        const swing = Math.sin(walkAnimTime);
+        charRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
+        charRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
+        charRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
+        charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
+        charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
+        charRig.girlHeadGroup.rotation.z = swing * 0.03;
+
+        charRig.catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
+        charRig.catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
+        charRig.catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
+        charRig.catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
+        charRig.catBodyRoot.position.y =
+          jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
+        charRig.catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
+      } else {
+        const settle = Math.min(1, dt * 12);
+        charRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : charRig.leftArmGroup.rotation.x * (1 - settle);
+        charRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : charRig.rightArmGroup.rotation.x * (1 - settle);
+        charRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : charRig.leftLegGroup.rotation.x * (1 - settle);
+        charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : charRig.rightLegGroup.rotation.x * (1 - settle);
+        charRig.girlHeadGroup.rotation.z *= 1 - settle;
+        charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
+        charRig.catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(t * 2.6 + 1) * 0.003);
+        charRig.catTailPivot.rotation.z = Math.sin(t * 4.5) * 0.28;
+        charRig.catPaws[0].position.y = 0.018;
+        charRig.catPaws[1].position.y = 0.018;
+        charRig.catPaws[2].position.y = 0.018;
+        charRig.catPaws[3].position.y = 0.018;
+      }
+
+      charRig.leftArmGroup.rotation.z = 0.11;
+      charRig.rightArmGroup.rotation.z = -0.11;
+      const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
+      charRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
+      charRig.catShadow.scale.set(shadowScale, shadowScale, 1);
+
+      const terrainY = getTerrainHeight(cPos.x, cPos.z);
+      charRig.characterGroup.position.x = cPos.x;
+      charRig.characterGroup.position.y = terrainY;
+      charRig.characterGroup.position.z = cPos.z;
+      charRig.characterGroup.rotation.y = cPos.angle;
+      charRig.tagMesh.position.y = 0.72 + jumpY;
+      charRig.tagMesh.rotation.y = orbit.yaw - cPos.angle;
+      charRig.charSpeechBubbleMesh.position.y = 0.94 + jumpY;
+      charRig.charSpeechBubbleMesh.rotation.y = orbit.yaw - cPos.angle;
+      for (let ci = 0; ci < npcCharRigs.length; ci++) {
+        const oEntry = npcCharRigs[ci];
+        oEntry.rig.girlBodyRoot.position.y = Math.sin(t * 2.2 + ci) * 0.004;
+        oEntry.rig.tagMesh.rotation.y = orbit.yaw - oEntry.angle;
+      }
+
+      // Throttled (120ms) real-time position broadcast + 60fps smooth Lerp interpolation of remote peers
+      realtimeSync.sendPositionThrottled({
+        x: cPos.x,
+        y: terrainY + jumpY,
+        z: cPos.z,
+        angle: cPos.angle,
+        isMoving: isMovingNow,
+      });
+
+      const lerpFactor = Math.min(1, dt * 11.5);
+      const nowPerf = performance.now();
+      remotePeers.forEach((peer, peerId) => {
+        if (nowPerf - peer.lastSeen > 30000) {
+          peer.rig.disposeSpeechTimer();
+          scene.remove(peer.rig.characterGroup);
+          remotePeers.delete(peerId);
+          return;
+        }
+        peer.curX += (peer.targetX - peer.curX) * lerpFactor;
+        peer.curY += (peer.targetY - peer.curY) * lerpFactor;
+        peer.curZ += (peer.targetZ - peer.curZ) * lerpFactor;
+        let aDiff = peer.targetAngle - peer.curAngle;
+        while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+        while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+        peer.curAngle += aDiff * Math.min(1, dt * 14);
+
+        peer.rig.characterGroup.position.set(peer.curX, peer.curY, peer.curZ);
+        peer.rig.characterGroup.rotation.y = peer.curAngle;
+        peer.rig.tagMesh.rotation.y = orbit.yaw - peer.curAngle;
+        peer.rig.charSpeechBubbleMesh.rotation.y = orbit.yaw - peer.curAngle;
+
+        const distToTarget = Math.hypot(peer.targetX - peer.curX, peer.targetZ - peer.curZ);
+        if (peer.isMoving || distToTarget > 0.03) {
+          peer.walkTime += dt * 11;
+          const sw = Math.sin(peer.walkTime);
+          peer.rig.leftArmGroup.rotation.x = sw * 0.52;
+          peer.rig.rightArmGroup.rotation.x = -sw * 0.52;
+          peer.rig.leftLegGroup.rotation.x = -sw * 0.58;
+          peer.rig.rightLegGroup.rotation.x = sw * 0.58;
+          peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016;
+        } else {
+          const st = Math.min(1, dt * 12);
+          peer.rig.leftArmGroup.rotation.x *= 1 - st;
+          peer.rig.rightArmGroup.rotation.x *= 1 - st;
+          peer.rig.leftLegGroup.rotation.x *= 1 - st;
+          peer.rig.rightLegGroup.rotation.x *= 1 - st;
+          peer.rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+        }
+      });
+
+      // Update 3rd-Person Perspective Camera Following Character
+      const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
+      const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
+      const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
+      const camYNow =
+        orbit.pitch < 0
+          ? Math.max(0.28, 1.08 - upRatio * 0.55)
+          : Math.min(38.0, 1.08 + Math.sin(orbit.pitch) * orbit.distance);
+      const lookAtY = orbit.pitch < 0 ? 0.7 + upRatio * 2.2 : 0.7;
+      camera.position.set(camX, camYNow, camZNow);
+      camera.lookAt(cPos.x, lookAtY, cPos.z);
+
+      // Update Real-Time Player Location Pin on Bottom-Right Mini-Map via GPU transform: translate3d(x, y, 0) without layout reflow
+      if (miniMapPinRef.current) {
+        const mxPct = Math.max(3, Math.min(97, (cPos.x / WORLD_HALF_X) * 50 + 50));
+        const mzPct = Math.max(3, Math.min(97, (cPos.z / WORLD_HALF_Z) * 50 + 50));
+        const pinPx = (mxPct / 100) * cachedMiniMapW;
+        const pinPy = (mzPct / 100) * cachedMiniMapH;
+        miniMapPinRef.current.style.transform = `translate3d(${pinPx.toFixed(1)}px, ${pinPy.toFixed(1)}px, 0px) translate(-50%, -50%)`;
+        if (miniMapCoordsRef.current) {
+          const nextCoordText = `${Math.round(mxPct)}, ${Math.round(mzPct)}`;
+          if (nextCoordText !== lastMiniMapCoordText) {
+            lastMiniMapCoordText = nextCoordText;
+            miniMapCoordsRef.current.textContent = nextCoordText;
+          }
+        }
+      }
+
+      // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d()
+      const sel = selectedBuildingRef.current;
+      if (sel) {
+        const domEl = cottageDomRefs.current[sel.artistId];
+        if (domEl) {
+          projVec.set(sel.x, sel.y, sel.z);
+          projVec.project(camera);
+          if (projVec.z > 1.0 || projVec.z < -1.0) {
+            domEl.style.display = 'none';
+          } else {
+            domEl.style.display = 'block';
+            const px = (projVec.x * 0.5 + 0.5) * viewW;
+            const py = (-projVec.y * 0.5 + 0.5) * viewH;
+            domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+          }
+        }
+      }
+
+      // Update small green LIVE badge directly above the roof of any artist currently inside their own cube
+      for (let i = 0; i < cottageEntries.length; i++) {
+        const entry = cottageEntries[i];
+        const liveEl = cottageLiveDomRefs.current[entry.artist.id];
+        if (liveEl) {
+          if (sel && sel.artistId === entry.artist.id) {
+            liveEl.style.display = 'none';
+          } else {
+            projVec.set(entry.group.position.x, 1.38, entry.group.position.z);
+            projVec.project(camera);
+            if (projVec.z > 1.0 || projVec.z < -1.0) {
+              liveEl.style.display = 'none';
+            } else {
+              liveEl.style.display = 'block';
+              const px = (projVec.x * 0.5 + 0.5) * viewW;
+              const py = (-projVec.y * 0.5 + 0.5) * viewH;
+              liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+            }
+          }
+        }
+      }
+
+      // Animate Central Plaza Fountain downward-flowing waterfalls & splash ripples
+      fountainFlowTex.offset.y = (t * 1.85) % 1;
+      for (let i = 0; i < fountainFallingRings.length; i++) {
+        const item = fountainFallingRings[i];
+        const prog = (t * 1.35 + item.phase) % 1; // 0 (top rim) -> 1 (bottom basin)
+        if (item.tier === 'upper') {
+          item.mesh.position.y = 1.78 - prog * 0.73;
+          const rNow = 0.63 + prog * 0.25;
+          item.mesh.scale.set(rNow, rNow, 1);
+        } else {
+          item.mesh.position.y = 1.02 - prog * 0.64;
+          const rNow = 1.17 + prog * 0.39;
+          item.mesh.scale.set(rNow, rNow, 1);
+        }
+      }
+      for (let j = 0; j < fountainCascadeJets.length; j++) {
+        const flowPulse = 0.95 + Math.sin(t * 7.5 - j * 0.6) * 0.12;
+        fountainCascadeJets[j].scale.set(flowPulse, 1, flowPulse);
+      }
+      for (let r = 0; r < fountainRipples.length; r++) {
+        const pulse = 1 + Math.sin(t * 3.8 - r * 1.1) * 0.05;
+        fountainRipples[r].scale.set(pulse, pulse, 1);
+      }
+
+      for (let i = 0; i < riverWaves.length; i++) {
+        riverWaves[i].position.x += Math.sin(t * 1.8 + i) * 0.002;
+      }
+      renderer.render(scene, camera);
+    };
+    animateMap();
+
+    return () => {
+      cancelAnimationFrame(animId);
+      charRig.disposeSpeechTimer();
+      realtimeSync.dispose();
+      remotePeers.forEach((peer) => {
+        peer.rig.disposeSpeechTimer();
+        scene.remove(peer.rig.characterGroup);
+      });
+      remotePeers.clear();
+      showSpeechBubbleRef.current = null;
+      broadcastChatRef.current = null;
+      mapAreaEl?.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('resize', handleResize);
+      cameraRef.current = null;
+      boxGeoCache.forEach((g) => g.dispose());
+      edgesGeoCache.forEach((g) => g.dispose());
+      gableGeoCache.forEach((g) => g.dispose());
+      leafLayerGeos.forEach((g) => g.dispose());
+      batchedGeosToDispose.forEach((g) => g.dispose());
+      renderer.dispose();
+    };
+  }, [villageArtists, user, playSfx]);
+
+  return (
+    <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#d8ab6b] select-none">
+      {/* Top Search & Zoom HUD (Memoized & Lightweight without GPU-heavy backdrop-blur) */}
+      <div className="absolute top-4 left-6 right-6 z-20 flex flex-wrap items-start justify-between gap-2.5 pointer-events-none">
+        <MemoizedZoomControls
+          zoomLabelRef={zoomLabelRef}
+          onStepZoom={handleStepZoom}
+          onSetZoom={applyZoomToCamera}
+        />
+
+        <MemoizedSearchPanel
+          artists={artists}
+          isLoggedIn={Boolean(user)}
+          onEnterGallery={handleEnterGallery}
+          onEnterRandomUserRoom={handleEnterRandomUserRoom}
+          onEnterRandomArtistRoom={handleEnterRandomArtistRoom}
+        />
       </div>
 
       {/* Main 3D Map & Clickable Cottages Area */}
       <div
         ref={mapRef}
         onClick={handleMapClick}
-        className="relative w-full h-full cursor-crosshair overflow-hidden"
+        className="relative w-full h-full cursor-default overflow-hidden"
       >
-        {/* Three.js 3D Village Diorama Canvas */}
-        <div ref={threeMapRef} className="absolute inset-0 pointer-events-none" />
+        <MemoizedThreeViewport ref={threeMapRef} />
 
-        {/* Floating Wood Nametags & Clickable Hitboxes Aligned Over 3D Cottages */}
-        <div className="relative w-full h-full pointer-events-none z-10">
-          {filteredArtists.map((artist) => (
-            <div
-              key={artist.id}
-              ref={(el) => {
-                cottageDomRefs.current[artist.id] = el;
-              }}
-              style={{
-                left: `${artist.coordinates.x}%`,
-                top: `${artist.coordinates.y}%`,
-                transform: 'translate(-50%, -60%)',
-              }}
-              className="absolute z-10 group pointer-events-auto cursor-pointer"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (dragDistRef.current > 5) return;
-                handleEnterGallery(artist);
-              }}
-            >
-              {/* Floating Wood/Grand/Cafe/Plaza/Cube Nametag Above 3D Cottage */}
-              <div className={`absolute ${artist.isGrand || artist.isCafe || artist.isPlaza ? '-top-12' : '-top-8'} left-1/2 -translate-x-1/2 flex flex-col items-center whitespace-nowrap animate-float z-30`}>
-                <div
-                  className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full shadow-md group-hover:scale-110 transition-all text-[10px] font-bold ${
-                    artist.isPlaza
-                      ? 'bg-gradient-to-r from-sky-800 via-indigo-800 to-sky-800 text-sky-50 border-2 border-sky-300'
-                      : artist.isCafe
-                      ? 'bg-gradient-to-r from-[#4a2c11] via-[#78350f] to-[#4a2c11] text-[#fef3c7] border-2 border-amber-400'
-                      : artist.isGrand
-                      ? 'bg-gradient-to-r from-[#5a3714] via-[#7c4f24] to-[#5a3714] text-[#fff9e6] border-2 border-amber-400'
-                      : artist.isUserRoom
-                      ? 'bg-gradient-to-r from-emerald-700 to-teal-700 text-white border border-emerald-300'
-                      : 'bg-[#7c4f24] text-[#fff9e6] border border-[#543110] group-hover:bg-[#925d2b]'
-                  }`}
-                >
-                  <span>{artist.isPlaza ? '⛲' : artist.isCafe ? '☕' : artist.isGrand ? '🏛️' : artist.isUserRoom ? '🏠' : '🏡'}</span>
-                  <span>{artist.name}</span>
-                  <span className="text-[#e0b987] text-[9px]">|</span>
-                  <span className="text-white text-[10px]">{artist.buildingName}</span>
-                  {artist.isPlaza && (
-                    <span className="text-[8px] bg-sky-300 text-sky-950 px-1 rounded-full font-extrabold">
-                      PLAZA
-                    </span>
-                  )}
-                  {artist.isCafe && (
-                    <span className="text-[8px] bg-amber-300 text-amber-950 px-1 rounded-full font-extrabold">
-                      CAFE
-                    </span>
-                  )}
-                  {artist.isGrand && (
-                    <span className="text-[8px] bg-amber-400 text-amber-950 px-1 rounded-full font-extrabold">
-                      GRAND
-                    </span>
-                  )}
-                  {artist.isUserRoom && (
-                    <span className="text-[8px] bg-emerald-300 text-emerald-950 px-1 rounded-full font-extrabold">
-                      CUBE
-                    </span>
-                  )}
-                  <span className="text-[9px] bg-black/30 px-1 py-0.2 rounded-full">
-                    👁️{artist.visitorCount}
-                  </span>
-                </div>
-                <div
-                  className={`w-2 h-2 rotate-45 -mt-1 ${
-                    artist.isPlaza
-                      ? 'bg-sky-300 border-r border-b border-sky-700'
-                      : artist.isCafe || artist.isGrand
-                      ? 'bg-amber-400 border-r border-b border-amber-700'
-                      : artist.isUserRoom
-                      ? 'bg-emerald-700 border-r border-b border-emerald-950'
-                      : 'bg-[#543110] border-r border-b border-black'
-                  }`}
-                ></div>
-              </div>
-
-              {/* Transparent 3D Cottage Click Hitbox (No Yellow Hover Ring) */}
-              <div
-                className={`${
-                  artist.isGrand || artist.isCafe || artist.isPlaza ? 'w-24 h-24' : 'w-20 h-20'
-                } rounded-2xl`}
-              />
-            </div>
-          ))}
-        </div>
+        <MemoizedBuildingTags
+          artists={villageArtists}
+          cottageDomRefs={cottageDomRefs}
+          cottageLiveDomRefs={cottageLiveDomRefs}
+          dragDistRef={dragDistRef}
+          onEnterGallery={handleEnterGallery}
+        />
       </div>
 
-      {/* Bottom Center: Character Chat Input Bar on Village Roadmap */}
-      <form
-        onSubmit={handleChatSubmit}
-        className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-xl border border-stone-200 w-72 sm:w-96"
-      >
-        <span className="text-sm">💬</span>
-        <input
-          ref={chatInputRef}
-          type="text"
-          value={chatInput}
-          onChange={(e) => setChatInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              (e.currentTarget as HTMLInputElement).blur();
-            } else if (e.key === 'Enter') {
-              e.stopPropagation();
-            }
-          }}
-          maxLength={40}
-          placeholder="대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)..."
-          className="flex-1 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400"
-        />
-        <button
-          type="submit"
-          className="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold transition-all active:scale-95"
-        >
-          말하기
-        </button>
-      </form>
+      {/* Bottom Center: Isolated Memoized Character Chat Bar */}
+      <MemoizedMapChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
+
+      {/* Bottom Right: Memoized Village Mini-Map with GPU translate3d Player Pin */}
+      <MemoizedMiniMap
+        villageArtists={villageArtists}
+        miniMapPinRef={miniMapPinRef}
+        miniMapCoordsRef={miniMapCoordsRef}
+      />
     </div>
   );
-};
+});
+WorldMapCanvas.displayName = 'WorldMapCanvas';

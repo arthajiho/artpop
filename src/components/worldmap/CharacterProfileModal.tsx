@@ -1,0 +1,539 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types';
+import { useUser } from '@/context/UserContext';
+import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import { drawCharacterIllustration } from '@/components/auth/CharacterCustomizerCard';
+
+export interface ProfileFriendEntry {
+  id: string;
+  name: string;
+  buildingName: string;
+  isUserRoom: boolean;
+  isOnline?: boolean;
+}
+
+const ONLINE_FRIEND_IDS = new Set(['user-room-1', 'artist-1']);
+
+export function isFriendOnline(friendId: string): boolean {
+  return ONLINE_FRIEND_IDS.has(friendId);
+}
+
+export const DEFAULT_PROFILE_FRIENDS_DATA: {
+  followers: ProfileFriendEntry[];
+  following: ProfileFriendEntry[];
+} = {
+  followers: [
+    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
+    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
+  ],
+  following: [
+    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
+  ],
+};
+
+export function getSocialListsForTarget(
+  targetId: string,
+  isSelf?: boolean
+): { followers: ProfileFriendEntry[]; following: ProfileFriendEntry[] } {
+  let baseData = DEFAULT_PROFILE_FRIENDS_DATA;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('art_friends_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) {
+          baseData = parsed;
+        }
+      }
+    } catch {}
+  }
+  if (isSelf) {
+    return baseData;
+  }
+  const pool: ProfileFriendEntry[] = [
+    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
+    { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true },
+    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false },
+    { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false },
+    { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false },
+  ].filter((p) => p.id !== targetId);
+
+  let hash = 0;
+  const str = String(targetId || 'default');
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  const absH = Math.abs(hash);
+  const followersCount = 2 + (absH % Math.max(1, pool.length - 1));
+  const followingCount = 1 + ((absH >> 2) % Math.max(1, pool.length - 1));
+
+  return {
+    followers: pool.slice(0, followersCount),
+    following: pool.slice().reverse().slice(0, followingCount),
+  };
+}
+
+export const PRESET_CHAR_CUSTOM_BY_ID: Record<string, CharacterCustom> = {
+  'user-room-1': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' },
+  'user-room-2': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' },
+  'artist-1': { gender: 'female', hairStyle: 'bob', skinColor: 'peach', eyeShape: 'quiet' },
+  'artist-2': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'smile' },
+  'artist-3': { gender: 'male', hairStyle: 'sport', skinColor: 'tan', eyeShape: 'lucid' },
+};
+
+export function getCharCustomForArtistId(targetId: string, overrideCustom?: CharacterCustom): CharacterCustom {
+  if (overrideCustom) return overrideCustom;
+  if (PRESET_CHAR_CUSTOM_BY_ID[targetId]) {
+    return PRESET_CHAR_CUSTOM_BY_ID[targetId];
+  }
+  const skinKeys: CharacterSkinColor[] = ['cream', 'peach', 'warm', 'tan'];
+  const eyeKeys: CharacterEyeShape[] = ['lucid', 'quiet', 'sparkle', 'smile'];
+  let hash = 0;
+  const str = String(targetId || 'default');
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  const isMale = Math.abs(hash) % 2 === 1;
+  return {
+    gender: isMale ? 'male' : 'female',
+    hairStyle: isMale ? 'sport' : 'bob',
+    skinColor: skinKeys[Math.abs(hash >> 2) % skinKeys.length],
+    eyeShape: eyeKeys[Math.abs(hash >> 4) % eyeKeys.length],
+  };
+}
+
+export interface CharacterProfileTarget {
+  id: string;
+  name: string;
+  buildingName: string;
+  isUserRoom?: boolean;
+  isSelf?: boolean;
+  bio?: string;
+  statement?: string;
+  characterCustom?: CharacterCustom;
+}
+
+interface CharacterProfileModalProps {
+  target: CharacterProfileTarget | null;
+  isSelf?: boolean;
+  isFollowing?: boolean;
+  onToggleFollow?: (target: CharacterProfileTarget) => void;
+  onVisitSpace?: (targetId: string) => void;
+  onOpenMyPage?: () => void;
+  onSelectPerson?: (person: CharacterProfileTarget) => void;
+  onUpdateOwnPoster?: (updated: { buildingName: string; bio: string; statement: string }) => void;
+  onClose: () => void;
+}
+
+export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
+  target,
+  isSelf: isSelfProp,
+  isFollowing = false,
+  onToggleFollow,
+  onVisitSpace,
+  onOpenMyPage,
+  onSelectPerson,
+  onUpdateOwnPoster,
+  onClose,
+}) => {
+  const { user } = useUser();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [socialTab, setSocialTab] = useState<'followers' | 'following' | null>(null);
+  const [isEditPosterOpen, setIsEditPosterOpen] = useState(false);
+  const [editRoomName, setEditRoomName] = useState('');
+  const [editBio, setEditBio] = useState('');
+  const [editStatement, setEditStatement] = useState('');
+
+  useEffect(() => {
+    setSocialTab(null);
+    setIsEditPosterOpen(false);
+    if (target) {
+      setEditRoomName(target.buildingName || '');
+      setEditBio(target.bio || '');
+      setEditStatement(target.statement || '');
+    }
+  }, [target]);
+
+  useEffect(() => {
+    if (!target) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const customCfg = getCharCustomForArtistId(target.id, target.characterCustom);
+    let renderer: THREE.WebGLRenderer | null = null;
+    let animId = 0;
+
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(348, 444, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xfffaf3);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+      const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58);
+      dirLight.position.set(1.8, 3.2, 2.8);
+      scene.add(dirLight);
+
+      const camera = new THREE.PerspectiveCamera(28, 116 / 148, 0.1, 10);
+      camera.position.set(0, 0.34, 1.44);
+      camera.lookAt(0, 0.305, 0);
+
+      const rig = build3DCharacterRig(
+        {
+          id: target.id,
+          name: target.name,
+          nickname: target.name,
+          email: '',
+          phone: '',
+          coins: 0,
+          characterCustom: customCfg,
+          createdAt: '',
+        },
+        1.0
+      );
+      rig.tagMesh.visible = false;
+      rig.catGroup.visible = false;
+      rig.characterGroup.rotation.y = -0.16;
+      scene.add(rig.characterGroup);
+
+      const clock = new THREE.Clock();
+      const animate = () => {
+        animId = requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+        rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+        rig.leftArmGroup.rotation.z = 0.11;
+        rig.rightArmGroup.rotation.z = -0.11;
+        renderer?.render(scene, camera);
+      };
+      animate();
+    } catch {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        drawCharacterIllustration(ctx, canvas.width, canvas.height, customCfg, {
+          withBackdrop: true,
+          walkPhase: 0,
+        });
+      }
+    }
+
+    return () => {
+      if (animId) cancelAnimationFrame(animId);
+      renderer?.dispose();
+    };
+  }, [target]);
+
+  if (!target) return null;
+
+  const isRoom = Boolean(target.isUserRoom);
+  const isSelf = Boolean(isSelfProp ?? target.isSelf);
+  const socialData = getSocialListsForTarget(target.id, isSelf);
+  const activeSocialList =
+    socialTab === 'followers'
+      ? socialData.followers
+      : socialTab === 'following'
+      ? socialData.following
+      : [];
+
+  const handleMyPageClick = () => {
+    if (onOpenMyPage) {
+      onOpenMyPage();
+    } else {
+      onClose();
+      window.dispatchEvent(new CustomEvent('oag-open-my-account-edit'));
+    }
+  };
+
+  const handlePersonClick = (item: ProfileFriendEntry) => {
+    const nextPerson: CharacterProfileTarget = {
+      id: item.id,
+      name: item.name,
+      buildingName: item.buildingName,
+      isUserRoom: item.isUserRoom,
+      bio: item.isUserRoom
+        ? '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.'
+        : '나만의 3D 갤러리에서 작품을 선보이는 작가입니다.',
+      statement: '방문을 환영합니다! 편하게 놀러 오세요.',
+    };
+    if (onSelectPerson) {
+      onSelectPerson(nextPerson);
+    } else {
+      window.dispatchEvent(new CustomEvent('oag-open-char-profile', { detail: nextPerson }));
+    }
+  };
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/65 animate-fadeIn pointer-events-auto"
+    >
+      <div className="relative w-full max-w-md max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
+        <div className="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-bold text-[#4a3525]">
+              {isSelf ? '내 프로필 창' : '프로필 소개'}
+            </h3>
+            <p className="text-[11px] text-[#8c735e]">기본 정보 및 큐브 소개</p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {isSelf && (
+              <button
+                type="button"
+                onClick={handleMyPageClick}
+                className="px-2.5 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-[11px] font-bold shadow-2xs transition-all"
+              >
+                마이페이지
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-3.5 text-xs overflow-y-auto">
+          <div className="flex gap-4 items-center p-3.5 rounded-2xl bg-white border border-[#e3d2b9] shadow-2xs">
+            <div className="flex flex-col items-center gap-1 flex-shrink-0">
+              <div className="w-[116px] h-[148px] rounded-xl border border-[#d8c7b3] shadow-xs bg-[#fffaf3] overflow-hidden flex items-center justify-center">
+                <canvas
+                  ref={canvasRef}
+                  width={348}
+                  height={444}
+                  className="w-[116px] h-[148px]"
+                />
+              </div>
+            </div>
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    isRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {isRoom ? '유저' : '작가'}
+                </span>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
+                <div className="text-base font-bold text-[#4a3525] truncate">{target.name}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#8c735e] font-semibold">
+                  {isRoom ? '내 큐브 이름' : '갤러리 명칭'}
+                </div>
+                <div className="text-xs font-bold text-stone-800 truncate">{target.buildingName}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1">
+            <div className="text-[11px] font-bold text-[#7c4f24]">프로필</div>
+            <p className="text-xs text-stone-700 leading-relaxed">
+              {target.bio ||
+                (isRoom
+                  ? '등록된 프로필 소개가 없습니다.'
+                  : '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.')}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1">
+            <div className="text-[11px] font-bold text-[#7c4f24]">
+              {isRoom ? '인사말' : '인사말 · 전시 소개'}
+            </div>
+            <p className="text-xs text-stone-700 leading-relaxed">
+              {target.statement || '방문을 환영합니다!'}
+            </p>
+          </div>
+
+          {isSelf && onUpdateOwnPoster && (
+            <div>
+              {!isEditPosterOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setIsEditPosterOpen(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-bold text-xs transition-all"
+                >
+                  내 포스터(큐브 이름 · 프로필 · 인사말) 수정하기
+                </button>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onUpdateOwnPoster({
+                      buildingName: editRoomName.trim() || target.buildingName,
+                      bio: editBio.trim(),
+                      statement: editStatement.trim(),
+                    });
+                    setIsEditPosterOpen(false);
+                  }}
+                  className="p-3.5 rounded-2xl bg-[#f5efe6] border border-[#e3d2b9] space-y-2.5"
+                >
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#7c4f24] mb-1">
+                      {isRoom ? '내 큐브 이름' : '갤러리 명칭'}
+                    </label>
+                    <input
+                      type="text"
+                      value={editRoomName}
+                      onChange={(e) => setEditRoomName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#dfd2be] text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#7c4f24] mb-1">프로필</label>
+                    <textarea
+                      rows={2}
+                      value={editBio}
+                      onChange={(e) => setEditBio(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#dfd2be] text-xs outline-none resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#7c4f24] mb-1">인사말</label>
+                    <textarea
+                      rows={2}
+                      value={editStatement}
+                      onChange={(e) => setEditStatement(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#dfd2be] text-xs outline-none resize-none"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditPosterOpen(false)}
+                      className="flex-1 py-2 rounded-xl bg-white border border-[#dfd2be] text-[#5e4736] font-bold text-xs"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 py-2 rounded-xl bg-[#7c4f24] text-white font-bold text-xs"
+                    >
+                      저장 완료
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          {/* 팔로워 / 팔로잉 탭 (+팔로우 탭 바로 윗칸) */}
+          <div className="space-y-2 pt-0.5">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setSocialTab((prev) => (prev === 'followers' ? null : 'followers'))}
+                className={`py-2 px-3 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-1.5 ${
+                  socialTab === 'followers'
+                    ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24]'
+                    : 'bg-white hover:bg-[#f5efe6] border-[#e3d2b9] text-[#4a3525]'
+                }`}
+              >
+                <span>팔로워</span>
+                <span className={socialTab === 'followers' ? 'text-amber-200' : 'text-[#7c4f24]'}>
+                  {socialData.followers.length}명
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSocialTab((prev) => (prev === 'following' ? null : 'following'))}
+                className={`py-2 px-3 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-1.5 ${
+                  socialTab === 'following'
+                    ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24]'
+                    : 'bg-white hover:bg-[#f5efe6] border-[#e3d2b9] text-[#4a3525]'
+                }`}
+              >
+                <span>팔로잉</span>
+                <span className={socialTab === 'following' ? 'text-amber-200' : 'text-[#7c4f24]'}>
+                  {socialData.following.length}명
+                </span>
+              </button>
+            </div>
+
+            {socialTab && (
+              <div className="max-h-40 overflow-y-auto p-2.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1.5">
+                {activeSocialList.length === 0 ? (
+                  <div className="py-4 text-center text-stone-400 text-[11px]">
+                    표시할 {socialTab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.
+                  </div>
+                ) : (
+                  activeSocialList.map((person) => (
+                    <div
+                      key={person.id}
+                      className="px-3 py-2 rounded-xl bg-[#fcf9f3] border border-[#e3d2b9] flex items-center justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handlePersonClick(person)}
+                        className="min-w-0 text-left group cursor-pointer flex-1"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">
+                            {person.name}
+                          </span>
+                          <span
+                            className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
+                              person.isUserRoom
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {person.isUserRoom ? '유저' : '작가'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#8c735e] truncate">{person.buildingName}</div>
+                      </button>
+                      {socialTab === 'following' && isFriendOnline(person.id) && (
+                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex-shrink-0">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block" />
+                          <span>Live</span>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            {Boolean(user) && onToggleFollow && !isSelf && (
+              <button
+                type="button"
+                onClick={() => onToggleFollow(target)}
+                className={`flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs ${
+                  isFollowing
+                    ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
+                    : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200'
+                }`}
+              >
+                {isFollowing ? '팔로잉 ✓' : '+ 팔로우'}
+              </button>
+            )}
+            {onVisitSpace && (
+              <button
+                type="button"
+                onClick={() => onVisitSpace(target.id)}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs"
+              >
+                {isRoom ? '큐브 방문하기 ➔' : '갤러리 방문하기 ➔'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
