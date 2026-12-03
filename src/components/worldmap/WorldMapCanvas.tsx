@@ -981,17 +981,22 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const container = threeMapRef.current;
     if (!container) return;
 
-    // Helper to adjust color saturation (0.9x) and brightness (밝기 5% 감소 반영)
+    // Helper to adjust color saturation (0.9x) and brightness in exact sRGB HSL space (matching index.html r128)
     const desaturateHex = (hex: number, satScale = 0.9, lightBoost = 1.10): number => {
-      const c = new THREE.Color(hex);
+      const c = new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
       const hsl = { h: 0, s: 0, l: 0 };
-      c.getHSL(hsl);
-      c.setHSL(hsl.h, Math.min(1, hsl.s * satScale), Math.min(1, hsl.l * lightBoost));
-      return c.getHex();
+      c.getHSL(hsl, THREE.LinearSRGBColorSpace);
+      c.setHSL(
+        hsl.h,
+        Math.min(1, hsl.s * satScale),
+        Math.min(1, hsl.l * lightBoost),
+        THREE.LinearSRGBColorSpace
+      );
+      return c.getHex(THREE.LinearSRGBColorSpace);
     };
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(desaturateHex(0x93c5fd, 0.9));
+    scene.background = new THREE.Color(0xdceaf2);
 
     const w = container.clientWidth || 1200;
     const h = container.clientHeight || 800;
@@ -1026,11 +1031,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Warm, Balanced Fairytale Daylight & Soft Shadows (Three.js r169 physically-based lighting calibrated to match r128 daytime brightness)
-    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 2.35);
+    // Warm, Balanced Fairytale Daylight & Soft Shadows (Three.js r169 sRGB gamma + physically-based lighting matched to index.html)
+    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 2.65);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff9ed, 2.45);
+    const sunLight = new THREE.DirectionalLight(0xfff9ed, 3.40);
     sunLight.position.set(-24, 42, 26);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;

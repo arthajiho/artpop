@@ -133,24 +133,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. Lighting (Calibrated for Three.js r169 physically-based lighting to match warm bright gallery walls)
+    // 4. Lighting (Calibrated for Three.js r169 sRGB gamma + physically-based lighting to match index.html bright gallery walls)
     const ambientLight = new THREE.AmbientLight(
       isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : 0xfff5e3,
-      isPlaza ? 1.95 : isCafe ? 2.25 : 1.75
+      isPlaza ? 2.35 : isCafe ? 2.65 : 2.15
     );
     scene.add(ambientLight);
 
     const ceilingLight = new THREE.HemisphereLight(
       isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : 0xfff5e3,
       isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : 0x9ca3af,
-      isPlaza ? 0.85 : isCafe ? 1.20 : 0.78
+      isPlaza ? 1.05 : isCafe ? 1.42 : 0.98
     );
     ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
     scene.add(ceilingLight);
 
     const sunDirLight = new THREE.DirectionalLight(
       isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : 0xfff5e3,
-      isPlaza ? 1.48 : isCafe ? 1.32 : 1.05
+      isPlaza ? 1.80 : isCafe ? 1.55 : 1.28
     );
     // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
     if (!isPlaza && !isCafe) {
@@ -178,7 +178,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-1.85, GH - 0.55, 0.95],
         [1.85, GH - 0.55, 0.85],
       ].forEach(([lx, ly, lz]) => {
-        const cafeLight = new THREE.PointLight(0xffd28a, 2.2, 6.8, 1.2);
+        const cafeLight = new THREE.PointLight(0xffd28a, 2.8, 6.8, 1.2);
         cafeLight.position.set(lx, ly, lz);
         scene.add(cafeLight);
       });
@@ -192,14 +192,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-spotOff, 0, -GW / 2, 0],
       ];
       symWallSpots.forEach(([sx, sz, tx, tz]) => {
-        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.75, 8.5, Math.PI / 3.0, 0.75, 1.2);
+        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.95, 8.5, Math.PI / 3.0, 0.75, 1.2);
         wallSpot.position.set(sx, GH - 0.05, sz);
         wallSpot.target.position.set(tx, 1.5, tz);
         scene.add(wallSpot);
         scene.add(wallSpot.target);
       });
 
-      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 1.15, 6.5, Math.PI / 5, 0.75, 1.2);
+      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 1.45, 6.5, Math.PI / 5, 0.75, 1.2);
       spotCenterPlinth.position.set(0, GH - 0.05, 0);
       spotCenterPlinth.target.position.set(0, 0.2, 0);
       scene.add(spotCenterPlinth);
