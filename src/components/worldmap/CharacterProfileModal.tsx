@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
-import { drawCharacterIllustration } from '@/components/auth/CharacterCustomizerCard';
+import {
+  DEFAULT_CHAR_CUSTOM,
+  drawCharacterIllustration,
+} from '@/components/auth/CharacterCustomizerCard';
 
 export interface ProfileFriendEntry {
   id: string;
@@ -166,7 +169,18 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const customCfg = getCharCustomForArtistId(target.id, target.characterCustom);
+    const resolvedIsSelf = Boolean(
+      isSelfProp ??
+        target.isSelf ??
+        (target.id === '__SELF__' ||
+          (user &&
+            (target.id === user.artistId ||
+              target.id === user.id ||
+              target.name === user.nickname)))
+    );
+    const customCfg = resolvedIsSelf
+      ? target.characterCustom || user?.characterCustom || DEFAULT_CHAR_CUSTOM
+      : getCharCustomForArtistId(target.id, target.characterCustom);
     let renderer: THREE.WebGLRenderer | null = null;
     let animId = 0;
 
@@ -230,12 +244,20 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       if (animId) cancelAnimationFrame(animId);
       renderer?.dispose();
     };
-  }, [target]);
+  }, [target, isSelfProp, user]);
 
   if (!target) return null;
 
   const isRoom = Boolean(target.isUserRoom);
-  const isSelf = Boolean(isSelfProp ?? target.isSelf);
+  const isSelf = Boolean(
+    isSelfProp ??
+      target.isSelf ??
+      (target.id === '__SELF__' ||
+        (user &&
+          (target.id === user.artistId ||
+            target.id === user.id ||
+            target.name === user.nickname)))
+  );
   const socialData = getSocialListsForTarget(target.id, isSelf);
   const activeSocialList =
     socialTab === 'followers'

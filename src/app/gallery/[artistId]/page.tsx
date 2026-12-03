@@ -916,7 +916,12 @@ export default function GalleryPage() {
           playSfx('gift');
         }}
         onVisitSpace={(targetId) => {
+          const isSelfVisit = Boolean(selectedCharProfile?.isSelf || targetId === '__SELF__');
           setSelectedCharProfile(null);
+          if (isSelfVisit) {
+            window.dispatchEvent(new CustomEvent('oag-open-my-studio'));
+            return;
+          }
           playSfx('enter');
           router.push(`/gallery/${targetId}`);
         }}

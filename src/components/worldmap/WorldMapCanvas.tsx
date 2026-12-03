@@ -4,7 +4,14 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { useUser } from '@/context/UserContext';
-import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
+import {
+  createRealtimePositionSync,
+  getStoredArtists,
+  RealtimePeerPositionPayload,
+  saveArtistsToStorage,
+  upsertArtistToSupabase,
+} from '@/lib/supabase';
+import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import { Search } from 'lucide-react';
 import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
@@ -620,8 +627,41 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
               setSelectedCharProfile(person);
             }
           }}
+          onUpdateOwnPoster={(updated) => {
+            if (!selectedCharProfile) return;
+            const allArtists = getStoredArtists();
+            const targetId = selectedCharProfile.id;
+            if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
+              const nextArtists = allArtists.map((a) =>
+                a.id === targetId
+                  ? {
+                      ...a,
+                      buildingName: updated.buildingName,
+                      bio: updated.bio,
+                      statement: updated.statement,
+                    }
+                  : a
+              );
+              saveArtistsToStorage(nextArtists);
+              const updatedTarget = nextArtists.find((a) => a.id === targetId);
+              if (updatedTarget) upsertArtistToSupabase(updatedTarget);
+              window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+            }
+            setSelectedCharProfile({
+              ...selectedCharProfile,
+              buildingName: updated.buildingName,
+              bio: updated.bio,
+              statement: updated.statement,
+            });
+          }}
           onVisitSpace={(targetId) => {
+            const isSelfVisit = Boolean(selectedCharProfile?.isSelf || targetId === '__SELF__');
             setSelectedCharProfile(null);
+            if (isSelfVisit) {
+              setIsFriendsOpen(false);
+              window.dispatchEvent(new CustomEvent('oag-open-my-studio'));
+              return;
+            }
             handleVisitFriend(targetId);
           }}
           onClose={() => setSelectedCharProfile(null)}
@@ -2556,18 +2596,18 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       : undefined;
     if (user) {
       registerCharacterRigForClick(charRig.characterGroup, {
-        id: myOwnArt?.id || user.artistId || user.id || 'user-room-1',
+        id: myOwnArt?.id || user.artistId || '__SELF__',
         name: user.nickname || user.name || '관람객',
-        buildingName: myOwnArt?.buildingName || `${user.nickname || '관람객'}의 큐브`,
+        buildingName: myOwnArt?.buildingName || `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
         isUserRoom: myOwnArt ? Boolean(myOwnArt.isUserRoom) : !user.isArtist,
         isSelf: true,
         bio:
           myOwnArt?.bio ||
           (user.isArtist
             ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
-            : '등록된 프로필 소개가 없습니다.'),
+            : '아직 등록된 프로필 소개가 없습니다.'),
         statement: myOwnArt?.statement || '방문을 환영합니다!',
-        characterCustom: user.characterCustom,
+        characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
 
@@ -2915,7 +2955,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
         lastHoverCheckTime = now;
 
-        if (mapAreaEl && cameraRef.current && clickableMeshesRef.current.length > 0) {
+        if (
+          mapAreaEl &&
+          cameraRef.current &&
+          (clickableMeshesRef.current.length > 0 || clickableCharMeshesRef.current.length > 0)
+        ) {
           const rect = mapAreaEl.getBoundingClientRect();
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
             hoverMouseVec.set(
@@ -2923,7 +2967,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
               -((e.clientY - rect.top) / rect.height) * 2 + 1
             );
             hoverRaycaster.setFromCamera(hoverMouseVec, cameraRef.current);
-            const hits = hoverRaycaster.intersectObjects(clickableMeshesRef.current, false);
+            const charHits =
+              clickableCharMeshesRef.current.length > 0
+                ? hoverRaycaster.intersectObjects(clickableCharMeshesRef.current, true)
+                : [];
+            const hits =
+              charHits.length > 0
+                ? charHits
+                : hoverRaycaster.intersectObjects(clickableMeshesRef.current, false);
             mapAreaEl.style.cursor = hits.length > 0 ? 'pointer' : 'default';
           }
         }

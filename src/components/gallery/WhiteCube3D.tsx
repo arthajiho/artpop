@@ -6,6 +6,7 @@ import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import {
   CharacterProfileTarget,
   getCharCustomForArtistId,
@@ -1310,20 +1311,20 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       user && (user.artistId === artist.id || user.nickname === artist.name);
     if (user) {
       registerGalleryCharacterClick(characterGroup, {
-        id: isMyOwnSpace ? artist.id : user.artistId || user.id || 'user-room-1',
+        id: isMyOwnSpace ? artist.id : user.artistId || '__SELF__',
         name: user.nickname || user.name || '관람객',
         buildingName: isMyOwnSpace
           ? artist.buildingName
-          : `${user.nickname || '관람객'}의 큐브`,
+          : `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
         isUserRoom: isMyOwnSpace ? Boolean(artist.isUserRoom) : !user.isArtist,
         isSelf: true,
         bio: isMyOwnSpace
           ? artist.bio
           : user.isArtist
           ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
-          : '등록된 프로필 소개가 없습니다.',
+          : '아직 등록된 프로필 소개가 없습니다.',
         statement: isMyOwnSpace ? artist.statement : '방문을 환영합니다!',
-        characterCustom: user.characterCustom,
+        characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
     let hostCharPos: { x: number; z: number } | null = null;
@@ -2457,10 +2458,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     // 9. Controls Handlers
     const raycaster = new THREE.Raycaster();
+    const hoverRaycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     let mouseDownPos = { x: 0, y: 0 };
     let dragDistance = 0;
     let isPointerDownOnCanvas = false;
+    let lastHoverCheckTime = 0;
 
     const handlePointerDown = (e: MouseEvent) => {
       if (document.activeElement instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
@@ -2471,6 +2474,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       dragDistance = 0;
       mouseDownPos = { x: e.clientX, y: e.clientY };
       prevMousePosRef.current = { x: e.clientX, y: e.clientY };
+      container.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (e: MouseEvent) => {
@@ -2486,6 +2490,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
         cameraOrbitRef.current.yaw -= deltaX * 0.006;
         cameraOrbitRef.current.pitch = Math.max(-1.15, Math.min(0.8, cameraOrbitRef.current.pitch + deltaY * 0.0055));
+        return;
+      }
+
+      const now = performance.now();
+      if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
+      lastHoverCheckTime = now;
+      if (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom &&
+        clickableObjectsRef.current.length > 0
+      ) {
+        hoverRaycaster.setFromCamera(mouse, camera);
+        const targets = clickableObjectsRef.current.map((o) => o.mesh);
+        const hits = hoverRaycaster.intersectObjects(targets, false);
+        container.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
       }
     };
 
@@ -2510,6 +2531,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       isMouseDownRef.current = false;
       isPointerDownOnCanvas = false;
+      container.style.cursor = 'grab';
 
       if (!wasClick) return;
       if (e.target instanceof Node && !container.contains(e.target)) return;

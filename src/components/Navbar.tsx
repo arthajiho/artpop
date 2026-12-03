@@ -4,8 +4,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
-import { getStoredArtists, saveArtistsToStorage } from '@/lib/supabase';
+import { getStoredArtists, saveArtistsToStorage, upsertArtistToSupabase } from '@/lib/supabase';
 import { ArtistStudioModal } from '@/components/artist/ArtistStudioModal';
+import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
@@ -71,29 +72,89 @@ export const Navbar: React.FC = React.memo(() => {
       (a) => a.id === user.artistId || a.name === user.nickname || a.name === user.name
     );
     setMyProfileTarget({
-      id: myArt?.id || user.artistId || user.id,
+      id: myArt?.id || user.artistId || '__SELF__',
       name: user.nickname || user.name,
-      buildingName: myArt?.buildingName || `${user.nickname || user.name}의 큐브`,
+      buildingName: myArt?.buildingName || `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
       isUserRoom: myArt ? Boolean(myArt.isUserRoom) : !user.isArtist,
       isSelf: true,
       bio:
         myArt?.bio ||
         (user.isArtist
           ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
-          : '등록된 프로필 소개가 없습니다.'),
+          : '아직 등록된 프로필 소개가 없습니다.'),
       statement: myArt?.statement || '방문을 환영합니다!',
-      characterCustom: user.characterCustom,
+      characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
     });
     setIsMyProfileOpen(true);
   }, [user, playSfx]);
+
+  const handleOpenMySpaceOrStudio = useCallback(() => {
+    if (!user) return;
+    let targetCubeId = user.artistId;
+    const allArtists = getStoredArtists();
+    if (!targetCubeId) {
+      const matched = allArtists.find(
+        (a) =>
+          Boolean(a.isUserRoom) === !user.isArtist &&
+          (a.name === user.nickname || a.name === user.name)
+      );
+      if (matched) {
+        targetCubeId = matched.id;
+        updateProfile({ artistId: matched.id });
+      }
+    }
+    if (targetCubeId) {
+      if (!allArtists.some((a) => a.id === targetCubeId)) {
+        const isReg = !user.isArtist;
+        const createdRoom = {
+          id: targetCubeId,
+          name: user.nickname || user.name,
+          nickname: user.nickname,
+          avatar: isReg ? '🏠' : '🎨',
+          bio: '',
+          statement: '방문을 환영합니다!',
+          themeColor: isReg ? '#b45309' : '#2b3c53',
+          buildingType: isReg ? 'user_cube' : 'wooden_atelier',
+          buildingName: `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
+          isUserRoom: isReg,
+          hideFromWorldMap: true,
+          coordinates: { x: 52, y: 62 },
+          visitorCount: 1,
+          artworks: [],
+        };
+        saveArtistsToStorage([...allArtists, createdRoom]);
+        upsertArtistToSupabase(createdRoom);
+      }
+      setIsStudioOpen(false);
+      setIsMyPageOpen(false);
+      setIsMyProfileOpen(false);
+      if (pathname === `/gallery/${targetCubeId}`) {
+        return;
+      }
+      playSfx('enter');
+      router.push(`/gallery/${targetCubeId}`);
+      return;
+    }
+    playSfx('click');
+    setIsMyPageOpen(false);
+    setIsMyProfileOpen(false);
+    setIsStudioOpen(true);
+  }, [user, updateProfile, pathname, playSfx, router]);
 
   useEffect(() => {
     const onOpenMyAccountEdit = () => {
       openMyPage();
     };
+    const onOpenMyStudio = () => {
+      handleOpenMySpaceOrStudio();
+    };
     window.addEventListener('oag-open-my-account-edit', onOpenMyAccountEdit);
-    return () => window.removeEventListener('oag-open-my-account-edit', onOpenMyAccountEdit);
-  }, [openMyPage]);
+    window.addEventListener('oag-open-my-studio', onOpenMyStudio);
+    return () => {
+      window.removeEventListener('oag-open-my-account-edit', onOpenMyAccountEdit);
+      window.removeEventListener('oag-open-my-studio', onOpenMyStudio);
+    };
+  }, [openMyPage, handleOpenMySpaceOrStudio]);
 
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,56 +279,7 @@ export const Navbar: React.FC = React.memo(() => {
 
                 <div className="flex items-center gap-2 pl-3 border-l border-[#e8ded1]">
                   <button
-                    onClick={() => {
-                      let targetCubeId = user.artistId;
-                      const allArtists = getStoredArtists();
-                      if (!targetCubeId) {
-                        const matched = allArtists.find(
-                          (a) =>
-                            Boolean(a.isUserRoom) === !user.isArtist &&
-                            (a.name === user.nickname || a.name === user.name)
-                        );
-                        if (matched) {
-                          targetCubeId = matched.id;
-                          updateProfile({ artistId: matched.id });
-                        }
-                      }
-                      if (targetCubeId) {
-                        if (!allArtists.some((a) => a.id === targetCubeId)) {
-                          const isReg = !user.isArtist;
-                          saveArtistsToStorage([
-                            ...allArtists,
-                            {
-                              id: targetCubeId,
-                              name: user.nickname || user.name,
-                              nickname: user.nickname,
-                              avatar: isReg ? '🏠' : '🎨',
-                              bio: '',
-                              statement: '방문을 환영합니다!',
-                              themeColor: isReg ? '#b45309' : '#2b3c53',
-                              buildingType: isReg ? 'user_cube' : 'wooden_atelier',
-                              buildingName: `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
-                              isUserRoom: isReg,
-                              hideFromWorldMap: true,
-                              coordinates: { x: 52, y: 62 },
-                              visitorCount: 1,
-                              artworks: [],
-                            },
-                          ]);
-                        }
-                        setIsStudioOpen(false);
-                        setIsMyPageOpen(false);
-                        setIsMyProfileOpen(false);
-                        if (pathname === `/gallery/${targetCubeId}`) {
-                          return;
-                        }
-                        playSfx('enter');
-                        router.push(`/gallery/${targetCubeId}`);
-                        return;
-                      }
-                      playSfx('click');
-                      setIsStudioOpen(true);
-                    }}
+                    onClick={handleOpenMySpaceOrStudio}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#7c4f24] text-[#fff9e6] hover:bg-[#5e3a19] transition-all shadow-sm"
                   >
                     <Palette className="w-3.5 h-3.5" />
@@ -463,7 +475,7 @@ export const Navbar: React.FC = React.memo(() => {
           onUpdateOwnPoster={(updated) => {
             const allArtists = getStoredArtists();
             const targetId = myProfileTarget?.id || user.artistId;
-            if (targetId && allArtists.some((a) => a.id === targetId)) {
+            if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
               const nextArtists = allArtists.map((a) =>
                 a.id === targetId
                   ? {
@@ -475,6 +487,8 @@ export const Navbar: React.FC = React.memo(() => {
                   : a
               );
               saveArtistsToStorage(nextArtists);
+              const updatedTarget = nextArtists.find((a) => a.id === targetId);
+              if (updatedTarget) upsertArtistToSupabase(updatedTarget);
               window.dispatchEvent(new CustomEvent('oag-artists-updated'));
             }
             if (myProfileTarget) {
@@ -488,7 +502,12 @@ export const Navbar: React.FC = React.memo(() => {
             playSfx('gift');
           }}
           onVisitSpace={(targetId) => {
+            const isSelfVisit = Boolean(myProfileTarget?.isSelf || targetId === '__SELF__');
             setIsMyProfileOpen(false);
+            if (isSelfVisit) {
+              handleOpenMySpaceOrStudio();
+              return;
+            }
             playSfx('enter');
             router.push(`/gallery/${targetId}`);
           }}
