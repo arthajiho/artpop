@@ -107,15 +107,37 @@ ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall_pos REAL DEFAULT 0
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artist_id ON public.sponsorships(artist_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artwork_id ON public.sponsorships(artwork_id);
 
--- 5. Data API 권한 명시적 부여 (anon, authenticated)
+-- 5. 신규 작가 입점 신청 테이블 (관리자 검토 후 갤러리 건물 배정)
+CREATE TABLE IF NOT EXISTS public.artist_applications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  artist_name TEXT NOT NULL,
+  contact_email TEXT NOT NULL,
+  portfolio_url TEXT NOT NULL DEFAULT '',
+  bio TEXT NOT NULL DEFAULT '',
+  preferred_building TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS portfolio_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS preferred_building TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_artist_applications_status_created
+  ON public.artist_applications(status, created_at DESC);
+
+-- 6. Data API 권한 명시적 부여 (anon, authenticated)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.artist_applications TO anon, authenticated;
 
--- 6. Row Level Security (RLS) 활성화 및 정책 설정
+-- 7. Row Level Security (RLS) 활성화 및 정책 설정
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artists ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artworks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sponsorships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.artist_applications ENABLE ROW LEVEL SECURITY;
 
 -- profiles 정책
 DROP POLICY IF EXISTS "Allow public read on profiles" ON public.profiles;
@@ -153,7 +175,13 @@ CREATE POLICY "Allow public read on sponsorships" ON public.sponsorships FOR SEL
 CREATE POLICY "Allow public insert on sponsorships" ON public.sponsorships FOR INSERT TO anon, authenticated WITH CHECK (true);
 CREATE POLICY "Allow public delete on sponsorships" ON public.sponsorships FOR DELETE TO anon, authenticated USING (true);
 
--- 7. Supabase Realtime 실시간 구독 활성화 (profiles, artists, artworks, sponsorships)
+-- artist_applications 정책
+DROP POLICY IF EXISTS "Allow public read on artist_applications" ON public.artist_applications;
+DROP POLICY IF EXISTS "Allow public insert on artist_applications" ON public.artist_applications;
+CREATE POLICY "Allow public read on artist_applications" ON public.artist_applications FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "Allow public insert on artist_applications" ON public.artist_applications FOR INSERT TO anon, authenticated WITH CHECK (status = 'pending');
+
+-- 8. Supabase Realtime 실시간 구독 활성화 (profiles, artists, artworks, sponsorships)
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -178,7 +206,7 @@ BEGIN
   END IF;
 END $$;
 
--- 8. 기본 관리자 테스트 계정 시드 (admin / 1234)
+-- 9. 기본 관리자 테스트 계정 시드 (admin / 1234)
 INSERT INTO public.profiles (username, pw, name, nickname, email, phone, coins, diamonds, is_artist)
 VALUES ('admin', '1234', '홍길동', '아트마스터', 'admin@gallery.art', '010-1234-5678', 2500, 100, false)
 ON CONFLICT (username) DO NOTHING;
