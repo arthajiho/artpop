@@ -1115,7 +1115,7 @@
               <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
-                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                     📁 파일 선택
                     <input type="file" id="stArtFile" accept="image/*" onchange="handleStudioArtFile(event)" class="hidden" />
@@ -2262,9 +2262,56 @@
       } catch (e) {}
     }
 
+    // ================= SHARED THREE.JS GPU CLEANUP =================
+    const THREE_TEXTURE_SLOTS = [
+      'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap',
+      'emissiveMap', 'envMap', 'lightMap', 'metalnessMap',
+      'normalMap', 'roughnessMap', 'specularMap'
+    ];
+    function disposeThreeObject(root) {
+      if (!root) return;
+      const geometries = new Set();
+      const materials = new Set();
+      const textures = new Set();
+      try {
+        root.traverse((obj) => {
+          if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+            geometries.add(obj.geometry);
+          }
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (!m) continue;
+              materials.add(m);
+              for (let j = 0; j < THREE_TEXTURE_SLOTS.length; j++) {
+                const tex = m[THREE_TEXTURE_SLOTS[j]];
+                if (tex && typeof tex.dispose === 'function') textures.add(tex);
+              }
+            }
+          }
+        });
+      } catch (e) {}
+      textures.forEach((t) => { try { t.dispose(); } catch (e) {} });
+      materials.forEach((m) => { try { m.dispose(); } catch (e) {} });
+      geometries.forEach((g) => { try { g.dispose(); } catch (e) {} });
+    }
+
     let sbSeededArtistsOnce = false;
-    async function sbHydrateArtists() {
+    let sbInFlightArtistsFetch = null;
+    let sbLastArtistsFetchAt = 0;
+    const sbVisitedGalleriesInSession = new Set();
+
+    async function sbHydrateArtists(force = false) {
       if (!sbClient) return;
+      const now = Date.now();
+      if (!force && now - sbLastArtistsFetchAt < 1500) {
+        return;
+      }
+      if (sbInFlightArtistsFetch) {
+        return sbInFlightArtistsFetch;
+      }
+      sbInFlightArtistsFetch = (async () => {
       try {
         const [artRes, awRes] = await Promise.all([
           sbClient.from('artists').select('*').order('created_at', { ascending: true }),
@@ -2307,7 +2354,13 @@
             }
           }
         }
+        sbLastArtistsFetchAt = Date.now();
       } catch (e) {}
+      finally {
+        sbInFlightArtistsFetch = null;
+      }
+      })();
+      return sbInFlightArtistsFetch;
     }
 
     async function sbUpsertArtist(artObj) {
@@ -2383,9 +2436,33 @@
       } catch (e) {}
     }
 
+    let sbRealtimeArtistsTimer = null;
+    let sbRealtimeSponsorTimer = null;
+    let sbRealtimeSponsorPendingId = null;
+
     function sbStartRealtimeSubscriptions() {
       if (!sbClient) return;
       try {
+        const scheduleArtistsSync = () => {
+          if (sbRealtimeArtistsTimer) clearTimeout(sbRealtimeArtistsTimer);
+          sbRealtimeArtistsTimer = setTimeout(() => {
+            sbRealtimeArtistsTimer = null;
+            sbHydrateArtists(true);
+          }, 450);
+        };
+        const scheduleSponsorSync = (aid) => {
+          sbRealtimeSponsorPendingId = aid;
+          if (sbRealtimeSponsorTimer) clearTimeout(sbRealtimeSponsorTimer);
+          sbRealtimeSponsorTimer = setTimeout(() => {
+            sbRealtimeSponsorTimer = null;
+            const targetAid = sbRealtimeSponsorPendingId;
+            sbRealtimeSponsorPendingId = null;
+            if (targetAid && currentArtist && currentArtist.id === targetAid) {
+              sbHydrateSponsorships(targetAid);
+            }
+          }, 350);
+        };
+
         sbClient
           .channel('artpop-html-live')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
@@ -2403,15 +2480,15 @@
             }
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, () => {
-            sbHydrateArtists();
+            scheduleArtistsSync();
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, () => {
-            sbHydrateArtists();
+            scheduleArtistsSync();
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, (payload) => {
             const aid = payload.new?.artist_id || payload.old?.artist_id;
             if (aid && currentArtist && currentArtist.id === aid) {
-              sbHydrateSponsorships(aid);
+              scheduleSponsorSync(aid);
             }
           })
           .subscribe();
@@ -3151,12 +3228,17 @@
       const holder = new THREE.Group();
       scene.add(holder);
 
-      suPreview3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null };
-
       const clock = new THREE.Clock();
+      suPreview3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null, animId: null, startLoop: null };
+
       function animateSuPreview() {
-        requestAnimationFrame(animateSuPreview);
-        if (!suPreview3DState || !suPreview3DState.canvasEl.isConnected) return;
+        const loginView = document.getElementById('viewLogin');
+        if (!suPreview3DState || !suPreview3DState.canvasEl.isConnected || (loginView && loginView.classList.contains('hidden'))) {
+          if (suPreview3DState) suPreview3DState.animId = null;
+          return;
+        }
+        suPreview3DState.animId = requestAnimationFrame(animateSuPreview);
+        if (document.hidden) return;
         const t = clock.getElapsedTime();
         if (suPreview3DState.activeRig) {
           suPreview3DState.activeRig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
@@ -3165,7 +3247,12 @@
         }
         suPreview3DState.renderer.render(suPreview3DState.scene, suPreview3DState.camera);
       }
-      animateSuPreview();
+      suPreview3DState.startLoop = () => {
+        if (suPreview3DState && !suPreview3DState.animId) {
+          animateSuPreview();
+        }
+      };
+      suPreview3DState.startLoop();
       return suPreview3DState;
     }
 
@@ -3181,6 +3268,7 @@
       if (placeholder !== st.canvasEl && placeholder.parentNode) {
         placeholder.parentNode.replaceChild(st.canvasEl, placeholder);
       }
+      disposeThreeObject(st.holder);
       while (st.holder.children.length > 0) {
         st.holder.remove(st.holder.children[0]);
       }
@@ -3191,6 +3279,7 @@
       st.holder.add(rig.characterGroup);
       st.activeRig = rig;
       st.renderer.render(st.scene, st.camera);
+      st.startLoop?.();
     }
 
     function renderSignupCharCustomizer(slotId) {
@@ -3461,67 +3550,6 @@
         tabArtistBtn.classList.add('hidden');
         backBtn.classList.remove('hidden');
         switchArtistSignupStep('info');
-      }
-    }
-
-    function selectArtSuRoofColor(color, btn) {
-      playTone('click');
-      document.getElementById('artSuRoofColor').value = color;
-      document.getElementById('artSuMapRoof').style.backgroundColor = color;
-      document.querySelectorAll('.art-su-roof-btn').forEach(b => {
-        b.classList.remove('border-amber-500', 'scale-110');
-        b.classList.add('border-white');
-      });
-      if (btn) {
-        btn.classList.remove('border-white');
-        btn.classList.add('border-amber-500', 'scale-110');
-      }
-    }
-
-    function handleArtSuMapPick(e) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = Math.round(Math.min(88, Math.max(12, ((e.clientX - rect.left) / rect.width) * 100)));
-      const y = Math.round(Math.min(82, Math.max(22, ((e.clientY - rect.top) / rect.height) * 100)));
-      document.getElementById('artSuMapX').value = x;
-      document.getElementById('artSuMapY').value = y;
-      const pin = document.getElementById('artSuMapPin');
-      pin.style.left = x + '%';
-      pin.style.top = y + '%';
-      document.getElementById('artSuCoordLabel').innerText = `X ${x}% · Y ${y}%`;
-      playTone('click');
-    }
-
-    function setArtSuFirstImg(url) {
-      playTone('click');
-      document.getElementById('artSuFirstImg').value = url;
-    }
-
-    function handleArtSuFileUpload(e) {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          document.getElementById('artSuFirstImg').value = reader.result;
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function syncArtSuWallPosOptions() {
-      const wall = document.getElementById('artSuFirstWall').value;
-      const sel = document.getElementById('artSuFirstWallPos');
-      if (wall === 'north') {
-        sel.innerHTML = `
-          <option value="-1.4">벽면 좌측 (-1.4m)</option>
-          <option value="0" selected>벽면 중앙 (0m)</option>
-          <option value="1.4">벽면 우측 (1.4m)</option>
-        `;
-      } else {
-        sel.innerHTML = `
-          <option value="0" selected>벽면 중앙 (0m)</option>
-          <option value="1.2">벽면 우측 (1.2m)</option>
-        `;
       }
     }
 
@@ -4037,9 +4065,12 @@
     }
 
     let wmAnimFrameId = null;
+    let wmScene = null;
     let wmRenderer = null;
     let wmCamera = null;
     let wmResizeHandler = null;
+    let wmResumeLoopFn = null;
+    let wmLastVisualKey = '';
     let wmZoom = 0.85;
     let wmWheelBound = false;
     let wmDragBound = false;
@@ -4240,11 +4271,17 @@
         window.removeEventListener('resize', wmResizeHandler);
         wmResizeHandler = null;
       }
+      wmResumeLoopFn = null;
+      if (wmScene) {
+        disposeThreeObject(wmScene);
+        wmScene = null;
+      }
       if (wmRenderer) {
         try { wmRenderer.dispose(); } catch (e) {}
       }
 
       const scene = new THREE.Scene();
+      wmScene = scene;
       scene.background = new THREE.Color(0xdceaf2);
 
       const w = container.clientWidth || window.innerWidth || 1200;
@@ -5892,6 +5929,7 @@
       function animateWorldMap() {
         if (!document.getElementById('viewWorldMap').classList.contains('hidden')) {
           wmAnimFrameId = requestAnimationFrame(animateWorldMap);
+          if (document.hidden) return;
           const dt = Math.min(clock.getDelta(), 0.05);
           const t = clock.getElapsedTime();
 
@@ -6109,8 +6147,16 @@
             riverWaves[i].position.x += Math.sin(t * 1.8 + i) * 0.002;
           }
           wmRenderer.render(scene, camera);
+        } else {
+          wmAnimFrameId = null;
         }
       }
+      wmResumeLoopFn = () => {
+        if (!wmAnimFrameId) {
+          clock.getDelta();
+          animateWorldMap();
+        }
+      };
       animateWorldMap();
     }
 
@@ -6182,7 +6228,25 @@
       updateWorldMapSearchDropdownOnly();
 
       const list = artists.filter(art => !art.isUserRoom && !art.hideFromWorldMap);
-      initOrUpdate3DWorldMap(list);
+      const nextVisualKey =
+        list
+          .map(
+            a =>
+              `${a.id}:${a.name}:${a.buildingName}:${a.roofColor}:${a.x},${a.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+          )
+          .join('|') +
+        '__' +
+        (currentUser
+          ? `${currentUser.id}:${currentUser.nickname}:${currentUser.isArtist ? 1 : 0}:${currentUser.artistId || ''}:${JSON.stringify(currentUser.characterCustom || null)}`
+          : 'guest');
+
+      if (wmScene && wmRenderer && nextVisualKey === wmLastVisualKey) {
+        if (wmResizeHandler) wmResizeHandler();
+        if (wmResumeLoopFn) wmResumeLoopFn();
+      } else {
+        wmLastVisualKey = nextVisualKey;
+        initOrUpdate3DWorldMap(list);
+      }
 
       const miniDotsEl = document.getElementById('wmMiniMapDots');
       if (miniDotsEl) {
@@ -6589,10 +6653,15 @@
       selectedMapBuildingId = null;
       selectedMapBuildingPos = null;
       currentArtist = targetArtist;
-      currentArtist.visitors++;
-      saveArtistsData();
+      if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
+        sbVisitedGalleriesInSession.add(currentArtist.id);
+        currentArtist.visitors++;
+        saveArtistsData();
+        if (sbClient) {
+          sbClient.from('artists').update({ visitor_count: currentArtist.visitors }).eq('id', currentArtist.id).then(() => {});
+        }
+      }
       if (sbClient) {
-        sbClient.from('artists').update({ visitor_count: currentArtist.visitors }).eq('id', currentArtist.id).then(() => {});
         sbHydrateSponsorships(currentArtist.id);
       }
 
@@ -7741,18 +7810,7 @@
       }
       // Dispose previous scene resources cleanly while REUSING the WebGLRenderer context to eliminate stutter
       if (gScene) {
-        try {
-          gScene.traverse((obj) => {
-            if (obj.geometry) obj.geometry.dispose();
-            if (obj.material) {
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              mats.forEach((m) => {
-                if (m.map) m.map.dispose();
-                m.dispose();
-              });
-            }
-          });
-        } catch (e) {}
+        disposeThreeObject(gScene);
       }
 
       const container = document.getElementById('threeCanvasContainer');
@@ -9235,6 +9293,7 @@
       function animate() {
         if (!document.getElementById('viewGallery').classList.contains('hidden')) {
           gAnimFrameId = requestAnimationFrame(animate);
+          if (document.hidden) return;
           const dt = Math.min(clock.getDelta(), 0.05);
           idleTime += dt;
 
@@ -11017,6 +11076,7 @@
 
     function closeArtistStudioModal() {
       playTone('click');
+      revokeStudioPendingBlobUrl();
       document.getElementById('modalArtistStudio').classList.add('hidden');
     }
 
@@ -11107,6 +11167,14 @@
     let studioPendingDeleteArtId = null;
     let studioArtFileName = '';
     let studioArtUploadedImgUrl = '';
+    let studioPendingBlobUrl = null;
+
+    function revokeStudioPendingBlobUrl() {
+      if (studioPendingBlobUrl) {
+        try { URL.revokeObjectURL(studioPendingBlobUrl); } catch (e) {}
+        studioPendingBlobUrl = null;
+      }
+    }
 
     function getStudioCurrentImgUrl() {
       if (studioArtFileName && studioArtUploadedImgUrl) {
@@ -11191,7 +11259,12 @@
       return { ok: true, u: candidates[0] };
     }
 
-    function cancelEditStudioArtwork(silent = false) {
+    function cancelEditStudioArtwork(silent = false, keepPendingBlob = false) {
+      if (keepPendingBlob) {
+        studioPendingBlobUrl = null;
+      } else {
+        revokeStudioPendingBlobUrl();
+      }
       studioEditingArtworkId = null;
       studioArtFileName = '';
       studioArtUploadedImgUrl = '';
@@ -11403,6 +11476,7 @@
       }
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
       studioArtFileName = file.name;
+      revokeStudioPendingBlobUrl();
       if (file.size <= 2 * 1024 * 1024) {
         const reader = new FileReader();
         reader.onload = () => {
@@ -11414,7 +11488,8 @@
         };
         reader.readAsDataURL(file);
       } else {
-        studioArtUploadedImgUrl = URL.createObjectURL(file);
+        studioPendingBlobUrl = URL.createObjectURL(file);
+        studioArtUploadedImgUrl = studioPendingBlobUrl;
         document.getElementById('stArtImgUrl').value = file.name;
         renderStudio4WallElevation();
       }
@@ -11475,7 +11550,7 @@
           target.h = h;
         }
         syncStudioChanges(myArt);
-        cancelEditStudioArtwork(true);
+        cancelEditStudioArtwork(true, true);
         renderStudioArtworkList();
         renderStudio4WallElevation();
         playTone('gift');
@@ -11500,7 +11575,7 @@
 
       myArt.artworks.push(newAw);
       syncStudioChanges(myArt);
-      cancelEditStudioArtwork(true);
+      cancelEditStudioArtwork(true, true);
       renderStudioArtworkList();
       renderStudio4WallElevation();
       playTone('gift');
@@ -11745,12 +11820,6 @@
       renderFriendsList();
     }
 
-    function visitFriendSpace(friendId) {
-      playTone('enter');
-      closeFriendsModal();
-      enterGallery(friendId);
-    }
-
     function renderFriendsList() {
       const followersList = friendsData.followers || [];
       const followingList = friendsData.following || [];
@@ -11899,13 +11968,16 @@
       const holder = new THREE.Group();
       scene.add(holder);
 
-      charProfile3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null };
-
       const clock = new THREE.Clock();
+      charProfile3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null, animId: null, startLoop: null, stopLoop: null };
+
       function animateCharProfile3D() {
-        requestAnimationFrame(animateCharProfile3D);
-        if (!charProfile3DState || !charProfile3DState.canvasEl.isConnected) return;
-        if (document.getElementById('modalCharProfile')?.classList.contains('hidden')) return;
+        if (!charProfile3DState || !charProfile3DState.canvasEl.isConnected || document.getElementById('modalCharProfile')?.classList.contains('hidden')) {
+          if (charProfile3DState) charProfile3DState.animId = null;
+          return;
+        }
+        charProfile3DState.animId = requestAnimationFrame(animateCharProfile3D);
+        if (document.hidden) return;
         const t = clock.getElapsedTime();
         if (charProfile3DState.activeRig) {
           charProfile3DState.activeRig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
@@ -11914,7 +11986,17 @@
         }
         charProfile3DState.renderer.render(charProfile3DState.scene, charProfile3DState.camera);
       }
-      animateCharProfile3D();
+      charProfile3DState.startLoop = () => {
+        if (charProfile3DState && !charProfile3DState.animId) {
+          animateCharProfile3D();
+        }
+      };
+      charProfile3DState.stopLoop = () => {
+        if (charProfile3DState && charProfile3DState.animId) {
+          cancelAnimationFrame(charProfile3DState.animId);
+          charProfile3DState.animId = null;
+        }
+      };
       return charProfile3DState;
     }
 
@@ -11933,6 +12015,7 @@
         slot.innerHTML = '';
         slot.appendChild(st.canvasEl);
       }
+      disposeThreeObject(st.holder);
       while (st.holder.children.length > 0) {
         st.holder.remove(st.holder.children[0]);
       }
@@ -11943,6 +12026,7 @@
       st.holder.add(rig.characterGroup);
       st.activeRig = rig;
       st.renderer.render(st.scene, st.camera);
+      st.startLoop?.();
     }
 
     function openMyOwnCharProfileModal() {
@@ -12225,6 +12309,7 @@
 
     function closeCharProfileModal() {
       playTone('click');
+      charProfile3DState?.stopLoop?.();
       document.getElementById('modalCharProfile').classList.add('hidden');
     }
   </script>

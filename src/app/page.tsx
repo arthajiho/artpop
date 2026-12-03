@@ -3,27 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
-import { Artist, Artwork, CharacterCustom } from '@/types';
-import { getStoredArtists, saveArtistsToStorage } from '@/lib/supabase';
+import { CharacterCustom } from '@/types';
 import { CharacterCustomizerCard, DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
-import { ArrowRight, AlertCircle, Palette, MapPin, Upload } from 'lucide-react';
-
-const SAMPLE_ART_IMAGES = [
-  {
-    label: '푸른 밤 추상',
-    url: 'https://images.unsplash.com/photo-1547891654-e66ed7ebb968?q=80&w=1000&auto=format&fit=crop',
-  },
-  {
-    label: '황금빛 물결',
-    url: 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=1000&auto=format&fit=crop',
-  },
-  {
-    label: '따스한 꽃 정물',
-    url: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=1000&auto=format&fit=crop',
-  },
-];
-
-const ROOF_COLOR_OPTIONS = ['#2b3c53', '#2c4c3e', '#5c2d24', '#333842', '#3b2d54', '#6d3b47'];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -63,7 +44,6 @@ export default function LoginPage() {
   const [artPhone, setArtPhone] = useState('');
   const [artPrivacyAgreed, setArtPrivacyAgreed] = useState(false);
   const [artPrivacyOpen, setArtPrivacyOpen] = useState(false);
-  const [artBuildingName, setArtBuildingName] = useState('');
   const [artField, setArtField] = useState<'회화' | '사진' | '디자인' | '그래픽'>('회화');
   const [artInsta, setArtInsta] = useState('');
   const [artYoutube, setArtYoutube] = useState('');
@@ -72,16 +52,6 @@ export default function LoginPage() {
   const [artApplyFileSizeText, setArtApplyFileSizeText] = useState('');
   const [artApplyTermsAgreed, setArtApplyTermsAgreed] = useState(false);
   const [artApplyTermsOpen, setArtApplyTermsOpen] = useState(false);
-  const [artRoofColor, setArtRoofColor] = useState('#2b3c53');
-  const [artBio, setArtBio] = useState('');
-  const [artStatement, setArtStatement] = useState('');
-  const [artMapX, setArtMapX] = useState(52);
-  const [artMapY, setArtMapY] = useState(62);
-  const [artFirstTitle, setArtFirstTitle] = useState('나의 첫 번째 전시작');
-  const [artFirstMedium, setArtFirstMedium] = useState('Oil on canvas');
-  const [artFirstImg, setArtFirstImg] = useState(SAMPLE_ART_IMAGES[0].url);
-  const [artFirstWall, setArtFirstWall] = useState<'north' | 'east' | 'west'>('north');
-  const [artFirstWallPos, setArtFirstWallPos] = useState<number>(0);
   const [artistError, setArtistError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -178,27 +148,6 @@ export default function LoginPage() {
     } finally {
       setIsSubmittingAuth(false);
     }
-  };
-
-  const handleMiniMapClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const xPct = Math.round(Math.min(88, Math.max(12, ((e.clientX - rect.left) / rect.width) * 100)));
-    const yPct = Math.round(Math.min(82, Math.max(22, ((e.clientY - rect.top) / rect.height) * 100)));
-    setArtMapX(xPct);
-    setArtMapY(yPct);
-    playSfx('click');
-  };
-
-  const handleArtistImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setArtFirstImg(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const validateBasicArtistInfo = (): boolean => {
@@ -403,19 +352,18 @@ export default function LoginPage() {
             </div>
 
             {loginError && (
-              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{loginError}</span>
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                {loginError}
               </div>
             )}
 
             <button
               type="submit"
               disabled={isSubmittingAuth}
-              className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-[#fff9e6] font-semibold text-sm shadow-md hover:shadow-lg transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-[#fff9e6] font-semibold text-sm shadow-md transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>마을 입장하기</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>➔</span>
             </button>
 
             <button
@@ -603,9 +551,8 @@ export default function LoginPage() {
                 </div>
 
                 {signupError && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                    <span>{signupError}</span>
+                  <div className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {signupError}
                   </div>
                 )}
 
@@ -626,9 +573,8 @@ export default function LoginPage() {
                 />
 
                 {signupError && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                    <span>{signupError}</span>
+                  <div className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {signupError}
                   </div>
                 )}
 
@@ -830,9 +776,8 @@ export default function LoginPage() {
                 </div>
 
                 {artistError && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                    <span>{artistError}</span>
+                  <div className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {artistError}
                   </div>
                 )}
 
@@ -853,9 +798,8 @@ export default function LoginPage() {
                 />
 
                 {artistError && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                    <span>{artistError}</span>
+                  <div className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {artistError}
                   </div>
                 )}
 
@@ -969,8 +913,7 @@ export default function LoginPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <label className="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>파일첨부</span>
+                        <span>📁 파일첨부</span>
                         <input
                           type="file"
                           onChange={handleArtistApplyFileChange}
@@ -1018,9 +961,8 @@ export default function LoginPage() {
                 </div>
 
                 {artistError && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                    <span>{artistError}</span>
+                  <div className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {artistError}
                   </div>
                 )}
 

@@ -11,7 +11,6 @@ import {
   CharacterProfileModal,
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
-import { Volume2, VolumeX, Sparkles, LogOut, Palette, Building2, User, X } from 'lucide-react';
 
 export const Navbar: React.FC = React.memo(() => {
   const { user, updateProfile, logout, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
@@ -206,8 +205,8 @@ export const Navbar: React.FC = React.memo(() => {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#fffdfa] border-b border-[#e8ded1] px-6 flex items-center shadow-xs">
-        <div className="w-full max-w-7xl mx-auto flex items-center justify-between">
+      <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#fffdfa] border-b border-[#e8ded1] px-6 flex items-center justify-between shadow-xs">
+        <div className="w-full flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link
               href={user ? '/worldmap' : '/'}
@@ -218,7 +217,7 @@ export const Navbar: React.FC = React.memo(() => {
                 🏡
               </div>
               <div>
-                <span className="font-bold tracking-tight text-[#4a3525] text-sm md:text-base">
+                <span className="font-bold tracking-tight text-[#4a3525] text-base">
                   AUTUMN COTTAGE GALLERY
                 </span>
                 <span className="hidden sm:inline-block ml-2 text-xs text-[#8c735e] font-normal">
@@ -241,17 +240,17 @@ export const Navbar: React.FC = React.memo(() => {
                 playSfx('click');
                 toggleSound();
               }}
-              title={isSoundEnabled ? '효과음 끄기' : '효과음 켜기'}
+              title="효과음"
               className="p-2.5 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-[#f3ede4] transition-colors"
             >
-              {isSoundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-stone-400" />}
+              <span className="text-sm">{isSoundEnabled ? '🔊' : '🔇'}</span>
             </button>
 
             {user ? (
               <>
                 <div
                   className="flex items-center gap-1.5 bg-sky-50 text-sky-900 border border-sky-200 px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs"
-                  title="다이아 (클릭 시 100 다이아 무료 충전)"
+                  title="100 다이아 무료 충전"
                 >
                   <span>💎</span>
                   <span>{(user.diamonds ?? 100).toLocaleString()} D</span>
@@ -265,9 +264,9 @@ export const Navbar: React.FC = React.memo(() => {
 
                 <div
                   className="flex items-center gap-1.5 bg-[#fef3c7] text-[#78350f] border border-[#fde68a] px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs"
-                  title="후원용 토큰 (클릭 시 1,000P 충전)"
+                  title="1,000P 무료 충전"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#b45309]" />
+                  <span>✨</span>
                   <span>{user.coins.toLocaleString()} P</span>
                   <button
                     onClick={handleAddCoins}
@@ -282,15 +281,15 @@ export const Navbar: React.FC = React.memo(() => {
                     onClick={handleOpenMySpaceOrStudio}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#7c4f24] text-[#fff9e6] hover:bg-[#5e3a19] transition-all shadow-sm"
                   >
-                    <Palette className="w-3.5 h-3.5" />
+                    <span>{user.isArtist ? '🎨' : '🏠'}</span>
                     <span>
                       {user.isArtist
                         ? user.artistId
                           ? '내 갤러리 이동'
                           : '내 갤러리 개설'
                         : user.artistId
-                        ? '🏠 내 큐브 이동'
-                        : '🏠 내 큐브 개설'}
+                        ? '내 큐브 이동'
+                        : '내 큐브 개설'}
                     </span>
                   </button>
 
@@ -305,10 +304,9 @@ export const Navbar: React.FC = React.memo(() => {
                   <button
                     onClick={handleLogout}
                     title="로그아웃"
-                    className="flex items-center gap-1 text-xs text-stone-400 hover:text-rose-600 ml-1 p-1 transition-colors"
+                    className="text-xs text-stone-400 hover:text-rose-600 ml-1 p-1 transition-colors"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">로그아웃</span>
+                    로그아웃
                   </button>
                 </div>
               </>
@@ -316,9 +314,9 @@ export const Navbar: React.FC = React.memo(() => {
               <Link
                 href="/"
                 onClick={() => playSfx('click')}
-                className="text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-all"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-sm transition-all"
               >
-                로그인
+                <span>로그인</span>
               </Link>
             )}
           </div>
@@ -331,9 +329,9 @@ export const Navbar: React.FC = React.memo(() => {
           <div className="relative w-full max-w-md bg-white rounded-3xl p-7 sm:p-8 shadow-2xl border border-[#dfd4c5] text-stone-900">
             <button
               onClick={() => setIsMyPageOpen(false)}
-              className="absolute top-5 right-5 text-stone-400 hover:text-black p-1"
+              className="absolute top-5 right-5 text-stone-400 hover:text-black"
             >
-              <X className="w-5 h-5" />
+              ✕
             </button>
 
             <div className="flex items-center gap-3 mb-5">

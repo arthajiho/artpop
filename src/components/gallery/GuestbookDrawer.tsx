@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { SponsorshipRecord } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { addSponsorshipRecord } from '@/lib/supabase';
-import { MessageSquare, X, Gift, ChevronLeft, ChevronRight, Send } from 'lucide-react';
 
 interface GuestbookDrawerProps {
   isOpen: boolean;
@@ -158,23 +157,18 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
       <div className="flex-1" onClick={onClose} />
 
       {/* Drawer Panel */}
-      <div className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-neutral-200 animate-slideLeft">
+      <div className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-stone-200 animate-slideLeft">
         {/* Header */}
-        <div className="p-5 border-b border-neutral-200 flex items-center justify-between bg-neutral-50/70">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-neutral-900 text-white flex items-center justify-center">
-              <Gift className="w-4 h-4 text-amber-400" />
-            </div>
-            <div>
-              <h3 className="font-bold text-sm text-neutral-900">
-                {isUserRoom ? `${artistName}의 응원 방명록` : `${artistName} 작가의 응원 방명록`}
-              </h3>
-              {!isUserRoom && !isSelfSpace && sponsorships.length > 0 && (
-                <p className="text-[11px] text-neutral-500">
-                  {`총 ${sponsorships.length}개의 방명록 (${safePage} / ${totalPages} 페이지)`}
-                </p>
-              )}
-            </div>
+        <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-[#faf6f0]">
+          <div>
+            <h3 className="font-bold text-sm text-[#4a3525]">
+              {isUserRoom ? `${artistName}의 응원 방명록` : `${artistName} 작가의 응원 방명록`}
+            </h3>
+            {!isUserRoom && !isSelfSpace && sponsorships.length > 0 && (
+              <p className="text-[11px] text-[#8c735e]">
+                {`총 ${sponsorships.length}개의 방명록 (${safePage} / ${totalPages} 페이지)`}
+              </p>
+            )}
           </div>
 
           <button
@@ -182,15 +176,15 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
               playSfx('click');
               onClose();
             }}
-            className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 transition-colors"
+            className="p-2 text-stone-400 hover:text-black"
           >
-            <X className="w-5 h-5" />
+            ✕
           </button>
         </div>
 
         {/* Free Guestbook Writing Form (Hidden for own cube; disabled for unauthenticated guest; 1 per day per other cube) */}
         {!isSelfSpace && (
-          <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#faf6f0] space-y-2">
+          <div className="px-5 py-3.5 border-b border-stone-200 bg-[#faf6f0] space-y-2">
             <form onSubmit={handleWriteGuestbook} className="flex items-center gap-2">
               <input
                 type="text"
@@ -214,14 +208,13 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
               <button
                 type="submit"
                 disabled={!user || !noteInput.trim() || isSubmitting || alreadyWroteToday}
-                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1 flex-shrink-0 transition-all ${
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex-shrink-0 transition-all ${
                   !user || !noteInput.trim() || isSubmitting || alreadyWroteToday
                     ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
                     : 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs active:scale-95'
                 }`}
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>방명록 남기기</span>
+                방명록 남기기
               </button>
             </form>
             {dailyNotice && (
@@ -231,7 +224,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
         )}
 
         {/* Sponsorship / Guestbook List (10 items per page) */}
-        <div ref={listRef} className="flex-1 overflow-y-auto p-5 space-y-3.5">
+        <div ref={listRef} className="flex-1 overflow-y-auto p-5 space-y-3">
           {sponsorships.length === 0 ? null : (
             pagedSponsorships.map((record) => (
               <div
@@ -240,22 +233,20 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                   playSfx('click');
                   onSelectRecord?.(record);
                 }}
-                className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/80 hover:border-[#b45309] cursor-pointer transition-all shadow-xs"
+                className="p-4 rounded-2xl bg-[#faf6f0] border border-[#e8ded1] hover:border-[#b45309] cursor-pointer transition-all"
               >
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{record.itemEmoji}</span>
-                    <div>
-                      <span className="text-xs font-bold text-neutral-900">
-                        {record.senderNickname} 님
-                      </span>
-                      <span className="text-[10px] text-neutral-400 ml-1.5 font-mono">
-                        {record.createdAt}
-                      </span>
-                    </div>
+                    <span className="text-xs font-bold text-[#4a3525]">
+                      {record.senderNickname} 님
+                    </span>
+                    <span className="text-[10px] text-stone-400 font-mono">
+                      {record.createdAt}
+                    </span>
                   </div>
                 </div>
-                <p className="text-xs text-neutral-700 leading-relaxed pl-7">
+                <p className="text-xs text-stone-700 leading-relaxed pl-7">
                   &ldquo;{record.message}&rdquo;
                 </p>
               </div>
@@ -265,19 +256,18 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
 
         {/* Pagination Footer */}
         {sponsorships.length > 0 && (
-          <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex items-center justify-between gap-2">
+          <div className="px-5 py-3.5 border-t border-stone-200 bg-[#faf6f0] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => handlePageChange(safePage - 1)}
               disabled={safePage <= 1}
-              className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
                 safePage <= 1
-                  ? 'border-neutral-200 bg-neutral-100 text-neutral-300 cursor-not-allowed'
-                  : 'border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 active:scale-95'
+                  ? 'border-stone-200 bg-stone-100 text-stone-300 cursor-not-allowed'
+                  : 'border-[#dfd4c5] bg-white text-[#4a3525] hover:bg-[#f2ebe1] active:scale-95'
               }`}
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>이전</span>
+              ‹ 이전
             </button>
 
             <div className="flex items-center gap-1">
@@ -288,8 +278,8 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                   onClick={() => handlePageChange(pageNum)}
                   className={`w-7 h-7 rounded-lg text-xs font-bold transition-all ${
                     pageNum === safePage
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'bg-white text-neutral-600 border border-neutral-200 hover:bg-neutral-100'
+                      ? 'bg-[#b45309] text-white shadow-xs'
+                      : 'bg-white text-[#6b5344] border border-[#e8ded1] hover:bg-[#f2ebe1]'
                   }`}
                 >
                   {pageNum}
@@ -301,14 +291,13 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
               type="button"
               onClick={() => handlePageChange(safePage + 1)}
               disabled={safePage >= totalPages}
-              className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
                 safePage >= totalPages
-                  ? 'border-neutral-200 bg-neutral-100 text-neutral-300 cursor-not-allowed'
-                  : 'border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 active:scale-95'
+                  ? 'border-stone-200 bg-stone-100 text-stone-300 cursor-not-allowed'
+                  : 'border-[#dfd4c5] bg-white text-[#4a3525] hover:bg-[#f2ebe1] active:scale-95'
               }`}
             >
-              <span>다음페이지</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              다음페이지 ›
             </button>
           </div>
         )}

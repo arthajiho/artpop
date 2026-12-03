@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import { disposeObject3D } from '@/lib/threeCleanup';
 import {
   DEFAULT_CHAR_CUSTOM,
   drawCharacterIllustration,
@@ -182,6 +183,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       ? target.characterCustom || user?.characterCustom || DEFAULT_CHAR_CUSTOM
       : getCharCustomForArtistId(target.id, target.characterCustom);
     let renderer: THREE.WebGLRenderer | null = null;
+    let scene: THREE.Scene | null = null;
+    let rig: ReturnType<typeof build3DCharacterRig> | null = null;
     let animId = 0;
 
     try {
@@ -191,7 +194,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       renderer.setSize(348, 444, false);
       renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
-      const scene = new THREE.Scene();
+      scene = new THREE.Scene();
       scene.background = new THREE.Color(0xfffaf3);
       scene.add(new THREE.AmbientLight(0xffffff, 0.75 * Math.PI));
       const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58 * Math.PI);
@@ -202,7 +205,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       camera.position.set(0, 0.34, 1.44);
       camera.lookAt(0, 0.305, 0);
 
-      const rig = build3DCharacterRig(
+      rig = build3DCharacterRig(
         {
           id: target.id,
           name: target.name,
@@ -223,11 +226,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       const clock = new THREE.Clock();
       const animate = () => {
         animId = requestAnimationFrame(animate);
+        if (document.hidden) return;
         const t = clock.getElapsedTime();
-        rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
-        rig.leftArmGroup.rotation.z = 0.11;
-        rig.rightArmGroup.rotation.z = -0.11;
-        renderer?.render(scene, camera);
+        if (rig) {
+          rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+          rig.leftArmGroup.rotation.z = 0.11;
+          rig.rightArmGroup.rotation.z = -0.11;
+        }
+        if (scene) renderer?.render(scene, camera);
       };
       animate();
     } catch {
@@ -242,9 +248,11 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
     return () => {
       if (animId) cancelAnimationFrame(animId);
+      rig?.disposeSpeechTimer();
+      if (scene) disposeObject3D(scene);
       renderer?.dispose();
     };
-  }, [target, isSelfProp, user]);
+  }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.characterCustom]);
 
   if (!target) return null;
 

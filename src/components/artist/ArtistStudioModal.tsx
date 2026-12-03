@@ -13,7 +13,6 @@ import {
   upsertArtworkToSupabase,
   deleteArtworkFromSupabase,
 } from '@/lib/supabase';
-import { X, Plus, Palette, Upload, Sparkles, ArrowRight } from 'lucide-react';
 
 interface ArtistStudioModalProps {
   isOpen: boolean;
@@ -43,17 +42,16 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [isSubmittingArtwork, setIsSubmittingArtwork] = useState(false);
 
   // Create artist profile form (for visitors converting to artists)
-  const [newGalArtistName, setNewGalArtistName] = useState('');
   const [newGalBuilding, setNewGalBuilding] = useState('');
-  const [newGalRoof, setNewGalRoof] = useState('#2b3c53');
   const [newGalBio, setNewGalBio] = useState('');
   const [newGalStatement, setNewGalStatement] = useState('');
   const [newGalPortfolio, setNewGalPortfolio] = useState('');
-  const [newGalX, setNewGalX] = useState(52);
-  const [newGalY, setNewGalY] = useState(62);
 
   // Add / Edit artwork form state
   const modalBodyRef = useRef<HTMLDivElement>(null);
+  const pendingBlobUrlRef = useRef<string | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
   const [editingArtworkId, setEditingArtworkId] = useState<string | null>(null);
   const [deleteConfirmArtId, setDeleteConfirmArtId] = useState<string | null>(null);
   const [artTitle, setArtTitle] = useState('');
@@ -67,31 +65,41 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [artWall, setArtWall] = useState<'north' | 'east' | 'south' | 'west'>('north');
   const [artWallPos, setArtWallPos] = useState<number>(0);
 
-  // Gallery info & map coordinates edit state
+  // Gallery info edit state
   const [editArtistName, setEditArtistName] = useState('');
   const [editBuildingName, setEditBuildingName] = useState('');
-  const [editRoofColor, setEditRoofColor] = useState('#2b3c53');
   const [editBio, setEditBio] = useState('');
   const [editStatement, setEditStatement] = useState('');
   const [editPortfolioUrl, setEditPortfolioUrl] = useState('');
-  const [editMapX, setEditMapX] = useState(50);
-  const [editMapY, setEditMapY] = useState(55);
+
+  const revokePendingBlobUrl = () => {
+    if (pendingBlobUrlRef.current) {
+      URL.revokeObjectURL(pendingBlobUrlRef.current);
+      pendingBlobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokePendingBlobUrl();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
+    const currentUser = userRef.current;
     setNotice(null);
     setErrorNotice(null);
     setEditingArtworkId(null);
     setDeleteConfirmArtId(null);
     const allArtists = getStoredArtists();
-    const resolvedId = targetArtistId || user?.artistId;
+    const resolvedId = targetArtistId || currentUser?.artistId;
     const found = resolvedId ? allArtists.find((a) => a.id === resolvedId) || null : null;
     setMyArtist(found);
 
     if (found) {
       setEditArtistName(found.name);
       setEditBuildingName(found.buildingName);
-      setEditRoofColor(found.themeColor || '#2b3c53');
       setEditBio(found.bio);
       setEditStatement(found.statement);
       setEditPortfolioUrl(
@@ -99,13 +107,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
           found.snsLinks?.portfolioUrl ||
           found.snsLinks?.homepage ||
           found.snsLinks?.instagram ||
-          user?.snsLinks?.portfolioUrl ||
-          user?.snsLinks?.homepage ||
-          user?.snsLinks?.instagram ||
+          currentUser?.snsLinks?.portfolioUrl ||
+          currentUser?.snsLinks?.homepage ||
+          currentUser?.snsLinks?.instagram ||
           ''
       );
-      setEditMapX(found.coordinates.x);
-      setEditMapY(found.coordinates.y);
       const installableWalls: Array<'north' | 'south' | 'west'> = ['north', 'south', 'west'];
       const firstOpenWall =
         installableWalls.find(
@@ -113,19 +119,18 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         ) || 'north';
       setArtWall(firstOpenWall);
       setArtWallPos(0);
-      if (found.isUserRoom || !user?.isArtist) {
+      if (found.isUserRoom || !currentUser?.isArtist) {
         setStudioTab('location');
       } else {
         setStudioTab(initialTab);
       }
-    } else if (user) {
-      setNewGalArtistName(user.nickname || user.name);
-      setNewGalBuilding(user.isArtist ? `${user.nickname}의 갤러리` : `${user.nickname}의 큐브`);
+    } else if (currentUser) {
+      setNewGalBuilding(currentUser.isArtist ? `${currentUser.nickname}의 갤러리` : `${currentUser.nickname}의 큐브`);
       setNewGalPortfolio(
-        user.snsLinks?.portfolioUrl || user.snsLinks?.homepage || user.snsLinks?.instagram || ''
+        currentUser.snsLinks?.portfolioUrl || currentUser.snsLinks?.homepage || currentUser.snsLinks?.instagram || ''
       );
     }
-  }, [isOpen, targetArtistId, initialTab, user]);
+  }, [isOpen, targetArtistId, initialTab, user?.id, user?.artistId, user?.isArtist]);
 
   const isRegularCubeOwner = Boolean((myArtist && myArtist.isUserRoom) || !user?.isArtist);
 
@@ -307,6 +312,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     }
     setErrorNotice(null);
     setArtFileName(file.name);
+    revokePendingBlobUrl();
     if (file.size <= 2 * 1024 * 1024) {
       const reader = new FileReader();
       reader.onload = () => {
@@ -317,6 +323,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       reader.readAsDataURL(file);
     } else {
       const blobUrl = URL.createObjectURL(file);
+      pendingBlobUrlRef.current = blobUrl;
       setArtImgUrl(blobUrl);
     }
   };
@@ -336,12 +343,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       artistField: user.artistField,
       snsLinks: user.snsLinks,
       portfolioUrl: newGalPortfolio.trim() || user.snsLinks?.portfolioUrl || user.snsLinks?.homepage || '',
-      themeColor: newGalRoof,
+      themeColor: '#2b3c53',
       buildingType: isRegular ? 'user_cube' : 'wooden_atelier',
       buildingName: newGalBuilding.trim() || (isRegular ? `${user.nickname}의 큐브` : `${user.nickname}의 갤러리`),
       isUserRoom: isRegular,
       hideFromWorldMap: true,
-      coordinates: { x: newGalX, y: newGalY },
+      coordinates: { x: 52, y: 62 },
       visitorCount: 1,
       artworks: [],
     };
@@ -366,7 +373,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     );
   };
 
-  const resetArtworkForm = (artistRef: Artist | null = myArtist) => {
+  const resetArtworkForm = (artistRef: Artist | null = myArtist, options?: { keepPendingBlob?: boolean }) => {
+    if (!options?.keepPendingBlob) {
+      revokePendingBlobUrl();
+    } else {
+      pendingBlobUrlRef.current = null;
+    }
     const nextWall = pickNextAvailableWall(artistRef);
     const resolved = resolveNonOverlappingU(artistRef, nextWall, 0, 1.2, null);
     setEditingArtworkId(null);
@@ -469,7 +481,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       commitArtistChanges(updated, cleanTitle ? `'${cleanTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!');
       const editedAw = updated.artworks.find((aw) => aw.id === editingArtworkId);
       if (editedAw) await upsertArtworkToSupabase(editedAw);
-      resetArtworkForm(updated);
+      resetArtworkForm(updated, { keepPendingBlob: true });
       playSfx('gift');
       return;
     }
@@ -517,7 +529,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         cleanTitle ? `'${cleanTitle}' 작품이 갤러리에 걸렸습니다!` : '작품이 갤러리에 걸렸습니다!',
         { skipSupabase: true }
       );
-      resetArtworkForm(updated);
+      resetArtworkForm(updated, { keepPendingBlob: true });
       playSfx('gift');
 
       // 2. Supabase DB 정상 저장 완료 직후 관리자 알림 메일 발송 (지연/실패해도 작품 등록 유지)
@@ -607,7 +619,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       ...myArtist,
       name: editArtistName.trim() || myArtist.name,
       buildingName: editBuildingName.trim() || myArtist.buildingName,
-      themeColor: editRoofColor,
+      themeColor: myArtist.themeColor || '#2b3c53',
       bio: editBio.trim(),
       statement: editStatement.trim(),
       portfolioUrl: cleanPortfolio,
@@ -615,7 +627,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         ...(myArtist.snsLinks || user?.snsLinks || {}),
         portfolioUrl: cleanPortfolio,
       },
-      coordinates: { x: editMapX, y: editMapY },
+      coordinates: myArtist.coordinates,
     };
     if (user && !isRegularCubeOwner) {
       updateProfile({
@@ -635,29 +647,29 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         {/* Header */}
         <div className="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center shadow">
-              <Palette className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center text-lg shadow">
+              {isRegularCubeOwner ? '🏠' : myArtist && studioTab === 'artworks' ? '🖼️' : '🎨'}
             </div>
             <div>
               <h2 className="text-base font-bold text-[#4a3525]">
                 {myArtist
                   ? isRegularCubeOwner
-                    ? `${myArtist.buildingName} — 내 큐브 관리`
+                    ? `${myArtist.buildingName} — 내 큐브 설정`
                     : studioTab === 'artworks'
                     ? `${myArtist.buildingName} — 작품 등록`
                     : `${myArtist.buildingName} — 내 갤러리 설정`
                   : isRegularCubeOwner
-                  ? '🏠 내 큐브 개설'
-                  : '🎨 내 갤러리 개설'}
+                  ? '내 큐브 개설'
+                  : '내 갤러리 개설'}
               </h2>
               {!(myArtist && !isRegularCubeOwner && studioTab === 'artworks') && (
                 <p className="text-[11px] text-[#8c735e]">
                   {myArtist
                     ? isRegularCubeOwner
-                      ? '일반 회원의 마이룸 큐브입니다. 큐브 이름과 소개글을 관리하세요.'
+                      ? '내 큐브 이름과 프로필·환영 인사말을 관리하세요.'
                       : '갤러리 이름, 프로필 및 전시 서문을 설정하세요.'
                     : isRegularCubeOwner
-                    ? '일반 회원 전용 3D 마이룸(내 큐브)을 개설해보세요.'
+                    ? '나만의 3D 큐브(개인 방)를 개설해보세요.'
                     : '나만의 3D 작가 갤러리를 개설해보세요.'}
                 </p>
               )}
@@ -670,7 +682,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
             }}
             className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5"
           >
-            <X className="w-5 h-5" />
+            ✕
           </button>
         </div>
 
@@ -743,10 +755,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow-md flex items-center justify-center gap-1.5"
+                className="w-full py-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>{isRegularCubeOwner ? '🏠 내 큐브 개설하기' : '🎨 내 갤러리 개설하기'}</span>
+                {isRegularCubeOwner ? '🏠 내 큐브 개설하기 ✨' : '🎨 내 갤러리 개설하기 ✨'}
               </button>
             </form>
           ) : (
@@ -783,10 +794,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                 <div className="space-y-5">
                   <form onSubmit={handleAddArtwork} className="p-4 rounded-2xl bg-white border border-[#e3d2b9] space-y-3">
                       <h3 className="font-bold text-[#4a3525] flex items-center justify-between gap-1.5">
-                        <span className="flex items-center gap-1.5">
-                          <Plus className="w-4 h-4 text-[#7c4f24]" />
-                          <span>{editingArtworkId ? '작품 정보 수정하기' : '새 작품 등록하기'}</span>
-                        </span>
+                        <span>{editingArtworkId ? '작품 정보 수정하기' : '+ 새 작품 등록하기'}</span>
                         {editingArtworkId && (
                           <button
                             type="button"
@@ -878,9 +886,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                           placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)"
                           className="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
-                        <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex items-center gap-1 flex-shrink-0">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>파일 선택</span>
+                        <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
+                          📁 파일 선택
                           <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                         </label>
                       </div>
@@ -1225,10 +1232,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                   onClose();
                   router.push(`/gallery/${myArtist.id}`);
                 }}
-                className="px-4 py-2 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold ml-auto"
               >
-                <span>{isRegularCubeOwner ? '내 3D 큐브 입장하기' : '내 3D 갤러리 입장하기'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                {isRegularCubeOwner ? '내 3D 큐브 입장하기 ➔' : '내 3D 갤러리 입장하기 ➔'}
               </button>
             )}
           </div>

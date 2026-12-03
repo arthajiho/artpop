@@ -566,71 +566,95 @@ export const saveArtistsToStorage = (artists: Artist[]) => {
   }
 };
 
-export async function fetchArtistsFromSupabase(): Promise<Artist[]> {
+let inFlightArtistsFetch: Promise<Artist[]> | null = null;
+let lastArtistsFetchAt = 0;
+let lastArtistsFetchResult: Artist[] | null = null;
+const ARTISTS_FETCH_CACHE_MS = 1500;
+
+export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]> {
   const localFallback = getStoredArtists();
   if (!supabase) return localFallback;
-  try {
-    const [artistsRes, artworksRes] = await Promise.all([
-      supabase.from('artists').select('*').order('created_at', { ascending: true }),
-      supabase.from('artworks').select('*').order('created_at', { ascending: true }),
-    ]);
-    if (artistsRes.error) {
-      console.warn('Supabase fetch artists error:', artistsRes.error.message);
-      return localFallback;
-    }
 
-    const dbArtists = artistsRes.data || [];
-    const dbArtworks = (!artworksRes.error && artworksRes.data) ? artworksRes.data : [];
-
-    // Seed initial galleries & artworks once when the Supabase artists table is empty
-    if (dbArtists.length === 0 && !hasAttemptedInitialSeed) {
-      hasAttemptedInitialSeed = true;
-      try {
-        await supabase.from('artists').upsert(INITIAL_ARTISTS.map(artistToRow), { onConflict: 'id' });
-        const allInitialArtworks = INITIAL_ARTISTS.flatMap((a) => a.artworks.map(artworkToRow));
-        if (allInitialArtworks.length > 0) {
-          await supabase.from('artworks').upsert(allInitialArtworks, { onConflict: 'id' });
-        }
-        saveArtistsToStorage(INITIAL_ARTISTS);
-        return INITIAL_ARTISTS;
-      } catch {}
-      return localFallback;
-    }
-
-    const artworksByArtist = new Map<string, Artwork[]>();
-    dbArtworks.forEach((row: any) => {
-      const aw = rowToArtwork(row);
-      const list = artworksByArtist.get(aw.artistId) || [];
-      list.push(aw);
-      artworksByArtist.set(aw.artistId, list);
-    });
-
-    const localById = new Map<string, Artist>();
-    localFallback.forEach((a) => localById.set(a.id, a));
-
-    const mapped = dbArtists.map((row: any) => {
-      const localMatch = localById.get(String(row.id));
-      const base = rowToArtist(row, artworksByArtist.get(String(row.id)) || []);
-      if (localMatch) {
-        if (localMatch.artistField) base.artistField = localMatch.artistField;
-        if (localMatch.snsLinks) base.snsLinks = localMatch.snsLinks;
-        if (localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
-      }
-      return base;
-    });
-
-    // Ensure essential plaza/cafe/user rooms are present
-    const existingIds = new Set(mapped.map((a) => a.id));
-    const missingEssentials = INITIAL_ARTISTS.filter(
-      (a) => (a.isPlaza || a.isCafe) && !existingIds.has(a.id)
-    );
-    const merged = [...mapped, ...missingEssentials];
-    saveArtistsToStorage(merged);
-    return merged;
-  } catch (err) {
-    console.warn('Supabase fetchArtists failed, using local cache', err);
-    return localFallback;
+  const now = Date.now();
+  if (!force && lastArtistsFetchResult && now - lastArtistsFetchAt < ARTISTS_FETCH_CACHE_MS) {
+    return lastArtistsFetchResult;
   }
+  if (inFlightArtistsFetch) {
+    return inFlightArtistsFetch;
+  }
+
+  inFlightArtistsFetch = (async () => {
+    try {
+      const [artistsRes, artworksRes] = await Promise.all([
+        supabase.from('artists').select('*').order('created_at', { ascending: true }),
+        supabase.from('artworks').select('*').order('created_at', { ascending: true }),
+      ]);
+      if (artistsRes.error) {
+        console.warn('Supabase fetch artists error:', artistsRes.error.message);
+        return localFallback;
+      }
+
+      const dbArtists = artistsRes.data || [];
+      const dbArtworks = (!artworksRes.error && artworksRes.data) ? artworksRes.data : [];
+
+      // Seed initial galleries & artworks once when the Supabase artists table is empty
+      if (dbArtists.length === 0 && !hasAttemptedInitialSeed) {
+        hasAttemptedInitialSeed = true;
+        try {
+          await supabase.from('artists').upsert(INITIAL_ARTISTS.map(artistToRow), { onConflict: 'id' });
+          const allInitialArtworks = INITIAL_ARTISTS.flatMap((a) => a.artworks.map(artworkToRow));
+          if (allInitialArtworks.length > 0) {
+            await supabase.from('artworks').upsert(allInitialArtworks, { onConflict: 'id' });
+          }
+          saveArtistsToStorage(INITIAL_ARTISTS);
+          lastArtistsFetchResult = INITIAL_ARTISTS;
+          lastArtistsFetchAt = Date.now();
+          return INITIAL_ARTISTS;
+        } catch {}
+        return localFallback;
+      }
+
+      const artworksByArtist = new Map<string, Artwork[]>();
+      dbArtworks.forEach((row: any) => {
+        const aw = rowToArtwork(row);
+        const list = artworksByArtist.get(aw.artistId) || [];
+        list.push(aw);
+        artworksByArtist.set(aw.artistId, list);
+      });
+
+      const localById = new Map<string, Artist>();
+      localFallback.forEach((a) => localById.set(a.id, a));
+
+      const mapped = dbArtists.map((row: any) => {
+        const localMatch = localById.get(String(row.id));
+        const base = rowToArtist(row, artworksByArtist.get(String(row.id)) || []);
+        if (localMatch) {
+          if (localMatch.artistField) base.artistField = localMatch.artistField;
+          if (localMatch.snsLinks) base.snsLinks = localMatch.snsLinks;
+          if (localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
+        }
+        return base;
+      });
+
+      // Ensure essential plaza/cafe/user rooms are present
+      const existingIds = new Set(mapped.map((a) => a.id));
+      const missingEssentials = INITIAL_ARTISTS.filter(
+        (a) => (a.isPlaza || a.isCafe) && !existingIds.has(a.id)
+      );
+      const merged = [...mapped, ...missingEssentials];
+      saveArtistsToStorage(merged);
+      lastArtistsFetchResult = merged;
+      lastArtistsFetchAt = Date.now();
+      return merged;
+    } catch (err) {
+      console.warn('Supabase fetchArtists failed, using local cache', err);
+      return localFallback;
+    } finally {
+      inFlightArtistsFetch = null;
+    }
+  })();
+
+  return inFlightArtistsFetch;
 }
 
 export async function upsertArtistMetaToSupabase(
@@ -705,13 +729,23 @@ export async function deleteArtworkFromSupabase(artworkId: string): Promise<void
 
 export function subscribeWorldMapRealtime(onChange: () => void): () => void {
   if (!supabase || typeof window === 'undefined') return () => {};
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const triggerDebounced = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      lastArtistsFetchAt = 0;
+      onChange();
+    }, 450);
+  };
   try {
     const channel = supabase
       .channel('artpop-worldmap-db')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, () => onChange())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, () => onChange())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, triggerDebounced)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, triggerDebounced)
       .subscribe();
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase?.removeChannel(channel);
     };
   } catch {
@@ -724,26 +758,45 @@ export function subscribeGalleryRealtime(
   callbacks: { onArtistOrArtworkChange: () => void; onSponsorshipChange: () => void }
 ): () => void {
   if (!supabase || !artistId || typeof window === 'undefined') return () => {};
+  let artistTimer: ReturnType<typeof setTimeout> | null = null;
+  let sponsorTimer: ReturnType<typeof setTimeout> | null = null;
+  const triggerArtist = () => {
+    if (artistTimer) clearTimeout(artistTimer);
+    artistTimer = setTimeout(() => {
+      artistTimer = null;
+      lastArtistsFetchAt = 0;
+      callbacks.onArtistOrArtworkChange();
+    }, 450);
+  };
+  const triggerSponsor = () => {
+    if (sponsorTimer) clearTimeout(sponsorTimer);
+    sponsorTimer = setTimeout(() => {
+      sponsorTimer = null;
+      callbacks.onSponsorshipChange();
+    }, 350);
+  };
   try {
     const channel = supabase
       .channel(`artpop-gallery-db-${artistId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'artists', filter: `id=eq.${artistId}` },
-        () => callbacks.onArtistOrArtworkChange()
+        triggerArtist
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'artworks', filter: `artist_id=eq.${artistId}` },
-        () => callbacks.onArtistOrArtworkChange()
+        triggerArtist
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${artistId}` },
-        () => callbacks.onSponsorshipChange()
+        triggerSponsor
       )
       .subscribe();
     return () => {
+      if (artistTimer) clearTimeout(artistTimer);
+      if (sponsorTimer) clearTimeout(sponsorTimer);
       supabase?.removeChannel(channel);
     };
   } catch {
@@ -889,9 +942,13 @@ export const addSponsorshipRecord = async (
   return newRecord;
 };
 
-// Increment visitor count when visiting a gallery
+// Increment visitor count once per session per gallery (prevents Realtime update storms on re-render)
+const visitedGalleriesInSession = new Set<string>();
+
 export const incrementVisitorCount = (artistId: string) => {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !artistId) return;
+  if (visitedGalleriesInSession.has(artistId)) return;
+  visitedGalleriesInSession.add(artistId);
   let nextCount: number | null = null;
   const artists = getStoredArtists();
   const updated = artists.map((art) => {

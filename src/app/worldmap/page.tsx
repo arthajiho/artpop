@@ -1,26 +1,17 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { INITIAL_ARTISTS } from '@/lib/mockData';
 import {
   getStoredArtists,
-  saveArtistsToStorage,
   fetchArtistsFromSupabase,
-  upsertArtistToSupabase,
   subscribeWorldMapRealtime,
 } from '@/lib/supabase';
-import { useUser } from '@/context/UserContext';
 import { WorldMapCanvas } from '@/components/worldmap/WorldMapCanvas';
-import { NewGalleryModal } from '@/components/worldmap/NewGalleryModal';
 
 export default function WorldMapPage() {
-  const router = useRouter();
-  const { user } = useUser();
-
   const [artists, setArtists] = useState<Artist[]>(INITIAL_ARTISTS);
-  const [isNewGalleryModalOpen, setIsNewGalleryModalOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -50,16 +41,9 @@ export default function WorldMapPage() {
     };
   }, []);
 
-  const handleCreateGallery = (newArtist: Artist) => {
-    const updated = [newArtist, ...artists];
-    setArtists(updated);
-    saveArtistsToStorage(updated);
-    upsertArtistToSupabase(newArtist);
-  };
-
   if (!mounted) {
     return (
-      <div className="w-full h-screen bg-stone-900 flex items-center justify-center text-white text-sm">
+      <div className="w-full h-screen bg-[#d8ab6b] flex items-center justify-center text-[#4a3525] font-semibold text-sm">
         월드맵 로딩 중...
       </div>
     );
@@ -67,17 +51,7 @@ export default function WorldMapPage() {
 
   return (
     <main className="w-full h-screen pt-16 overflow-hidden bg-[#d8ab6b]">
-      <WorldMapCanvas
-        artists={artists}
-        onOpenNewGalleryModal={() => setIsNewGalleryModalOpen(true)}
-      />
-
-      {/* New Gallery Creation Modal */}
-      <NewGalleryModal
-        isOpen={isNewGalleryModalOpen}
-        onClose={() => setIsNewGalleryModalOpen(false)}
-        onGalleryCreated={handleCreateGallery}
-      />
+      <WorldMapCanvas artists={artists} />
     </main>
   );
 }

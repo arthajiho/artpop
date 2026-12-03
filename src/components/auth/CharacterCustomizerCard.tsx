@@ -10,6 +10,7 @@ import {
   CharacterSkinColor,
 } from '@/types';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import { disposeObject3D } from '@/lib/threeCleanup';
 
 export const CHAR_SKIN_PRESETS: Record<
   CharacterSkinColor,
@@ -799,6 +800,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     const clock = new THREE.Clock();
     const animatePreview = () => {
       animId = requestAnimationFrame(animatePreview);
+      if (document.hidden) return;
       const t = clock.getElapsedTime();
       const st = threeStateRef.current;
       if (st?.activeRig) {
@@ -814,6 +816,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
       cancelAnimationFrame(animId);
       threeStateRef.current?.activeRig?.disposeSpeechTimer();
       threeStateRef.current = null;
+      disposeObject3D(scene);
       renderer.dispose();
     };
   }, []);
@@ -826,6 +829,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     if (st.activeRig) {
       st.activeRig.disposeSpeechTimer();
     }
+    disposeObject3D(st.holder);
     st.holder.clear();
 
     const rig = build3DCharacterRig(

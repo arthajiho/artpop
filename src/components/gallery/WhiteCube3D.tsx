@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
+import { disposeObject3D } from '@/lib/threeCleanup';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import {
@@ -98,6 +99,46 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
+
+  // Stable visual signatures so coins/diamonds/visitorCount bumps NEVER tear down & rebuild the 3D gallery
+  const artistVisualKey = useMemo(
+    () =>
+      JSON.stringify({
+        id: artist.id,
+        name: artist.name,
+        buildingName: artist.buildingName,
+        bio: artist.bio,
+        statement: artist.statement,
+        isUserRoom: Boolean(artist.isUserRoom),
+        isCafe: Boolean(artist.isCafe),
+        isPlaza: Boolean(artist.isPlaza),
+        artworks: (artist.artworks || []).map((aw) => ({
+          id: aw.id,
+          title: aw.title,
+          medium: aw.medium,
+          imageUrl: aw.imageUrl,
+          wall: aw.wall,
+          wallPosition: aw.wallPosition,
+          widthMeter: aw.widthMeter,
+          heightMeter: aw.heightMeter,
+        })),
+      }),
+    [artist]
+  );
+  const sponsorshipsVisualKey = useMemo(
+    () =>
+      (sponsorships || [])
+        .map((sp: any) => `${sp.id}:${sp.itemType || sp.type}:${sp.wall || ''}:${sp.wallPos ?? 0}`)
+        .join('|'),
+    [sponsorships]
+  );
+  const userVisualKey = useMemo(
+    () =>
+      user
+        ? `${user.id}:${user.nickname}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
+        : 'guest',
+    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom]
+  );
 
   useEffect(() => {
     if (chatMessage?.text) {
@@ -2736,6 +2777,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
+      if (document.hidden) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       idleTime += dt;
 
@@ -2864,6 +2906,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         if (nowPerf - peer.lastSeen > 30000) {
           peer.rig.disposeSpeechTimer();
           scene.remove(peer.rig.characterGroup);
+          disposeObject3D(peer.rig.characterGroup);
           remotePeers.delete(peerId);
           return;
         }
@@ -2930,6 +2973,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       remotePeers.forEach((peer) => {
         peer.rig.disposeSpeechTimer();
         scene.remove(peer.rig.characterGroup);
+        disposeObject3D(peer.rig.characterGroup);
       });
       remotePeers.clear();
       showSpeechBubbleRef.current = null;
@@ -2941,9 +2985,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
+      disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [artist, sponsorships, user]);
+  }, [artistVisualKey, sponsorshipsVisualKey, userVisualKey]);
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">

@@ -6,7 +6,6 @@ import {
   CharacterProfileModal,
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
-import { Search } from 'lucide-react';
 
 export interface FriendEntry {
   id: string;
@@ -154,7 +153,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         <div className="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
           <div className="relative w-64 sm:w-72">
             <div className="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
-              <Search className="w-4 h-4 text-stone-400 flex-shrink-0" />
+              <span className="text-stone-400 text-sm">🔍</span>
               <input
                 type="text"
                 placeholder="유저(닉네임) 또는 갤러리 검색..."

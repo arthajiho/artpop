@@ -12,7 +12,7 @@ import {
   upsertArtistToSupabase,
 } from '@/lib/supabase';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
-import { Search } from 'lucide-react';
+import { disposeObject3D } from '@/lib/threeCleanup';
 import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
 import {
@@ -23,7 +23,6 @@ import {
 
 interface WorldMapProps {
   artists: Artist[];
-  onOpenNewGalleryModal: () => void;
 }
 
 interface ClickableBuildingEntry {
@@ -203,7 +202,7 @@ const MemoizedZoomControls = React.memo<ZoomControlsProps>(({ zoomLabelRef, onSt
       ➖
     </button>
     <span ref={zoomLabelRef} className="min-w-[42px] text-center font-mono text-[11px] text-stone-700">
-      100%
+      85%
     </span>
     <button
       type="button"
@@ -379,7 +378,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
         <div className="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
           <div className="relative w-64 sm:w-72">
             <div className="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
-              <Search className="w-4 h-4 text-stone-400 flex-shrink-0" />
+              <span className="text-stone-400 text-sm">🔍</span>
               <input
                 type="text"
                 placeholder="유저(닉네임) 또는 갤러리 검색..."
@@ -830,10 +829,29 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const meshToCharProfileMapRef = useRef<WeakMap<THREE.Object3D, CharacterProfileTarget>>(new WeakMap());
   const selectedBuildingRef = useRef<{ artistId: string; x: number; y: number; z: number } | null>(null);
 
-  // Memoize non-userRoom and non-hidden village artists so the 3D scene only updates if the artist list itself changes
+  // Memoize non-userRoom and non-hidden village artists so the 3D scene only updates when visual layout actually changes
   const villageArtists = useMemo(
     () => artists.filter((a) => !a.isUserRoom && !a.hideFromWorldMap),
     [artists]
+  );
+
+  // Stable visual signatures so coins/diamonds/visitorCount updates NEVER rebuild the 900-building 3D scene
+  const villageVisualKey = useMemo(
+    () =>
+      villageArtists
+        .map(
+          (a) =>
+            `${a.id}:${a.name}:${a.buildingName}:${a.themeColor}:${a.buildingType}:${a.coordinates.x},${a.coordinates.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+        )
+        .join('|'),
+    [villageArtists]
+  );
+  const userVisualKey = useMemo(
+    () =>
+      user
+        ? `${user.id}:${user.nickname}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
+        : 'guest',
+    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom]
   );
 
   const clampZoom = useCallback((z: number) => Math.max(0.5, Math.min(1.8, Number(z.toFixed(3)))), []);
@@ -3080,6 +3098,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     const animateMap = () => {
       animId = requestAnimationFrame(animateMap);
+      if (document.hidden) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
 
@@ -3222,6 +3241,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         if (nowPerf - peer.lastSeen > 30000) {
           peer.rig.disposeSpeechTimer();
           scene.remove(peer.rig.characterGroup);
+          disposeObject3D(peer.rig.characterGroup);
           remotePeers.delete(peerId);
           return;
         }
@@ -3363,6 +3383,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       remotePeers.forEach((peer) => {
         peer.rig.disposeSpeechTimer();
         scene.remove(peer.rig.characterGroup);
+        disposeObject3D(peer.rig.characterGroup);
       });
       remotePeers.clear();
       showSpeechBubbleRef.current = null;
@@ -3380,9 +3401,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       gableGeoCache.forEach((g) => g.dispose());
       leafLayerGeos.forEach((g) => g.dispose());
       batchedGeosToDispose.forEach((g) => g.dispose());
+      disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [villageArtists, user, playSfx]);
+  }, [villageVisualKey, userVisualKey, playSfx]);
 
   return (
     <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#d8ab6b] select-none">
