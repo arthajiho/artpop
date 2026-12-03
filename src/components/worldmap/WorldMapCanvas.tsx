@@ -775,7 +775,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
   const charPosRef = useRef({ x: 0, z: 3.8, angle: -0.25 });
-  const clickTargetRef = useRef<{ x: number; z: number } | null>(null);
   const wmOrbitRef = useRef({ yaw: 0.0, pitch: 0.46, distance: 5.2 });
   const miniMapPinRef = useRef<HTMLDivElement | null>(null);
   const miniMapCoordsRef = useRef<HTMLSpanElement | null>(null);
@@ -960,15 +959,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             if (prevEl) prevEl.style.display = 'none';
           }
           selectedBuildingRef.current = null;
-
-          // Ray-plane intersection with ground plane (y = 0.08) for smooth click-to-move via ref + rAF
-          const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.08);
-          const hitPt = new THREE.Vector3();
-          if (raycaster.ray.intersectPlane(groundPlane, hitPt)) {
-            const tx = Math.max(-47.5, Math.min(47.5, hitPt.x));
-            const tz = Math.max(-41.5, Math.min(41.5, hitPt.z));
-            clickTargetRef.current = { x: tx, z: tz };
-          }
         }
       }
       playSfx('click');
@@ -981,18 +971,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const container = threeMapRef.current;
     if (!container) return;
 
-    // Helper to adjust color saturation (0.9x) and brightness in exact sRGB HSL space (matching index.html r128)
+    // Match Three.js r128 (index.html) exact linear color tone & pastel palette
+    THREE.ColorManagement.enabled = false;
+
+    // Helper to adjust color saturation (0.9x) and brightness (+10%, matching index.html r128)
     const desaturateHex = (hex: number, satScale = 0.9, lightBoost = 1.10): number => {
-      const c = new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+      const c = new THREE.Color(hex);
       const hsl = { h: 0, s: 0, l: 0 };
-      c.getHSL(hsl, THREE.LinearSRGBColorSpace);
-      c.setHSL(
-        hsl.h,
-        Math.min(1, hsl.s * satScale),
-        Math.min(1, hsl.l * lightBoost),
-        THREE.LinearSRGBColorSpace
-      );
-      return c.getHex(THREE.LinearSRGBColorSpace);
+      c.getHSL(hsl);
+      c.setHSL(hsl.h, Math.min(1, hsl.s * satScale), Math.min(1, hsl.l * lightBoost));
+      return c.getHex();
     };
 
     const scene = new THREE.Scene();
@@ -1027,15 +1015,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     // Bake static village shadows once at initialization (zero per-frame shadow re-render overhead!)
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Warm, Balanced Fairytale Daylight & Soft Shadows (Three.js r169 sRGB gamma + physically-based lighting matched to index.html)
-    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 2.65);
+    // Warm, Balanced Fairytale Daylight & Soft Shadows (exact index.html r128 intensity * Math.PI for r169 BRDF parity)
+    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 0.85 * Math.PI);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff9ed, 3.40);
+    const sunLight = new THREE.DirectionalLight(0xfff9ed, 0.85 * Math.PI);
     sunLight.position.set(-24, 42, 26);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;
@@ -1097,7 +1085,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     groundTex.wrapS = THREE.RepeatWrapping;
     groundTex.wrapT = THREE.RepeatWrapping;
     groundTex.repeat.set(18, 18);
-    groundTex.colorSpace = THREE.SRGBColorSpace;
 
     const groundPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(240, 210),
@@ -1150,7 +1137,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       aCtx.fillRect(s * 16, 0, 16, 32);
     }
     const awningTex = new THREE.CanvasTexture(awnCv);
-    awningTex.colorSpace = THREE.SRGBColorSpace;
     const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
 
     // Shared Cottage Materials (+10% Brightness & Saturation for Warm, Balanced Village Tone)
@@ -1438,7 +1424,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const tex = new THREE.CanvasTexture(cv);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
       return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58 });
     };
     const roofPaletteMats = roofColorHexPool.map(createSlateTileRoofMaterial);
@@ -1878,7 +1863,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     fountainFlowTex.wrapS = THREE.RepeatWrapping;
     fountainFlowTex.wrapT = THREE.RepeatWrapping;
     fountainFlowTex.repeat.set(6, 2);
-    fountainFlowTex.colorSpace = THREE.SRGBColorSpace;
     const fountainWaterfallMat = new THREE.MeshBasicMaterial({
       map: fountainFlowTex,
       transparent: true,
@@ -2001,7 +1985,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
 
       const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
       return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68 });
     };
 
@@ -3081,10 +3064,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
       else if (activeKey === 'd' || activeKey === 'arrowright') inputRight = 1;
 
-      if (inputFwd !== 0 || inputRight !== 0) {
-        clickTargetRef.current = null; // Cancel click-to-move when keyboard movement is pressed
-      }
-
       let moveDirX = 0;
       let moveDirZ = 0;
       if (inputFwd !== 0 || inputRight !== 0) {
@@ -3097,16 +3076,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
         moveDirX = camFwdX * inputFwd + camRightX * inputRight;
         moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
-      } else if (clickTargetRef.current) {
-        const dx = clickTargetRef.current.x - cPos.x;
-        const dz = clickTargetRef.current.z - cPos.z;
-        if (Math.hypot(dx, dz) <= 0.12) {
-          clickTargetRef.current = null;
-        } else if (Math.abs(dx) >= Math.abs(dz)) {
-          moveDirX = Math.sign(dx);
-        } else {
-          moveDirZ = Math.sign(dz);
-        }
       }
 
       const moveLen = Math.hypot(moveDirX, moveDirZ);
@@ -3119,8 +3088,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const boundX = 47.5;
         const boundZ = 41.5;
 
-        const prevX = cPos.x;
-        const prevZ = cPos.z;
         const candX = Math.max(-boundX, Math.min(boundX, cPos.x + ndx * moveSpeed));
         if (!isPositionBlocked(candX, cPos.z, cPos.x, cPos.z, jumpY)) {
           cPos.x = candX;
@@ -3128,9 +3095,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const candZ = Math.max(-boundZ, Math.min(boundZ, cPos.z + ndz * moveSpeed));
         if (!isPositionBlocked(cPos.x, candZ, cPos.x, cPos.z, jumpY)) {
           cPos.z = candZ;
-        }
-        if (clickTargetRef.current && Math.hypot(cPos.x - prevX, cPos.z - prevZ) < 0.0005) {
-          clickTargetRef.current = null; // Clear target if blocked by obstacle
         }
 
         const targetAngle = Math.atan2(ndx, ndz);

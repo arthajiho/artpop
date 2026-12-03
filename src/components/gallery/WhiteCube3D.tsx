@@ -93,7 +93,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const charPosRef = useRef(
     artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 1.5, angle: Math.PI }
   );
-  const clickTargetRef = useRef<{ x: number; z: number } | null>(null);
   const keysPressedRef = useRef<Set<string>>(new Set());
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
@@ -113,6 +112,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const isUserRoom = Boolean(artist.isUserRoom);
     const isCafe = Boolean(artist.isCafe);
 
+    // Match Three.js r128 (index.html) exact linear color tone & bright gallery walls
+    THREE.ColorManagement.enabled = false;
+
     // 1. Scene
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(
@@ -123,34 +125,34 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const aspect = container.clientWidth / container.clientHeight;
     const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, isPlaza ? 90 : 30);
 
-    // 3. Renderer (Three.js Fairytale Shadows & sRGB ColorSpace optimized for 60fps)
+    // 3. Renderer (Exact Three.js r128 linear passthrough color space matching index.html)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. Lighting (Calibrated for Three.js r169 sRGB gamma + physically-based lighting to match index.html bright gallery walls)
+    // 4. Lighting (Exact index.html r128 intensities * Math.PI for r169 BRDF parity)
     const ambientLight = new THREE.AmbientLight(
       isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : 0xfff5e3,
-      isPlaza ? 2.35 : isCafe ? 2.65 : 2.15
+      (isPlaza ? 0.68 : isCafe ? 0.80 : 0.61) * Math.PI
     );
     scene.add(ambientLight);
 
     const ceilingLight = new THREE.HemisphereLight(
       isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : 0xfff5e3,
       isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : 0x9ca3af,
-      isPlaza ? 1.05 : isCafe ? 1.42 : 0.98
+      (isPlaza ? 0.30 : isCafe ? 0.42 : 0.275) * Math.PI
     );
     ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
     scene.add(ceilingLight);
 
     const sunDirLight = new THREE.DirectionalLight(
       isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : 0xfff5e3,
-      isPlaza ? 1.80 : isCafe ? 1.55 : 1.28
+      (isPlaza ? 0.52 : isCafe ? 0.46 : 0.36) * Math.PI
     );
     // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
     if (!isPlaza && !isCafe) {
@@ -178,7 +180,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-1.85, GH - 0.55, 0.95],
         [1.85, GH - 0.55, 0.85],
       ].forEach(([lx, ly, lz]) => {
-        const cafeLight = new THREE.PointLight(0xffd28a, 2.8, 6.8, 1.2);
+        const cafeLight = new THREE.PointLight(0xffd28a, 0.65 * Math.PI, 6.8, 1);
         cafeLight.position.set(lx, ly, lz);
         scene.add(cafeLight);
       });
@@ -192,14 +194,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-spotOff, 0, -GW / 2, 0],
       ];
       symWallSpots.forEach(([sx, sz, tx, tz]) => {
-        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.95, 8.5, Math.PI / 3.0, 0.75, 1.2);
+        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.23 * Math.PI, 8.5, Math.PI / 3.0, 0.75, 1.2);
         wallSpot.position.set(sx, GH - 0.05, sz);
         wallSpot.target.position.set(tx, 1.5, tz);
         scene.add(wallSpot);
         scene.add(wallSpot.target);
       });
 
-      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 1.45, 6.5, Math.PI / 5, 0.75, 1.2);
+      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 0.38 * Math.PI, 6.5, Math.PI / 5, 0.75, 1.2);
       spotCenterPlinth.position.set(0, GH - 0.05, 0);
       spotCenterPlinth.target.position.set(0, 0.2, 0);
       scene.add(spotCenterPlinth);
@@ -235,7 +237,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     }
 
     const floorTexture = new THREE.CanvasTexture(floorCanvas);
-    floorTexture.colorSpace = THREE.SRGBColorSpace;
     floorTexture.wrapS = THREE.RepeatWrapping;
     floorTexture.wrapT = THREE.RepeatWrapping;
     floorTexture.repeat.set(
@@ -930,7 +931,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       pgCtx.stroke();
     }
     const pageTex = new THREE.CanvasTexture(pageCv);
-    pageTex.colorSpace = THREE.SRGBColorSpace;
     const gbPageMat = new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.82 });
 
     const gbPageL = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
@@ -1593,7 +1593,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 46);
           }
           const labelTex = new THREE.CanvasTexture(labelCv);
-          labelTex.colorSpace = THREE.SRGBColorSpace;
 
           const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
           const labelCard = new THREE.Mesh(
@@ -1616,7 +1615,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
         const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
         textureLoader.load(art.imageUrl, (loadedTex) => {
-          loadedTex.colorSpace = THREE.SRGBColorSpace;
           canvasMat.map = loadedTex;
           canvasMat.needsUpdate = true;
         });
@@ -1674,7 +1672,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       lCtx.fill();
 
       const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
       tex.needsUpdate = true;
       return tex;
     };
@@ -2017,7 +2014,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         nCtx.textAlign = 'center';
         nCtx.fillText('♥', 64, 62);
         const noteTex = new THREE.CanvasTexture(noteCv);
-        noteTex.colorSpace = THREE.SRGBColorSpace;
 
         const mainNote = new THREE.Mesh(
           new THREE.BoxGeometry(0.105, 0.105, 0.006),
@@ -2126,7 +2122,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             bCtx.fillText(ch, 48, 56 + ci * 64);
           });
           const bTex = new THREE.CanvasTexture(bCv);
-          bTex.colorSpace = THREE.SRGBColorSpace;
           const ribbon = new THREE.Mesh(
             new THREE.BoxGeometry(0.088, 0.48, 0.008),
             new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.45 })
@@ -2547,19 +2542,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           return;
         }
       }
-
-      // Click-to-move on gallery floor plane (y = charFloorY) via ref + requestAnimationFrame
-      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -charFloorY);
-      const hitPt = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(floorPlane, hitPt)) {
-        const bound = GW / 2 - 0.42;
-        if (Math.abs(hitPt.x) <= bound + 0.15 && Math.abs(hitPt.z) <= bound + 0.15) {
-          clickTargetRef.current = {
-            x: Math.max(-bound, Math.min(bound, hitPt.x)),
-            z: Math.max(-bound, Math.min(bound, hitPt.z)),
-          };
-        }
-      }
     };
 
     let jumpY = 0;
@@ -2760,10 +2742,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
       else if (activeKey === 'd' || activeKey === 'arrowright') inputRight = 1;
 
-      if (inputFwd !== 0 || inputRight !== 0) {
-        clickTargetRef.current = null;
-      }
-
       let moveDirX = 0;
       let moveDirZ = 0;
       if (inputFwd !== 0 || inputRight !== 0) {
@@ -2775,16 +2753,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
         moveDirX = camFwdX * inputFwd + camRightX * inputRight;
         moveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
-      } else if (clickTargetRef.current) {
-        const dx = clickTargetRef.current.x - charPosRef.current.x;
-        const dz = clickTargetRef.current.z - charPosRef.current.z;
-        if (Math.hypot(dx, dz) <= 0.1) {
-          clickTargetRef.current = null;
-        } else if (Math.abs(dx) >= Math.abs(dz)) {
-          moveDirX = Math.sign(dx);
-        } else {
-          moveDirZ = Math.sign(dz);
-        }
       }
 
       const moveLen = Math.hypot(moveDirX, moveDirZ);
@@ -2796,8 +2764,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const ndz = moveDirZ / moveLen;
         const bound = GW / 2 - 0.42;
 
-        const prevX = charPosRef.current.x;
-        const prevZ = charPosRef.current.z;
         const candX = Math.max(-bound, Math.min(bound, charPosRef.current.x + ndx * moveSpeed));
         if (!isPositionBlocked(candX, charPosRef.current.z, charPosRef.current.x, charPosRef.current.z)) {
           charPosRef.current.x = candX;
@@ -2805,9 +2771,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const candZ = Math.max(-bound, Math.min(bound, charPosRef.current.z + ndz * moveSpeed));
         if (!isPositionBlocked(charPosRef.current.x, candZ, charPosRef.current.x, charPosRef.current.z)) {
           charPosRef.current.z = candZ;
-        }
-        if (clickTargetRef.current && Math.hypot(charPosRef.current.x - prevX, charPosRef.current.z - prevZ) < 0.0005) {
-          clickTargetRef.current = null;
         }
         charFloorY = getPlazaFloorElevation(charPosRef.current.x, charPosRef.current.z, charFloorY, jumpY);
 

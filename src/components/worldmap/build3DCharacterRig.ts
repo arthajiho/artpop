@@ -504,7 +504,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     }
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -545,7 +544,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fill();
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -568,7 +566,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillRect(0, 244, 256, 12);
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -595,7 +592,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.stroke();
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -673,7 +669,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     });
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -719,7 +714,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillRect(0, 0, 256, 256);
 
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };

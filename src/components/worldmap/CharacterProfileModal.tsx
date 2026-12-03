@@ -171,15 +171,16 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     let animId = 0;
 
     try {
+      THREE.ColorManagement.enabled = false;
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(348, 444, false);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0xfffaf3);
-      scene.add(new THREE.AmbientLight(0xffffff, 2.45));
-      const dirLight = new THREE.DirectionalLight(0xfffdf8, 1.95);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.75 * Math.PI));
+      const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58 * Math.PI);
       dirLight.position.set(1.8, 3.2, 2.8);
       scene.add(dirLight);
 
