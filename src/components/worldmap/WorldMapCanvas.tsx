@@ -1026,11 +1026,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Warm, Balanced Fairytale Daylight & Soft Shadows (로드맵 전체 밝기 5% 하향 조정 + GPU 60fps 그림자 최적화)
-    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 0.85);
+    // Warm, Balanced Fairytale Daylight & Soft Shadows (Three.js r169 physically-based lighting calibrated to match r128 daytime brightness)
+    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 2.35);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff9ed, 0.85);
+    const sunLight = new THREE.DirectionalLight(0xfff9ed, 2.45);
     sunLight.position.set(-24, 42, 26);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;

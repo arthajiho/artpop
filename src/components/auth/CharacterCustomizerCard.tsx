@@ -781,8 +781,8 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xfffaf3);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
-    const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58);
+    scene.add(new THREE.AmbientLight(0xffffff, 2.05));
+    const dirLight = new THREE.DirectionalLight(0xfffdf8, 1.65);
     dirLight.position.set(1.8, 3.2, 2.8);
     scene.add(dirLight);
 

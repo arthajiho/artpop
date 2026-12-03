@@ -133,24 +133,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. Lighting (+5% Brightness & +5% Warm Tone, Perfectly Symmetric so all 4 Pale Ivory Gallery Walls match in color)
+    // 4. Lighting (Calibrated for Three.js r169 physically-based lighting to match warm bright gallery walls)
     const ambientLight = new THREE.AmbientLight(
       isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : 0xfff5e3,
-      isPlaza ? 0.68 : isCafe ? 0.80 : 0.61
+      isPlaza ? 1.95 : isCafe ? 2.25 : 1.75
     );
     scene.add(ambientLight);
 
     const ceilingLight = new THREE.HemisphereLight(
       isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : 0xfff5e3,
       isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : 0x9ca3af,
-      isPlaza ? 0.30 : isCafe ? 0.42 : 0.275
+      isPlaza ? 0.85 : isCafe ? 1.20 : 0.78
     );
     ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
     scene.add(ceilingLight);
 
     const sunDirLight = new THREE.DirectionalLight(
       isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : 0xfff5e3,
-      isPlaza ? 0.52 : isCafe ? 0.46 : 0.36
+      isPlaza ? 1.48 : isCafe ? 1.32 : 1.05
     );
     // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
     if (!isPlaza && !isCafe) {
@@ -178,12 +178,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-1.85, GH - 0.55, 0.95],
         [1.85, GH - 0.55, 0.85],
       ].forEach(([lx, ly, lz]) => {
-        const cafeLight = new THREE.PointLight(0xffd28a, 0.65, 6.8);
+        const cafeLight = new THREE.PointLight(0xffd28a, 2.2, 6.8, 1.2);
         cafeLight.position.set(lx, ly, lz);
         scene.add(cafeLight);
       });
     } else if (!isPlaza) {
-      // 4 Perfectly Symmetric Ceiling Track Spotlights (+5% Brightness & +5% Warm Tone) aimed equally at all 4 walls
+      // 4 Perfectly Symmetric Ceiling Track Spotlights aimed equally at all 4 walls
       const spotOff = GW * 0.27;
       const symWallSpots: [number, number, number, number][] = [
         [0, -spotOff, 0, -GD / 2],
@@ -192,14 +192,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-spotOff, 0, -GW / 2, 0],
       ];
       symWallSpots.forEach(([sx, sz, tx, tz]) => {
-        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.23, 8.5, Math.PI / 3.0, 0.75, 1.2);
+        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.75, 8.5, Math.PI / 3.0, 0.75, 1.2);
         wallSpot.position.set(sx, GH - 0.05, sz);
         wallSpot.target.position.set(tx, 1.5, tz);
         scene.add(wallSpot);
         scene.add(wallSpot.target);
       });
 
-      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 0.38, 6.5, Math.PI / 5, 0.75, 1.2);
+      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 1.15, 6.5, Math.PI / 5, 0.75, 1.2);
       spotCenterPlinth.position.set(0, GH - 0.05, 0);
       spotCenterPlinth.target.position.set(0, 0.2, 0);
       scene.add(spotCenterPlinth);
