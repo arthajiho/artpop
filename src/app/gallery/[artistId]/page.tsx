@@ -48,16 +48,16 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
   ({ artist, isOwner, isArtistUser, onOpenStudio }) => {
     const isRegularOwner = artist.isUserRoom || !isArtistUser;
     return (
-      <div className="absolute top-18 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
-        <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-stone-200">
-          <h1 className="font-bold text-stone-900 text-base">
+      <div className="absolute top-20 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
+        <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
+          <h1 className="font-bold text-[#4a3525] text-base">
             {artist.isPlaza || artist.isCafe
               ? artist.name
               : artist.isUserRoom
               ? `${artist.name} 님의 큐브`
               : `${artist.name} 작가`}
           </h1>
-          <p className="text-xs text-stone-500 font-medium mt-0.5">{artist.buildingName}</p>
+          <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
         </div>
 
         {isOwner && (
@@ -533,7 +533,7 @@ export default function GalleryPage() {
   }
 
   return (
-    <div className="relative w-full h-screen pt-14 overflow-hidden bg-stone-900">
+    <div className="relative w-full h-screen pt-16 overflow-hidden bg-[#e4e4e7]">
       {/* 3D Gallery / User Cube View (Memoized) */}
       <WhiteCube3D
         artist={artist}
@@ -556,7 +556,7 @@ export default function GalleryPage() {
       />
 
       {/* Top Right Always-Visible Navigation HUD (Search, Random Rooms, Friends List) */}
-      <div className="absolute top-18 right-6 z-30 pointer-events-none">
+      <div className="absolute top-20 right-6 z-30 pointer-events-none">
         <TopRightHudPanel
           artists={allArtistsList}
           isLoggedIn={Boolean(user)}

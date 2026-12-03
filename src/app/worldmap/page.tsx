@@ -66,7 +66,7 @@ export default function WorldMapPage() {
   }
 
   return (
-    <main className="w-full h-screen pt-12 overflow-hidden bg-stone-900">
+    <main className="w-full h-screen pt-16 overflow-hidden bg-[#d8ab6b]">
       <WorldMapCanvas
         artists={artists}
         onOpenNewGalleryModal={() => setIsNewGalleryModalOpen(true)}

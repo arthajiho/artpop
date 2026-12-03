@@ -1,25 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
+import { getStoredArtists, saveArtistsToStorage } from '@/lib/supabase';
 import { ArtistStudioModal } from '@/components/artist/ArtistStudioModal';
+import {
+  CharacterProfileModal,
+  CharacterProfileTarget,
+} from '@/components/worldmap/CharacterProfileModal';
 import { Volume2, VolumeX, Sparkles, LogOut, Palette, Building2, User, X } from 'lucide-react';
 
-export const Navbar: React.FC = () => {
-  const { user, updateProfile, logout, isSoundEnabled, toggleSound, addCoins, playSfx } = useUser();
+export const Navbar: React.FC = React.memo(() => {
+  const { user, updateProfile, logout, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
   const router = useRouter();
   const pathname = usePathname();
 
   const [isMyPageOpen, setIsMyPageOpen] = useState(false);
+  const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
+  const [myProfileTarget, setMyProfileTarget] = useState<CharacterProfileTarget | null>(null);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editNickname, setEditNickname] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editCurPw, setEditCurPw] = useState('');
   const [editNewPw, setEditNewPw] = useState('');
+  const [editNewPwConfirm, setEditNewPwConfirm] = useState('');
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [isNoticeError, setIsNoticeError] = useState(false);
 
   const handleLogout = () => {
     playSfx('click');
@@ -32,21 +42,84 @@ export const Navbar: React.FC = () => {
     addCoins(1000);
   };
 
-  const openMyPage = () => {
+  const handleAddDiamonds = () => {
+    playSfx('gift');
+    addDiamonds(100);
+  };
+
+  const openMyPage = useCallback(() => {
     if (!user) return;
     playSfx('click');
     setEditName(user.name);
     setEditNickname(user.nickname);
     setEditEmail(user.email);
     setEditPhone(user.phone);
+    setEditCurPw('');
     setEditNewPw('');
+    setEditNewPwConfirm('');
     setUpdateNotice(null);
+    setIsNoticeError(false);
+    setIsMyProfileOpen(false);
     setIsMyPageOpen(true);
-  };
+  }, [user, playSfx]);
+
+  const openMyProfileModal = useCallback(() => {
+    if (!user) return;
+    playSfx('click');
+    const allArtists = getStoredArtists();
+    const myArt = allArtists.find(
+      (a) => a.id === user.artistId || a.name === user.nickname || a.name === user.name
+    );
+    setMyProfileTarget({
+      id: myArt?.id || user.artistId || user.id,
+      name: user.nickname || user.name,
+      buildingName: myArt?.buildingName || `${user.nickname || user.name}의 큐브`,
+      isUserRoom: myArt ? Boolean(myArt.isUserRoom) : !user.isArtist,
+      isSelf: true,
+      bio:
+        myArt?.bio ||
+        (user.isArtist
+          ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
+          : '등록된 프로필 소개가 없습니다.'),
+      statement: myArt?.statement || '방문을 환영합니다!',
+      characterCustom: user.characterCustom,
+    });
+    setIsMyProfileOpen(true);
+  }, [user, playSfx]);
+
+  useEffect(() => {
+    const onOpenMyAccountEdit = () => {
+      openMyPage();
+    };
+    window.addEventListener('oag-open-my-account-edit', onOpenMyAccountEdit);
+    return () => window.removeEventListener('oag-open-my-account-edit', onOpenMyAccountEdit);
+  }, [openMyPage]);
 
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+
+    const curPw = editCurPw.trim();
+    const newPw = editNewPw.trim();
+    const newPwConfirm = editNewPwConfirm.trim();
+
+    if (curPw || newPw || newPwConfirm) {
+      if (user.pw && curPw !== user.pw) {
+        setIsNoticeError(true);
+        setUpdateNotice('현재 비밀번호가 일치하지 않습니다.');
+        return;
+      }
+      if (!newPw) {
+        setIsNoticeError(true);
+        setUpdateNotice('새 비밀번호를 입력해주세요.');
+        return;
+      }
+      if (newPw !== newPwConfirm) {
+        setIsNoticeError(true);
+        setUpdateNotice('새 비밀번호와 새 비밀번호 확인이 일치하지 않습니다.');
+        return;
+      }
+    }
 
     const payload: any = {
       name: editName.trim(),
@@ -54,12 +127,13 @@ export const Navbar: React.FC = () => {
       email: editEmail.trim(),
       phone: editPhone.trim(),
     };
-    if (editNewPw.trim()) {
-      payload.pw = editNewPw.trim();
+    if (newPw) {
+      payload.pw = newPw;
     }
 
     updateProfile(payload);
     playSfx('gift');
+    setIsNoticeError(false);
     setUpdateNotice('회원 정보가 성공적으로 수정되었습니다!');
 
     setTimeout(() => {
@@ -71,127 +145,178 @@ export const Navbar: React.FC = () => {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200 px-5 py-2.5 transition-all shadow-xs">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#fffdfa] border-b border-[#e8ded1] px-6 flex items-center shadow-xs">
+        <div className="w-full max-w-7xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-4">
             <Link
               href={user ? '/worldmap' : '/'}
               onClick={() => playSfx('click')}
-              className="flex items-center gap-2 group"
+              className="flex items-center gap-2.5 group"
             >
-              <div className="w-8 h-8 rounded-xl bg-amber-400 text-stone-900 border-2 border-amber-600 flex items-center justify-center font-bold text-sm shadow">
-                🍁
+              <div className="w-9 h-9 rounded-2xl bg-[#34495e] border-2 border-[#1e2b37] text-white flex items-center justify-center font-bold text-base shadow-sm">
+                🏡
               </div>
               <div>
-                <span className="font-bold tracking-tight text-stone-900 text-sm md:text-base">
-                  MAPLE ART CITY
+                <span className="font-bold tracking-tight text-[#4a3525] text-sm md:text-base">
+                  AUTUMN COTTAGE GALLERY
                 </span>
-                <span className="hidden sm:inline-block ml-1.5 text-xs text-stone-400 font-normal">
-                  온라인 갤러리
+                <span className="hidden sm:inline-block ml-2 text-xs text-[#8c735e] font-normal">
+                  온라인 아트 갤러리
                 </span>
               </div>
             </Link>
 
             {pathname.startsWith('/gallery/') && (
-              <div className="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 text-stone-600 border border-stone-200">
+              <div className="hidden md:flex items-center gap-1.5 text-xs px-3 py-1 rounded-full bg-[#f3ede4] text-[#6b5340] border border-[#dfd4c5]">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>화이트 & 라이트 그레이 기획 전시실</span>
+                <span className="font-medium">기획 전시실</span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <button
               onClick={() => {
                 playSfx('click');
                 toggleSound();
               }}
               title={isSoundEnabled ? '효과음 끄기' : '효과음 켜기'}
-              className="p-2 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors"
+              className="p-2.5 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-[#f3ede4] transition-colors"
             >
               {isSoundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-stone-400" />}
             </button>
 
             {user ? (
               <>
-                <button
-                  onClick={() => {
-                    playSfx('click');
-                    setIsStudioOpen(true);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#7c4f24] text-[#fff9e6] hover:bg-[#5e3a19] transition-all shadow-sm"
-                >
-                  <Palette className="w-3.5 h-3.5" />
-                  <span>
-                    {user.isArtist
-                      ? '작가 스튜디오 (작품·위치)'
-                      : user.artistId
-                      ? '🏠 내 큐브 설정'
-                      : '🏠 내 큐브 개설'}
-                  </span>
-                </button>
-
-                {pathname !== '/worldmap' && (
-                  <Link
-                    href="/worldmap"
-                    onClick={() => playSfx('click')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-stone-900 text-white hover:bg-stone-800 transition-all shadow-sm"
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    <span>시티 로드맵</span>
-                  </Link>
-                )}
-
                 <div
-                  className="flex items-center gap-1.5 bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full text-xs font-semibold shadow-xs"
-                  title="후원용 토큰 (클릭 시 1,000P 충전)"
+                  className="flex items-center gap-1.5 bg-sky-50 text-sky-900 border border-sky-200 px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs"
+                  title="다이아 (클릭 시 100 다이아 무료 충전)"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{user.coins.toLocaleString()} P</span>
+                  <span>💎</span>
+                  <span>{(user.diamonds ?? 100).toLocaleString()} D</span>
                   <button
-                    onClick={handleAddCoins}
-                    className="ml-0.5 hover:text-amber-950 font-normal underline text-[10px]"
+                    onClick={handleAddDiamonds}
+                    className="ml-1 text-sky-700 hover:text-sky-950 font-normal underline text-[11px]"
                   >
                     +충전
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 pl-2 border-l border-stone-200">
+                <div
+                  className="flex items-center gap-1.5 bg-[#fef3c7] text-[#78350f] border border-[#fde68a] px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs"
+                  title="후원용 토큰 (클릭 시 1,000P 충전)"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#b45309]" />
+                  <span>{user.coins.toLocaleString()} P</span>
                   <button
-                    onClick={openMyPage}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold border border-stone-300 transition-all"
+                    onClick={handleAddCoins}
+                    className="ml-1 text-[#b45309] hover:text-[#78350f] font-normal underline text-[11px]"
                   >
-                    <User className="w-3.5 h-3.5" />
+                    +충전
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 pl-3 border-l border-[#e8ded1]">
+                  <button
+                    onClick={() => {
+                      let targetCubeId = user.artistId;
+                      const allArtists = getStoredArtists();
+                      if (!targetCubeId) {
+                        const matched = allArtists.find(
+                          (a) =>
+                            Boolean(a.isUserRoom) === !user.isArtist &&
+                            (a.name === user.nickname || a.name === user.name)
+                        );
+                        if (matched) {
+                          targetCubeId = matched.id;
+                          updateProfile({ artistId: matched.id });
+                        }
+                      }
+                      if (targetCubeId) {
+                        if (!allArtists.some((a) => a.id === targetCubeId)) {
+                          const isReg = !user.isArtist;
+                          saveArtistsToStorage([
+                            ...allArtists,
+                            {
+                              id: targetCubeId,
+                              name: user.nickname || user.name,
+                              nickname: user.nickname,
+                              avatar: isReg ? '🏠' : '🎨',
+                              bio: '',
+                              statement: '방문을 환영합니다!',
+                              themeColor: isReg ? '#b45309' : '#2b3c53',
+                              buildingType: isReg ? 'user_cube' : 'wooden_atelier',
+                              buildingName: `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
+                              isUserRoom: isReg,
+                              hideFromWorldMap: true,
+                              coordinates: { x: 52, y: 62 },
+                              visitorCount: 1,
+                              artworks: [],
+                            },
+                          ]);
+                        }
+                        setIsStudioOpen(false);
+                        setIsMyPageOpen(false);
+                        setIsMyProfileOpen(false);
+                        if (pathname === `/gallery/${targetCubeId}`) {
+                          return;
+                        }
+                        playSfx('enter');
+                        router.push(`/gallery/${targetCubeId}`);
+                        return;
+                      }
+                      playSfx('click');
+                      setIsStudioOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#7c4f24] text-[#fff9e6] hover:bg-[#5e3a19] transition-all shadow-sm"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>
+                      {user.isArtist
+                        ? user.artistId
+                          ? '내 갤러리 이동'
+                          : '내 갤러리 개설'
+                        : user.artistId
+                        ? '🏠 내 큐브 이동'
+                        : '🏠 내 큐브 개설'}
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={openMyProfileModal}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f5efe6] hover:bg-[#ebdcc9] text-[#4a3525] text-xs font-semibold border border-[#d8c7b3] transition-all"
+                  >
                     <span className="max-w-[80px] sm:max-w-[110px] truncate">{user.nickname}</span>
-                    <span className="text-[10px] text-stone-500 hidden sm:inline">(마이페이지)</span>
+                    <span className="text-[10px] text-[#8c735e] hidden sm:inline">(내 프로필 창)</span>
                   </button>
 
                   <button
                     onClick={handleLogout}
                     title="로그아웃"
-                    className="p-1 rounded text-stone-400 hover:text-rose-600 transition-colors"
+                    className="flex items-center gap-1 text-xs text-stone-400 hover:text-rose-600 ml-1 p-1 transition-colors"
                   >
                     <LogOut className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">로그아웃</span>
                   </button>
                 </div>
               </>
-            ) : !isLoginPage ? (
+            ) : (
               <Link
                 href="/"
                 onClick={() => playSfx('click')}
-                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-800"
+                className="text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-all"
               >
                 로그인
               </Link>
-            ) : null}
+            )}
           </div>
         </div>
       </header>
 
       {/* MY PAGE MODAL */}
       {isMyPageOpen && user && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="relative w-full max-w-md bg-white rounded-3xl p-7 shadow-2xl border border-stone-200 text-stone-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fadeIn">
+          <div className="relative w-full max-w-md bg-white rounded-3xl p-7 sm:p-8 shadow-2xl border border-[#dfd4c5] text-stone-900">
             <button
               onClick={() => setIsMyPageOpen(false)}
               className="absolute top-5 right-5 text-stone-400 hover:text-black p-1"
@@ -200,12 +325,12 @@ export const Navbar: React.FC = () => {
             </button>
 
             <div className="flex items-center gap-3 mb-5">
-              <div className="w-12 h-12 rounded-2xl bg-amber-400 border-2 border-amber-600 flex items-center justify-center text-xl font-bold">
-                🍁
+              <div className="w-12 h-12 rounded-2xl bg-[#fef3c7] border-2 border-[#f59e0b] flex items-center justify-center text-2xl font-bold">
+                🍂
               </div>
               <div>
-                <h3 className="font-bold text-base text-stone-900">마이페이지 (회원 정보 수정)</h3>
-                <p className="text-xs text-stone-500">내 계정 정보와 활동 내역을 관리합니다.</p>
+                <h3 className="font-bold text-base text-[#4a3525]">마이페이지 (회원 정보 수정)</h3>
+                <p className="text-xs text-[#8c735e]">내 계정 정보와 활동 내역을 관리합니다.</p>
               </div>
             </div>
 
@@ -228,7 +353,7 @@ export const Navbar: React.FC = () => {
                     required
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                   />
                 </div>
                 <div>
@@ -238,7 +363,7 @@ export const Navbar: React.FC = () => {
                     required
                     value={editNickname}
                     onChange={(e) => setEditNickname(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                   />
                 </div>
               </div>
@@ -250,7 +375,7 @@ export const Navbar: React.FC = () => {
                   required
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                 />
               </div>
 
@@ -261,30 +386,59 @@ export const Navbar: React.FC = () => {
                   required
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">새 비밀번호 (변경 시에만 입력)</label>
+                <label className="block font-semibold text-stone-700 mb-1">현재 비밀번호</label>
                 <input
                   type="password"
-                  placeholder="기존 비밀번호 유지 시 비워두세요"
-                  value={editNewPw}
-                  onChange={(e) => setEditNewPw(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none"
+                  placeholder="비밀번호 변경 시 현재 비밀번호 입력"
+                  value={editCurPw}
+                  onChange={(e) => setEditCurPw(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">새 비밀번호</label>
+                  <input
+                    type="password"
+                    placeholder="새 비밀번호"
+                    value={editNewPw}
+                    onChange={(e) => setEditNewPw(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">새 비밀번호 확인</label>
+                  <input
+                    type="password"
+                    placeholder="새 비밀번호 확인"
+                    value={editNewPwConfirm}
+                    onChange={(e) => setEditNewPwConfirm(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
+                  />
+                </div>
+              </div>
+
               {updateNotice && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs animate-fadeIn">
+                <div
+                  className={`p-2.5 rounded-xl border text-xs animate-fadeIn ${
+                    isNoticeError
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}
+                >
                   {updateNotice}
                 </div>
               )}
 
               <button
                 type="submit"
-                className="w-full py-3 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold shadow-md transition-all mt-2"
+                className="w-full py-3 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold shadow-md transition-all mt-2"
               >
                 정보 수정 완료
               </button>
@@ -292,6 +446,56 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
       )}
+      {/* MY PROFILE MODAL (내 프로필 창) */}
+      {isMyProfileOpen && user && (
+        <CharacterProfileModal
+          target={myProfileTarget}
+          isSelf={Boolean(myProfileTarget?.isSelf)}
+          onOpenMyPage={openMyPage}
+          onSelectPerson={(person) =>
+            setMyProfileTarget({
+              ...person,
+              isSelf: Boolean(
+                user && (person.id === user.artistId || person.id === user.id || person.name === user.nickname)
+              ),
+            })
+          }
+          onUpdateOwnPoster={(updated) => {
+            const allArtists = getStoredArtists();
+            const targetId = myProfileTarget?.id || user.artistId;
+            if (targetId && allArtists.some((a) => a.id === targetId)) {
+              const nextArtists = allArtists.map((a) =>
+                a.id === targetId
+                  ? {
+                      ...a,
+                      buildingName: updated.buildingName,
+                      bio: updated.bio,
+                      statement: updated.statement,
+                    }
+                  : a
+              );
+              saveArtistsToStorage(nextArtists);
+              window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+            }
+            if (myProfileTarget) {
+              setMyProfileTarget({
+                ...myProfileTarget,
+                buildingName: updated.buildingName,
+                bio: updated.bio,
+                statement: updated.statement,
+              });
+            }
+            playSfx('gift');
+          }}
+          onVisitSpace={(targetId) => {
+            setIsMyProfileOpen(false);
+            playSfx('enter');
+            router.push(`/gallery/${targetId}`);
+          }}
+          onClose={() => setIsMyProfileOpen(false)}
+        />
+      )}
+
       {/* ARTIST STUDIO MODAL */}
       {user && (
         <ArtistStudioModal
@@ -302,4 +506,5 @@ export const Navbar: React.FC = () => {
       )}
     </>
   );
-};
+});
+Navbar.displayName = 'Navbar';

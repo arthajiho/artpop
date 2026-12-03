@@ -1,4 +1,4 @@
-export type SponsorItemType = 'postit' | 'bouquet' | 'pot' | 'coffee' | 'paint' | 'wreath';
+export type SponsorItemType = 'postit' | 'bouquet' | 'pot' | 'coffee' | 'paint' | 'wreath' | 'guestbook';
 
 export interface SponsorItem {
   id: SponsorItemType;
@@ -10,7 +10,7 @@ export interface SponsorItem {
 }
 
 export type CharacterGender = 'female' | 'male';
-export type CharacterHairStyle = 'bob' | 'long' | 'twintail' | 'leaf' | 'comma' | 'fluffy';
+export type CharacterHairStyle = 'bob' | 'sport' | 'long' | 'twintail' | 'leaf' | 'comma' | 'fluffy';
 export type CharacterSkinColor = 'cream' | 'peach' | 'warm' | 'tan';
 export type CharacterEyeShape = 'lucid' | 'quiet' | 'sparkle' | 'smile';
 
@@ -21,6 +21,13 @@ export interface CharacterCustom {
   eyeShape: CharacterEyeShape;
 }
 
+export interface ArtistSnsLinks {
+  instagram?: string;
+  youtube?: string;
+  homepage?: string;
+  portfolioUrl?: string;
+}
+
 export interface UserProfile {
   id: string; // username
   pw?: string;
@@ -29,8 +36,11 @@ export interface UserProfile {
   email: string;
   phone: string;
   coins: number;
+  diamonds?: number;
   isArtist?: boolean;
   artistId?: string;
+  artistField?: string;
+  snsLinks?: ArtistSnsLinks;
   characterCustom?: CharacterCustom;
   createdAt: string;
 }
@@ -44,7 +54,7 @@ export interface Artwork {
   dimensions: string;
   description: string;
   imageUrl: string;
-  wall: 'north' | 'east' | 'west';
+  wall: 'north' | 'east' | 'south' | 'west';
   wallPosition: number;
   widthMeter: number;
   heightMeter: number;
@@ -55,6 +65,7 @@ export interface Artwork {
     coffee: number;
     paint: number;
     wreath?: number;
+    guestbook?: number;
   };
 }
 
@@ -65,11 +76,15 @@ export interface Artist {
   avatar: string;
   bio: string;
   statement: string;
+  artistField?: string;
+  snsLinks?: ArtistSnsLinks;
+  portfolioUrl?: string;
   themeColor: string;
   buildingType: string;
   buildingName: string;
   isGrand?: boolean;
   isUserRoom?: boolean;
+  hideFromWorldMap?: boolean;
   isCafe?: boolean;
   isPlaza?: boolean;
   coordinates: { x: number; y: number };
@@ -86,7 +101,7 @@ export interface SponsorshipRecord {
   itemType: SponsorItemType;
   itemEmoji: string;
   message: string;
-  wall?: 'north' | 'east' | 'west';
+  wall?: 'north' | 'east' | 'south' | 'west';
   wallPos?: number;
   createdAt: string;
 }

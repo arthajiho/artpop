@@ -1,16 +1,29 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { UserProfile } from '@/types';
+import { INITIAL_ARTISTS } from '@/lib/mockData';
+import {
+  fetchProfilesFromSupabase,
+  loginProfileInSupabase,
+  signupProfileInSupabase,
+  upsertProfileInSupabase,
+  updateProfileInSupabase,
+  subscribeProfileRealtime,
+} from '@/lib/supabase';
 
 interface UserContextType {
   user: UserProfile | null;
-  login: (id: string, pw: string) => boolean;
-  signup: (userData: Omit<UserProfile, 'coins' | 'createdAt'>) => boolean;
+  isGuest: boolean;
+  login: (id: string, pw: string) => Promise<boolean>;
+  signup: (userData: Omit<UserProfile, 'coins' | 'createdAt'>) => Promise<boolean>;
+  enterGuestMode: () => void;
   updateProfile: (updated: Partial<UserProfile>) => void;
   logout: () => void;
   deductCoins: (amount: number) => boolean;
   addCoins: (amount: number) => void;
+  deductDiamonds: (amount: number) => boolean;
+  addDiamonds: (amount: number) => void;
   isSoundEnabled: boolean;
   toggleSound: () => void;
   playSfx: (type: 'click' | 'enter' | 'cheer' | 'gift') => void;
@@ -21,6 +34,8 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 const USERS_DB_KEY = 'art_users_v4';
 const CURRENT_USER_KEY = 'art_current_user_v4';
 const SOUND_STORAGE_KEY = 'art_sound_enabled_v4';
+const USERS_PRUNED_5_KEY = 'art_users_pruned_5_v1';
+const ARTISTS_STORAGE_KEY = 'oag_artists_v7';
 
 const DEFAULT_USERS: UserProfile[] = [
   {
@@ -38,98 +53,327 @@ const DEFAULT_USERS: UserProfile[] = [
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [users, setUsers] = useState<UserProfile[]>(DEFAULT_USERS);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [isGuest, setIsGuest] = useState<boolean>(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
+  const soundEnabledRef = useRef<boolean>(true);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
+    let active = true;
     try {
       const savedUsers = localStorage.getItem(USERS_DB_KEY);
-      if (savedUsers) {
-        setUsers(JSON.parse(savedUsers));
-      } else {
-        localStorage.setItem(USERS_DB_KEY, JSON.stringify(DEFAULT_USERS));
+      let loadedUsers: UserProfile[] = savedUsers ? JSON.parse(savedUsers) : [...DEFAULT_USERS];
+      if (!Array.isArray(loadedUsers)) {
+        loadedUsers = [...DEFAULT_USERS];
       }
+
+      // One-time cleanup: keep admin (1234) + 4 most recent accounts (max 5 total)
+      if (localStorage.getItem(USERS_PRUNED_5_KEY) !== 'done') {
+        const adminAccount = loadedUsers.find((u) => u && u.id === 'admin') || DEFAULT_USERS[0];
+        const otherAccounts = loadedUsers.filter((u) => u && u.id && u.id !== 'admin');
+        const keptOthers = otherAccounts.slice(-4);
+        const deletedOthers = otherAccounts.slice(0, Math.max(0, otherAccounts.length - 4));
+        loadedUsers = [adminAccount, ...keptOthers];
+        localStorage.setItem(USERS_DB_KEY, JSON.stringify(loadedUsers));
+
+        if (deletedOthers.length > 0) {
+          const defaultArtistIds = new Set(INITIAL_ARTISTS.map((a) => a.id));
+          const keptArtistIds = new Set(loadedUsers.map((u) => u.artistId).filter(Boolean));
+          const deletedArtistIds = new Set(deletedOthers.map((u) => u.artistId).filter(Boolean));
+          const savedArtistsRaw = localStorage.getItem(ARTISTS_STORAGE_KEY);
+          if (savedArtistsRaw) {
+            try {
+              const parsedArtists = JSON.parse(savedArtistsRaw);
+              if (Array.isArray(parsedArtists)) {
+                const prunedArtists = parsedArtists.filter(
+                  (a: { id?: string }) =>
+                    !a?.id ||
+                    defaultArtistIds.has(a.id) ||
+                    keptArtistIds.has(a.id) ||
+                    !deletedArtistIds.has(a.id)
+                );
+                localStorage.setItem(ARTISTS_STORAGE_KEY, JSON.stringify(prunedArtists));
+              }
+            } catch {}
+          }
+        }
+        localStorage.setItem(USERS_PRUNED_5_KEY, 'done');
+      } else if (!savedUsers) {
+        localStorage.setItem(USERS_DB_KEY, JSON.stringify(loadedUsers));
+      }
+
+      setUsers(loadedUsers);
 
       const savedCurrentUser = localStorage.getItem(CURRENT_USER_KEY);
       if (savedCurrentUser) {
-        setUser(JSON.parse(savedCurrentUser));
+        const parsedCur: UserProfile | null = JSON.parse(savedCurrentUser);
+        const keptIds = new Set(loadedUsers.map((u) => u.id));
+        if (parsedCur && keptIds.has(parsedCur.id)) {
+          setUser(parsedCur);
+          setIsGuest(false);
+        } else {
+          localStorage.removeItem(CURRENT_USER_KEY);
+          setUser(null);
+        }
+      } else if (sessionStorage.getItem('art_guest_mode_v1') === 'true') {
+        setIsGuest(true);
       }
 
       const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
       if (savedSound !== null) {
-        setIsSoundEnabled(savedSound === 'true');
+        const enabled = savedSound === 'true';
+        setIsSoundEnabled(enabled);
+        soundEnabledRef.current = enabled;
       }
+
+      // Hydrate latest profiles from Supabase DB
+      fetchProfilesFromSupabase().then((remoteProfiles) => {
+        if (!active || !remoteProfiles || remoteProfiles.length === 0) return;
+        setUsers((prev) => {
+          const byId = new Map<string, UserProfile>();
+          prev.forEach((u) => byId.set(u.id, u));
+          remoteProfiles.forEach((u) => {
+            const existing = byId.get(u.id);
+            byId.set(
+              u.id,
+              existing
+                ? {
+                    ...existing,
+                    ...u,
+                    artistField: u.artistField ?? existing.artistField,
+                    snsLinks: u.snsLinks ?? existing.snsLinks,
+                  }
+                : u
+            );
+          });
+          const merged = Array.from(byId.values());
+          try {
+            localStorage.setItem(USERS_DB_KEY, JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+        setUser((prevCur) => {
+          if (!prevCur) return null;
+          const remoteMatch = remoteProfiles.find((u) => u.id === prevCur.id);
+          if (!remoteMatch) return prevCur;
+          const synced = {
+            ...prevCur,
+            ...remoteMatch,
+            artistField: remoteMatch.artistField ?? prevCur.artistField,
+            snsLinks: remoteMatch.snsLinks ?? prevCur.snsLinks,
+          };
+          try {
+            localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+          } catch {}
+          return synced;
+        });
+      });
     } catch (e) {
       console.warn('Failed to load storage data', e);
     }
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const login = (id: string, pw: string): boolean => {
-    const found = users.find((u) => u.id === id && u.pw === pw);
-    if (found) {
-      setUser(found);
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(found));
+  // Subscribe to real-time Supabase profile updates for the logged-in user
+  useEffect(() => {
+    if (!user?.id) return;
+    const unsubscribe = subscribeProfileRealtime(user.id, (remoteProfile) => {
+      setUser((prev) => {
+        if (!prev || prev.id !== remoteProfile.id) return prev;
+        const next = { ...prev, ...remoteProfile };
+        try {
+          localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setUsers((prevUsers) => {
+        const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
+          ? prevUsers.map((u) => (u.id === remoteProfile.id ? { ...u, ...remoteProfile } : u))
+          : [...prevUsers, remoteProfile];
+        try {
+          localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
+        } catch {}
+        return nextUsers;
+      });
+    });
+    return unsubscribe;
+  }, [user?.id]);
+
+  const login = useCallback(
+    async (id: string, pw: string): Promise<boolean> => {
+      const remoteRes = await loginProfileInSupabase(id, pw);
+      if (remoteRes.status === 'ok') {
+        const localMatch = users.find((u) => u.id === remoteRes.profile.id);
+        const synced: UserProfile = localMatch
+          ? {
+              ...localMatch,
+              ...remoteRes.profile,
+              artistField: remoteRes.profile.artistField ?? localMatch.artistField,
+              snsLinks: remoteRes.profile.snsLinks ?? localMatch.snsLinks,
+            }
+          : remoteRes.profile;
+        setUser(synced);
+        setIsGuest(false);
+        sessionStorage.removeItem('art_guest_mode_v1');
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+        setUsers((prev) => {
+          const next = prev.some((u) => u.id === synced.id)
+            ? prev.map((u) => (u.id === synced.id ? synced : u))
+            : [...prev, synced];
+          localStorage.setItem(USERS_DB_KEY, JSON.stringify(next));
+          return next;
+        });
+        return true;
+      }
+
+      const foundLocal = users.find((u) => u.id === id && u.pw === pw);
+      if (foundLocal) {
+        setUser(foundLocal);
+        setIsGuest(false);
+        sessionStorage.removeItem('art_guest_mode_v1');
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(foundLocal));
+        // Migrate local account into Supabase DB so it syncs across devices
+        if (remoteRes.status === 'invalid') {
+          upsertProfileInSupabase(foundLocal);
+        }
+        return true;
+      }
+      return false;
+    },
+    [users]
+  );
+
+  const signup = useCallback(
+    async (userData: Omit<UserProfile, 'coins' | 'createdAt'>): Promise<boolean> => {
+      const newUser: UserProfile = {
+        ...userData,
+        coins: 2000,
+        diamonds: 100,
+        createdAt: new Date().toISOString(),
+      };
+
+      const remoteRes = await signupProfileInSupabase(newUser);
+      if (remoteRes.status === 'duplicate') {
+        return false;
+      }
+      if (remoteRes.status === 'unavailable' && users.find((u) => u.id === userData.id)) {
+        return false;
+      }
+
+      const finalUser: UserProfile =
+        remoteRes.status === 'ok'
+          ? {
+              ...newUser,
+              ...remoteRes.profile,
+              artistField: newUser.artistField ?? remoteRes.profile.artistField,
+              snsLinks: newUser.snsLinks ?? remoteRes.profile.snsLinks,
+            }
+          : newUser;
+      setUsers((prev) => {
+        const updatedUsers = [...prev.filter((u) => u.id !== finalUser.id), finalUser];
+        localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
+        return updatedUsers;
+      });
+      setUser(finalUser);
+      setIsGuest(false);
+      sessionStorage.removeItem('art_guest_mode_v1');
+      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
       return true;
-    }
-    return false;
-  };
+    },
+    [users]
+  );
 
-  const signup = (userData: Omit<UserProfile, 'coins' | 'createdAt'>): boolean => {
-    if (users.find((u) => u.id === userData.id)) {
-      return false; // Already exists
-    }
-    const newUser: UserProfile = {
-      ...userData,
-      coins: 2000,
-      createdAt: new Date().toISOString(),
-    };
-    const updatedUsers = [...users, newUser];
-    setUsers(updatedUsers);
-    setUser(newUser);
-    localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(newUser));
-    return true;
-  };
-
-  const updateProfile = (updated: Partial<UserProfile>) => {
-    if (!user) return;
-    const updatedUser = { ...user, ...updated };
-    setUser(updatedUser);
-    const updatedUsers = users.map((u) => (u.id === user.id ? updatedUser : u));
-    setUsers(updatedUsers);
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
-    localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
-  };
-
-  const logout = () => {
+  const enterGuestMode = useCallback(() => {
     setUser(null);
+    setIsGuest(true);
     localStorage.removeItem(CURRENT_USER_KEY);
-  };
+    try {
+      sessionStorage.setItem('art_guest_mode_v1', 'true');
+    } catch {}
+  }, []);
 
-  const deductCoins = (amount: number): boolean => {
-    if (!user || user.coins < amount) return false;
-    updateProfile({ coins: user.coins - amount });
-    return true;
-  };
+  const updateProfile = useCallback((updated: Partial<UserProfile>) => {
+    setUser((prevUser) => {
+      if (!prevUser) return null;
+      const updatedUser = { ...prevUser, ...updated };
+      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
+      setUsers((prevUsers) => {
+        const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? updatedUser : u));
+        localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
+        return updatedUsers;
+      });
+      updateProfileInSupabase(prevUser.id, updated);
+      return updatedUser;
+    });
+  }, []);
 
-  const addCoins = (amount: number) => {
-    if (!user) return;
-    updateProfile({ coins: user.coins + amount });
-  };
+  const logout = useCallback(() => {
+    setUser(null);
+    setIsGuest(false);
+    localStorage.removeItem(CURRENT_USER_KEY);
+    try {
+      sessionStorage.removeItem('art_guest_mode_v1');
+    } catch {}
+  }, []);
 
-  const toggleSound = () => {
+  const deductCoins = useCallback(
+    (amount: number): boolean => {
+      if (!user || user.coins < amount) return false;
+      updateProfile({ coins: user.coins - amount });
+      return true;
+    },
+    [user, updateProfile]
+  );
+
+  const addCoins = useCallback(
+    (amount: number) => {
+      if (!user) return;
+      updateProfile({ coins: user.coins + amount });
+    },
+    [user, updateProfile]
+  );
+
+  const addDiamonds = useCallback(
+    (amount: number) => {
+      if (!user) return;
+      updateProfile({ diamonds: (user.diamonds ?? 100) + amount });
+    },
+    [user, updateProfile]
+  );
+
+  const deductDiamonds = useCallback(
+    (amount: number): boolean => {
+      const curDia = user?.diamonds ?? 100;
+      if (!user || curDia < amount) return false;
+      updateProfile({ diamonds: curDia - amount });
+      return true;
+    },
+    [user, updateProfile]
+  );
+
+  const toggleSound = useCallback(() => {
     setIsSoundEnabled((prev) => {
       const next = !prev;
+      soundEnabledRef.current = next;
       localStorage.setItem(SOUND_STORAGE_KEY, String(next));
       return next;
     });
-  };
+  }, []);
 
-  const playSfx = (type: 'click' | 'enter' | 'cheer' | 'gift') => {
-    if (!isSoundEnabled || typeof window === 'undefined') return;
+  const playSfx = useCallback((type: 'click' | 'enter' | 'cheer' | 'gift') => {
+    if (!soundEnabledRef.current || typeof window === 'undefined') return;
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       if (type === 'click') {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -152,7 +396,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           osc.start(ctx.currentTime + idx * 0.06);
           osc.stop(ctx.currentTime + idx * 0.06 + 0.18);
         });
-      } else if (type === 'gift') {
+      } else if (type === 'gift' || type === 'cheer') {
         [440, 554.37, 659.25, 880, 1108.73].forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -165,27 +409,30 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           osc.stop(ctx.currentTime + idx * 0.05 + 0.3);
         });
       }
-    } catch (e) {}
-  };
+    } catch {}
+  }, []);
 
-  return (
-    <UserContext.Provider
-      value={{
-        user,
-        login,
-        signup,
-        updateProfile,
-        logout,
-        deductCoins,
-        addCoins,
-        isSoundEnabled,
-        toggleSound,
-        playSfx,
-      }}
-    >
-      {children}
-    </UserContext.Provider>
+  const contextValue = useMemo(
+    () => ({
+      user,
+      isGuest,
+      login,
+      signup,
+      enterGuestMode,
+      updateProfile,
+      logout,
+      deductCoins,
+      addCoins,
+      deductDiamonds,
+      addDiamonds,
+      isSoundEnabled,
+      toggleSound,
+      playSfx,
+    }),
+    [user, isGuest, login, signup, enterGuestMode, updateProfile, logout, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
   );
+
+  return <UserContext.Provider value={contextValue}>{children}</UserContext.Provider>;
 };
 
 export const useUser = () => {

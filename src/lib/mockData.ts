@@ -63,7 +63,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'grand_manor',
     buildingName: '달빛 그랜드 아틀리에',
     isGrand: true,
-    coordinates: { x: 22, y: 22 },
+    coordinates: { x: 19.5, y: 19.5 },
     visitorCount: 442,
     artworks: [
       {
@@ -138,7 +138,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#2c4c3e',
     buildingType: 'brick_cottage',
     buildingName: '숲속 수채화 공방',
-    coordinates: { x: 30, y: 22 },
+    coordinates: { x: 32.5, y: 19.5 },
     visitorCount: 188,
     artworks: [
       {
@@ -183,7 +183,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#5c2d24',
     buildingType: 'fairy_shrine',
     buildingName: '가을빛 도예 공방',
-    coordinates: { x: 46, y: 22 },
+    coordinates: { x: 43.5, y: 19.5 },
     visitorCount: 165,
     artworks: [
       {
@@ -228,7 +228,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#333842',
     buildingType: 'glass_pavilion',
     buildingName: '모노크롬 파빌리온',
-    coordinates: { x: 54, y: 22 },
+    coordinates: { x: 56.5, y: 19.5 },
     visitorCount: 97,
     artworks: [
       {
@@ -274,7 +274,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'grand_manor',
     buildingName: '네온 사이버 팰리스',
     isGrand: true,
-    coordinates: { x: 70, y: 22 },
+    coordinates: { x: 67.5, y: 19.5 },
     visitorCount: 530,
     artworks: [
       {
@@ -334,7 +334,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#1e4638',
     buildingType: 'glass_pavilion',
     buildingName: '보타니컬 온실 갤러리',
-    coordinates: { x: 22, y: 30 },
+    coordinates: { x: 19.5, y: 32.5 },
     visitorCount: 214,
     artworks: [
       {
@@ -379,7 +379,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#4a3525',
     buildingType: 'wooden_atelier',
     buildingName: '빈티지 필름 사진관',
-    coordinates: { x: 30, y: 46 },
+    coordinates: { x: 32.5, y: 43.5 },
     visitorCount: 176,
     artworks: [
       {
@@ -424,7 +424,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#264653',
     buildingType: 'glass_pavilion',
     buildingName: '스테인드글라스 공방',
-    coordinates: { x: 46, y: 30 },
+    coordinates: { x: 43.5, y: 32.5 },
     visitorCount: 154,
     artworks: [
       {
@@ -469,7 +469,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#5a3821',
     buildingType: 'wooden_atelier',
     buildingName: '우드카빙 목공예관',
-    coordinates: { x: 54, y: 30 },
+    coordinates: { x: 56.5, y: 32.5 },
     visitorCount: 129,
     artworks: [
       {
@@ -511,10 +511,10 @@ export const INITIAL_ARTISTS: Artist[] = [
     avatar: '🎀',
     bio: '동화 같은 포근한 색감과 오일 파스텔의 꾸덕한 터치로 소소한 행복을 그립니다.',
     statement: '마음이 지친 날 언제든 찾아와 쉴 수 있는 포근한 그림집입니다.',
-    themeColor: '#6d3b47',
+    themeColor: '#3b5998',
     buildingType: 'brick_cottage',
     buildingName: '파스텔 일러스트 하우스',
-    coordinates: { x: 78, y: 22 },
+    coordinates: { x: 80.5, y: 19.5 },
     visitorCount: 245,
     artworks: [
       {
@@ -556,11 +556,11 @@ export const INITIAL_ARTISTS: Artist[] = [
     avatar: '👑',
     bio: '고전주의 빛의 명암법과 금박 회화를 현대적인 미감으로 재해석하는 살롱 화가입니다.',
     statement: '황금빛 아치 아래에서 시대를 초월한 고전의 울림을 만나보세요.',
-    themeColor: '#7c1d2e',
+    themeColor: '#1e3a5f',
     buildingType: 'grand_manor',
     buildingName: '로얄 바로크 살롱',
     isGrand: true,
-    coordinates: { x: 22, y: 54 },
+    coordinates: { x: 19.5, y: 56.5 },
     visitorCount: 486,
     artworks: [
       {
@@ -605,7 +605,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#1d4ed8',
     buildingType: 'wooden_atelier',
     buildingName: '바다소리 아틀리에',
-    coordinates: { x: 30, y: 54 },
+    coordinates: { x: 32.5, y: 56.5 },
     visitorCount: 193,
     artworks: [
       {
@@ -650,7 +650,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#374151',
     buildingType: 'wooden_atelier',
     buildingName: '먹빛 서예 산수관',
-    coordinates: { x: 70, y: 46 },
+    coordinates: { x: 67.5, y: 43.5 },
     visitorCount: 168,
     artworks: [
       {
@@ -695,7 +695,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#b45309',
     buildingType: 'brick_cottage',
     buildingName: '코지 텍스타일 룸',
-    coordinates: { x: 78, y: 46 },
+    coordinates: { x: 80.5, y: 43.5 },
     visitorCount: 184,
     artworks: [
       {
@@ -741,7 +741,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'grand_manor',
     buildingName: '베르사유 유리궁전',
     isGrand: true,
-    coordinates: { x: 78, y: 54 },
+    coordinates: { x: 80.5, y: 56.5 },
     visitorCount: 512,
     artworks: [
       {
@@ -786,7 +786,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#4338ca',
     buildingType: 'modern_cube',
     buildingName: '재즈 밤하늘 라운지',
-    coordinates: { x: 22, y: 70 },
+    coordinates: { x: 19.5, y: 67.5 },
     visitorCount: 221,
     artworks: [
       {
@@ -828,10 +828,10 @@ export const INITIAL_ARTISTS: Artist[] = [
     avatar: '🍭',
     bio: '비비드한 원색과 유쾌한 그래픽 패턴으로 현대인의 톡톡 튀는 일상을 표현하는 팝아티스트입니다.',
     statement: '다채로운 컬러 폭죽처럼 기분 좋은 에너지를 전합니다!',
-    themeColor: '#be185d',
+    themeColor: '#0f766e',
     buildingType: 'brick_cottage',
     buildingName: '도트 팝아트 하우스',
-    coordinates: { x: 30, y: 70 },
+    coordinates: { x: 32.5, y: 67.5 },
     visitorCount: 259,
     artworks: [
       {
@@ -876,7 +876,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#475569',
     buildingType: 'glass_pavilion',
     buildingName: '아키텍처 모형 공방',
-    coordinates: { x: 46, y: 70 },
+    coordinates: { x: 43.5, y: 67.5 },
     visitorCount: 141,
     artworks: [
       {
@@ -922,7 +922,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'grand_manor',
     buildingName: '금빛 클라식 미술관',
     isGrand: true,
-    coordinates: { x: 54, y: 78 },
+    coordinates: { x: 56.5, y: 80.5 },
     visitorCount: 498,
     artworks: [
       {
@@ -967,7 +967,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     themeColor: '#312e81',
     buildingType: 'fairy_shrine',
     buildingName: '작은별 천체 동화관',
-    coordinates: { x: 78, y: 78 },
+    coordinates: { x: 80.5, y: 80.5 },
     visitorCount: 274,
     artworks: [
       {
@@ -1013,7 +1013,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'user_cube',
     buildingName: '단풍잎 다락방 큐브',
     isUserRoom: true,
-    coordinates: { x: 30, y: 30 },
+    coordinates: { x: 32.5, y: 32.5 },
     visitorCount: 64,
     artworks: [],
   },
@@ -1028,7 +1028,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'user_cube',
     buildingName: '달빛 취향의 방',
     isUserRoom: true,
-    coordinates: { x: 70, y: 30 },
+    coordinates: { x: 67.5, y: 32.5 },
     visitorCount: 51,
     artworks: [],
   },
@@ -1043,7 +1043,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'user_cube',
     buildingName: '포근한 구름 큐브',
     isUserRoom: true,
-    coordinates: { x: 22, y: 78 },
+    coordinates: { x: 19.5, y: 80.5 },
     visitorCount: 48,
     artworks: [],
   },
@@ -1054,11 +1054,11 @@ export const INITIAL_ARTISTS: Artist[] = [
     avatar: '🏠',
     bio: '아기자기한 소품과 따뜻한 조명으로 꾸며본 작은 내 방입니다.',
     statement: '방문 환영합니다! 벽면에 응원 포스트잇 붙여주고 가세요 📝',
-    themeColor: '#db2777',
+    themeColor: '#4338ca',
     buildingType: 'user_cube',
     buildingName: '별빛 아지트 큐브',
     isUserRoom: true,
-    coordinates: { x: 70, y: 70 },
+    coordinates: { x: 67.5, y: 67.5 },
     visitorCount: 73,
     artworks: [],
   },
@@ -1073,22 +1073,22 @@ export const INITIAL_ARTISTS: Artist[] = [
     buildingType: 'village_cafe',
     buildingName: '☕ 아트 빌리지 카페',
     isCafe: true,
-    coordinates: { x: 46, y: 48 },
+    coordinates: { x: 37.5, y: 45.0 },
     visitorCount: 620,
     artworks: [],
   },
   {
     id: 'village-plaza',
-    name: '루미에르 시티 광장',
-    nickname: '아트 빌리지 센트럴 플라자',
-    avatar: '⛲',
+    name: '아트팝',
+    nickname: '아트팝 시티 광장',
+    avatar: '',
     bio: '아트 빌리지 중심에 위치한 야외 도시 광장입니다. 클래식 시계탑과 고층 빌딩 스카이라인, 시원한 분수대와 가로수 벤치가 어우러진 열린 광장에서 산책과 대화를 즐겨보세요.',
-    statement: '탁 트인 하늘 아래 분수대 물소리와 도시의 활기가 흐르는 중앙 광장에 오신 것을 환영합니다 ⛲🏙️',
+    statement: '탁 트인 하늘 아래 분수대 물소리와 도시의 활기가 흐르는 중앙 광장에 오신 것을 환영합니다.',
     themeColor: '#0369a1',
     buildingType: 'city_plaza',
-    buildingName: '⛲ 아트 빌리지 중앙 광장',
+    buildingName: '아트팝 시티 광장',
     isPlaza: true,
-    coordinates: { x: 54, y: 48 },
+    coordinates: { x: 50.0, y: 50.0 },
     visitorCount: 845,
     artworks: [],
   },

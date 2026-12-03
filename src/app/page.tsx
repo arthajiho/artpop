@@ -310,18 +310,26 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-start justify-center p-4 sm:py-8 bg-[#f7f2ea] text-stone-900 select-none overflow-y-auto">
+    <div className="relative min-h-screen pt-20 pb-8 px-4 flex items-start justify-center bg-[#f7f2ea] text-stone-900 select-none overflow-y-auto">
+      {/* Autumn Leaves Dotted Background */}
+      <div
+        className="absolute inset-0 opacity-20 pointer-events-none"
+        style={{
+          backgroundImage: 'radial-gradient(#c2935b 1.5px, transparent 1.5px)',
+          backgroundSize: '28px 28px',
+        }}
+      />
       <div
         className={`relative z-10 w-full ${
           activeTab !== 'login' ? 'max-w-lg' : 'max-w-md'
         } bg-white rounded-3xl p-7 sm:p-9 shadow-xl border border-[#e8ded1] animate-fadeIn my-auto`}
       >
         {/* Header */}
-        <div className="text-center mb-5">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold mb-3 border border-amber-300">
-            🍁 Autumn Cottage Online Gallery
+        <div className="text-center mb-6">
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#fef3c7] text-[#92400e] text-xs font-bold mb-3 border border-[#fde68a]">
+            🍂 Autumn Cottage Art Gallery
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#4a3525] tracking-tight">
             {activeTab === 'login'
               ? 'ART POP 로그인'
               : activeTab === 'signup'
@@ -329,7 +337,7 @@ export default function LoginPage() {
               : '작가 등록 & 갤러리 개설'}
           </h1>
           {activeTab !== 'login' && (
-            <p className="text-xs text-stone-500 mt-1.5">
+            <p className="text-xs text-[#8c735e] mt-1.5">
               {activeTab === 'signup'
                 ? '필수 정보를 입력하여 관람객 패스를 발급받으세요.'
                 : '기본 정보와 캐릭터를 선택한 뒤 작가 등록을 신청하세요.'}
@@ -338,7 +346,7 @@ export default function LoginPage() {
         </div>
 
         {/* Top Tab Toggle (로그인 / 회원가입) */}
-        <div className="flex rounded-xl bg-stone-100 p-1 mb-5 border border-stone-200 text-xs font-semibold">
+        <div className="flex rounded-xl bg-[#f5efe6] p-1 mb-6 border border-[#e3d5c3] text-xs font-semibold">
           <button
             type="button"
             onClick={() => {
@@ -346,7 +354,7 @@ export default function LoginPage() {
               setActiveTab('login');
             }}
             className={`flex-1 py-2 rounded-lg transition-all ${
-              activeTab === 'login' ? 'bg-white shadow-xs text-stone-900' : 'text-stone-500 hover:text-stone-900'
+              activeTab === 'login' ? 'bg-white shadow-xs text-[#4a3525]' : 'text-[#8c735e] hover:text-[#4a3525]'
             }`}
           >
             로그인
@@ -360,7 +368,7 @@ export default function LoginPage() {
               setSignupError(null);
             }}
             className={`flex-1 py-2 rounded-lg transition-all ${
-              activeTab === 'signup' ? 'bg-white shadow-xs text-stone-900' : 'text-stone-500 hover:text-stone-900'
+              activeTab === 'signup' ? 'bg-white shadow-xs text-[#4a3525]' : 'text-[#8c735e] hover:text-[#4a3525]'
             }`}
           >
             회원가입
@@ -371,26 +379,26 @@ export default function LoginPage() {
         {activeTab === 'login' && (
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1.5">아이디</label>
+              <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">아이디</label>
               <input
                 type="text"
                 required
                 value={loginId}
                 onChange={(e) => setLoginId(e.target.value)}
                 placeholder="아이디를 입력하세요"
-                className="w-full text-sm px-4 py-3 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 focus:bg-white outline-none text-stone-900 transition-all"
+                className="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1.5">비밀번호</label>
+              <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">비밀번호</label>
               <input
                 type="password"
                 required
                 value={loginPw}
                 onChange={(e) => setLoginPw(e.target.value)}
                 placeholder="비밀번호를 입력하세요"
-                className="w-full text-sm px-4 py-3 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 focus:bg-white outline-none text-stone-900 transition-all"
+                className="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all"
               />
             </div>
 
@@ -403,7 +411,8 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-semibold text-sm shadow-md hover:shadow-lg transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSubmittingAuth}
+              className="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-[#fff9e6] font-semibold text-sm shadow-md hover:shadow-lg transition-all mt-2 flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>마을 입장하기</span>
               <ArrowRight className="w-4 h-4" />
@@ -428,7 +437,7 @@ export default function LoginPage() {
                 setLoginPw('1234');
                 playSfx('click');
               }}
-              className="w-full py-2 text-xs text-stone-500 hover:text-stone-800 underline text-center"
+              className="w-full py-2 text-xs text-[#8c735e] hover:text-[#4a3525] underline text-center"
             >
               테스트 계정 자동 입력 (admin / 1234)
             </button>
@@ -476,88 +485,88 @@ export default function LoginPage() {
               <>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">아이디</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">아이디</label>
                     <input
                       type="text"
                       required
                       value={suId}
                       onChange={(e) => setSuId(e.target.value)}
                       placeholder="영문/숫자"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">활동 닉네임</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">활동 닉네임</label>
                     <input
                       type="text"
                       required
                       value={suNickname}
                       onChange={(e) => setSuNickname(e.target.value)}
-                      placeholder="아트탐험가"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      placeholder="숲속탐험가"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">성명(이름)</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">성명(이름)</label>
                     <input
                       type="text"
                       required
                       value={suName}
                       onChange={(e) => setSuName(e.target.value)}
                       placeholder="홍길동"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">이메일주소</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">이메일주소</label>
                     <input
                       type="email"
                       required
                       value={suEmail}
                       onChange={(e) => setSuEmail(e.target.value)}
                       placeholder="example@gallery.art"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호</label>
                     <input
                       type="password"
                       required
                       value={suPw}
                       onChange={(e) => setSuPw(e.target.value)}
                       placeholder="비밀번호"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호 확인</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호 확인</label>
                     <input
                       type="password"
                       required
                       value={suPwConfirm}
                       onChange={(e) => setSuPwConfirm(e.target.value)}
                       placeholder="비밀번호 확인"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">핸드폰번호</label>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
                     required
                     value={suPhone}
                     onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9-]/g, ''))}
                     placeholder="010-1234-5678"
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
 
@@ -636,7 +645,8 @@ export default function LoginPage() {
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
+                    disabled={isSubmittingAuth}
+                    className="flex-1 py-3.5 px-6 rounded-2xl bg-[#d97706] hover:bg-[#b45309] disabled:opacity-60 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
                   >
                     회원가입 완료하고 입장하기
                   </button>
@@ -702,88 +712,88 @@ export default function LoginPage() {
               <>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">아이디</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">아이디</label>
                     <input
                       type="text"
                       required
                       value={artId}
                       onChange={(e) => setArtId(e.target.value)}
                       placeholder="영문/숫자"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">활동 닉네임</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">활동 닉네임</label>
                     <input
                       type="text"
                       required
                       value={artNickname}
                       onChange={(e) => setArtNickname(e.target.value)}
-                      placeholder="아트탐험가"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      placeholder="숲속탐험가"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">성명(이름)</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">성명(이름)</label>
                     <input
                       type="text"
                       required
                       value={artName}
                       onChange={(e) => setArtName(e.target.value)}
                       placeholder="홍길동"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">이메일주소</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">이메일주소</label>
                     <input
                       type="email"
                       required
                       value={artEmail}
                       onChange={(e) => setArtEmail(e.target.value)}
                       placeholder="example@gallery.art"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호</label>
                     <input
                       type="password"
                       required
                       value={artPw}
                       onChange={(e) => setArtPw(e.target.value)}
                       placeholder="비밀번호"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">비밀번호 확인</label>
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1">비밀번호 확인</label>
                     <input
                       type="password"
                       required
                       value={artPwConfirm}
                       onChange={(e) => setArtPwConfirm(e.target.value)}
                       placeholder="비밀번호 확인"
-                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">핸드폰번호</label>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
                     required
                     value={artPhone}
                     onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9-]/g, ''))}
                     placeholder="010-1234-5678"
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 focus:border-stone-900 outline-none text-stone-900"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
 
@@ -1064,7 +1074,7 @@ export default function LoginPage() {
                   playSfx('click');
                   setActiveTab('login');
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold transition-all cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#f5efe6] hover:bg-[#ebdcc9] text-[#5c4330] text-xs font-semibold transition-all cursor-pointer"
               >
                 ◀ 일반 관람객 로그인 / 회원가입으로 돌아가기
               </button>
