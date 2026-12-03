@@ -6,7 +6,6 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import { getStoredArtists, saveArtistsToStorage, upsertArtistToSupabase } from '@/lib/supabase';
 import { ArtistStudioModal } from '@/components/artist/ArtistStudioModal';
-import { ArtistApplyModal } from '@/components/artist/ArtistApplyModal';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import {
   CharacterProfileModal,
@@ -22,7 +21,6 @@ export const Navbar: React.FC = React.memo(() => {
   const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
   const [myProfileTarget, setMyProfileTarget] = useState<CharacterProfileTarget | null>(null);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
-  const [isArtistApplyOpen, setIsArtistApplyOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editNickname, setEditNickname] = useState('');
   const [editEmail, setEditEmail] = useState('');
@@ -237,18 +235,6 @@ export const Navbar: React.FC = React.memo(() => {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                setIsArtistApplyOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#7c4f24] border border-[#e3c89b] text-xs font-bold shadow-xs transition-all whitespace-nowrap"
-            >
-              <span>🎨</span>
-              <span>작가 등록 신청</span>
-            </button>
-
             <button
               onClick={() => {
                 playSfx('click');
@@ -535,12 +521,6 @@ export const Navbar: React.FC = React.memo(() => {
           targetArtistId={user.artistId}
         />
       )}
-
-      {/* ARTIST APPLICATION MODAL (입점 신청) */}
-      <ArtistApplyModal
-        isOpen={isArtistApplyOpen}
-        onClose={() => setIsArtistApplyOpen(false)}
-      />
     </>
   );
 });

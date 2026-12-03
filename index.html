@@ -67,12 +67,6 @@
     </div>
 
     <div class="flex items-center gap-3">
-      <!-- Artist Application Button -->
-      <button type="button" onclick="openArtistApplyModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#7c4f24] border border-[#e3c89b] text-xs font-bold shadow-xs transition-all whitespace-nowrap">
-        <span>🎨</span>
-        <span>작가 등록 신청</span>
-      </button>
-
       <!-- Sound Toggle -->
       <button onclick="toggleSound()" class="p-2.5 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-[#f3ede4] transition-colors" title="효과음">
         <span id="soundIcon" class="text-sm">🔊</span>
@@ -1335,82 +1329,6 @@
             큐브 방문하기 ➔
           </button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: ARTIST APPLICATION (신규 작가 입점 신청) -->
-  <div id="modalArtistApply" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 animate-fadeIn">
-    <div class="relative w-full max-w-lg max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
-      <div class="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center text-lg shadow">
-            🎨
-          </div>
-          <div>
-            <h2 class="text-base font-bold text-[#4a3525]">작가 등록 신청 (입점 문의)</h2>
-            <p class="text-[11px] text-[#8c735e]">아트팝 3D 월드맵에 나만의 갤러리 건물 입점을 신청하세요.</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeArtistApplyModal()" class="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5">✕</button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-6 text-xs">
-        <div id="artistApplySuccessBox" class="hidden py-6 text-center space-y-4">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-3xl">✨</div>
-          <div class="space-y-2">
-            <h3 class="text-base font-bold text-[#4a3525]">입점 신청이 완료되었습니다</h3>
-            <p class="text-xs sm:text-sm text-[#5c4330] leading-relaxed bg-white border border-[#e3d2b9] rounded-2xl p-4">
-              작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.
-            </p>
-          </div>
-          <button type="button" onclick="closeArtistApplyModal()" class="w-full py-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">
-            확인
-          </button>
-        </div>
-
-        <form id="artistApplyForm" onsubmit="handleArtistApplySubmit(event)" class="space-y-3.5">
-          <div id="artistApplyErrorBox" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium"></div>
-
-          <div>
-            <label class="block font-semibold text-[#5c4330] mb-1">작가 활동명 <span class="text-rose-500">*</span></label>
-            <input type="text" id="aaArtistName" required placeholder="예: 이은우 / Studio Sol" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-          </div>
-
-          <div>
-            <label class="block font-semibold text-[#5c4330] mb-1">연락처 / 이메일 <span class="text-rose-500">*</span></label>
-            <input type="text" id="aaContactEmail" required placeholder="예: artist@example.com 또는 010-1234-5678" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-          </div>
-
-          <div>
-            <label class="block font-semibold text-[#5c4330] mb-1">포트폴리오 / SNS 링크</label>
-            <input type="text" id="aaPortfolioUrl" placeholder="예: https://instagram.com/artist 또는 포트폴리오 URL" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-          </div>
-
-          <div>
-            <label class="block font-semibold text-[#5c4330] mb-1">희망 갤러리 건물 / 스타일</label>
-            <div id="aaBuildingPresets" class="flex flex-wrap gap-1.5 mb-2">
-              <button type="button" onclick="selectArtistApplyBuilding('우드 아틀리에 (코티지형)', this)" class="aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-[#7c4f24] text-white border-[#7c4f24]">우드 아틀리에 (코티지형)</button>
-              <button type="button" onclick="selectArtistApplyBuilding('달빛 그랜드 아틀리에', this)" class="aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]">달빛 그랜드 아틀리에</button>
-              <button type="button" onclick="selectArtistApplyBuilding('햇살 수채화 공방', this)" class="aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]">햇살 수채화 공방</button>
-              <button type="button" onclick="selectArtistApplyBuilding('노을빛 조각 정원', this)" class="aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]">노을빛 조각 정원</button>
-              <button type="button" onclick="selectArtistApplyBuilding('모던 화이트 큐브', this)" class="aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]">모던 화이트 큐브</button>
-            </div>
-            <input type="text" id="aaPreferredBuilding" value="우드 아틀리에 (코티지형)" placeholder="희망하는 건물 스타일이나 갤러리 명칭을 입력하세요" class="w-full px-3.5 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-          </div>
-
-          <div>
-            <label class="block font-semibold text-[#5c4330] mb-1">작가 소개 및 전시 계획</label>
-            <textarea id="aaBio" rows="3" placeholder="주요 작업 분야, 작품 스타일, 전시하고 싶은 작품에 대해 간단히 소개해주세요." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24] resize-none"></textarea>
-          </div>
-
-          <div class="pt-1 flex gap-2">
-            <button type="button" onclick="closeArtistApplyModal()" class="px-4 py-3 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5c4330] font-semibold">취소</button>
-            <button type="submit" id="aaSubmitBtn" class="flex-1 py-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-white font-bold shadow">
-              작가 입점 신청 제출
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   </div>
@@ -3647,6 +3565,10 @@
       }
     }
 
+    let artSuApplySelectedFile = null;
+    let artSuApplyFileName = '';
+    let artSuApplyFileSizeText = '';
+
     function handleArtSuApplyFileChange(e) {
       const file = e.target.files?.[0];
       const lbl = document.getElementById('artSuApplyFileLabel');
@@ -3659,15 +3581,34 @@
           errBox.classList.remove('hidden');
         }
         e.target.value = '';
+        artSuApplySelectedFile = null;
+        artSuApplyFileName = '';
+        artSuApplyFileSizeText = '';
         if (lbl) lbl.innerText = '첨부된 파일 없음 (200MB 이하)';
         return;
       }
       if (errBox) errBox.classList.add('hidden');
       const mb = (file.size / (1024 * 1024)).toFixed(2);
+      artSuApplySelectedFile = file;
+      artSuApplyFileName = file.name;
+      artSuApplyFileSizeText = `${mb} MB`;
       if (lbl) lbl.innerText = `${file.name} (${mb} MB)`;
     }
 
-    function handleArtistSignupSubmit(e) {
+    function readSmallApplyFileBase64(file) {
+      return new Promise((resolve) => {
+        if (!file || file.size > 3 * 1024 * 1024) {
+          resolve(undefined);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+        reader.onerror = () => resolve(undefined);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleArtistSignupSubmit(e) {
       e.preventDefault();
       if (artistSignupStep === 'info') {
         switchArtistSignupStep('character');
@@ -3684,6 +3625,10 @@
       const nickname = document.getElementById('artSuNickname').value.trim();
       const email = document.getElementById('artSuEmail').value.trim();
       const phone = document.getElementById('artSuPhone').value.trim();
+      const artistField = (document.getElementById('artSuField')?.value || '회화').trim();
+      const instagram = (document.getElementById('artSuInsta')?.value || '').trim();
+      const youtube = (document.getElementById('artSuYoutube')?.value || '').trim();
+      const homepage = (document.getElementById('artSuHomepage')?.value || '').trim();
       const errBox = document.getElementById('artistSignupError');
 
       if (pw !== pwConfirm) {
@@ -3709,6 +3654,8 @@
 
       const newUser = {
         id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, isArtist: true,
+        artistField,
+        snsLinks: { instagram, youtube, homepage },
         characterCustom: { ...signupCharCustom }
       };
       users.push(newUser);
@@ -3718,7 +3665,56 @@
       currentUser = newUser;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
+      // 1. 기본정보 + 3. 작가 등록 정보를 Supabase 저장 및 네이버 SMTP 메일 발송
+      const attachmentBase64 = artSuApplySelectedFile ? await readSmallApplyFileBase64(artSuApplySelectedFile) : undefined;
+      const applyPayload = {
+        user_id: id,
+        real_name: name,
+        artist_name: nickname || name,
+        contact_email: email,
+        phone,
+        artist_field: artistField,
+        instagram,
+        youtube,
+        homepage,
+        attachment_name: artSuApplyFileName,
+        attachment_size: artSuApplyFileSizeText,
+        attachment_base64: attachmentBase64,
+        attachment_mime: artSuApplySelectedFile?.type || ''
+      };
+      try {
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          await fetch('/api/artist-apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(applyPayload)
+          });
+        } else if (sbClient) {
+          const combinedPortfolio = [
+            instagram ? `Instagram: ${instagram}` : '',
+            youtube ? `YouTube: ${youtube}` : '',
+            homepage ? `Homepage: ${homepage}` : ''
+          ].filter(Boolean).join(' | ');
+          const summaryBio = [
+            `아이디: ${id}`,
+            `성명: ${name}`,
+            `연락처: ${phone}`,
+            `활동분야: ${artistField}`,
+            artSuApplyFileName ? `첨부파일: ${artSuApplyFileName} (${artSuApplyFileSizeText})` : ''
+          ].filter(Boolean).join(' / ');
+          await sbClient.from('artist_applications').insert([{
+            artist_name: nickname || name,
+            contact_email: phone ? `${email} (${phone})` : email,
+            portfolio_url: combinedPortfolio,
+            bio: summaryBio,
+            preferred_building: artistField,
+            status: 'pending'
+          }]);
+        }
+      } catch (err) {}
+
       playTone('gift');
+      alert('작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.');
       updateUserUI();
       goToWorldMap();
     }
@@ -6597,8 +6593,7 @@
       'modalGuestbook',
       'modalStatement',
       'modalExitConfirm',
-      'modalArtistStudio',
-      'modalArtistApply'
+      'modalArtistStudio'
     ];
 
     function isAnyGalleryModalOpen() {
@@ -12394,133 +12389,6 @@
       playTone('click');
       charProfile3DState?.stopLoop?.();
       document.getElementById('modalCharProfile').classList.add('hidden');
-    }
-
-    // ================= ARTIST APPLICATION MODAL (작가 입점 신청) =================
-    let isSubmittingArtistApply = false;
-
-    function selectArtistApplyBuilding(label, btn) {
-      playTone('click');
-      const input = document.getElementById('aaPreferredBuilding');
-      if (input) input.value = label;
-      document.querySelectorAll('.aa-building-btn').forEach(b => {
-        b.className = 'aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]';
-      });
-      if (btn) {
-        btn.className = 'aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-[#7c4f24] text-white border-[#7c4f24]';
-      }
-    }
-
-    function openArtistApplyModal() {
-      playTone('click');
-      const modal = document.getElementById('modalArtistApply');
-      if (!modal) return;
-      document.getElementById('artistApplySuccessBox')?.classList.add('hidden');
-      document.getElementById('artistApplyForm')?.classList.remove('hidden');
-      const errBox = document.getElementById('artistApplyErrorBox');
-      if (errBox) {
-        errBox.textContent = '';
-        errBox.classList.add('hidden');
-      }
-      const nameEl = document.getElementById('aaArtistName');
-      const emailEl = document.getElementById('aaContactEmail');
-      const portEl = document.getElementById('aaPortfolioUrl');
-      const bldEl = document.getElementById('aaPreferredBuilding');
-      const bioEl = document.getElementById('aaBio');
-      if (nameEl) nameEl.value = currentUser ? (currentUser.nickname || currentUser.name || '') : '';
-      if (emailEl) emailEl.value = currentUser?.email || '';
-      if (portEl) portEl.value = '';
-      if (bldEl) bldEl.value = '우드 아틀리에 (코티지형)';
-      if (bioEl) bioEl.value = '';
-      const presetBtns = document.querySelectorAll('.aa-building-btn');
-      presetBtns.forEach((b, idx) => {
-        b.className = idx === 0
-          ? 'aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-[#7c4f24] text-white border-[#7c4f24]'
-          : 'aa-building-btn px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f5efe6]';
-      });
-      modal.classList.remove('hidden');
-    }
-
-    function closeArtistApplyModal() {
-      playTone('click');
-      document.getElementById('modalArtistApply')?.classList.add('hidden');
-    }
-
-    async function handleArtistApplySubmit(e) {
-      e.preventDefault();
-      if (isSubmittingArtistApply) return;
-
-      const errBox = document.getElementById('artistApplyErrorBox');
-      const submitBtn = document.getElementById('aaSubmitBtn');
-      const showApplyError = (msg) => {
-        if (errBox) {
-          errBox.textContent = msg;
-          errBox.classList.remove('hidden');
-        }
-      };
-
-      const artistName = (document.getElementById('aaArtistName')?.value || '').trim();
-      const contactEmail = (document.getElementById('aaContactEmail')?.value || '').trim();
-      const portfolioUrl = (document.getElementById('aaPortfolioUrl')?.value || '').trim();
-      const preferredBuilding = (document.getElementById('aaPreferredBuilding')?.value || '').trim();
-      const bio = (document.getElementById('aaBio')?.value || '').trim();
-
-      if (!artistName) {
-        showApplyError('작가 활동명을 입력해주세요.');
-        return;
-      }
-      if (!contactEmail) {
-        showApplyError('연락처 또는 이메일을 입력해주세요.');
-        return;
-      }
-
-      if (errBox) errBox.classList.add('hidden');
-      isSubmittingArtistApply = true;
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = '입점 신청 접수 중...';
-      }
-
-      const payload = {
-        artist_name: artistName,
-        contact_email: contactEmail,
-        portfolio_url: portfolioUrl,
-        bio,
-        preferred_building: preferredBuilding
-      };
-
-      try {
-        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-          const res = await fetch('/api/artist-apply', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json().catch(() => null);
-          if (!res.ok || !data?.ok) {
-            showApplyError(data?.error || '신청 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
-            return;
-          }
-        } else if (sbClient) {
-          const { error } = await sbClient.from('artist_applications').insert([{ ...payload, status: 'pending' }]);
-          if (error) {
-            showApplyError('Supabase 저장 중 오류가 발생했습니다: ' + error.message);
-            return;
-          }
-        }
-
-        playTone('gift');
-        document.getElementById('artistApplyForm')?.classList.add('hidden');
-        document.getElementById('artistApplySuccessBox')?.classList.remove('hidden');
-      } catch (err) {
-        showApplyError('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
-      } finally {
-        isSubmittingArtistApply = false;
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = '작가 입점 신청 제출';
-        }
-      }
     }
   </script>
 </body>

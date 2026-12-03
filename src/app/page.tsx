@@ -50,15 +50,16 @@ export default function LoginPage() {
   const [artHomepage, setArtHomepage] = useState('');
   const [artApplyFileName, setArtApplyFileName] = useState('');
   const [artApplyFileSizeText, setArtApplyFileSizeText] = useState('');
+  const artApplyFileRef = useRef<File | null>(null);
   const [artApplyTermsAgreed, setArtApplyTermsAgreed] = useState(false);
   const [artApplyTermsOpen, setArtApplyTermsOpen] = useState(false);
   const [artistError, setArtistError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user) {
+    if (user && !isSubmittingAuth) {
       router.push(redirectTargetRef.current || '/worldmap');
     }
-  }, [user, router]);
+  }, [user, isSubmittingAuth, router]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,15 +191,31 @@ export default function LoginPage() {
     if (file.size > maxBytes) {
       setArtistError('첨부파일 용량은 200MB 이하만 가능합니다.');
       e.target.value = '';
+      artApplyFileRef.current = null;
       setArtApplyFileName('');
       setArtApplyFileSizeText('');
       return;
     }
     setArtistError(null);
+    artApplyFileRef.current = file;
     setArtApplyFileName(file.name);
     const mb = (file.size / (1024 * 1024)).toFixed(2);
     setArtApplyFileSizeText(`${mb} MB`);
   };
+
+  const readSmallFileAsBase64 = (file: File): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      if (file.size > 3 * 1024 * 1024) {
+        resolve(undefined);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve(typeof reader.result === 'string' ? reader.result : undefined);
+      };
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(file);
+    });
 
   const handleArtistSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,19 +245,29 @@ export default function LoginPage() {
 
     setIsSubmittingAuth(true);
     try {
+      const cleanId = artId.trim();
+      const cleanPw = artPw.trim();
+      const cleanName = artName.trim();
+      const cleanNickname = artNickname.trim();
+      const cleanEmail = artEmail.trim();
+      const cleanPhone = artPhone.trim();
+      const cleanInsta = artInsta.trim();
+      const cleanYoutube = artYoutube.trim();
+      const cleanHomepage = artHomepage.trim();
+
       const success = await signup({
-        id: artId.trim(),
-        pw: artPw.trim(),
-        name: artName.trim(),
-        nickname: artNickname.trim(),
-        email: artEmail.trim(),
-        phone: artPhone.trim(),
+        id: cleanId,
+        pw: cleanPw,
+        name: cleanName,
+        nickname: cleanNickname,
+        email: cleanEmail,
+        phone: cleanPhone,
         isArtist: true,
         artistField: artField,
         snsLinks: {
-          instagram: artInsta.trim(),
-          youtube: artYoutube.trim(),
-          homepage: artHomepage.trim(),
+          instagram: cleanInsta,
+          youtube: cleanYoutube,
+          homepage: cleanHomepage,
         },
         characterCustom: charCustom,
       });
@@ -251,7 +278,35 @@ export default function LoginPage() {
         return;
       }
 
+      // 1. 기본정보 + 3. 작가 등록 정보를 Supabase artist_applications 저장 및 네이버 SMTP 메일 발송
+      const selectedFile = artApplyFileRef.current;
+      const attachmentBase64 = selectedFile ? await readSmallFileAsBase64(selectedFile) : undefined;
+      try {
+        await fetch('/api/artist-apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: cleanId,
+            real_name: cleanName,
+            artist_name: cleanNickname || cleanName,
+            contact_email: cleanEmail,
+            phone: cleanPhone,
+            artist_field: artField,
+            instagram: cleanInsta,
+            youtube: cleanYoutube,
+            homepage: cleanHomepage,
+            attachment_name: artApplyFileName,
+            attachment_size: artApplyFileSizeText,
+            attachment_base64: attachmentBase64,
+            attachment_mime: selectedFile?.type || '',
+          }),
+        });
+      } catch (mailErr) {
+        console.warn('작가 입점 신청 메일 전송 오류:', mailErr);
+      }
+
       playSfx('gift');
+      alert('작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.');
       router.push('/worldmap');
     } finally {
       setIsSubmittingAuth(false);
@@ -979,9 +1034,10 @@ export default function LoginPage() {
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
+                    disabled={isSubmittingAuth}
+                    className="flex-1 py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
                   >
-                    작가 등록 신청 완료
+                    {isSubmittingAuth ? '신청 접수 중...' : '작가 등록 신청 완료'}
                   </button>
                 </div>
               </>

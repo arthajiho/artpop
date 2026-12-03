@@ -5,12 +5,28 @@ import { createClient } from '@supabase/supabase-js';
 export const runtime = 'nodejs';
 
 interface ArtistApplyPayload {
+  // 1. 기본정보
+  user_id?: string;
+  real_name?: string;
   artist_name?: string;
   contact_email?: string;
+  phone?: string;
+  // 3. 작가 등록 정보
+  artist_field?: string;
+  instagram?: string;
+  youtube?: string;
+  homepage?: string;
+  attachment_name?: string;
+  attachment_size?: string;
+  attachment_base64?: string;
+  attachment_mime?: string;
+  // 호환 필드
   portfolio_url?: string;
   bio?: string;
   preferred_building?: string;
 }
+
+const MAX_INLINE_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3MB (Vercel 4.5MB payload limit safe margin)
 
 function sanitizeEnv(value?: string): string {
   return (value || '').trim().replace(/^\[|\]$/g, '');
@@ -41,30 +57,38 @@ function formatMultilineHtml(value?: string, fallback = '미입력'): string {
   return escapeHtml(trimmed).replace(/\r?\n/g, '<br />');
 }
 
-function toSafeHttpUrl(raw: string): string | null {
+function toSafeHttpUrl(raw: string, isInstagram = false): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const candidate = /^https?:\/\//i.test(trimmed)
-    ? trimmed
-    : /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(trimmed)
-    ? `https://${trimmed}`
-    : null;
-  if (!candidate) return null;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
     }
-  } catch {
-    return null;
+  }
+  if (isInstagram) {
+    const handle = trimmed.replace(/^@/, '').replace(/[^a-zA-Z0-9._]/g, '');
+    if (handle) return `https://www.instagram.com/${handle}/`;
+  }
+  if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(trimmed)) {
+    try {
+      const parsed = new URL(`https://${trimmed}`);
+      return parsed.toString();
+    } catch {
+      return null;
+    }
   }
   return null;
 }
 
-function formatPortfolioCell(raw?: string): string {
+function formatLinkCell(raw?: string, isInstagram = false): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '<span style="color:#9a8c7e;">미입력</span>';
-  const href = toSafeHttpUrl(trimmed);
+  const href = toSafeHttpUrl(trimmed, isInstagram);
   if (href) {
     return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#7c4f24;text-decoration:underline;word-break:break-all;">${escapeHtml(trimmed)}</a>`;
   }
@@ -111,8 +135,17 @@ function buildRow(label: string, valueHtml: string): string {
 }
 
 function buildApplicationEmailHtml(params: {
+  userId: string;
+  realName: string;
   artistName: string;
   contactEmail: string;
+  phone: string;
+  artistField: string;
+  instagram: string;
+  youtube: string;
+  homepage: string;
+  attachmentLabel: string;
+  attachmentIncluded: boolean;
   portfolioUrl: string;
   bio: string;
   preferredBuilding: string;
@@ -120,13 +153,34 @@ function buildApplicationEmailHtml(params: {
 }): string {
   const submittedAt = formatKoreanTimestamp();
 
-  const rows = [
-    buildRow('작가 활동명', `<strong>${escapeHtml(params.artistName)}</strong>`),
-    buildRow('연락처 / 이메일', formatContactCell(params.contactEmail)),
-    buildRow('포트폴리오 / SNS', formatPortfolioCell(params.portfolioUrl)),
-    buildRow('희망 갤러리 건물', formatTextCell(params.preferredBuilding)),
-    buildRow('작가 소개', formatMultilineHtml(params.bio)),
-    buildRow('심사 상태', '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#fef3c7;color:#92400e;font-weight:700;font-size:12px;">pending (검토 대기)</span>'),
+  const basicInfoRows = [
+    ...(params.userId ? [buildRow('아이디', `<code>${escapeHtml(params.userId)}</code>`)] : []),
+    ...(params.realName ? [buildRow('성명 (이름)', formatTextCell(params.realName))] : []),
+    buildRow('작가 활동명 (닉네임)', `<strong>${escapeHtml(params.artistName)}</strong>`),
+    buildRow('이메일 주소', formatContactCell(params.contactEmail)),
+    ...(params.phone ? [buildRow('핸드폰번호', formatTextCell(params.phone))] : []),
+  ].join('');
+
+  const artistRegRows = [
+    buildRow('활동분야', formatTextCell(params.artistField || params.preferredBuilding)),
+    buildRow('인스타 아이디', formatLinkCell(params.instagram, true)),
+    buildRow('유튜브 URL', formatLinkCell(params.youtube)),
+    buildRow('홈페이지', formatLinkCell(params.homepage || params.portfolioUrl)),
+    buildRow(
+      '작가활동 인증 첨부파일',
+      params.attachmentLabel
+        ? `${escapeHtml(params.attachmentLabel)}${
+            params.attachmentIncluded
+              ? ' <span style="color:#15803d;font-weight:700;">(메일 첨부됨)</span>'
+              : ' <span style="color:#9a8c7e;">(파일명 기록됨)</span>'
+          }`
+        : '<span style="color:#9a8c7e;">첨부파일 없음</span>'
+    ),
+    ...(params.bio ? [buildRow('작가 소개', formatMultilineHtml(params.bio))] : []),
+    buildRow(
+      '심사 상태',
+      '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#fef3c7;color:#92400e;font-weight:700;font-size:12px;">pending (검토 대기)</span>'
+    ),
     ...(params.applicationId
       ? [
           buildRow(
@@ -163,20 +217,33 @@ function buildApplicationEmailHtml(params: {
 
     <tr>
       <td style="padding:26px 28px;">
-        <h2 style="margin:0 0 10px 0;font-size:15px;font-weight:700;color:#4a3525;border-left:4px solid #7c4f24;padding-left:10px;">
-          신청 작가 정보
-        </h2>
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid #e3d2b9;border-radius:8px;overflow:hidden;">
-          <tbody>
-            ${rows}
-          </tbody>
-        </table>
+        <div>
+          <h2 style="margin:0 0 10px 0;font-size:15px;font-weight:700;color:#4a3525;border-left:4px solid #7c4f24;padding-left:10px;">
+            1. 기본정보
+          </h2>
+          <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid #e3d2b9;border-radius:8px;overflow:hidden;">
+            <tbody>
+              ${basicInfoRows}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:24px;">
+          <h2 style="margin:0 0 10px 0;font-size:15px;font-weight:700;color:#4a3525;border-left:4px solid #7c4f24;padding-left:10px;">
+            3. 작가 등록 정보
+          </h2>
+          <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid #e3d2b9;border-radius:8px;overflow:hidden;">
+            <tbody>
+              ${artistRegRows}
+            </tbody>
+          </table>
+        </div>
       </td>
     </tr>
 
     <tr>
       <td style="padding:16px 28px;background-color:#faf6f0;border-top:1px solid #eadfd0;text-align:center;font-size:11px;color:#8c735e;">
-        본 메일은 ArtPop 온라인 갤러리 작가 입점 신청 시스템에서 자동 발송되었습니다.
+        본 메일은 ArtPop 온라인 갤러리 작가 등록 신청 시스템에서 자동 발송되었습니다.
       </td>
     </tr>
   </table>
@@ -208,11 +275,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const artistName = (body.artist_name || '').trim();
+    const userId = (body.user_id || '').trim();
+    const realName = (body.real_name || '').trim();
+    const artistName = (body.artist_name || realName || '').trim();
     const contactEmail = (body.contact_email || '').trim();
-    const portfolioUrl = (body.portfolio_url || '').trim();
-    const bio = (body.bio || '').trim();
-    const preferredBuilding = (body.preferred_building || '').trim();
+    const phone = (body.phone || '').trim();
+    const artistField = (body.artist_field || '').trim();
+    const instagram = (body.instagram || '').trim();
+    const youtube = (body.youtube || '').trim();
+    const homepage = (body.homepage || '').trim();
+    const attachmentName = (body.attachment_name || '').trim();
+    const attachmentSize = (body.attachment_size || '').trim();
+    const attachmentLabel = attachmentName
+      ? attachmentSize
+        ? `${attachmentName} (${attachmentSize})`
+        : attachmentName
+      : '';
+    const rawBio = (body.bio || '').trim();
+    const preferredBuilding = (body.preferred_building || artistField || '').trim();
+
+    const combinedPortfolio = [
+      instagram ? `Instagram: ${instagram}` : '',
+      youtube ? `YouTube: ${youtube}` : '',
+      homepage ? `Homepage: ${homepage}` : '',
+      (body.portfolio_url || '').trim(),
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const dbBio =
+      rawBio ||
+      [
+        userId ? `아이디: ${userId}` : '',
+        realName ? `성명: ${realName}` : '',
+        phone ? `연락처: ${phone}` : '',
+        artistField ? `활동분야: ${artistField}` : '',
+        attachmentLabel ? `첨부파일: ${attachmentLabel}` : '',
+      ]
+        .filter(Boolean)
+        .join(' / ');
 
     if (!artistName) {
       return NextResponse.json(
@@ -239,9 +340,9 @@ export async function POST(request: NextRequest) {
         .insert([
           {
             artist_name: artistName,
-            contact_email: contactEmail,
-            portfolio_url: portfolioUrl,
-            bio,
+            contact_email: phone ? `${contactEmail} (${phone})` : contactEmail,
+            portfolio_url: combinedPortfolio,
+            bio: dbBio,
             preferred_building: preferredBuilding,
             status: 'pending',
           },
@@ -279,13 +380,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const attachments: Array<{ filename: string; content: Buffer; contentType?: string }> = [];
+    if (attachmentName && body.attachment_base64) {
+      try {
+        const cleanBase64 = body.attachment_base64.replace(/^data:[^;]+;base64,/, '');
+        const buf = Buffer.from(cleanBase64, 'base64');
+        if (buf.length > 0 && buf.length <= MAX_INLINE_ATTACHMENT_BYTES) {
+          attachments.push({
+            filename: sanitizeHeaderText(attachmentName),
+            content: buf,
+            contentType: body.attachment_mime || undefined,
+          });
+        }
+      } catch {
+        // Ignore malformed optional attachment
+      }
+    }
+
     const safeArtistNameHeader = sanitizeHeaderText(artistName);
     const subject = `[아트팝] 신규 작가 입점 신청 - ${safeArtistNameHeader}`;
     const html = buildApplicationEmailHtml({
+      userId,
+      realName,
       artistName,
       contactEmail,
-      portfolioUrl,
-      bio,
+      phone,
+      artistField,
+      instagram,
+      youtube,
+      homepage,
+      attachmentLabel,
+      attachmentIncluded: attachments.length > 0,
+      portfolioUrl: (body.portfolio_url || '').trim(),
+      bio: rawBio,
       preferredBuilding,
       applicationId,
     });
@@ -308,6 +435,7 @@ export async function POST(request: NextRequest) {
       to: adminEmail,
       subject,
       html,
+      attachments: attachments.length > 0 ? attachments : undefined,
     });
 
     return NextResponse.json({
