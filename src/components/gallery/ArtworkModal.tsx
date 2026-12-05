@@ -367,14 +367,24 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
                 <div className="flex items-center justify-between text-xs font-semibold text-[#5c4330] mb-1.5">
                   <span>누적 전달된 후원</span>
                 </div>
-                <div className="grid grid-cols-6 gap-1.5 text-center text-xs">
+                <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
                   {SPONSOR_ITEMS.map((item) => (
                     <div
                       key={item.id}
                       className="p-1.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1]"
                     >
                       <span className="text-sm leading-none">{item.emoji}</span>
-                      <div className="text-[9px] text-stone-500 mt-0.5 truncate">{item.name.replace('응원 ', '').replace('축하의 ', '').replace('생명의 ', '').replace('따뜻한 ', '').replace('프리미엄 ', '').replace('축하 ', '')}</div>
+                      <div className="text-[9px] text-stone-500 mt-0.5 truncate">
+                        {item.name
+                          .replace('응원 ', '')
+                          .replace('축하의 ', '')
+                          .replace('생명의 ', '')
+                          .replace('따뜻한 ', '')
+                          .replace('프리미엄 ', '')
+                          .replace('축하 ', '')
+                          .replace('포근한 ', '')
+                          .replace(' 화분', '')}
+                      </div>
                       <div className="font-bold text-[11px] text-stone-800">
                         {artwork.sponsorshipCount[item.id] || 0}
                       </div>

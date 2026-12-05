@@ -296,6 +296,8 @@ function rowToArtwork(row: Record<string, any>): Artwork {
       coffee: Number(sc.coffee || 0),
       paint: Number(sc.paint || 0),
       wreath: Number(sc.wreath || 0),
+      teddy: Number(sc.teddy || 0),
+      monstera: Number(sc.monstera || 0),
       guestbook: Number(sc.guestbook || 0),
     },
   };

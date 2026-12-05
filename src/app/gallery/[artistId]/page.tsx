@@ -32,6 +32,8 @@ const SPONSOR_DISPLAY_META: Record<string, { emoji: string; name: string }> = {
   pot: { emoji: '🪴', name: '생명의 화분' },
   paint: { emoji: '🎨', name: '프리미엄 물감' },
   wreath: { emoji: '🏵️', name: '축하 화환' },
+  teddy: { emoji: '🧸', name: '포근한 곰인형' },
+  monstera: { emoji: '🌿', name: '몬스테라 화분' },
   guestbook: { emoji: '📒', name: '응원 방명록' },
 };
 

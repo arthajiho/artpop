@@ -8,6 +8,11 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+  <script src="./public/models/VerditerBlue.data.js"></script>
+  <script src="./public/models/ARTPop_VerbleStudio.data.js"></script>
+  <script src="./public/models/SponsorModels.data.js"></script>
   <!-- Canvas Confetti CDN -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <!-- Supabase JS v2 CDN -->
@@ -801,12 +806,12 @@
             </p>
           </div>
 
-          <!-- Sponsorship Counts (Compact 6-Column Strip) -->
+          <!-- Sponsorship Counts (Compact 4x2 Grid) -->
           <div class="mb-4">
             <div class="flex items-center justify-between text-xs font-semibold text-[#5c4330] mb-1.5">
               <span>누적 전달된 후원</span>
             </div>
-            <div class="grid grid-cols-6 gap-1.5 text-center text-xs">
+            <div class="grid grid-cols-4 gap-1.5 text-center text-xs">
               <div class="p-1.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1]">
                 <span class="text-sm leading-none">📝</span>
                 <div class="text-[9px] text-stone-500 mt-0.5 truncate">포스트잇</div>
@@ -836,6 +841,16 @@
                 <span class="text-sm leading-none">🏵️</span>
                 <div class="text-[9px] text-stone-500 mt-0.5 truncate">화환</div>
                 <div id="countWreath" class="font-bold text-[11px] text-stone-800">0</div>
+              </div>
+              <div class="p-1.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1]">
+                <span class="text-sm leading-none">🧸</span>
+                <div class="text-[9px] text-stone-500 mt-0.5 truncate">곰인형</div>
+                <div id="countTeddy" class="font-bold text-[11px] text-stone-800">0</div>
+              </div>
+              <div class="p-1.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1]">
+                <span class="text-sm leading-none">🌿</span>
+                <div class="text-[9px] text-stone-500 mt-0.5 truncate">몬스테라</div>
+                <div id="countMonstera" class="font-bold text-[11px] text-stone-800">0</div>
               </div>
             </div>
           </div>
@@ -1397,7 +1412,9 @@
       { id: 'bouquet', name: '축하의 꽃다발', emoji: '💐', cost: 100 },
       { id: 'pot', name: '생명의 화분', emoji: '🪴', cost: 300 },
       { id: 'paint', name: '프리미엄 물감', emoji: '🎨', cost: 500 },
-      { id: 'wreath', name: '축하 화환', emoji: '🏵️', cost: 1000 }
+      { id: 'wreath', name: '축하 화환', emoji: '🏵️', cost: 1000 },
+      { id: 'teddy', name: '포근한 곰인형', emoji: '🧸', cost: 200 },
+      { id: 'monstera', name: '몬스테라 화분', emoji: '🌿', cost: 400 }
     ];
 
     // DEFAULT USERS DB
@@ -2210,6 +2227,8 @@
           coffee: Number(sc.coffee || 0),
           paint: Number(sc.paint || 0),
           wreath: Number(sc.wreath || 0),
+          teddy: Number(sc.teddy || 0),
+          monstera: Number(sc.monstera || 0),
           guestbook: Number(sc.guestbook || 0)
         }
       };
@@ -4756,6 +4775,8 @@
 
       let artistCottageSeed = 0;
       const cottageEntries = [];
+      const pendingVerditerLoads = [];
+      const customWmGlbBuildings = [];
       filteredList.forEach(art => {
         // The Central Plaza (art.isPlaza) is represented by the merged central square & fountain at (0,0)
         if (art.isPlaza) return;
@@ -4953,6 +4974,22 @@
         cottage.position.set(wx, 0.10, wz);
         scene.add(cottage);
         cottageEntries.push({ group: cottage, art });
+
+        // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
+        if (art.id === 'artist-1') {
+          const TWO_LOT_SLOTS_X = 4.88064;
+          const { wx: vWx, wz: vWz } = claimNearestLotSlot(wx + TWO_LOT_SLOTS_X, wz);
+          const verditerGroup = new THREE.Group();
+          const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
+          const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+          const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+          hitboxMesh.position.set(0, 0.55, 0);
+          verditerGroup.add(hitboxMesh);
+          verditerGroup.position.set(vWx, 0.10, vWz);
+          scene.add(verditerGroup);
+          customWmGlbBuildings.push({ wx: vWx, wz: vWz });
+          pendingVerditerLoads.push({ cottage: verditerGroup, art, wx: vWx, wz: vWz, hitboxMesh, hitboxGeo, hitboxMat });
+        }
       });
 
       // Collect 3D Building Meshes for Direct 3D Raycast Clicking & Hover Cursor on Village Roadmap
@@ -4974,6 +5011,84 @@
           }
         });
       });
+
+      if (pendingVerditerLoads.length > 0 && typeof THREE.GLTFLoader === 'function') {
+        const gltfLoader = new THREE.GLTFLoader();
+        const verditerTemplatePromise = new Promise((resolve) => {
+          const onParsed = (gltf) => {
+            if (wmScene !== scene) {
+              disposeThreeObject(gltf.scene);
+              resolve(null);
+              return;
+            }
+            const modelRoot = gltf.scene;
+            const VERDITER_SCALE = 0.218;
+            modelRoot.scale.setScalar(VERDITER_SCALE);
+            modelRoot.position.set(0, 0, 0);
+            modelRoot.traverse((child) => {
+              if (child.isMesh) {
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                let hasTransparentMat = false;
+                mats.forEach((mat) => {
+                  if (mat && mat.transparent) hasTransparentMat = true;
+                });
+                child.castShadow = !hasTransparentMat;
+                child.receiveShadow = true;
+              }
+            });
+            resolve(modelRoot);
+          };
+
+          if (typeof window.__VERDITER_BLUE_GLB_B64__ === 'string' && window.__VERDITER_BLUE_GLB_B64__.length > 0) {
+            try {
+              const binStr = atob(window.__VERDITER_BLUE_GLB_B64__);
+              const bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+              gltfLoader.parse(bytes.buffer, '', onParsed, (err) => {
+                console.warn('[WorldMap] Failed to parse embedded VerditerBlue.glb:', err);
+                resolve(null);
+              });
+              return;
+            } catch (err) {
+              console.warn('[WorldMap] Base64 decode fallback for VerditerBlue.glb:', err);
+            }
+          }
+          gltfLoader.load(
+            './public/models/VerditerBlue.glb',
+            onParsed,
+            undefined,
+            () => {
+              gltfLoader.load('/models/VerditerBlue.glb', onParsed, undefined, (err) => {
+                console.warn('[WorldMap] Failed to load VerditerBlue.glb:', err);
+                resolve(null);
+              });
+            }
+          );
+        });
+
+        pendingVerditerLoads.forEach(({ cottage, art, wx, wz, hitboxMesh, hitboxGeo, hitboxMat }) => {
+          if (wmClickableMeshesOnly.indexOf(hitboxMesh) < 0) {
+            registerWmClickableMesh(hitboxMesh, art.id, wx, wz, 1.40);
+          }
+          verditerTemplatePromise.then((template) => {
+            if (!template || wmScene !== scene) return;
+            const modelClone = template.clone(true);
+            cottage.add(modelClone);
+            cottage.updateMatrixWorld(true);
+            modelClone.traverse((child) => {
+              if (child.isMesh) {
+                registerWmClickableMesh(child, art.id, wx, wz, 1.40);
+              }
+            });
+            const mIdx = wmClickableMeshesOnly.indexOf(hitboxMesh);
+            if (mIdx >= 0) wmClickableMeshesOnly.splice(mIdx, 1);
+            cottage.remove(hitboxMesh);
+            hitboxGeo.dispose();
+            hitboxMat.dispose();
+            if (wmRenderer) wmRenderer.shadowMap.needsUpdate = true;
+          });
+        });
+      }
 
       // === FAIRYTALE VILLAGE ROADWAYS, GRAY SIDEWALK CURBS & SMOOTH LINE-FREE GRASS LAWNS (+10% Brightness & Saturation) ===
       const cityGridW = 120.0;
@@ -5335,8 +5450,106 @@
       };
 
       // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
+      const attachWmVerbleStudioBuilding = (wx, wz, linkedArtistId) => {
+        const verbleGroup = new THREE.Group();
+        verbleGroup.position.set(wx, 0.10, wz);
+        scene.add(verbleGroup);
+        customWmGlbBuildings.push({ wx, wz });
+
+        const roofH = 1.85;
+        const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
+        const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+        const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+        hitboxMesh.position.set(0, 0.81, 0);
+        verbleGroup.add(hitboxMesh);
+        verbleGroup.updateMatrixWorld(true);
+        if (linkedArtistId) {
+          registerWmClickableMesh(hitboxMesh, linkedArtistId, wx, wz, roofH);
+        }
+
+        if (typeof THREE.GLTFLoader !== 'function') return;
+        const gltfLoader = new THREE.GLTFLoader();
+        const onVerbleLoaded = (gltf) => {
+          if (wmScene !== scene) {
+            disposeThreeObject(gltf.scene);
+            return;
+          }
+          const modelRoot = gltf.scene;
+          const nodesToRemove = [];
+          modelRoot.traverse((child) => {
+            if (child.isMesh) {
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              const isStudioFloor =
+                child.name === '평면' ||
+                mats.some((mat) => mat && mat.name === 'Studio floor');
+              if (isStudioFloor) {
+                nodesToRemove.push(child);
+                return;
+              }
+              let hasTransparentMat = false;
+              mats.forEach((mat) => {
+                if (mat && mat.transparent) hasTransparentMat = true;
+              });
+              child.castShadow = !hasTransparentMat;
+              child.receiveShadow = true;
+            }
+          });
+          nodesToRemove.forEach((node) => {
+            if (node.parent) node.parent.remove(node);
+            disposeThreeObject(node);
+          });
+
+          modelRoot.scale.setScalar(0.218);
+          modelRoot.position.set(0, 0, 0);
+          verbleGroup.add(modelRoot);
+          verbleGroup.updateMatrixWorld(true);
+          modelRoot.traverse((child) => {
+            if (child.isMesh && linkedArtistId) {
+              registerWmClickableMesh(child, linkedArtistId, wx, wz, roofH);
+            }
+          });
+
+          const mIdx = wmClickableMeshesOnly.indexOf(hitboxMesh);
+          if (mIdx >= 0) wmClickableMeshesOnly.splice(mIdx, 1);
+          verbleGroup.remove(hitboxMesh);
+          hitboxGeo.dispose();
+          hitboxMat.dispose();
+          if (wmRenderer) wmRenderer.shadowMap.needsUpdate = true;
+        };
+
+        if (typeof window.__VERBLE_STUDIO_GLB_B64__ === 'string' && window.__VERBLE_STUDIO_GLB_B64__.length > 0) {
+          try {
+            const binStr = atob(window.__VERBLE_STUDIO_GLB_B64__);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+            gltfLoader.parse(bytes.buffer, '', onVerbleLoaded, (err) => {
+              console.warn('[WorldMap] Failed to parse embedded ARTPop_VerbleStudio.glb:', err);
+            });
+            return;
+          } catch (err) {}
+        }
+        gltfLoader.load(
+          './public/models/ARTPop_VerbleStudio.glb',
+          onVerbleLoaded,
+          undefined,
+          () => {
+            gltfLoader.load('/models/ARTPop_VerbleStudio.glb', onVerbleLoaded, undefined, (err) => {
+              console.warn('[WorldMap] Failed to load ARTPop_VerbleStudio.glb:', err);
+            });
+          }
+        );
+      };
+
       allBuildingLotSlots.forEach(slot => {
         if (!slot.occupied) {
+          // 분수대 좌측 하단(좌표 38, 58 · seed=324, 노엘 아래/장우진 오른쪽) 차은결 갤러리 -> ARTPop_VerbleStudio.glb
+          if (slot.seed === 324) {
+            const chaArt =
+              filteredList.find(a => a.id === 'artist-19') ||
+              (clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null);
+            attachWmVerbleStudioBuilding(slot.wx, slot.wz, chaArt ? chaArt.id : 'artist-19');
+            return;
+          }
           buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
         }
       });
@@ -5865,6 +6078,12 @@
           } else {
             wmCottageStepBoxes.push({ minX: wx - 0.66, maxX: wx + 0.66, minZ: wz - 0.56, maxZ: wz + 0.68, topY: 0.15 });
           }
+        });
+        customWmGlbBuildings.forEach(({ wx, wz }) => {
+          const box = { minX: wx - 0.72, maxX: wx + 0.72, minZ: wz - 0.72, maxZ: wz + 0.72 };
+          wmObstacleBoxes.push(box);
+          insertWmBoxIntoGrid(box);
+          wmCottageStepBoxes.push({ minX: wx - 0.76, maxX: wx + 0.76, minZ: wz - 0.74, maxZ: wz + 0.76, topY: 0.14 });
         });
         extraBuildingObstacles.forEach(ob => {
           wmObstacleBoxes.push(ob);
@@ -10196,32 +10415,135 @@
 
         const propGroup = new THREE.Group();
         const isWreath = propType === 'wreath';
+        const isMonstera = propType === 'monstera';
+        const isTeddy = propType === 'teddy';
+        const isGlbProp = isMonstera || isTeddy;
 
         const propShadow = new THREE.Mesh(
-          new THREE.PlaneGeometry(isWreath ? 0.70 : 0.36, isWreath ? 0.40 : 0.22),
+          new THREE.PlaneGeometry(
+            isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
+            isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
+          ),
           new THREE.MeshBasicMaterial({ map: shared.shadow, transparent: true, depthWrite: false })
         );
         propShadow.rotation.x = -Math.PI / 2;
         propShadow.position.y = 0.01;
         propGroup.add(propShadow);
 
-        const prop3DModel = createDetailed3DSponsorProp(propType);
-        propGroup.add(prop3DModel);
+        if (isGlbProp && typeof THREE.GLTFLoader === 'function') {
+          const hbH = isMonstera ? 0.68 : 0.46;
+          const hbGeo = new THREE.BoxGeometry(0.38, hbH, 0.38);
+          const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+          const hbMesh = new THREE.Mesh(hbGeo, hbMat);
+          hbMesh.position.y = hbH * 0.5;
+          propGroup.add(hbMesh);
+
+          const activeGalleryScene = gScene;
+          const loadSponsorGlbTemplate = (key) => {
+            if (window.__htmlSponsorGlbCacheScene !== activeGalleryScene) {
+              window.__htmlSponsorGlbCacheScene = activeGalleryScene;
+              window.__htmlSponsorGlbCache = {};
+            }
+            if (window.__htmlSponsorGlbCache[key]) return window.__htmlSponsorGlbCache[key];
+
+            const spec = key === 'monstera'
+              ? { file: 'Monstera_Optimized.glb', targetHeight: 0.68 }
+              : { file: 'TeddyBear.glb', targetHeight: 0.46 };
+
+            const loader = new THREE.GLTFLoader();
+            if (typeof THREE.DRACOLoader === 'function') {
+              const draco = new THREE.DRACOLoader();
+              draco.setDecoderPath(
+                window.location.protocol === 'file:'
+                  ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+                  : '/draco/'
+              );
+              loader.setDRACOLoader(draco);
+            }
+
+            const p = new Promise((resolve) => {
+              const normalize = (gltf) => {
+                const rawRoot = gltf.scene;
+                rawRoot.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(rawRoot);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
+                const wrapper = new THREE.Group();
+                rawRoot.scale.multiplyScalar(scale);
+                rawRoot.position.set(
+                  rawRoot.position.x * scale - center.x * scale,
+                  rawRoot.position.y * scale - box.min.y * scale,
+                  rawRoot.position.z * scale - center.z * scale
+                );
+                rawRoot.traverse((ch) => {
+                  if (ch.isMesh) {
+                    const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+                    let hasTrans = false;
+                    mats.forEach((m) => { if (m && m.transparent) hasTrans = true; });
+                    ch.castShadow = !hasTrans;
+                    ch.receiveShadow = true;
+                  }
+                });
+                wrapper.add(rawRoot);
+                resolve(wrapper);
+              };
+
+              const b64 = window.__SPONSOR_GLB_B64__ && window.__SPONSOR_GLB_B64__[key];
+              if (typeof b64 === 'string' && b64.length > 0) {
+                try {
+                  const binStr = atob(b64);
+                  const bytes = new Uint8Array(binStr.length);
+                  for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+                  loader.parse(bytes.buffer, '', normalize, () => resolve(null));
+                  return;
+                } catch (e) {}
+              }
+              loader.load(
+                './public/models/' + spec.file,
+                normalize,
+                undefined,
+                () => loader.load('/models/' + spec.file, normalize, undefined, () => resolve(null))
+              );
+            });
+            window.__htmlSponsorGlbCache[key] = p;
+            return p;
+          };
+
+          loadSponsorGlbTemplate(propType).then((template) => {
+            if (!template || gScene !== activeGalleryScene) return;
+            const instance = template.clone(true);
+            propGroup.add(instance);
+            propGroup.updateMatrixWorld(true);
+            instance.traverse((ch) => {
+              if (ch.isMesh) clickableMeshes.push({ mesh: ch, type: 'prop', data: prop });
+            });
+            const cIdx = clickableMeshes.findIndex((e) => e.mesh === hbMesh);
+            if (cIdx >= 0) clickableMeshes.splice(cIdx, 1);
+            propGroup.remove(hbMesh);
+            hbGeo.dispose();
+            hbMat.dispose();
+          });
+        } else {
+          const prop3DModel = createDetailed3DSponsorProp(propType);
+          propGroup.add(prop3DModel);
+        }
 
         const pCanvas = document.createElement('canvas');
         pCanvas.width = 220; pCanvas.height = 54;
         const pCtx = pCanvas.getContext('2d');
-        pCtx.fillStyle = isWreath ? '#9f1239' : '#7c4f24';
+        pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
         pCtx.roundRect(6, 6, 208, 42, 18);
         pCtx.fill();
-        pCtx.strokeStyle = isWreath ? '#fbbf24' : '#543110';
+        pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
         pCtx.lineWidth = 3;
         pCtx.stroke();
         pCtx.fillStyle = '#fff9e6';
         pCtx.font = 'bold 20px sans-serif';
         pCtx.textAlign = 'center';
         pCtx.textBaseline = 'middle';
-        pCtx.fillText((isWreath ? '🏵️ ' : '💝 ') + prop.sender + ' 님', 110, 27);
+        const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
+        pCtx.fillText(tagEmoji + prop.sender + ' 님', 110, 27);
 
         const pTex = new THREE.CanvasTexture(pCanvas);
         const pTag = new THREE.Mesh(
@@ -10229,7 +10551,8 @@
           new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
         );
         const slot = floorCounts[targetWall]++;
-        pTag.position.y = (isWreath ? 1.18 : 0.42) + (slot % 3) * 0.085;
+        const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
+        pTag.position.y = baseTagY + (slot % 3) * 0.085;
         pTag.rotation.y = 0;
         propGroup.add(pTag);
         propGroup.userData.tagMesh = pTag;
@@ -10567,6 +10890,10 @@
       document.getElementById('countPot').innerText = counts.pot || 0;
       document.getElementById('countPaint').innerText = counts.paint || 0;
       document.getElementById('countWreath').innerText = counts.wreath || 0;
+      const teddyEl = document.getElementById('countTeddy');
+      if (teddyEl) teddyEl.innerText = counts.teddy || 0;
+      const monsteraEl = document.getElementById('countMonstera');
+      if (monsteraEl) monsteraEl.innerText = counts.monstera || 0;
     }
 
     function renderSponsorOptions() {

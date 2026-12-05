@@ -1,4 +1,4 @@
-export type SponsorItemType = 'postit' | 'bouquet' | 'pot' | 'coffee' | 'paint' | 'wreath' | 'guestbook';
+export type SponsorItemType = 'postit' | 'bouquet' | 'pot' | 'coffee' | 'paint' | 'wreath' | 'teddy' | 'monstera' | 'guestbook';
 
 export interface SponsorItem {
   id: SponsorItemType;
@@ -65,6 +65,8 @@ export interface Artwork {
     coffee: number;
     paint: number;
     wreath?: number;
+    teddy?: number;
+    monstera?: number;
     guestbook?: number;
   };
 }

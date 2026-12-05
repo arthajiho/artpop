@@ -14,6 +14,7 @@ import {
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import { disposeObject3D } from '@/lib/threeCleanup';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { build3DCharacterRig } from './build3DCharacterRig';
 import {
   CharacterProfileModal,
@@ -1495,6 +1496,96 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return roofPaletteMats[idx];
     };
 
+    let isSceneDisposed = false;
+    const customGlbBuildings: Array<{ wx: number; wz: number }> = [];
+    let verditerTemplatePromise: Promise<THREE.Group | null> | null = null;
+    let verditerTemplateRoot: THREE.Group | null = null;
+
+    const getVerditerBlueTemplate = (): Promise<THREE.Group | null> => {
+      if (verditerTemplatePromise) return verditerTemplatePromise;
+      const gltfLoader = new GLTFLoader();
+      verditerTemplatePromise = new Promise((resolve) => {
+        gltfLoader.load(
+          '/models/VerditerBlue.glb',
+          (gltf) => {
+            if (isSceneDisposed) {
+              disposeObject3D(gltf.scene);
+              resolve(null);
+              return;
+            }
+            const modelRoot = gltf.scene;
+            const VERDITER_SCALE = 0.218;
+            modelRoot.scale.setScalar(VERDITER_SCALE);
+            modelRoot.position.set(0, 0, 0);
+            modelRoot.traverse((child) => {
+              const m = child as THREE.Mesh;
+              if (m.isMesh) {
+                const mats = Array.isArray(m.material) ? m.material : [m.material];
+                let hasTransparentMat = false;
+                mats.forEach((mat) => {
+                  if (!mat) return;
+                  if (mat.transparent) hasTransparentMat = true;
+                  const stdMat = mat as THREE.MeshStandardMaterial;
+                  if (stdMat.map) {
+                    stdMat.map.colorSpace = THREE.NoColorSpace;
+                    stdMat.map.needsUpdate = true;
+                  }
+                });
+                m.castShadow = !hasTransparentMat;
+                m.receiveShadow = true;
+              }
+            });
+            verditerTemplateRoot = modelRoot;
+            resolve(modelRoot);
+          },
+          undefined,
+          (err) => {
+            console.warn('[WorldMap] Failed to load VerditerBlue.glb:', err);
+            resolve(null);
+          }
+        );
+      });
+      return verditerTemplatePromise;
+    };
+
+    const attachVerditerBlueBuilding = (
+      targetGroup: THREE.Group,
+      artist: Artist,
+      wx: number,
+      wz: number,
+      roofH: number
+    ) => {
+      const hitboxGeo = new THREE.BoxGeometry(1.44, 1.1, 1.44);
+      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+      hitboxMesh.position.set(0, 0.55, 0);
+      targetGroup.add(hitboxMesh);
+      targetGroup.updateMatrixWorld(true);
+      registerClickableMesh(hitboxMesh, artist, wx, wz, roofH);
+
+      getVerditerBlueTemplate().then((template) => {
+        if (isSceneDisposed || !template) return;
+        const modelClone = template.clone(true);
+        targetGroup.add(modelClone);
+        targetGroup.updateMatrixWorld(true);
+        modelClone.traverse((child) => {
+          child.matrixAutoUpdate = false;
+          const m = child as THREE.Mesh;
+          if (m.isMesh) {
+            registerClickableMesh(m, artist, wx, wz, roofH);
+          }
+        });
+
+        const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
+        if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
+        targetGroup.remove(hitboxMesh);
+        hitboxGeo.dispose();
+        hitboxMat.dispose();
+
+        renderer.shadowMap.needsUpdate = true;
+      });
+    };
+
     let artistCottageSeed = 0;
     const build3DCottage = (artist: Artist) => {
       // The Central Plaza (artist.isPlaza) is represented by the merged central square & fountain at (0,0)
@@ -1700,6 +1791,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           registerClickableMesh(m, artist, wx, wz, roofH);
         }
       });
+
+      // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
+      if (artist.id === 'artist-1') {
+        const TWO_LOT_SLOTS_X = 4.88064; // 2 columns right within the 3x3 block
+        const { wx: vWx, wz: vWz } = claimNearestLotSlot(wx + TWO_LOT_SLOTS_X, wz);
+        const verditerGroup = new THREE.Group();
+        verditerGroup.position.set(vWx, 0.1, vWz);
+        scene.add(verditerGroup);
+        customGlbBuildings.push({ wx: vWx, wz: vWz });
+        attachVerditerBlueBuilding(verditerGroup, artist, vWx, vWz, roofH);
+      }
     };
 
     villageArtists.forEach(build3DCottage);
@@ -2105,8 +2207,102 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
 
     // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
+    const attachVerbleStudioBuilding = (wx: number, wz: number, linkedArtist: Artist | undefined) => {
+      const verbleGroup = new THREE.Group();
+      verbleGroup.position.set(wx, 0.1, wz);
+      scene.add(verbleGroup);
+      customGlbBuildings.push({ wx, wz });
+
+      const roofH = 1.85;
+      const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
+      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+      hitboxMesh.position.set(0, 0.81, 0);
+      verbleGroup.add(hitboxMesh);
+      verbleGroup.updateMatrixWorld(true);
+      if (linkedArtist) {
+        registerClickableMesh(hitboxMesh, linkedArtist, wx, wz, roofH);
+      }
+
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.load(
+        '/models/ARTPop_VerbleStudio.glb',
+        (gltf) => {
+          if (isSceneDisposed) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          const modelRoot = gltf.scene;
+          const nodesToRemove: THREE.Object3D[] = [];
+          modelRoot.traverse((child) => {
+            const m = child as THREE.Mesh;
+            if (m.isMesh) {
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              const isStudioFloor =
+                m.name === '평면' ||
+                mats.some((mat) => mat && mat.name === 'Studio floor');
+              if (isStudioFloor) {
+                nodesToRemove.push(m);
+                return;
+              }
+              let hasTransparentMat = false;
+              mats.forEach((mat) => {
+                if (!mat) return;
+                if (mat.transparent) hasTransparentMat = true;
+                const stdMat = mat as THREE.MeshStandardMaterial;
+                if (stdMat.map) {
+                  stdMat.map.colorSpace = THREE.NoColorSpace;
+                  stdMat.map.needsUpdate = true;
+                }
+              });
+              m.castShadow = !hasTransparentMat;
+              m.receiveShadow = true;
+            }
+          });
+          nodesToRemove.forEach((node) => {
+            node.parent?.remove(node);
+            disposeObject3D(node);
+          });
+
+          const VERBLE_SCALE = 0.218; // Raw 6.58 x 7.39 x 6.58 -> ~1.43 x 1.61 x 1.43
+          modelRoot.scale.setScalar(VERBLE_SCALE);
+          modelRoot.position.set(0, 0, 0);
+
+          verbleGroup.add(modelRoot);
+          verbleGroup.updateMatrixWorld(true);
+          modelRoot.traverse((child) => {
+            child.matrixAutoUpdate = false;
+            const m = child as THREE.Mesh;
+            if (m.isMesh && linkedArtist) {
+              registerClickableMesh(m, linkedArtist, wx, wz, roofH);
+            }
+          });
+
+          const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
+          if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
+          verbleGroup.remove(hitboxMesh);
+          hitboxGeo.dispose();
+          hitboxMat.dispose();
+
+          renderer.shadowMap.needsUpdate = true;
+        },
+        undefined,
+        (err) => {
+          console.warn('[WorldMap] Failed to load ARTPop_VerbleStudio.glb:', err);
+        }
+      );
+    };
+
     allBuildingLotSlots.forEach((slot) => {
       if (!slot.occupied) {
+        // 분수대 좌측 하단(좌표 38, 58 · seed=324, 노엘 아래/장우진 오른쪽) 차은결 갤러리 -> ARTPop_VerbleStudio.glb
+        if (slot.seed === 324) {
+          const chaArtist =
+            villageArtists.find((a) => a.id === 'artist-19') ||
+            (fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined);
+          attachVerbleStudioBuilding(slot.wx, slot.wz, chaArtist);
+          return;
+        }
         buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
       }
     });
@@ -2814,6 +3010,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           cottageStepBoxes.push({ minX: wx - 0.66, maxX: wx + 0.66, minZ: wz - 0.56, maxZ: wz + 0.68, topY: 0.15 });
         }
       });
+      customGlbBuildings.forEach(({ wx, wz }) => {
+        const box = { minX: wx - 0.72, maxX: wx + 0.72, minZ: wz - 0.72, maxZ: wz + 0.72 };
+        obstacleBoxes.push(box);
+        insertBoxIntoGrid(box);
+        cottageStepBoxes.push({ minX: wx - 0.76, maxX: wx + 0.76, minZ: wz - 0.74, maxZ: wz + 0.76, topY: 0.14 });
+      });
       extraBuildingObstacles.forEach((ob) => {
         obstacleBoxes.push(ob);
         insertBoxIntoGrid(ob);
@@ -3377,7 +3579,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     animateMap();
 
     return () => {
+      isSceneDisposed = true;
       cancelAnimationFrame(animId);
+      if (verditerTemplateRoot) {
+        disposeObject3D(verditerTemplateRoot);
+        verditerTemplateRoot = null;
+      }
       charRig.disposeSpeechTimer();
       realtimeSync.dispose();
       remotePeers.forEach((peer) => {

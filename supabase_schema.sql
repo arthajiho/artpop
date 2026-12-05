@@ -94,13 +94,19 @@ CREATE TABLE IF NOT EXISTS public.sponsorships (
   artwork_id TEXT,
   artwork_title TEXT NOT NULL DEFAULT '',
   sender_nickname TEXT NOT NULL,
-  item_type TEXT NOT NULL CHECK (item_type IN ('postit', 'bouquet', 'pot', 'coffee', 'paint', 'wreath', 'guestbook')),
+  item_type TEXT NOT NULL CHECK (item_type IN ('postit', 'bouquet', 'pot', 'coffee', 'paint', 'wreath', 'teddy', 'monstera', 'guestbook')),
   item_emoji TEXT NOT NULL DEFAULT '💐',
   message TEXT DEFAULT '',
   wall TEXT DEFAULT 'north' CHECK (wall IN ('north', 'east', 'south', 'west')),
   wall_pos REAL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 기존 sponsorships 테이블에 신규 후원 아이템(teddy, monstera) CHECK 제약 안전 갱신
+ALTER TABLE public.sponsorships DROP CONSTRAINT IF EXISTS sponsorships_item_type_check;
+ALTER TABLE public.sponsorships
+  ADD CONSTRAINT sponsorships_item_type_check
+  CHECK (item_type IN ('postit', 'bouquet', 'pot', 'coffee', 'paint', 'wreath', 'teddy', 'monstera', 'guestbook'));
 
 ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall TEXT DEFAULT 'north';
 ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall_pos REAL DEFAULT 0;

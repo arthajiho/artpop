@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
@@ -2343,6 +2345,87 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return { u: -2.55, y: 2.85 };
     };
 
+    let isSceneDisposed = false;
+    let sponsorDracoLoader: DRACOLoader | null = null;
+    let sponsorGltfLoader: GLTFLoader | null = null;
+    const sponsorGlbTemplates = new Map<string, Promise<THREE.Group | null>>();
+    const loadedTemplateRoots: THREE.Group[] = [];
+
+    const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> = {
+      teddy: { url: '/models/TeddyBear.glb', targetHeight: 0.46 },
+      monstera: { url: '/models/Monstera_Optimized.glb', targetHeight: 0.68 },
+    };
+
+    const getSponsorGlbTemplate = (propType: string): Promise<THREE.Group | null> => {
+      const spec = SPONSOR_GLB_SPECS[propType];
+      if (!spec) return Promise.resolve(null);
+      const existing = sponsorGlbTemplates.get(propType);
+      if (existing) return existing;
+
+      if (!sponsorGltfLoader) {
+        sponsorDracoLoader = new DRACOLoader();
+        sponsorDracoLoader.setDecoderPath('/draco/');
+        sponsorGltfLoader = new GLTFLoader();
+        sponsorGltfLoader.setDRACOLoader(sponsorDracoLoader);
+      }
+
+      const promise = new Promise<THREE.Group | null>((resolve) => {
+        sponsorGltfLoader!.load(
+          spec.url,
+          (gltf) => {
+            if (isSceneDisposed) {
+              disposeObject3D(gltf.scene);
+              resolve(null);
+              return;
+            }
+            const rawRoot = gltf.scene;
+            rawRoot.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(rawRoot);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
+
+            const wrapper = new THREE.Group();
+            rawRoot.scale.multiplyScalar(scale);
+            rawRoot.position.set(
+              rawRoot.position.x * scale - center.x * scale,
+              rawRoot.position.y * scale - box.min.y * scale,
+              rawRoot.position.z * scale - center.z * scale
+            );
+            rawRoot.traverse((child) => {
+              const m = child as THREE.Mesh;
+              if (m.isMesh) {
+                const mats = Array.isArray(m.material) ? m.material : [m.material];
+                let hasTransparent = false;
+                mats.forEach((mat) => {
+                  if (!mat) return;
+                  if (mat.transparent) hasTransparent = true;
+                  const stdMat = mat as THREE.MeshStandardMaterial;
+                  if (stdMat.map) {
+                    stdMat.map.colorSpace = THREE.NoColorSpace;
+                    stdMat.map.needsUpdate = true;
+                  }
+                });
+                m.castShadow = !hasTransparent;
+                m.receiveShadow = true;
+              }
+            });
+            wrapper.add(rawRoot);
+            loadedTemplateRoots.push(wrapper);
+            resolve(wrapper);
+          },
+          undefined,
+          (err) => {
+            console.warn(`[WhiteCube3D] Failed to load sponsor GLB (${spec.url}):`, err);
+            resolve(null);
+          }
+        );
+      });
+
+      sponsorGlbTemplates.set(propType, promise);
+      return promise;
+    };
+
     orderedSponsorships.forEach((prop: any, idx: number) => {
       const propType = prop.itemType || prop.type || 'bouquet';
       if (propType === 'guestbook') return;
@@ -2406,41 +2489,83 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       // 2) Floor Sponsored Props (multi-row brick-staggered terraces + staggered nameplates)
       const propGroup = new THREE.Group();
       const isWreath = propType === 'wreath';
+      const isMonstera = propType === 'monstera';
+      const isTeddy = propType === 'teddy';
+      const isGlbProp = isMonstera || isTeddy;
       const fIdx = floorGlobalIdx++;
 
       const propShadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(isWreath ? 0.70 : 0.36, isWreath ? 0.40 : 0.22),
+        new THREE.PlaneGeometry(
+          isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
+          isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
+        ),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
       );
       propShadow.rotation.x = -Math.PI / 2;
       propShadow.position.y = 0.01;
       propGroup.add(propShadow);
 
-      const prop3DModel = createDetailed3DSponsorProp(propType);
-      propGroup.add(prop3DModel);
+      let glbHitbox: { mesh: THREE.Mesh; geo: THREE.BoxGeometry; mat: THREE.MeshBasicMaterial } | null = null;
+      if (isGlbProp) {
+        const hbH = isMonstera ? 0.68 : 0.46;
+        const hbGeo = new THREE.BoxGeometry(0.38, hbH, 0.38);
+        const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+        const hbMesh = new THREE.Mesh(hbGeo, hbMat);
+        hbMesh.position.y = hbH * 0.5;
+        propGroup.add(hbMesh);
+        glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
+
+        getSponsorGlbTemplate(propType).then((template) => {
+          if (isSceneDisposed || !template) return;
+          const instance = template.clone(true);
+          propGroup.add(instance);
+          propGroup.updateMatrixWorld(true);
+          instance.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              clickableObjectsRef.current.push({
+                mesh: child as THREE.Mesh,
+                type: 'prop',
+                data: prop,
+              });
+            }
+          });
+          if (glbHitbox) {
+            const cIdx = clickableObjectsRef.current.findIndex((entry) => entry.mesh === glbHitbox!.mesh);
+            if (cIdx >= 0) clickableObjectsRef.current.splice(cIdx, 1);
+            propGroup.remove(glbHitbox.mesh);
+            glbHitbox.geo.dispose();
+            glbHitbox.mat.dispose();
+            glbHitbox = null;
+          }
+        });
+      } else {
+        const prop3DModel = createDetailed3DSponsorProp(propType);
+        propGroup.add(prop3DModel);
+      }
 
       const pCanvas = document.createElement('canvas');
       pCanvas.width = 220;
       pCanvas.height = 54;
       const pCtx = pCanvas.getContext('2d')!;
-      pCtx.fillStyle = isWreath ? '#9f1239' : '#7c4f24';
+      pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
       pCtx.roundRect(6, 6, 208, 42, 18);
       pCtx.fill();
-      pCtx.strokeStyle = isWreath ? '#fbbf24' : '#543110';
+      pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
       pCtx.lineWidth = 3;
       pCtx.stroke();
       pCtx.fillStyle = '#fff9e6';
       pCtx.font = 'bold 20px sans-serif';
       pCtx.textAlign = 'center';
       pCtx.textBaseline = 'middle';
-      pCtx.fillText((isWreath ? '🏵️ ' : '💝 ') + senderNick + ' 님', 110, 27);
+      const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
+      pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
 
       const pTex = new THREE.CanvasTexture(pCanvas);
       const pTag = new THREE.Mesh(
         new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
         new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
       );
-      const baseTagY = isWreath ? 1.18 : 0.42;
+      const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
       pTag.position.y = baseTagY + (fIdx % 3) * 0.13;
       propGroup.add(pTag);
       propTagMeshes.push(pTag);
@@ -2967,7 +3092,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     animate();
 
     return () => {
+      isSceneDisposed = true;
       cancelAnimationFrame(animationFrameId);
+      sponsorDracoLoader?.dispose();
+      loadedTemplateRoots.forEach((tpl) => disposeObject3D(tpl));
+      loadedTemplateRoots.length = 0;
       disposeSpeechTimer();
       realtimeSync.dispose();
       remotePeers.forEach((peer) => {

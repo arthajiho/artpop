@@ -49,6 +49,22 @@ export const SPONSOR_ITEMS: SponsorItem[] = [
     description: '전시의 성공을 축하하는 웅장하고 화려한 스탠딩 축하 화환을 세워드립니다.',
     color: 'from-rose-600 to-amber-500',
   },
+  {
+    id: 'teddy',
+    name: '포근한 곰인형',
+    emoji: '🧸',
+    cost: 200,
+    description: '작가님의 작업실에 포근한 위로를 전하는 사랑스러운 곰인형을 선물합니다.',
+    color: 'from-amber-400 to-orange-300',
+  },
+  {
+    id: 'monstera',
+    name: '몬스테라 화분',
+    emoji: '🌿',
+    cost: 400,
+    description: '전시장에 싱그러운 초록 생기를 더해주는 몬스테라 화분을 선물합니다.',
+    color: 'from-emerald-600 to-green-400',
+  },
 ];
 
 export const INITIAL_ARTISTS: Artist[] = [
