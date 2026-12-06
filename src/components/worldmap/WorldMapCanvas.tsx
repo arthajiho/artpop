@@ -1510,7 +1510,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     });
 
-    const claimNearestLotSlot = (targetX: number, targetZ: number): { wx: number; wz: number } => {
+    const VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47, 38) 인근 슬롯 (47.54, 37.54)
+
+    const claimNearestLotSlot = (targetX: number, targetZ: number): { wx: number; wz: number; seed: number } => {
       let bestIdx = -1;
       let bestDist = Infinity;
       for (let i = 0; i < allBuildingLotSlots.length; i++) {
@@ -1523,9 +1525,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       if (bestIdx >= 0) {
         allBuildingLotSlots[bestIdx].occupied = true;
-        return { wx: allBuildingLotSlots[bestIdx].wx, wz: allBuildingLotSlots[bestIdx].wz };
+        return {
+          wx: allBuildingLotSlots[bestIdx].wx,
+          wz: allBuildingLotSlots[bestIdx].wz,
+          seed: allBuildingLotSlots[bestIdx].seed,
+        };
       }
-      return { wx: targetX, wz: targetZ };
+      return { wx: targetX, wz: targetZ, seed: -1 };
     };
 
     // 12 Roof Colors with Procedural Slate/Tile Shingle Roof Texture (전체 채도 20% 감소 반영)
@@ -1650,7 +1656,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     const attachVerditerBlueBuilding = (
       targetGroup: THREE.Group,
-      artist: Artist,
+      artist: Artist | undefined,
       wx: number,
       wz: number,
       roofH: number
@@ -1661,7 +1667,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       hitboxMesh.position.set(0, 0.55, 0);
       targetGroup.add(hitboxMesh);
       targetGroup.updateMatrixWorld(true);
-      registerClickableMesh(hitboxMesh, artist, wx, wz, roofH);
+      if (artist) {
+        registerClickableMesh(hitboxMesh, artist, wx, wz, roofH);
+      }
 
       getVerditerBlueTemplate().then((template) => {
         if (isSceneDisposed || !template) return;
@@ -1671,7 +1679,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         modelClone.traverse((child) => {
           child.matrixAutoUpdate = false;
           const m = child as THREE.Mesh;
-          if (m.isMesh) {
+          if (m.isMesh && artist) {
             registerClickableMesh(m, artist, wx, wz, roofH);
           }
         });
@@ -1770,7 +1778,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const cottage = new THREE.Group();
       const desiredX = toWorldX(artist.coordinates.x);
       const desiredZ = toWorldZ(artist.coordinates.y);
-      const { wx, wz } = claimNearestLotSlot(desiredX, desiredZ);
+      const { wx, wz, seed: claimedSeed } = claimNearestLotSlot(desiredX, desiredZ);
+
+      // 좌표 (47, 38) 위치(슬롯 396)에 작가가 배치된 경우에도 VerditerBlue.glb 건물로 표시
+      if (!artist.isCafe && !artist.isPlaza && claimedSeed === VERDITER_BLUE_LOT_SEED) {
+        cottage.position.set(wx, 0.1, wz);
+        scene.add(cottage);
+        customGlbBuildings.push({ wx, wz });
+        if (!artist.isUserRoom) {
+          addArtistRoofNameTag(artist.name, wx, wz, 1.54, artist.id);
+        }
+        attachVerditerBlueBuilding(cottage, artist, wx, wz, 1.26);
+        return;
+      }
       const explicitRoofIdx = artist.themeColor
         ? ROOF_COLOR_ENUM_INDEX[String(artist.themeColor).trim().toLowerCase()]
         : undefined;
@@ -1975,18 +1995,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           registerClickableMesh(m, artist, wx, wz, roofH);
         }
       });
-
-      // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
-      if (artist.id === '00000000-0000-4000-8000-000000000001') {
-        const TWO_LOT_SLOTS_X = 4.88064; // 2 columns right within the 3x3 block
-        const { wx: vWx, wz: vWz } = claimNearestLotSlot(wx + TWO_LOT_SLOTS_X, wz);
-        const verditerGroup = new THREE.Group();
-        verditerGroup.position.set(vWx, 0.1, vWz);
-        scene.add(verditerGroup);
-        customGlbBuildings.push({ wx: vWx, wz: vWz });
-        addArtistRoofNameTag(artist.name, vWx, vWz, 1.54, artist.id);
-        attachVerditerBlueBuilding(verditerGroup, artist, vWx, vWz, 1.26);
-      }
     };
 
     villageArtists.forEach(build3DCottage);
@@ -2490,6 +2498,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           const verbleArtist =
             fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined;
           attachVerbleStudioBuilding(slot.wx, slot.wz, verbleArtist);
+          return;
+        }
+        if (slot.seed === VERDITER_BLUE_LOT_SEED) {
+          const verditerArtist =
+            fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined;
+          const verditerGroup = new THREE.Group();
+          verditerGroup.position.set(slot.wx, 0.1, slot.wz);
+          scene.add(verditerGroup);
+          customGlbBuildings.push({ wx: slot.wx, wz: slot.wz });
+          if (verditerArtist) {
+            addArtistRoofNameTag(verditerArtist.name, slot.wx, slot.wz, 1.54, verditerArtist.id);
+          }
+          attachVerditerBlueBuilding(verditerGroup, verditerArtist, slot.wx, slot.wz, 1.26);
           return;
         }
         buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);

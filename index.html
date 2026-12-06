@@ -5191,6 +5191,8 @@
         });
       });
 
+      const WM_VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47, 38) 인근 슬롯 (47.54, 37.54)
+
       const claimNearestLotSlot = (targetX, targetZ) => {
         let bestIdx = -1;
         let bestDist = Infinity;
@@ -5204,9 +5206,13 @@
         }
         if (bestIdx >= 0) {
           allBuildingLotSlots[bestIdx].occupied = true;
-          return { wx: allBuildingLotSlots[bestIdx].wx, wz: allBuildingLotSlots[bestIdx].wz };
+          return {
+            wx: allBuildingLotSlots[bestIdx].wx,
+            wz: allBuildingLotSlots[bestIdx].wz,
+            seed: allBuildingLotSlots[bestIdx].seed
+          };
         }
-        return { wx: targetX, wz: targetZ };
+        return { wx: targetX, wz: targetZ, seed: -1 };
       };
 
       // 12 Roof Colors: 빨강, 파랑, 초록, 노랑, 갈색, 회색, 남색, 보라, 주황, 하늘색, 연두색, 검은색 (보라/빨강/초록 채도 20% 감소)
@@ -5353,7 +5359,24 @@
         const cottage = new THREE.Group();
         const desiredX = toWorldX(art.x);
         const desiredZ = toWorldZ(art.y);
-        const { wx, wz } = claimNearestLotSlot(desiredX, desiredZ);
+        const { wx, wz, seed: claimedSeed } = claimNearestLotSlot(desiredX, desiredZ);
+
+        // 좌표 (47, 38) 위치(슬롯 396)에 작가가 배치된 경우에도 VerditerBlue.glb 건물로 표시
+        if (!art.isCafe && !art.isPlaza && claimedSeed === WM_VERDITER_BLUE_LOT_SEED) {
+          const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
+          const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+          const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+          hitboxMesh.position.set(0, 0.55, 0);
+          cottage.add(hitboxMesh);
+          cottage.position.set(wx, 0.10, wz);
+          scene.add(cottage);
+          customWmGlbBuildings.push({ wx, wz });
+          if (!art.isUserRoom) {
+            addWmArtistRoofNameTag(art.name, wx, wz, 1.54, art.id);
+          }
+          pendingVerditerLoads.push({ cottage, artId: art.id, wx, wz, hitboxMesh, hitboxGeo, hitboxMat });
+          return;
+        }
         const explicitRoofIdx = art.roofColor
           ? WM_ROOF_COLOR_ENUM_INDEX[String(art.roofColor).trim().toLowerCase()]
           : undefined;
@@ -5551,23 +5574,6 @@
         if (!art.isPlaza && !art.isCafe && !art.isUserRoom) {
           addWmArtistRoofNameTag(art.name, wx, wz, art.isGrand ? 1.54 : 1.48, art.id);
         }
-
-        // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
-        if (art.id === '00000000-0000-4000-8000-000000000001') {
-          const TWO_LOT_SLOTS_X = 4.88064;
-          const { wx: vWx, wz: vWz } = claimNearestLotSlot(wx + TWO_LOT_SLOTS_X, wz);
-          const verditerGroup = new THREE.Group();
-          const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
-          const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-          const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
-          hitboxMesh.position.set(0, 0.55, 0);
-          verditerGroup.add(hitboxMesh);
-          verditerGroup.position.set(vWx, 0.10, vWz);
-          scene.add(verditerGroup);
-          customWmGlbBuildings.push({ wx: vWx, wz: vWz });
-          addWmArtistRoofNameTag(art.name, vWx, vWz, 1.54, art.id);
-          pendingVerditerLoads.push({ cottage: verditerGroup, art, wx: vWx, wz: vWz, hitboxMesh, hitboxGeo, hitboxMat });
-        }
       });
 
       // Collect 3D Building Meshes for Direct 3D Raycast Clicking & Hover Cursor on Village Roadmap
@@ -5589,84 +5595,6 @@
           }
         });
       });
-
-      if (pendingVerditerLoads.length > 0 && typeof THREE.GLTFLoader === 'function') {
-        const gltfLoader = new THREE.GLTFLoader();
-        const verditerTemplatePromise = new Promise((resolve) => {
-          const onParsed = (gltf) => {
-            if (wmScene !== scene) {
-              disposeThreeObject(gltf.scene);
-              resolve(null);
-              return;
-            }
-            const modelRoot = gltf.scene;
-            const VERDITER_SCALE = 0.218;
-            modelRoot.scale.setScalar(VERDITER_SCALE);
-            modelRoot.position.set(0, 0, 0);
-            modelRoot.traverse((child) => {
-              if (child.isMesh) {
-                const mats = Array.isArray(child.material) ? child.material : [child.material];
-                let hasTransparentMat = false;
-                mats.forEach((mat) => {
-                  if (mat && mat.transparent) hasTransparentMat = true;
-                });
-                child.castShadow = !hasTransparentMat;
-                child.receiveShadow = true;
-              }
-            });
-            resolve(modelRoot);
-          };
-
-          if (typeof window.__VERDITER_BLUE_GLB_B64__ === 'string' && window.__VERDITER_BLUE_GLB_B64__.length > 0) {
-            try {
-              const binStr = atob(window.__VERDITER_BLUE_GLB_B64__);
-              const bytes = new Uint8Array(binStr.length);
-              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-              gltfLoader.parse(bytes.buffer, '', onParsed, (err) => {
-                console.warn('[WorldMap] Failed to parse embedded VerditerBlue.glb:', err);
-                resolve(null);
-              });
-              return;
-            } catch (err) {
-              console.warn('[WorldMap] Base64 decode fallback for VerditerBlue.glb:', err);
-            }
-          }
-          gltfLoader.load(
-            './public/models/VerditerBlue.glb',
-            onParsed,
-            undefined,
-            () => {
-              gltfLoader.load('/models/VerditerBlue.glb', onParsed, undefined, (err) => {
-                console.warn('[WorldMap] Failed to load VerditerBlue.glb:', err);
-                resolve(null);
-              });
-            }
-          );
-        });
-
-        pendingVerditerLoads.forEach(({ cottage, art, wx, wz, hitboxMesh, hitboxGeo, hitboxMat }) => {
-          if (wmClickableMeshesOnly.indexOf(hitboxMesh) < 0) {
-            registerWmClickableMesh(hitboxMesh, art.id, wx, wz, 1.26);
-          }
-          verditerTemplatePromise.then((template) => {
-            if (!template || wmScene !== scene) return;
-            const modelClone = template.clone(true);
-            cottage.add(modelClone);
-            cottage.updateMatrixWorld(true);
-            modelClone.traverse((child) => {
-              if (child.isMesh) {
-                registerWmClickableMesh(child, art.id, wx, wz, 1.26);
-              }
-            });
-            const mIdx = wmClickableMeshesOnly.indexOf(hitboxMesh);
-            if (mIdx >= 0) wmClickableMeshesOnly.splice(mIdx, 1);
-            cottage.remove(hitboxMesh);
-            hitboxGeo.dispose();
-            hitboxMat.dispose();
-            if (wmRenderer) wmRenderer.shadowMap.needsUpdate = true;
-          });
-        });
-      }
 
       // === FAIRYTALE VILLAGE ROADWAYS, GRAY SIDEWALK CURBS & SMOOTH LINE-FREE GRASS LAWNS (+10% Brightness & Saturation) ===
       const cityGridW = 120.0;
@@ -6130,9 +6058,112 @@
             attachWmVerbleStudioBuilding(slot.wx, slot.wz, verbleArt ? verbleArt.id : '', verbleArt ? verbleArt.name : '');
             return;
           }
+          if (slot.seed === WM_VERDITER_BLUE_LOT_SEED) {
+            const verditerArt = clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null;
+            const verditerGroup = new THREE.Group();
+            const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
+            const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+            const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+            hitboxMesh.position.set(0, 0.55, 0);
+            verditerGroup.add(hitboxMesh);
+            verditerGroup.position.set(slot.wx, 0.10, slot.wz);
+            scene.add(verditerGroup);
+            customWmGlbBuildings.push({ wx: slot.wx, wz: slot.wz });
+            if (verditerArt) {
+              addWmArtistRoofNameTag(verditerArt.name, slot.wx, slot.wz, 1.54, verditerArt.id);
+            }
+            pendingVerditerLoads.push({
+              cottage: verditerGroup,
+              artId: verditerArt ? verditerArt.id : '',
+              wx: slot.wx,
+              wz: slot.wz,
+              hitboxMesh,
+              hitboxGeo,
+              hitboxMat
+            });
+            return;
+          }
           buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
         }
       });
+
+      if (pendingVerditerLoads.length > 0 && typeof THREE.GLTFLoader === 'function') {
+        const gltfLoader = new THREE.GLTFLoader();
+        const verditerTemplatePromise = new Promise((resolve) => {
+          const onParsed = (gltf) => {
+            if (wmScene !== scene) {
+              disposeThreeObject(gltf.scene);
+              resolve(null);
+              return;
+            }
+            const modelRoot = gltf.scene;
+            const VERDITER_SCALE = 0.218;
+            modelRoot.scale.setScalar(VERDITER_SCALE);
+            modelRoot.position.set(0, 0, 0);
+            modelRoot.traverse((child) => {
+              if (child.isMesh) {
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                let hasTransparentMat = false;
+                mats.forEach((mat) => {
+                  if (mat && mat.transparent) hasTransparentMat = true;
+                });
+                child.castShadow = !hasTransparentMat;
+                child.receiveShadow = true;
+              }
+            });
+            resolve(modelRoot);
+          };
+
+          if (typeof window.__VERDITER_BLUE_GLB_B64__ === 'string' && window.__VERDITER_BLUE_GLB_B64__.length > 0) {
+            try {
+              const binStr = atob(window.__VERDITER_BLUE_GLB_B64__);
+              const bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+              gltfLoader.parse(bytes.buffer, '', onParsed, (err) => {
+                console.warn('[WorldMap] Failed to parse embedded VerditerBlue.glb:', err);
+                resolve(null);
+              });
+              return;
+            } catch (err) {
+              console.warn('[WorldMap] Base64 decode fallback for VerditerBlue.glb:', err);
+            }
+          }
+          gltfLoader.load(
+            './public/models/VerditerBlue.glb',
+            onParsed,
+            undefined,
+            () => {
+              gltfLoader.load('/models/VerditerBlue.glb', onParsed, undefined, (err) => {
+                console.warn('[WorldMap] Failed to load VerditerBlue.glb:', err);
+                resolve(null);
+              });
+            }
+          );
+        });
+
+        pendingVerditerLoads.forEach(({ cottage, artId, wx, wz, hitboxMesh, hitboxGeo, hitboxMat }) => {
+          if (artId && wmClickableMeshesOnly.indexOf(hitboxMesh) < 0) {
+            registerWmClickableMesh(hitboxMesh, artId, wx, wz, 1.26);
+          }
+          verditerTemplatePromise.then((template) => {
+            if (!template || wmScene !== scene) return;
+            const modelClone = template.clone(true);
+            cottage.add(modelClone);
+            cottage.updateMatrixWorld(true);
+            modelClone.traverse((child) => {
+              if (child.isMesh && artId) {
+                registerWmClickableMesh(child, artId, wx, wz, 1.26);
+              }
+            });
+            const mIdx = wmClickableMeshesOnly.indexOf(hitboxMesh);
+            if (mIdx >= 0) wmClickableMeshesOnly.splice(mIdx, 1);
+            cottage.remove(hitboxMesh);
+            hitboxGeo.dispose();
+            hitboxMat.dispose();
+            if (wmRenderer) wmRenderer.shadowMap.needsUpdate = true;
+          });
+        });
+      }
 
       // --- Realistic Street Assets: 30% Shorter Streetlights, Road-Facing Benches, Leafy Curb-Free 30% Shorter Trees ---
       const ironLampMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.75, roughness: 0.35 });
