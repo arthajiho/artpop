@@ -294,8 +294,59 @@ export async function hashAccountPassword(username: string, pw: string): Promise
   return sha256FallbackHex(payload);
 }
 
+// ================= ARTIST UUID HELPERS (matching PostgreSQL artpop_legacy_id_to_uuid) =================
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const VILLAGE_CAFE_UUID = '00000000-0000-4000-8002-000000000001';
+export const VILLAGE_PLAZA_UUID = '00000000-0000-4000-8002-000000000002';
+export const USER_ROOM_UUIDS = new Set([
+  '00000000-0000-4000-8001-000000000001',
+  '00000000-0000-4000-8001-000000000002',
+  '00000000-0000-4000-8001-000000000003',
+  '00000000-0000-4000-8001-000000000004',
+]);
+
+export function isUuid(val?: string | null): boolean {
+  return Boolean(val && UUID_REGEX.test(String(val).trim()));
+}
+
+export function generateUuid(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch {}
+  const hex = sha256FallbackHex(`artpop-rand:${Date.now()}:${Math.random()}:${Math.random()}`).slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function normalizeArtistUuid(rawId?: string | null): string {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return generateUuid();
+  if (UUID_REGEX.test(trimmed)) return trimmed.toLowerCase();
+  if (trimmed === 'village-cafe') return VILLAGE_CAFE_UUID;
+  if (trimmed === 'village-plaza') return VILLAGE_PLAZA_UUID;
+  const artistMatch = /^artist-(\d{1,2})$/.exec(trimmed);
+  if (artistMatch) {
+    const n = Number(artistMatch[1]);
+    if (n >= 1 && n <= 99) {
+      return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    }
+  }
+  const roomMatch = /^user-room-(\d{1,2})$/.exec(trimmed);
+  if (roomMatch) {
+    const n = Number(roomMatch[1]);
+    if (n >= 1 && n <= 99) {
+      return `00000000-0000-4000-8001-${String(n).padStart(12, '0')}`;
+    }
+  }
+  const hex32 = sha256FallbackHex(`artpop-id:${trimmed}`).slice(0, 32);
+  return `${hex32.slice(0, 8)}-${hex32.slice(8, 12)}-${hex32.slice(12, 16)}-${hex32.slice(16, 20)}-${hex32.slice(20, 32)}`;
+}
+
 // ================= SUPABASE ROW MAPPERS (matching supabase_schema.sql) =================
 function rowToProfile(row: Record<string, any>): UserProfile {
+  const rawCubeId = row.cube_id || row.artist_id || '';
   return {
     id: String(row.user_id || row.username || row.id),
     name: String(row.name || row.nickname || ''),
@@ -305,7 +356,7 @@ function rowToProfile(row: Record<string, any>): UserProfile {
     coins: typeof row.coins === 'number' ? row.coins : 2000,
     diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
     isArtist: false,
-    artistId: row.cube_id || row.artist_id || undefined,
+    artistId: rawCubeId ? normalizeArtistUuid(String(rawCubeId)) : undefined,
     buildingName: String(row.building_name || ''),
     bio: String(row.bio || ''),
     statement: String(row.statement || ''),
@@ -352,7 +403,7 @@ function profileToRow(u: UserProfile) {
     phone: u.phone || '',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    cube_id: u.artistId || null,
+    cube_id: u.artistId ? normalizeArtistUuid(u.artistId) : null,
     building_name: u.buildingName || `${displayNick}의 큐브`,
     character_custom: u.characterCustom || null,
     bio: u.bio || '',
@@ -408,10 +459,10 @@ function normalizeArtistBuildingType(
   if (rawType && VALID_ARTIST_BUILDING_TYPES.has(rawType)) {
     return rawType as ArtistBuildingTypeEnum;
   }
-  if (options?.isCafe || options?.id === 'village-cafe' || rawType === 'cafe') {
+  if (options?.isCafe || options?.id === 'village-cafe' || options?.id === VILLAGE_CAFE_UUID || rawType === 'cafe') {
     return 'cafe';
   }
-  if (options?.isPlaza || options?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'is_plaza_city' || rawType === 'city') {
+  if (options?.isPlaza || options?.id === 'village-plaza' || options?.id === VILLAGE_PLAZA_UUID || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'is_plaza_city' || rawType === 'city') {
     return 'plaza_city';
   }
   if (options?.isGrand || rawType === 'classical_grand') {
@@ -420,13 +471,10 @@ function normalizeArtistBuildingType(
   return 'atelier1';
 }
 
-// 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room/is_cafe/is_plaza 컬럼 없음)
-// hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
-function artistMemberToRow(u: UserProfile) {
-  const resolvedId = u.artistId || `artist-member-${u.id}`;
+// 작가 회원 전용 artists 신규 생성 행 (hide_from_world_map은 항상 false=비노출로 시작, 관리자 승인 시에만 노출)
+function artistMemberToRow(u: UserProfile, options?: { omitIdIfMissing?: boolean }) {
   const displayNick = u.nickname || u.name || u.id;
-  return {
-    id: resolvedId,
+  const row: Record<string, any> = {
     user_id: u.id,
     name: u.name || displayNick,
     nickname: displayNick,
@@ -446,10 +494,40 @@ function artistMemberToRow(u: UserProfile) {
     theme_color: 'auto',
     building_type: 'atelier1' as const,
     building_name: u.buildingName || `${displayNick}의 갤러리`,
-    hide_from_world_map: Boolean(u.artistId),
+    hide_from_world_map: false,
     pos_x: 50,
     pos_y: 50,
     visitor_count: 0,
+    updated_at: new Date().toISOString(),
+  };
+  if (u.artistId) {
+    row.id = normalizeArtistUuid(u.artistId);
+  } else if (!options?.omitIdIfMissing) {
+    row.id = normalizeArtistUuid(`artist-member-${u.id}`);
+  }
+  return row;
+}
+
+// 기존 작가 회원 프로필 갱신용 패치 (관리자 설정값인 hide_from_world_map / theme_color / building_type / pos_x / pos_y / visitor_count 보존)
+function artistMemberToUpdatePatch(u: UserProfile) {
+  const displayNick = u.nickname || u.name || u.id;
+  return {
+    name: u.name || displayNick,
+    nickname: displayNick,
+    email: u.email || '',
+    phone: u.phone || '',
+    coins: typeof u.coins === 'number' ? u.coins : 2000,
+    diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
+    character_custom: u.characterCustom || null,
+    bio: u.bio || '',
+    statement: u.statement || '',
+    artist_field: u.artistField || '',
+    instagram: u.snsLinks?.instagram || '',
+    youtube: u.snsLinks?.youtube || '',
+    homepage: u.snsLinks?.homepage || '',
+    attachment_name: u.attachmentName || '',
+    attachment_size: u.attachmentSize || '',
+    building_name: u.buildingName || `${displayNick}의 갤러리`,
     updated_at: new Date().toISOString(),
   };
 }
@@ -492,7 +570,7 @@ function rowToArtwork(row: Record<string, any>): Artwork {
 function artworkToRow(aw: Artwork) {
   return {
     id: aw.id,
-    artist_id: aw.artistId,
+    artist_id: normalizeArtistUuid(aw.artistId),
     title: aw.title ?? '',
     year: aw.year ?? '',
     medium: aw.medium ?? '',
@@ -508,14 +586,22 @@ function artworkToRow(aw: Artwork) {
 }
 
 function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
-  const rowId = String(row.id);
-  const isUserRoom = rowId.startsWith('user-room-');
+  const rowId = normalizeArtistUuid(String(row.id));
   const buildingType = normalizeArtistBuildingType(row.building_type, {
     id: rowId,
   });
-  const isCafe = buildingType === 'cafe' || rowId === 'village-cafe';
-  const isPlaza = buildingType === 'plaza_city' || rowId === 'village-plaza';
+  const isCafe = buildingType === 'cafe' || rowId === VILLAGE_CAFE_UUID;
+  const isPlaza = buildingType === 'plaza_city' || rowId === VILLAGE_PLAZA_UUID;
   const isGrand = buildingType === 'atelier2';
+  const rawBuildingName = String(row.building_name || '');
+  const isUserRoom =
+    USER_ROOM_UUIDS.has(rowId) ||
+    String(row.id || '').startsWith('user-room-') ||
+    (!row.user_id &&
+      !Boolean(row.hide_from_world_map) &&
+      !isCafe &&
+      !isPlaza &&
+      (rawBuildingName.includes('큐브') || rawBuildingName.includes('취향의 방')));
   // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
   const isVisibleOnMap =
     row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
@@ -544,8 +630,9 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
 }
 
 function artistToRow(artist: Artist) {
+  const resolvedId = normalizeArtistUuid(artist.id);
   return {
-    id: artist.id,
+    id: resolvedId,
     name: artist.name,
     nickname: artist.nickname || artist.name,
     bio: artist.bio ?? '',
@@ -555,7 +642,7 @@ function artistToRow(artist: Artist) {
       isCafe: Boolean(artist.isCafe),
       isPlaza: Boolean(artist.isPlaza),
       isGrand: Boolean(artist.isGrand),
-      id: artist.id,
+      id: resolvedId,
     }),
     building_name: artist.buildingName,
     // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
@@ -808,10 +895,10 @@ export async function signupProfileInSupabase(
     const accountType = profile.isArtist ? 'artist' : 'user';
 
     if (profile.isArtist) {
-      // 작가 회원가입 -> artists 테이블에만 저장 (profiles에는 저장하지 않음)
+      // 작가 회원가입 -> artists 테이블에만 저장 (profiles에는 저장하지 않음, id는 DB gen_random_uuid() 자동 생성)
       const { data, error } = await supabase
         .from('artists')
-        .insert([artistMemberToRow(profile)])
+        .insert([artistMemberToRow(profile, { omitIdIfMissing: true })])
         .select('*')
         .single();
       if (error) {
@@ -859,10 +946,25 @@ export async function upsertProfileInSupabase(profile: UserProfile): Promise<voi
         .upsert([{ username: profile.id, password_hash: passwordHash, account_type: profile.isArtist ? 'artist' : 'user', updated_at: new Date().toISOString() }], { onConflict: 'username' });
     }
     if (profile.isArtist) {
-      const { error } = await supabase
+      // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
+      const { data: existing } = await supabase
         .from('artists')
-        .upsert([artistMemberToRow(profile)], { onConflict: 'id' });
-      if (error) console.warn('Supabase artist member upsert error:', error.message);
+        .select('id')
+        .eq('user_id', profile.id)
+        .limit(1)
+        .maybeSingle();
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('artists')
+          .update(artistMemberToUpdatePatch(profile))
+          .eq('id', existing.id);
+        if (error) console.warn('Supabase artist member update error:', error.message);
+      } else {
+        const { error } = await supabase
+          .from('artists')
+          .insert([artistMemberToRow(profile, { omitIdIfMissing: true })]);
+        if (error) console.warn('Supabase artist member insert error:', error.message);
+      }
       return;
     }
     const { error } = await supabase
@@ -912,7 +1014,7 @@ export async function updateProfileInSupabase(
       return;
     }
 
-    if (partial.artistId !== undefined) patch.cube_id = partial.artistId || null;
+    if (partial.artistId !== undefined) patch.cube_id = partial.artistId ? normalizeArtistUuid(partial.artistId) : null;
     const { error } = await supabase.from('profiles').update(patch).eq('user_id', username);
     if (error) console.warn('Supabase profile update error:', error.message);
   } catch {}
@@ -971,16 +1073,35 @@ export const getStoredArtists = (): Artist[] => {
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed)) {
+        let migrated = false;
+        const dedupMap = new Map<string, Artist>();
+        parsed.forEach((a: Artist) => {
+          if (!a || !a.id) return;
+          const normId = normalizeArtistUuid(a.id);
+          if (normId !== a.id) migrated = true;
+          const normArtworks = Array.isArray(a.artworks)
+            ? a.artworks.map((aw) => {
+                const awAid = normalizeArtistUuid(aw.artistId || normId);
+                if (awAid !== aw.artistId) migrated = true;
+                return { ...aw, artistId: awAid };
+              })
+            : [];
+          dedupMap.set(normId, { ...a, id: normId, artworks: normArtworks });
+        });
+        const normalized = Array.from(dedupMap.values());
         if (
-          parsed.some((a: Artist) => a.isUserRoom) &&
-          parsed.some((a: Artist) => a.isCafe) &&
-          parsed.some((a: Artist) => a.isPlaza)
+          normalized.some((a: Artist) => a.isUserRoom) &&
+          normalized.some((a: Artist) => a.isCafe) &&
+          normalized.some((a: Artist) => a.isPlaza)
         ) {
-          return parsed;
+          if (migrated) {
+            localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(normalized));
+          }
+          return normalized;
         }
-        const existingIds = new Set(parsed.map((a: Artist) => a.id));
+        const existingIds = new Set(normalized.map((a: Artist) => a.id));
         const missingDefaults = INITIAL_ARTISTS.filter((a) => !existingIds.has(a.id));
-        const merged = [...parsed, ...missingDefaults];
+        const merged = [...normalized, ...missingDefaults];
         localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(merged));
         return merged;
       }
@@ -1060,9 +1181,11 @@ export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]>
       localFallback.forEach((a) => localById.set(a.id, a));
 
       const mapped = dbArtists.map((row: any) => {
-        const localMatch = localById.get(String(row.id));
-        const base = rowToArtist(row, artworksByArtist.get(String(row.id)) || []);
+        const normId = normalizeArtistUuid(String(row.id));
+        const localMatch = localById.get(normId);
+        const base = rowToArtist(row, artworksByArtist.get(normId) || []);
         if (localMatch) {
+          if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
           if (localMatch.artistField) base.artistField = localMatch.artistField;
           if (localMatch.snsLinks) base.snsLinks = localMatch.snsLinks;
           if (localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
@@ -1072,8 +1195,12 @@ export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]>
 
       // Ensure essential plaza/cafe/user rooms are present
       const existingIds = new Set(mapped.map((a) => a.id));
+      const hasPlaza = mapped.some((a) => a.isPlaza);
+      const hasCafe = mapped.some((a) => a.isCafe);
       const missingEssentials = INITIAL_ARTISTS.filter(
-        (a) => (a.isPlaza || a.isCafe) && !existingIds.has(a.id)
+        (a) =>
+          (a.isPlaza && !hasPlaza && !existingIds.has(a.id)) ||
+          (a.isCafe && !hasCafe && !existingIds.has(a.id))
       );
       const merged = [...mapped, ...missingEssentials];
       saveArtistsToStorage(merged);
@@ -1192,6 +1319,7 @@ export function subscribeGalleryRealtime(
   callbacks: { onArtistOrArtworkChange: () => void; onSponsorshipChange: () => void }
 ): () => void {
   if (!supabase || !artistId || typeof window === 'undefined') return () => {};
+  const resolvedArtistId = normalizeArtistUuid(artistId);
   let artistTimer: ReturnType<typeof setTimeout> | null = null;
   let sponsorTimer: ReturnType<typeof setTimeout> | null = null;
   const triggerArtist = () => {
@@ -1211,20 +1339,20 @@ export function subscribeGalleryRealtime(
   };
   try {
     const channel = supabase
-      .channel(`artpop-gallery-db-${artistId}`)
+      .channel(`artpop-gallery-db-${resolvedArtistId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'artists', filter: `id=eq.${artistId}` },
+        { event: '*', schema: 'public', table: 'artists', filter: `id=eq.${resolvedArtistId}` },
         triggerArtist
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'artworks', filter: `artist_id=eq.${artistId}` },
+        { event: '*', schema: 'public', table: 'artworks', filter: `artist_id=eq.${resolvedArtistId}` },
         triggerArtist
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${artistId}` },
+        { event: '*', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${resolvedArtistId}` },
         triggerSponsor
       )
       .subscribe();
@@ -1240,27 +1368,29 @@ export function subscribeGalleryRealtime(
 
 // ================= SPONSORSHIPS & GUESTBOOK =================
 export const getStoredSponsorships = (artistId: string): SponsorshipRecord[] => {
-  if (typeof window === 'undefined') return INITIAL_SPONSORSHIPS[artistId] || [];
+  const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
+  if (typeof window === 'undefined') return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
   try {
     const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
     if (saved) {
       const parsed = JSON.parse(saved);
-      return parsed[artistId] || INITIAL_SPONSORSHIPS[artistId] || [];
+      return parsed[resolvedArtistId] || parsed[artistId] || INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
     }
   } catch (e) {
     console.warn('Failed to parse saved sponsorships', e);
   }
-  return INITIAL_SPONSORSHIPS[artistId] || [];
+  return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
 };
 
 export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<SponsorshipRecord[]> {
-  const localFallback = getStoredSponsorships(artistId);
-  if (!supabase || !artistId) return localFallback;
+  const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
+  const localFallback = getStoredSponsorships(resolvedArtistId);
+  if (!supabase || !resolvedArtistId) return localFallback;
   try {
     const { data, error } = await supabase
       .from('sponsorships')
       .select('*')
-      .eq('artist_id', artistId)
+      .eq('artist_id', resolvedArtistId)
       .order('created_at', { ascending: false });
     if (error || !data) return localFallback;
     const records = data.map(rowToSponsorship);
@@ -1268,7 +1398,7 @@ export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<S
       try {
         const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
         const all = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
-        all[artistId] = records;
+        all[resolvedArtistId] = records;
         localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(all));
       } catch {}
     }
@@ -1289,9 +1419,10 @@ export const addSponsorshipRecord = async (
   wall: 'north' | 'east' | 'south' | 'west' = 'north',
   wallPos: number = 0
 ): Promise<SponsorshipRecord> => {
+  const resolvedArtistId = normalizeArtistUuid(artistId);
   const newRecord: SponsorshipRecord = {
     id: `sp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-    artistId,
+    artistId: resolvedArtistId,
     artworkId,
     artworkTitle,
     senderNickname,
@@ -1309,15 +1440,15 @@ export const addSponsorshipRecord = async (
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
       const allSponsorships = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
-      if (!allSponsorships[artistId]) {
-        allSponsorships[artistId] = [];
+      if (!allSponsorships[resolvedArtistId]) {
+        allSponsorships[resolvedArtistId] = [];
       }
-      allSponsorships[artistId] = [newRecord, ...allSponsorships[artistId]];
+      allSponsorships[resolvedArtistId] = [newRecord, ...allSponsorships[resolvedArtistId]];
       localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(allSponsorships));
 
       const artists = getStoredArtists();
       const updatedArtists = artists.map((art) => {
-        if (art.id === artistId) {
+        if (art.id === resolvedArtistId) {
           const updatedArtworks = art.artworks.map((aw) => {
             if (aw.id === artworkId) {
               const nextCounts = {
@@ -1348,7 +1479,7 @@ export const addSponsorshipRecord = async (
       const { error } = await supabase.from('sponsorships').insert([
         {
           id: newRecord.id,
-          artist_id: artistId,
+          artist_id: resolvedArtistId,
           artwork_id: artworkId || null,
           artwork_title: artworkTitle || '',
           sender_nickname: senderNickname,
@@ -1381,12 +1512,13 @@ const visitedGalleriesInSession = new Set<string>();
 
 export const incrementVisitorCount = (artistId: string) => {
   if (typeof window === 'undefined' || !artistId) return;
-  if (visitedGalleriesInSession.has(artistId)) return;
-  visitedGalleriesInSession.add(artistId);
+  const resolvedArtistId = normalizeArtistUuid(artistId);
+  if (visitedGalleriesInSession.has(resolvedArtistId)) return;
+  visitedGalleriesInSession.add(resolvedArtistId);
   let nextCount: number | null = null;
   const artists = getStoredArtists();
   const updated = artists.map((art) => {
-    if (art.id === artistId) {
+    if (art.id === resolvedArtistId) {
       nextCount = (art.visitorCount || 0) + 1;
       return { ...art, visitorCount: nextCount };
     }
@@ -1398,7 +1530,7 @@ export const incrementVisitorCount = (artistId: string) => {
     supabase
       .from('artists')
       .update({ visitor_count: nextCount })
-      .eq('id', artistId)
+      .eq('id', resolvedArtistId)
       .then(({ error }) => {
         if (error) console.warn('Supabase visitor_count update error:', error.message);
       });

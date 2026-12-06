@@ -2380,8 +2380,7 @@
       return 'atelier1';
     }
 
-    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · id는 UUID · avatar/is_artist/is_grand/is_user_room/is_cafe/is_plaza/cube_id 컬럼 없음)
-    // hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
+    // 작가 회원 전용 artists 신규 생성 행 (hide_from_world_map은 항상 false=비노출로 시작, 관리자 승인 시에만 노출)
     function sbArtistMemberToRow(u, opts) {
       const displayNick = u.nickname || u.name || u.id;
       const row = {
@@ -2404,7 +2403,7 @@
         theme_color: 'auto',
         building_type: 'atelier1',
         building_name: u.buildingName || `${displayNick}의 갤러리`,
-        hide_from_world_map: Boolean(u.artistId),
+        hide_from_world_map: false,
         pos_x: 50,
         pos_y: 50,
         visitor_count: 0,
@@ -2416,6 +2415,30 @@
         row.id = sbNormalizeArtistUuid('artist-member-' + u.id);
       }
       return row;
+    }
+
+    // 기존 작가 회원 프로필 갱신용 패치 (관리자 설정값인 hide_from_world_map / theme_color / building_type / pos_x / pos_y / visitor_count 보존)
+    function sbArtistMemberToUpdatePatch(u) {
+      const displayNick = u.nickname || u.name || u.id;
+      return {
+        name: u.name || displayNick,
+        nickname: displayNick,
+        email: u.email || '',
+        phone: u.phone || '',
+        coins: typeof u.coins === 'number' ? u.coins : 2000,
+        diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
+        character_custom: u.characterCustom || null,
+        bio: u.bio || '',
+        statement: u.statement || '',
+        artist_field: u.artistField || '',
+        instagram: u.snsLinks?.instagram || '',
+        youtube: u.snsLinks?.youtube || '',
+        homepage: u.snsLinks?.homepage || '',
+        attachment_name: u.attachmentName || '',
+        attachment_size: u.attachmentSize || '',
+        building_name: u.buildingName || `${displayNick}의 갤러리`,
+        updated_at: new Date().toISOString()
+      };
     }
 
     function sbArtistToRow(a) {
@@ -2574,8 +2597,18 @@
           }], { onConflict: 'username' });
         }
         if (u.isArtist) {
-          // 작가 회원 정보 -> artists 테이블에만 저장 (profiles에는 저장하지 않음)
-          await sbClient.from('artists').upsert([sbArtistMemberToRow(u)], { onConflict: 'id' });
+          // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
+          const { data: existing } = await sbClient
+            .from('artists')
+            .select('id')
+            .eq('user_id', u.id)
+            .limit(1)
+            .maybeSingle();
+          if (existing && existing.id) {
+            await sbClient.from('artists').update(sbArtistMemberToUpdatePatch(u)).eq('id', existing.id);
+          } else {
+            await sbClient.from('artists').insert([sbArtistMemberToRow(u)]);
+          }
         } else {
           // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (user_id + building_name 포함)
           await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'user_id' });
@@ -4078,8 +4111,11 @@
       }
       errBox.classList.add('hidden');
 
+      const newArtistUuid = sbGenerateUuid();
       const newUser = {
         id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, isArtist: true,
+        artistId: newArtistUuid,
+        buildingName: `${nickname || name}의 갤러리`,
         artistField,
         snsLinks: { instagram, youtube, homepage },
         attachmentName: artSuApplyFileName,
@@ -12227,7 +12263,7 @@
         hideFromWorldMap: true,
         name: currentUser.nickname || currentUser.name,
         buildingName: document.getElementById('stConvBuilding').value.trim() || (isRoom ? `${currentUser.nickname}의 큐브` : `${currentUser.nickname}의 갤러리`),
-        roofColor: isRoom ? '#b45309' : '#2b3c53',
+        roofColor: 'auto',
         x: Number(document.getElementById('stConvMapX').value || 52),
         y: Number(document.getElementById('stConvMapY').value || 62),
         visitors: 1,

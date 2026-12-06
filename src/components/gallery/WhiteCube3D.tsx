@@ -1394,7 +1394,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       hostRig.characterGroup.rotation.y = 0.35;
       scene.add(hostRig.characterGroup);
       registerGalleryCharacterClick(hostRig.characterGroup, {
-        id: artist.isPlaza || artist.isCafe ? 'user-room-1' : artist.id,
+        id: artist.isPlaza || artist.isCafe ? '00000000-0000-4000-8001-000000000001' : artist.id,
         name: hostName,
         buildingName:
           artist.isPlaza || artist.isCafe ? '단풍잎 다락방 큐브' : artist.buildingName,

@@ -329,7 +329,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Supabase artist_applications 테이블 저장
+    // 1. Supabase artist_applications 테이블 저장 (작가 신청 핵심 정보 + status)
     let dbSaved = false;
     let applicationId: string | null = null;
     let dbError: string | null = null;
@@ -337,21 +337,17 @@ export async function POST(request: NextRequest) {
     const serverSupabase = getServerSupabaseClient();
     if (serverSupabase) {
       const fullInsertPayload = {
-        user_id: userId,
-        real_name: realName,
-        artist_name: artistName,
-        contact_email: contactEmail,
+        user_id: userId || null,
+        name: realName || artistName,
+        nickname: artistName,
+        email: contactEmail,
         phone,
         artist_field: artistField,
         instagram,
         youtube,
-        homepage,
+        homepage: homepage || (body.portfolio_url || '').trim(),
         attachment_name: attachmentName,
         attachment_size: attachmentSize,
-        character_custom: body.character_custom || null,
-        portfolio_url: combinedPortfolio,
-        bio: dbBio,
-        preferred_building: preferredBuilding,
         status: 'pending',
       };
       let { data, error } = await serverSupabase

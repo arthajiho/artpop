@@ -12,6 +12,7 @@ import {
   upsertArtistToSupabase,
   upsertArtworkToSupabase,
   deleteArtworkFromSupabase,
+  generateUuid,
 } from '@/lib/supabase';
 
 interface ArtistStudioModalProps {
@@ -332,7 +333,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     e.preventDefault();
     if (!user) return;
     const isRegular = !user.isArtist;
-    const newId = `${isRegular ? 'user-room' : 'artist'}-${Date.now()}`;
+    const newId = generateUuid();
     const created: Artist = {
       id: newId,
       name: user.nickname || user.name,
@@ -343,8 +344,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       artistField: user.artistField,
       snsLinks: user.snsLinks,
       portfolioUrl: newGalPortfolio.trim() || user.snsLinks?.portfolioUrl || user.snsLinks?.homepage || '',
-      themeColor: '#2b3c53',
-      buildingType: isRegular ? 'user_cube' : 'wooden_atelier',
+      themeColor: 'auto',
+      buildingType: 'atelier1',
       buildingName: newGalBuilding.trim() || (isRegular ? `${user.nickname}의 큐브` : `${user.nickname}의 갤러리`),
       isUserRoom: isRegular,
       hideFromWorldMap: true,

@@ -15,19 +15,19 @@ export interface FriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['user-room-1', 'artist-1']);
+const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001', '00000000-0000-4000-8000-000000000001']);
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
   followers: [
-    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
+    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
+    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
   ],
   following: [
-    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
+    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
   ],
 };
 

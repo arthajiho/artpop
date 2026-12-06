@@ -69,7 +69,7 @@ export const SPONSOR_ITEMS: SponsorItem[] = [
 
 export const INITIAL_ARTISTS: Artist[] = [
   {
-    id: 'artist-1',
+    id: '00000000-0000-4000-8000-000000000001',
     name: '이은우',
     nickname: '달빛 아틀리에',
     avatar: '🌙',
@@ -84,7 +84,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-1-1',
-        artistId: 'artist-1',
+        artistId: '00000000-0000-4000-8000-000000000001',
         title: '자정의 푸른 호수',
         year: '2025',
         medium: 'Oil on linen canvas',
@@ -99,7 +99,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-1-2',
-        artistId: 'artist-1',
+        artistId: '00000000-0000-4000-8000-000000000001',
         title: '새벽 안개의 기억',
         year: '2026',
         medium: 'Mixed media on canvas',
@@ -114,7 +114,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-1-3',
-        artistId: 'artist-1',
+        artistId: '00000000-0000-4000-8000-000000000001',
         title: '침묵하는 별자리',
         year: '2025',
         medium: 'Oil and silver leaf on wood',
@@ -129,7 +129,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-1-4',
-        artistId: 'artist-1',
+        artistId: '00000000-0000-4000-8000-000000000001',
         title: '영혼의 쉼터',
         year: '2026',
         medium: 'Oil on canvas',
@@ -145,7 +145,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-2',
+    id: '00000000-0000-4000-8000-000000000002',
     name: '하나 (Hana)',
     nickname: '숲속 수채화 공방',
     avatar: '🌿',
@@ -159,7 +159,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-2-1',
-        artistId: 'artist-2',
+        artistId: '00000000-0000-4000-8000-000000000002',
         title: '오월의 은방울꽃 정원',
         year: '2026',
         medium: 'Watercolor on Arches 300g paper',
@@ -174,7 +174,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-2-2',
-        artistId: 'artist-2',
+        artistId: '00000000-0000-4000-8000-000000000002',
         title: '비 온 뒤의 숲길',
         year: '2025',
         medium: 'Transparent watercolor',
@@ -190,7 +190,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-3',
+    id: '00000000-0000-4000-8000-000000000003',
     name: '최다연',
     nickname: '가을빛 도예 공방',
     avatar: '🏺',
@@ -204,7 +204,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-3-1',
-        artistId: 'artist-3',
+        artistId: '00000000-0000-4000-8000-000000000003',
         title: '테라코타의 시간',
         year: '2026',
         medium: 'Ceramic relief and earth pigments on panel',
@@ -219,7 +219,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-3-2',
-        artistId: 'artist-3',
+        artistId: '00000000-0000-4000-8000-000000000003',
         title: '달항아리의 시선',
         year: '2025',
         medium: 'White porcelain powder and acrylic on canvas',
@@ -235,7 +235,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-4',
+    id: '00000000-0000-4000-8000-000000000004',
     name: '박준서',
     nickname: '모노크롬 파빌리온',
     avatar: '⬛',
@@ -249,7 +249,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-4-1',
-        artistId: 'artist-4',
+        artistId: '00000000-0000-4000-8000-000000000004',
         title: '침묵의 구조 01',
         year: '2025',
         medium: 'Acrylic on unprimed canvas',
@@ -264,7 +264,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-4-2',
-        artistId: 'artist-4',
+        artistId: '00000000-0000-4000-8000-000000000004',
         title: '선의 호흡',
         year: '2026',
         medium: 'Charcoal and gesso on raw canvas',
@@ -280,7 +280,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-5',
+    id: '00000000-0000-4000-8000-000000000005',
     name: '카일 (Kyle)',
     nickname: '네온 사이버 큐브',
     avatar: '⚡',
@@ -295,7 +295,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-5-1',
-        artistId: 'artist-5',
+        artistId: '00000000-0000-4000-8000-000000000005',
         title: '신경망의 꿈 #09',
         year: '2026',
         medium: 'Generative algorithm & Archival pigment print',
@@ -310,7 +310,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-5-2',
-        artistId: 'artist-5',
+        artistId: '00000000-0000-4000-8000-000000000005',
         title: '사이버네틱 프리즘',
         year: '2025',
         medium: 'Digital 3D render on metallic paper',
@@ -325,7 +325,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-5-3',
-        artistId: 'artist-5',
+        artistId: '00000000-0000-4000-8000-000000000005',
         title: '데이터 오디세이',
         year: '2026',
         medium: 'Giclée print on dibond',
@@ -341,7 +341,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-6',
+    id: '00000000-0000-4000-8000-000000000006',
     name: '서윤아',
     nickname: '보타니컬 온실 갤러리',
     avatar: '🪴',
@@ -355,7 +355,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-6-1',
-        artistId: 'artist-6',
+        artistId: '00000000-0000-4000-8000-000000000006',
         title: '온실의 정오',
         year: '2026',
         medium: 'Botanical gouache on linen',
@@ -370,7 +370,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-6-2',
-        artistId: 'artist-6',
+        artistId: '00000000-0000-4000-8000-000000000006',
         title: '양치식물의 속삭임',
         year: '2025',
         medium: 'Ink and watercolor',
@@ -386,7 +386,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-7',
+    id: '00000000-0000-4000-8000-000000000007',
     name: '정민호',
     nickname: '빈티지 필름 사진관',
     avatar: '📷',
@@ -400,7 +400,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-7-1',
-        artistId: 'artist-7',
+        artistId: '00000000-0000-4000-8000-000000000007',
         title: '노을 지는 간이역',
         year: '2025',
         medium: 'Silver gelatin print',
@@ -415,7 +415,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-7-2',
-        artistId: 'artist-7',
+        artistId: '00000000-0000-4000-8000-000000000007',
         title: '안개 낀 새벽 다리',
         year: '2026',
         medium: 'Archival pigment print',
@@ -431,7 +431,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-8',
+    id: '00000000-0000-4000-8000-000000000008',
     name: '강해린',
     nickname: '스테인드글라스 공방',
     avatar: '💎',
@@ -445,7 +445,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-8-1',
-        artistId: 'artist-8',
+        artistId: '00000000-0000-4000-8000-000000000008',
         title: '프리즘의 오후',
         year: '2026',
         medium: 'Stained glass & light box',
@@ -460,7 +460,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-8-2',
-        artistId: 'artist-8',
+        artistId: '00000000-0000-4000-8000-000000000008',
         title: '바다의 유리 조각',
         year: '2025',
         medium: 'Fused glass panel',
@@ -476,7 +476,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-9',
+    id: '00000000-0000-4000-8000-000000000009',
     name: '윤도현',
     nickname: '우드카빙 목공예관',
     avatar: '🪵',
@@ -490,7 +490,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-9-1',
-        artistId: 'artist-9',
+        artistId: '00000000-0000-4000-8000-000000000009',
         title: '나이테의 서사',
         year: '2025',
         medium: 'Carved walnut wood relief',
@@ -505,7 +505,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-9-2',
-        artistId: 'artist-9',
+        artistId: '00000000-0000-4000-8000-000000000009',
         title: '숲의 결',
         year: '2026',
         medium: 'Natural oil on oak panel',
@@ -521,7 +521,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-10',
+    id: '00000000-0000-4000-8000-000000000010',
     name: '한소희',
     nickname: '파스텔 일러스트 하우스',
     avatar: '🎀',
@@ -535,7 +535,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-10-1',
-        artistId: 'artist-10',
+        artistId: '00000000-0000-4000-8000-000000000010',
         title: '고양이와 오후의 티타임',
         year: '2026',
         medium: 'Oil pastel on cotton paper',
@@ -550,7 +550,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-10-2',
-        artistId: 'artist-10',
+        artistId: '00000000-0000-4000-8000-000000000010',
         title: '벚꽃 흩날리는 골목',
         year: '2026',
         medium: 'Soft pastel & gouache',
@@ -566,7 +566,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-11',
+    id: '00000000-0000-4000-8000-000000000011',
     name: '송아름',
     nickname: '로얄 바로크 살롱',
     avatar: '👑',
@@ -581,7 +581,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-11-1',
-        artistId: 'artist-11',
+        artistId: '00000000-0000-4000-8000-000000000011',
         title: '금빛 촛불의 무도회',
         year: '2026',
         medium: 'Oil and 24k gold leaf on linen',
@@ -596,7 +596,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-11-2',
-        artistId: 'artist-11',
+        artistId: '00000000-0000-4000-8000-000000000011',
         title: '벨벳 커튼 너머',
         year: '2025',
         medium: 'Oil on panel',
@@ -612,7 +612,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-12',
+    id: '00000000-0000-4000-8000-000000000012',
     name: '김태오',
     nickname: '바다소리 아틀리에',
     avatar: '🌊',
@@ -626,7 +626,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-12-1',
-        artistId: 'artist-12',
+        artistId: '00000000-0000-4000-8000-000000000012',
         title: '다도해의 오후 4시',
         year: '2026',
         medium: 'Impasto oil on canvas',
@@ -641,7 +641,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-12-2',
-        artistId: 'artist-12',
+        artistId: '00000000-0000-4000-8000-000000000012',
         title: '등대가 보이는 포구',
         year: '2025',
         medium: 'Oil on linen',
@@ -657,7 +657,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-13',
+    id: '00000000-0000-4000-8000-000000000013',
     name: '오하늘',
     nickname: '먹빛 서예 산수관',
     avatar: '🖌️',
@@ -671,7 +671,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-13-1',
-        artistId: 'artist-13',
+        artistId: '00000000-0000-4000-8000-000000000013',
         title: '구름 걷히는 산마루',
         year: '2026',
         medium: 'Sumi ink on Korean mulberry paper',
@@ -686,7 +686,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-13-2',
-        artistId: 'artist-13',
+        artistId: '00000000-0000-4000-8000-000000000013',
         title: '대나무 숲의 바람',
         year: '2025',
         medium: 'Ink and mineral pigment',
@@ -702,7 +702,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-14',
+    id: '00000000-0000-4000-8000-000000000014',
     name: '유지민',
     nickname: '코지 텍스타일 룸',
     avatar: '🧶',
@@ -716,7 +716,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-14-1',
-        artistId: 'artist-14',
+        artistId: '00000000-0000-4000-8000-000000000014',
         title: '노을빛 직조 풍경',
         year: '2026',
         medium: 'Hand-woven wool & cotton tapestry',
@@ -731,7 +731,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-14-2',
-        artistId: 'artist-14',
+        artistId: '00000000-0000-4000-8000-000000000014',
         title: '목화밭의 기억',
         year: '2025',
         medium: 'Textile relief on wood loom',
@@ -747,7 +747,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-15',
+    id: '00000000-0000-4000-8000-000000000015',
     name: '백시우',
     nickname: '베르사유 유리궁전',
     avatar: '🏛️',
@@ -762,7 +762,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-15-1',
-        artistId: 'artist-15',
+        artistId: '00000000-0000-4000-8000-000000000015',
         title: '에메랄드 빛의 정원',
         year: '2026',
         medium: 'Mixed media & dichroic glass',
@@ -777,7 +777,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-15-2',
-        artistId: 'artist-15',
+        artistId: '00000000-0000-4000-8000-000000000015',
         title: '왕실 온실의 오전',
         year: '2026',
         medium: 'Oil and crystal dust on canvas',
@@ -793,7 +793,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-16',
+    id: '00000000-0000-4000-8000-000000000016',
     name: '노엘 (Noel)',
     nickname: '재즈 밤하늘 라운지',
     avatar: '🎷',
@@ -807,7 +807,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-16-1',
-        artistId: 'artist-16',
+        artistId: '00000000-0000-4000-8000-000000000016',
         title: '미드나잇 블루 노트',
         year: '2026',
         medium: 'Acrylic and oil stick on canvas',
@@ -822,7 +822,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-16-2',
-        artistId: 'artist-16',
+        artistId: '00000000-0000-4000-8000-000000000016',
         title: '색소폰의 잔향',
         year: '2025',
         medium: 'Oil pastel on board',
@@ -838,7 +838,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-17',
+    id: '00000000-0000-4000-8000-000000000017',
     name: '임채원',
     nickname: '도트 팝아트 하우스',
     avatar: '🍭',
@@ -852,7 +852,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-17-1',
-        artistId: 'artist-17',
+        artistId: '00000000-0000-4000-8000-000000000017',
         title: '캔디 팝 일요일',
         year: '2026',
         medium: 'Silkscreen & acrylic on panel',
@@ -867,7 +867,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-17-2',
-        artistId: 'artist-17',
+        artistId: '00000000-0000-4000-8000-000000000017',
         title: '스마일 팩토리',
         year: '2026',
         medium: 'Spray paint & enamel',
@@ -883,7 +883,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-18',
+    id: '00000000-0000-4000-8000-000000000018',
     name: '장우진',
     nickname: '아키텍처 모형 공방',
     avatar: '📐',
@@ -897,7 +897,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-18-1',
-        artistId: 'artist-18',
+        artistId: '00000000-0000-4000-8000-000000000018',
         title: '공중 정원의 설계도',
         year: '2026',
         medium: 'Architectural ink & gouache',
@@ -912,7 +912,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-18-2',
-        artistId: 'artist-18',
+        artistId: '00000000-0000-4000-8000-000000000018',
         title: '햇빛 아트리움',
         year: '2025',
         medium: 'Graphite & gold ink on vellum',
@@ -928,7 +928,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-19',
+    id: '00000000-0000-4000-8000-000000000019',
     name: '차은결',
     nickname: '금빛 클라식 미술관',
     avatar: '✨',
@@ -943,7 +943,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-19-1',
-        artistId: 'artist-19',
+        artistId: '00000000-0000-4000-8000-000000000019',
         title: '가을 궁전의 황혼',
         year: '2026',
         medium: 'Oil on Belgian linen',
@@ -958,7 +958,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-19-2',
-        artistId: 'artist-19',
+        artistId: '00000000-0000-4000-8000-000000000019',
         title: '황금빛 세레나데',
         year: '2026',
         medium: 'Tempera and oil on panel',
@@ -974,7 +974,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'artist-20',
+    id: '00000000-0000-4000-8000-000000000020',
     name: '문별하',
     nickname: '작은별 천체 동화관',
     avatar: '🌟',
@@ -988,7 +988,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [
       {
         id: 'art-20-1',
-        artistId: 'artist-20',
+        artistId: '00000000-0000-4000-8000-000000000020',
         title: '은하수를 건너는 고래',
         year: '2026',
         medium: 'Gouache and luminescent pigment',
@@ -1003,7 +1003,7 @@ export const INITIAL_ARTISTS: Artist[] = [
       },
       {
         id: 'art-20-2',
-        artistId: 'artist-20',
+        artistId: '00000000-0000-4000-8000-000000000020',
         title: '반딧불이 숲속 캠프',
         year: '2026',
         medium: 'Watercolor & colored pencil',
@@ -1019,7 +1019,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     ],
   },
   {
-    id: 'user-room-1',
+    id: '00000000-0000-4000-8001-000000000001',
     name: '단풍잎콜렉터',
     nickname: '단풍잎콜렉터',
     avatar: '🏠',
@@ -1034,7 +1034,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [],
   },
   {
-    id: 'user-room-2',
+    id: '00000000-0000-4000-8001-000000000002',
     name: '달빛산책자',
     nickname: '달빛산책자',
     avatar: '🏠',
@@ -1049,7 +1049,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [],
   },
   {
-    id: 'user-room-3',
+    id: '00000000-0000-4000-8001-000000000003',
     name: '구름소풍',
     nickname: '구름소풍',
     avatar: '🏠',
@@ -1064,7 +1064,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [],
   },
   {
-    id: 'user-room-4',
+    id: '00000000-0000-4000-8001-000000000004',
     name: '별사탕',
     nickname: '별사탕',
     avatar: '🏠',
@@ -1079,7 +1079,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [],
   },
   {
-    id: 'village-cafe',
+    id: '00000000-0000-4000-8002-000000000001',
     name: '모네의 정원 카페',
     nickname: '아트 빌리지 로스터리',
     avatar: '☕',
@@ -1094,7 +1094,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     artworks: [],
   },
   {
-    id: 'village-plaza',
+    id: '00000000-0000-4000-8002-000000000002',
     name: '아트팝',
     nickname: '아트팝 시티 광장',
     avatar: '',
@@ -1111,10 +1111,10 @@ export const INITIAL_ARTISTS: Artist[] = [
 ];
 
 export const INITIAL_SPONSORSHIPS: Record<string, any[]> = {
-  'artist-1': [
+  '00000000-0000-4000-8000-000000000001': [
     {
       id: 'sp-1',
-      artistId: 'artist-1',
+      artistId: '00000000-0000-4000-8000-000000000001',
       artworkId: 'art-1-1',
       artworkTitle: '자정의 푸른 호수',
       senderNickname: '밤하늘산책자',
@@ -1125,7 +1125,7 @@ export const INITIAL_SPONSORSHIPS: Record<string, any[]> = {
     },
     {
       id: 'sp-2',
-      artistId: 'artist-1',
+      artistId: '00000000-0000-4000-8000-000000000001',
       artworkId: 'art-1-4',
       artworkTitle: '영혼의 쉼터',
       senderNickname: '아트콜렉터민',

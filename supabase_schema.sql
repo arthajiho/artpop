@@ -112,7 +112,37 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS statement TEXT NOT NULL DEF
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 DROP INDEX IF EXISTS public.idx_profiles_username;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_user_id ON public.profiles(user_id);
+DROP INDEX IF EXISTS public.idx_profiles_user_id;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.profiles'::regclass AND conname = 'profiles_username_key'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.profiles'::regclass AND conname = 'profiles_user_id_key'
+  ) THEN
+    ALTER TABLE public.profiles RENAME CONSTRAINT profiles_username_key TO profiles_user_id_key;
+  ELSIF EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'profiles' AND indexname = 'profiles_username_key'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'profiles' AND indexname = 'profiles_user_id_key'
+  ) THEN
+    ALTER INDEX public.profiles_username_key RENAME TO profiles_user_id_key;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.profiles'::regclass AND conname = 'profiles_user_id_key'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'profiles' AND indexname = 'profiles_user_id_key'
+  ) THEN
+    ALTER TABLE public.profiles ADD CONSTRAINT profiles_user_id_key UNIQUE (user_id);
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_profiles_phone ON public.profiles(phone) WHERE phone <> '';
 
 -- 1-B. 로그인 비밀번호 해시 전용 테이블 (profiles / artists에 비밀번호 컬럼을 두지 않음)
@@ -271,15 +301,15 @@ BEGIN
     );
 
     IF has_is_cafe THEN
-      EXECUTE 'UPDATE public.artists SET building_type = ''cafe'' WHERE is_cafe = true OR id = ''village-cafe''';
+      EXECUTE 'UPDATE public.artists SET building_type = ''cafe'' WHERE is_cafe = true OR id::text IN (''village-cafe'', ''00000000-0000-4000-8002-000000000001'')';
     ELSE
-      UPDATE public.artists SET building_type = 'cafe' WHERE id = 'village-cafe';
+      UPDATE public.artists SET building_type = 'cafe' WHERE id::text IN ('village-cafe', '00000000-0000-4000-8002-000000000001');
     END IF;
 
     IF has_is_plaza THEN
-      EXECUTE 'UPDATE public.artists SET building_type = ''plaza_city'' WHERE is_plaza = true OR id = ''village-plaza''';
+      EXECUTE 'UPDATE public.artists SET building_type = ''plaza_city'' WHERE is_plaza = true OR id::text IN (''village-plaza'', ''00000000-0000-4000-8002-000000000002'')';
     ELSE
-      UPDATE public.artists SET building_type = 'plaza_city' WHERE id = 'village-plaza';
+      UPDATE public.artists SET building_type = 'plaza_city' WHERE id::text IN ('village-plaza', '00000000-0000-4000-8002-000000000002');
     END IF;
 
     IF has_is_grand THEN
@@ -535,11 +565,12 @@ CREATE TABLE IF NOT EXISTS public.artworks (
   wall_position REAL NOT NULL DEFAULT 0,
   width_meter REAL NOT NULL DEFAULT 1.2,
   height_meter REAL NOT NULL DEFAULT 1.5,
-  sponsorship_count JSONB NOT NULL DEFAULT '{"bouquet":0,"pot":0,"coffee":0,"paint":0}'::jsonb,
+  sponsorship_count JSONB NOT NULL DEFAULT '{"postit":0,"bouquet":0,"pot":0,"coffee":0,"paint":0,"wreath":0,"teddy":0,"monstera":0,"guestbook":0}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-ALTER TABLE public.artworks ADD COLUMN IF NOT EXISTS sponsorship_count JSONB NOT NULL DEFAULT '{"bouquet":0,"pot":0,"coffee":0,"paint":0}'::jsonb;
+ALTER TABLE public.artworks ADD COLUMN IF NOT EXISTS sponsorship_count JSONB NOT NULL DEFAULT '{"postit":0,"bouquet":0,"pot":0,"coffee":0,"paint":0,"wreath":0,"teddy":0,"monstera":0,"guestbook":0}'::jsonb;
+ALTER TABLE public.artworks ALTER COLUMN sponsorship_count SET DEFAULT '{"postit":0,"bouquet":0,"pot":0,"coffee":0,"paint":0,"wreath":0,"teddy":0,"monstera":0,"guestbook":0}'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_artworks_artist_id ON public.artworks(artist_id);
 
 -- 4. 후원 및 방명록 테이블 (포스트잇, 커피, 꽃다발, 화분, 물감, 화환, 곰인형, 몬스테라, 방명록)
@@ -753,6 +784,27 @@ ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS hide_from_world_map
 ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS pos_x;
 ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS pos_y;
 ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS visitor_count;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.artist_applications'::regclass AND conname = 'artist_applications_pkey1'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.artist_applications'::regclass AND conname = 'artist_applications_pkey'
+  ) THEN
+    ALTER TABLE public.artist_applications RENAME CONSTRAINT artist_applications_pkey1 TO artist_applications_pkey;
+  ELSIF EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'artist_applications' AND indexname = 'artist_applications_pkey1'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'artist_applications' AND indexname = 'artist_applications_pkey'
+  ) THEN
+    ALTER INDEX public.artist_applications_pkey1 RENAME TO artist_applications_pkey;
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_artist_applications_status_created
   ON public.artist_applications(status, created_at DESC);

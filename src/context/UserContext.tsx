@@ -9,6 +9,7 @@ import {
   signupProfileInSupabase,
   checkSignupDuplicatesInSupabase,
   normalizePhoneDigits,
+  normalizeArtistUuid,
   upsertProfileInSupabase,
   updateProfileInSupabase,
   deleteProfileFromSupabase,
@@ -76,6 +77,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!Array.isArray(loadedUsers)) {
         loadedUsers = [...DEFAULT_USERS];
       }
+      loadedUsers = loadedUsers.map((u) =>
+        u && u.artistId ? { ...u, artistId: normalizeArtistUuid(u.artistId) } : u
+      );
 
       // One-time cleanup: keep admin (1234) + 4 most recent accounts (max 5 total)
       if (localStorage.getItem(USERS_PRUNED_5_KEY) !== 'done') {
@@ -116,7 +120,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const savedCurrentUser = localStorage.getItem(CURRENT_USER_KEY);
       if (savedCurrentUser) {
-        const parsedCur: UserProfile | null = JSON.parse(savedCurrentUser);
+        const rawCur: UserProfile | null = JSON.parse(savedCurrentUser);
+        const parsedCur = rawCur && rawCur.artistId
+          ? { ...rawCur, artistId: normalizeArtistUuid(rawCur.artistId) }
+          : rawCur;
         const keptIds = new Set(loadedUsers.map((u) => u.id));
         if (parsedCur && keptIds.has(parsedCur.id)) {
           setUser(parsedCur);

@@ -13,6 +13,7 @@ import {
   fetchSponsorshipsFromSupabase,
   upsertArtistToSupabase,
   subscribeGalleryRealtime,
+  normalizeArtistUuid,
 } from '@/lib/supabase';
 import { WhiteCube3D } from '@/components/gallery/WhiteCube3D';
 import { ArtworkModal } from '@/components/gallery/ArtworkModal';
@@ -224,7 +225,8 @@ export default function GalleryPage() {
   const router = useRouter();
   const { user, playSfx } = useUser();
 
-  const artistId = params?.artistId as string;
+  const rawArtistId = params?.artistId as string;
+  const artistId = rawArtistId ? normalizeArtistUuid(rawArtistId) : '';
 
   const [artist, setArtist] = useState<Artist | null>(null);
   const [allArtistsList, setAllArtistsList] = useState<Artist[]>([]);
@@ -612,7 +614,7 @@ export default function GalleryPage() {
               });
             } else {
               setSelectedCharProfile({
-                id: isSelfSender ? user?.artistId || user?.id || 'user-room-1' : `user-${senderName}`,
+                id: isSelfSender ? user?.artistId || user?.id || '00000000-0000-4000-8001-000000000001' : `user-${senderName}`,
                 name: senderName,
                 buildingName: `${senderName}의 큐브`,
                 isUserRoom: isSelfSender ? !user?.isArtist : true,

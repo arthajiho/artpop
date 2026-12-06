@@ -66,7 +66,7 @@ const MemoizedThreeViewport = React.memo(
 MemoizedThreeViewport.displayName = 'MemoizedThreeViewport';
 
 // 2. Memoized Static Building Nametag List & Roof Live Badges (Positioned via transform: translate3d without CSS transition)
-const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['artist-1']);
+const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['00000000-0000-4000-8000-000000000001']);
 
 export function isArtistActiveInOwnCube(artistId: string): boolean {
   if (ACTIVE_IN_CUBE_ARTIST_IDS.has(artistId)) return true;
@@ -250,19 +250,19 @@ interface FriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['user-room-1', 'artist-1']);
+const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001', '00000000-0000-4000-8000-000000000001']);
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
   followers: [
-    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: 'user-room-2', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: 'artist-2', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
+    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
+    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
   ],
   following: [
-    { id: 'user-room-1', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: 'artist-1', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: 'artist-3', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
+    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
+    { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
   ],
 };
 
@@ -1899,7 +1899,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
 
       // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
-      if (artist.id === 'artist-1') {
+      if (artist.id === '00000000-0000-4000-8000-000000000001') {
         const TWO_LOT_SLOTS_X = 4.88064; // 2 columns right within the 3x3 block
         const { wx: vWx, wz: vWz } = claimNearestLotSlot(wx + TWO_LOT_SLOTS_X, wz);
         const verditerGroup = new THREE.Group();
@@ -2411,7 +2411,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         // 분수대 좌측 하단(좌표 38, 58 · seed=324, 노엘 아래/장우진 오른쪽) 차은결 갤러리 -> ARTPop_VerbleStudio.glb
         if (slot.seed === 324) {
           const chaArtist =
-            villageArtists.find((a) => a.id === 'artist-19') ||
+            villageArtists.find((a) => a.id === '00000000-0000-4000-8000-000000000019') ||
             (fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined);
           attachVerbleStudioBuilding(slot.wx, slot.wz, chaArtist);
           return;
@@ -2939,10 +2939,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
 
     const otherCharConfigs = [
-      { id: 'user-room-1', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45 },
-      { id: 'user-room-2', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5 },
-      { id: 'artist-1', name: '이은우', x: -3.4, z: -2.1, angle: 2.4 },
-      { id: 'artist-2', name: '박서연', x: 3.5, z: -2.2, angle: -2.3 },
+      { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45 },
+      { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5 },
+      { id: '00000000-0000-4000-8000-000000000001', name: '이은우', x: -3.4, z: -2.1, angle: 2.4 },
+      { id: '00000000-0000-4000-8000-000000000002', name: '박서연', x: 3.5, z: -2.2, angle: -2.3 },
     ];
     const npcCharRigs: Array<{ rig: ReturnType<typeof build3DCharacterRig>; angle: number }> = [];
     otherCharConfigs.forEach((cfg) => {
@@ -2970,7 +2970,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         id: cfg.id,
         name: matchedArt?.name || cfg.name,
         buildingName: matchedArt?.buildingName || `${cfg.name}의 공간`,
-        isUserRoom: matchedArt ? Boolean(matchedArt.isUserRoom) : cfg.id.startsWith('user-room'),
+        isUserRoom: matchedArt ? Boolean(matchedArt.isUserRoom) : cfg.id.startsWith('00000000-0000-4000-8001-'),
         bio: matchedArt?.bio,
         statement: matchedArt?.statement,
         characterCustom: customCfg,
