@@ -1064,6 +1064,12 @@ SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
 DECLARE
+  row_json JSONB;
+  old_json JSONB;
+  row_id UUID;
+  row_cube_id UUID;
+  row_building_type TEXT;
+  row_hide_map BOOLEAN;
   norm_uid TEXT;
   old_uid TEXT;
   norm_nick TEXT;
@@ -1071,29 +1077,43 @@ DECLARE
   norm_phone TEXT;
   old_phone TEXT;
 BEGIN
-  -- 카페/광장 시설 및 일반 유저 개인 큐브(user_id 없음 + 로드맵 비노출)는 작가 회원 중복 검사 대상에서 제외
-  IF TG_TABLE_NAME = 'artists' AND (
-    NEW.building_type IN ('cafe', 'plaza_city')
-    OR (COALESCE(btrim(NEW.user_id), '') = '' AND COALESCE(NEW.hide_from_world_map, false) = false)
-  ) THEN
-    RETURN NEW;
+  -- profiles / artists 간 컬럼 차이(building_type, hide_from_world_map, cube_id)로 인한
+  -- PostgreSQL "record new has no field" 오류를 원천 차단하기 위해 JSONB로 안전 추출
+  row_json := to_jsonb(NEW);
+  row_id := NULLIF(COALESCE(row_json->>'id', ''), '')::uuid;
+  row_cube_id := NULLIF(COALESCE(row_json->>'cube_id', ''), '')::uuid;
+  row_building_type := COALESCE(row_json->>'building_type', '');
+  row_hide_map := COALESCE((row_json->>'hide_from_world_map')::boolean, false);
+
+  norm_uid := lower(btrim(COALESCE(row_json->>'user_id', '')));
+  norm_nick := lower(btrim(COALESCE(row_json->>'nickname', '')));
+  norm_phone := regexp_replace(COALESCE(row_json->>'phone', ''), '[^0-9]', '', 'g');
+
+  IF TG_OP = 'UPDATE' THEN
+    old_json := to_jsonb(OLD);
+    old_uid := lower(btrim(COALESCE(old_json->>'user_id', '')));
+    old_nick := lower(btrim(COALESCE(old_json->>'nickname', '')));
+    old_phone := regexp_replace(COALESCE(old_json->>'phone', ''), '[^0-9]', '', 'g');
+  ELSE
+    old_uid := '';
+    old_nick := '';
+    old_phone := '';
   END IF;
 
-  norm_uid := lower(btrim(COALESCE(NEW.user_id, '')));
-  old_uid := CASE WHEN TG_OP = 'UPDATE' THEN lower(btrim(COALESCE(OLD.user_id, ''))) ELSE '' END;
-
-  norm_nick := lower(btrim(COALESCE(NEW.nickname, '')));
-  old_nick := CASE WHEN TG_OP = 'UPDATE' THEN lower(btrim(COALESCE(OLD.nickname, ''))) ELSE '' END;
-
-  norm_phone := regexp_replace(COALESCE(NEW.phone, ''), '[^0-9]', '', 'g');
-  old_phone := CASE WHEN TG_OP = 'UPDATE' THEN regexp_replace(COALESCE(OLD.phone, ''), '[^0-9]', '', 'g') ELSE '' END;
+  -- 카페/광장 시설 및 일반 유저 개인 큐브(user_id 없음 + 로드맵 비노출)는 작가 회원 중복 검사 대상에서 제외
+  IF TG_TABLE_NAME = 'artists' THEN
+    IF row_building_type IN ('cafe', 'plaza_city')
+       OR (norm_uid = '' AND row_hide_map = false) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
 
   -- 1) 가입 아이디(user_id): 일반 유저(profiles) + 작가(artists) 전체 중복 불가
   IF norm_uid <> '' AND (TG_OP = 'INSERT' OR norm_uid <> old_uid) THEN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid AND p.id IS DISTINCT FROM NEW.id
+        WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid AND p.id IS DISTINCT FROM row_id
       ) OR EXISTS (
         SELECT 1 FROM public.artists a
         WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND lower(btrim(a.user_id)) = norm_uid
@@ -1103,7 +1123,7 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'artists' THEN
       IF EXISTS (
         SELECT 1 FROM public.artists a
-        WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND lower(btrim(a.user_id)) = norm_uid AND a.id IS DISTINCT FROM NEW.id
+        WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND lower(btrim(a.user_id)) = norm_uid AND a.id IS DISTINCT FROM row_id
       ) OR EXISTS (
         SELECT 1 FROM public.profiles p
         WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid
@@ -1118,12 +1138,12 @@ BEGIN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE btrim(p.nickname) <> '' AND lower(btrim(p.nickname)) = norm_nick AND p.id IS DISTINCT FROM NEW.id
+        WHERE btrim(p.nickname) <> '' AND lower(btrim(p.nickname)) = norm_nick AND p.id IS DISTINCT FROM row_id
       ) OR EXISTS (
         SELECT 1 FROM public.artists a
         WHERE btrim(a.nickname) <> ''
           AND a.building_type NOT IN ('cafe', 'plaza_city')
-          AND a.id IS DISTINCT FROM NEW.cube_id
+          AND a.id IS DISTINCT FROM row_cube_id
           AND lower(btrim(a.nickname)) = norm_nick
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
@@ -1134,12 +1154,12 @@ BEGIN
         WHERE btrim(a.nickname) <> ''
           AND a.building_type NOT IN ('cafe', 'plaza_city')
           AND lower(btrim(a.nickname)) = norm_nick
-          AND a.id IS DISTINCT FROM NEW.id
+          AND a.id IS DISTINCT FROM row_id
       ) OR EXISTS (
         SELECT 1 FROM public.profiles p
         WHERE btrim(p.nickname) <> ''
           AND lower(btrim(p.nickname)) = norm_nick
-          AND p.cube_id IS DISTINCT FROM NEW.id
+          AND p.cube_id IS DISTINCT FROM row_id
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
       END IF;
@@ -1153,7 +1173,7 @@ BEGIN
         SELECT 1 FROM public.profiles p
         WHERE regexp_replace(p.phone, '[^0-9]', '', 'g') <> ''
           AND regexp_replace(p.phone, '[^0-9]', '', 'g') = norm_phone
-          AND p.id IS DISTINCT FROM NEW.id
+          AND p.id IS DISTINCT FROM row_id
       ) THEN
         RAISE EXCEPTION '이미 일반 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
       END IF;
@@ -1163,7 +1183,7 @@ BEGIN
         WHERE a.building_type NOT IN ('cafe', 'plaza_city')
           AND regexp_replace(a.phone, '[^0-9]', '', 'g') <> ''
           AND regexp_replace(a.phone, '[^0-9]', '', 'g') = norm_phone
-          AND a.id IS DISTINCT FROM NEW.id
+          AND a.id IS DISTINCT FROM row_id
       ) THEN
         RAISE EXCEPTION '이미 작가 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
       END IF;
