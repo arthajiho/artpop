@@ -224,7 +224,14 @@ MemoizedGalleryChatBar.displayName = 'MemoizedGalleryChatBar';
 export default function GalleryPage() {
   const params = useParams();
   const router = useRouter();
-  const { user, playSfx } = useUser();
+  const { user, isGuest, isAuthReady, playSfx } = useUser();
+
+  // 인터넷 창을 닫고 다시 열었을 때(세션 만료) 로그인 창으로 이동
+  useEffect(() => {
+    if (isAuthReady && !user && !isGuest) {
+      router.replace('/');
+    }
+  }, [isAuthReady, user, isGuest, router]);
 
   const rawArtistId = params?.artistId as string;
   const artistId = rawArtistId ? normalizeArtistUuid(rawArtistId) : '';
@@ -537,7 +544,7 @@ export default function GalleryPage() {
     [playSfx, router]
   );
 
-  if (!artist) {
+  if (!isAuthReady || (!user && !isGuest) || !artist) {
     return (
       <div className="w-full h-screen bg-stone-900 flex flex-col items-center justify-center text-white">
         <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin mb-3" />

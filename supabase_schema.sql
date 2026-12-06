@@ -1282,15 +1282,6 @@ BEGIN
   END IF;
 END $$;
 
--- 9. 기본 관리자 테스트 계정 시드 (admin / 1234 -> profiles에는 pw/avatar/is_artist/is_guest 없이 저장, 해시는 account_auth에 저장)
-INSERT INTO public.profiles (user_id, name, nickname, email, phone, coins, diamonds, building_name)
-VALUES ('admin', '홍길동', '아트마스터', 'admin@gallery.art', '01012345678', 2500, 100, '아트마스터의 큐브')
-ON CONFLICT (user_id) DO NOTHING;
-
-INSERT INTO public.account_auth (username, password_hash, account_type)
-VALUES ('admin', '14a30ec9d4442ac204dc4f593f4e5876f559a131a8d021ffa64bc16145c5d5fd', 'user')
-ON CONFLICT (username) DO NOTHING;
-
 -- 1회성 마이그레이션 헬퍼 함수 정리
 DROP FUNCTION IF EXISTS public.artpop_legacy_id_to_uuid(TEXT);
 

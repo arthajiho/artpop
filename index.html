@@ -171,10 +171,6 @@
           <button type="button" onclick="handleGuestLogin()" class="w-full py-3 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer">
             <span>로그인 없이 입장하기</span>
           </button>
-
-          <button type="button" onclick="fillTestAccount()" class="w-full py-2 text-xs text-[#8c735e] hover:text-[#4a3525] underline text-center">
-            테스트 계정 자동 입력 (admin / 1234)
-          </button>
         </form>
 
         <!-- FORM 2: SIGNUP (Step 1: 기본정보 입력 -> Step 2: 캐릭터 선택 탭) -->
@@ -1442,18 +1438,8 @@
       { id: 'monstera', name: '몬스테라 화분', emoji: '🌿', cost: 400 }
     ];
 
-    // DEFAULT USERS DB
-    const DEFAULT_USERS = [
-      {
-        id: 'admin',
-        pw: '1234',
-        name: '홍길동',
-        nickname: '가을산책소녀',
-        email: 'admin@gallery.art',
-        phone: '010-1234-5678',
-        coins: 2500
-      }
-    ];
+    // DEFAULT USERS DB (초기 테스트 계정 없음)
+    const DEFAULT_USERS = [];
 
     // INITIAL ARTISTS DATA (20 COZY COTTAGES INCLUDING 5 GRAND PAVILIONS)
     const INITIAL_ARTISTS = [
@@ -2090,9 +2076,30 @@
     };
 
     // STATE
+    // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원 캐시 초기화
+    try { localStorage.removeItem('art_current_user_v5'); } catch (e) {}
+    if (localStorage.getItem('art_accounts_reset_2026_v1') !== 'done') {
+      try {
+        localStorage.removeItem('art_users_v5');
+        sessionStorage.removeItem('art_current_user_v5');
+        const defaultArtistIds = new Set(INITIAL_ARTISTS.map(a => a.id));
+        const rawArtists = localStorage.getItem('art_artists_v10');
+        if (rawArtists) {
+          const parsedArtists = JSON.parse(rawArtists);
+          if (Array.isArray(parsedArtists)) {
+            const keptBuiltins = parsedArtists.filter(a => a && a.id && defaultArtistIds.has(a.id));
+            const nextBuiltins = keptBuiltins.length > 0 ? keptBuiltins : JSON.parse(JSON.stringify(INITIAL_ARTISTS));
+            localStorage.setItem('art_artists_v10', JSON.stringify(nextBuiltins));
+            localStorage.setItem('art_artists_v9', JSON.stringify(nextBuiltins));
+          }
+        }
+        localStorage.setItem('art_accounts_reset_2026_v1', 'done');
+      } catch (e) {}
+    }
     let users = JSON.parse(localStorage.getItem('art_users_v5') || JSON.stringify(DEFAULT_USERS));
-    if (!Array.isArray(users)) users = JSON.parse(JSON.stringify(DEFAULT_USERS));
-    let currentUser = JSON.parse(localStorage.getItem('art_current_user_v5') || 'null');
+    if (!Array.isArray(users)) users = [];
+    // 로그인 세션은 sessionStorage에만 유지 -> 인터넷 창/탭을 닫고 다시 열면 자동으로 로그인 화면 표시
+    let currentUser = JSON.parse(sessionStorage.getItem('art_current_user_v5') || 'null');
     let artists = JSON.parse(localStorage.getItem('art_artists_v10') || JSON.stringify(INITIAL_ARTISTS));
     if (!Array.isArray(artists) || !artists.some(a => a.isUserRoom) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza)) {
       const base = Array.isArray(artists) ? artists : [];
@@ -2100,35 +2107,6 @@
       const missingDefaults = JSON.parse(JSON.stringify(INITIAL_ARTISTS)).filter(a => !existingIds.has(a.id));
       artists = [...base, ...missingDefaults];
       localStorage.setItem('art_artists_v10', JSON.stringify(artists));
-    }
-
-    // One-time cleanup: keep admin (1234) + 4 most recent accounts (max 5 total)
-    if (localStorage.getItem('art_users_pruned_5_v1') !== 'done') {
-      const adminAcc = users.find(u => u && u.id === 'admin') || JSON.parse(JSON.stringify(DEFAULT_USERS[0]));
-      const otherAccs = users.filter(u => u && u.id && u.id !== 'admin');
-      const keptOthers = otherAccs.slice(-4);
-      const deletedOthers = otherAccs.slice(0, Math.max(0, otherAccs.length - 4));
-      users = [adminAcc, ...keptOthers];
-      localStorage.setItem('art_users_v5', JSON.stringify(users));
-
-      const keptUserIds = new Set(users.map(u => u.id));
-      if (currentUser && !keptUserIds.has(currentUser.id)) {
-        currentUser = null;
-        localStorage.removeItem('art_current_user_v5');
-      }
-
-      if (deletedOthers.length > 0) {
-        const defaultArtistIds = new Set(INITIAL_ARTISTS.map(a => a.id));
-        const keptArtistIds = new Set(users.map(u => u.artistId).filter(Boolean));
-        const deletedArtistIds = new Set(deletedOthers.map(u => u.artistId).filter(Boolean));
-        artists = artists.filter(
-          a => !a || !a.id || defaultArtistIds.has(a.id) || keptArtistIds.has(a.id) || !deletedArtistIds.has(a.id)
-        );
-        localStorage.setItem('art_artists_v10', JSON.stringify(artists));
-        localStorage.setItem('art_artists_v9', JSON.stringify(artists));
-      }
-
-      localStorage.setItem('art_users_pruned_5_v1', 'done');
     }
     let sponsorships = JSON.parse(localStorage.getItem('art_sponsorships_v6') || JSON.stringify(DEFAULT_PROPS));
 
@@ -2291,7 +2269,7 @@
         const normCurAid = sbNormalizeArtistUuid(currentUser.artistId);
         if (normCurAid !== currentUser.artistId) {
           currentUser.artistId = normCurAid;
-          try { localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser)); } catch (e) {}
+          try { sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser)); } catch (e) {}
         }
       }
     })();
@@ -2605,7 +2583,7 @@
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
           else users.push(currentUser);
           localStorage.setItem('art_users_v5', JSON.stringify(users));
-          localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+          sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
           updateUserUI();
         }
       } catch (e) {}
@@ -3027,7 +3005,7 @@
               const idx = users.findIndex(u => u.id === currentUser.id);
               if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
               localStorage.setItem('art_users_v5', JSON.stringify(users));
-              localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+              sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
               updateUserUI();
             }
           })
@@ -3039,7 +3017,7 @@
               const idx = users.findIndex(u => u.id === currentUser.id);
               if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
               localStorage.setItem('art_users_v5', JSON.stringify(users));
-              localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+              sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
               updateUserUI();
             }
             // 방문자 수/코인/다이아 등 비시각 컬럼 변경만으로 전체 DB 재조회 및 3D 월드맵 재빌드 방지
@@ -3079,8 +3057,10 @@
         updateUserUI();
         goToWorldMap();
       } else {
-        document.getElementById('loginId').value = 'admin';
-        document.getElementById('loginPw').value = '1234';
+        const idEl = document.getElementById('loginId');
+        const pwEl = document.getElementById('loginPw');
+        if (idEl) idEl.value = '';
+        if (pwEl) pwEl.value = '';
       }
       sbHydrateProfiles();
       sbHydrateArtists();
@@ -4522,7 +4502,7 @@
       localStorage.setItem('art_users_v5', JSON.stringify(users));
 
       currentUser = finalUser;
-      localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+      sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       // 1. 기본정보 + 3. 작가 등록 정보를 Supabase 저장 및 네이버 SMTP 메일 발송
       const attachmentBase64 = artSuApplySelectedFile ? await readSmallApplyFileBase64(artSuApplySelectedFile) : undefined;
@@ -4575,12 +4555,6 @@
       goToWorldMap();
     }
 
-    function fillTestAccount() {
-      document.getElementById('loginId').value = 'admin';
-      document.getElementById('loginPw').value = '1234';
-      playTone('click');
-    }
-
     async function handleLoginSubmit(e) {
       e.preventDefault();
       const id = document.getElementById('loginId').value.trim();
@@ -4627,7 +4601,7 @@
       }
       if (found) {
         currentUser = found;
-        localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+        sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
         playTone('enter');
         errBox.classList.add('hidden');
         updateUserUI();
@@ -4691,7 +4665,7 @@
       localStorage.setItem('art_users_v5', JSON.stringify(users));
 
       currentUser = finalUser;
-      localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+      sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       playTone('gift');
       alert(`회원가입이 완료되었습니다!\n환영합니다, ${nickname}님! (후원금 2,000P 지급)`);
@@ -4740,6 +4714,7 @@
       }
       clearAllPressedKeys();
       resetWorldMapReturnState();
+      sessionStorage.removeItem('art_current_user_v5');
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       document.getElementById('userBadge').classList.add('hidden');
@@ -4863,7 +4838,7 @@
 
     function saveCurrentUserData(prevPw) {
       if (!currentUser) return;
-      localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+      sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
       users = users.map(u => u.id === currentUser.id ? currentUser : u);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
       sbUpsertProfile(currentUser, prevPw);
@@ -4881,6 +4856,7 @@
       }
       clearAllPressedKeys();
       resetWorldMapReturnState();
+      sessionStorage.removeItem('art_current_user_v5');
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       const guestBtn = document.getElementById('guestLoginBtn');

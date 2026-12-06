@@ -17,8 +17,8 @@ export default function LoginPage() {
   const redirectTargetRef = useRef<string | null>(null);
 
   // Login inputs
-  const [loginId, setLoginId] = useState('admin');
-  const [loginPw, setLoginPw] = useState('1234');
+  const [loginId, setLoginId] = useState('');
+  const [loginPw, setLoginPw] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Signup inputs
@@ -469,18 +469,6 @@ export default function LoginPage() {
               className="w-full py-3 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>로그인 없이 입장하기</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setLoginId('admin');
-                setLoginPw('1234');
-                playSfx('click');
-              }}
-              className="w-full py-2 text-xs text-[#8c735e] hover:text-[#4a3525] underline text-center"
-            >
-              테스트 계정 자동 입력 (admin / 1234)
             </button>
           </form>
         )}

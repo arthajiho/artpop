@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { INITIAL_ARTISTS } from '@/lib/mockData';
 import {
@@ -9,12 +10,24 @@ import {
   subscribeWorldMapRealtime,
 } from '@/lib/supabase';
 import { WorldMapCanvas } from '@/components/worldmap/WorldMapCanvas';
+import { useUser } from '@/context/UserContext';
 
 export default function WorldMapPage() {
+  const router = useRouter();
+  const { user, isGuest, isAuthReady } = useUser();
+  const hasSession = Boolean(user || isGuest);
   const [artists, setArtists] = useState<Artist[]>(INITIAL_ARTISTS);
   const [mounted, setMounted] = useState(false);
 
+  // 인터넷 창을 닫고 다시 열었을 때(세션 만료) 로그인 창으로 이동
   useEffect(() => {
+    if (isAuthReady && !hasSession) {
+      router.replace('/');
+    }
+  }, [isAuthReady, hasSession, router]);
+
+  useEffect(() => {
+    if (!isAuthReady || !hasSession) return;
     let active = true;
     setMounted(true);
     setArtists(getStoredArtists());
@@ -39,9 +52,9 @@ export default function WorldMapPage() {
       window.removeEventListener('oag-artists-updated', handleArtistsUpdated);
       unsubRealtime();
     };
-  }, []);
+  }, [isAuthReady, hasSession]);
 
-  if (!mounted) {
+  if (!isAuthReady || !hasSession || !mounted) {
     return (
       <div className="w-full h-screen bg-[#d8ab6b] flex items-center justify-center text-[#4a3525] font-semibold text-sm">
         월드맵 로딩 중...

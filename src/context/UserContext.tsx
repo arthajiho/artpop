@@ -25,6 +25,7 @@ import {
 interface UserContextType {
   user: UserProfile | null;
   isGuest: boolean;
+  isAuthReady: boolean;
   login: (id: string, pw: string) => Promise<boolean>;
   checkSignupDuplicates: (params: {
     id: string;
@@ -53,26 +54,16 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 const USERS_DB_KEY = 'art_users_v4';
 const CURRENT_USER_KEY = 'art_current_user_v4';
 const SOUND_STORAGE_KEY = 'art_sound_enabled_v4';
-const USERS_PRUNED_5_KEY = 'art_users_pruned_5_v1';
+const ACCOUNTS_RESET_KEY = 'art_accounts_reset_2026_v1';
 const ARTISTS_STORAGE_KEY = 'oag_artists_v7';
 
-const DEFAULT_USERS: UserProfile[] = [
-  {
-    id: 'admin',
-    pw: '1234',
-    name: '홍길동',
-    nickname: '아트마스터',
-    email: 'admin@gallery.art',
-    phone: '010-1234-5678',
-    coins: 2500,
-    createdAt: new Date().toISOString(),
-  },
-];
+const DEFAULT_USERS: UserProfile[] = [];
 
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [users, setUsers] = useState<UserProfile[]>(DEFAULT_USERS);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const userRef = useRef<UserProfile | null>(null);
   userRef.current = user;
@@ -82,66 +73,58 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let active = true;
     try {
+      // 기존 브라우저에 남아 있던 영구 로그인 키 제거 (창을 닫고 다시 열면 항상 로그인 창 표시)
+      localStorage.removeItem(CURRENT_USER_KEY);
+
+      // 1회성 전체 계정 초기화 (기존 테스트/회원 로컬 캐시 정리)
+      if (localStorage.getItem(ACCOUNTS_RESET_KEY) !== 'done') {
+        localStorage.removeItem(USERS_DB_KEY);
+        sessionStorage.removeItem(CURRENT_USER_KEY);
+        sessionStorage.removeItem('art_guest_mode_v1');
+        sessionStorage.removeItem('oag_worldmap_return_state_v1');
+        const defaultArtistIds = new Set(INITIAL_ARTISTS.map((a) => a.id));
+        const savedArtistsRaw = localStorage.getItem(ARTISTS_STORAGE_KEY);
+        if (savedArtistsRaw) {
+          try {
+            const parsedArtists = JSON.parse(savedArtistsRaw);
+            if (Array.isArray(parsedArtists)) {
+              const keptBuiltins = parsedArtists.filter(
+                (a: { id?: string }) => a?.id && defaultArtistIds.has(a.id)
+              );
+              localStorage.setItem(
+                ARTISTS_STORAGE_KEY,
+                JSON.stringify(keptBuiltins.length > 0 ? keptBuiltins : INITIAL_ARTISTS)
+              );
+            }
+          } catch {}
+        }
+        localStorage.setItem(ACCOUNTS_RESET_KEY, 'done');
+      }
+
       const savedUsers = localStorage.getItem(USERS_DB_KEY);
-      let loadedUsers: UserProfile[] = savedUsers ? JSON.parse(savedUsers) : [...DEFAULT_USERS];
+      let loadedUsers: UserProfile[] = savedUsers ? JSON.parse(savedUsers) : [];
       if (!Array.isArray(loadedUsers)) {
-        loadedUsers = [...DEFAULT_USERS];
+        loadedUsers = [];
       }
       loadedUsers = loadedUsers.map((u) =>
         u && u.artistId ? { ...u, artistId: normalizeArtistUuid(u.artistId) } : u
       );
-
-      // One-time cleanup: keep admin (1234) + 4 most recent accounts (max 5 total)
-      if (localStorage.getItem(USERS_PRUNED_5_KEY) !== 'done') {
-        const adminAccount = loadedUsers.find((u) => u && u.id === 'admin') || DEFAULT_USERS[0];
-        const otherAccounts = loadedUsers.filter((u) => u && u.id && u.id !== 'admin');
-        const keptOthers = otherAccounts.slice(-4);
-        const deletedOthers = otherAccounts.slice(0, Math.max(0, otherAccounts.length - 4));
-        loadedUsers = [adminAccount, ...keptOthers];
-        localStorage.setItem(USERS_DB_KEY, JSON.stringify(loadedUsers));
-
-        if (deletedOthers.length > 0) {
-          const defaultArtistIds = new Set(INITIAL_ARTISTS.map((a) => a.id));
-          const keptArtistIds = new Set(loadedUsers.map((u) => u.artistId).filter(Boolean));
-          const deletedArtistIds = new Set(deletedOthers.map((u) => u.artistId).filter(Boolean));
-          const savedArtistsRaw = localStorage.getItem(ARTISTS_STORAGE_KEY);
-          if (savedArtistsRaw) {
-            try {
-              const parsedArtists = JSON.parse(savedArtistsRaw);
-              if (Array.isArray(parsedArtists)) {
-                const prunedArtists = parsedArtists.filter(
-                  (a: { id?: string }) =>
-                    !a?.id ||
-                    defaultArtistIds.has(a.id) ||
-                    keptArtistIds.has(a.id) ||
-                    !deletedArtistIds.has(a.id)
-                );
-                localStorage.setItem(ARTISTS_STORAGE_KEY, JSON.stringify(prunedArtists));
-              }
-            } catch {}
-          }
-        }
-        localStorage.setItem(USERS_PRUNED_5_KEY, 'done');
-      } else if (!savedUsers) {
-        localStorage.setItem(USERS_DB_KEY, JSON.stringify(loadedUsers));
-      }
-
       setUsers(loadedUsers);
 
-      const savedCurrentUser = localStorage.getItem(CURRENT_USER_KEY);
+      // 로그인 세션은 sessionStorage에만 유지 -> 인터넷 창/탭을 닫고 다시 열면 자동으로 로그인 화면 표시
+      const savedCurrentUser = sessionStorage.getItem(CURRENT_USER_KEY);
       let restoredUser: UserProfile | null = null;
       if (savedCurrentUser) {
         const rawCur: UserProfile | null = JSON.parse(savedCurrentUser);
         const parsedCur = rawCur && rawCur.artistId
           ? { ...rawCur, artistId: normalizeArtistUuid(rawCur.artistId) }
           : rawCur;
-        const keptIds = new Set(loadedUsers.map((u) => u.id));
-        if (parsedCur && keptIds.has(parsedCur.id)) {
+        if (parsedCur && parsedCur.id) {
           restoredUser = parsedCur;
           setUser(parsedCur);
           setIsGuest(false);
         } else {
-          localStorage.removeItem(CURRENT_USER_KEY);
+          sessionStorage.removeItem(CURRENT_USER_KEY);
           setUser(null);
         }
       } else if (sessionStorage.getItem('art_guest_mode_v1') === 'true') {
@@ -186,7 +169,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
               snsLinks: remoteMatch.snsLinks ?? prevCur.snsLinks,
             };
             try {
-              localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+              sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
             } catch {}
             return synced;
           });
@@ -194,6 +177,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (e) {
       console.warn('Failed to load storage data', e);
+    } finally {
+      setIsAuthReady(true);
     }
     return () => {
       active = false;
@@ -210,7 +195,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!prev || prev.id !== remoteProfile.id) return prev;
           const next = { ...prev, ...remoteProfile };
           try {
-            localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
+            sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
           } catch {}
           return next;
         });
@@ -246,7 +231,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(synced);
         setIsGuest(false);
         sessionStorage.removeItem('art_guest_mode_v1');
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+        sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+        localStorage.removeItem(CURRENT_USER_KEY);
         setUsers((prev) => {
           const next = prev.some((u) => u.id === synced.id)
             ? prev.map((u) => (u.id === synced.id ? synced : u))
@@ -262,7 +248,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(foundLocal);
         setIsGuest(false);
         sessionStorage.removeItem('art_guest_mode_v1');
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(foundLocal));
+        sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(foundLocal));
+        localStorage.removeItem(CURRENT_USER_KEY);
         // Migrate local account into Supabase DB so it syncs across devices
         if (remoteRes.status === 'invalid') {
           upsertProfileInSupabase(foundLocal);
@@ -420,7 +407,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(finalUser);
       setIsGuest(false);
       sessionStorage.removeItem('art_guest_mode_v1');
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
+      sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
+      localStorage.removeItem(CURRENT_USER_KEY);
       return { ok: true };
     },
     [checkLocalDuplicates]
@@ -429,6 +417,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const enterGuestMode = useCallback(() => {
     setUser(null);
     setIsGuest(true);
+    sessionStorage.removeItem(CURRENT_USER_KEY);
     localStorage.removeItem(CURRENT_USER_KEY);
     try {
       sessionStorage.setItem('art_guest_mode_v1', 'true');
@@ -442,7 +431,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     userRef.current = updatedUser;
     setUser(updatedUser);
     try {
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
+      sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
     } catch {}
     setUsers((prevUsers) => {
       const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? updatedUser : u));
@@ -458,6 +447,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(() => {
     setUser(null);
     setIsGuest(false);
+    sessionStorage.removeItem(CURRENT_USER_KEY);
     localStorage.removeItem(CURRENT_USER_KEY);
     try {
       sessionStorage.removeItem('art_guest_mode_v1');
@@ -500,6 +490,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     setUser(null);
     setIsGuest(false);
+    sessionStorage.removeItem(CURRENT_USER_KEY);
     localStorage.removeItem(CURRENT_USER_KEY);
     try {
       sessionStorage.removeItem('art_guest_mode_v1');
@@ -605,6 +596,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       user,
       isGuest,
+      isAuthReady,
       login,
       checkSignupDuplicates,
       checkNicknameDuplicate,
@@ -622,7 +614,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toggleSound,
       playSfx,
     }),
-    [user, isGuest, login, checkSignupDuplicates, checkNicknameDuplicate, checkPhoneDuplicate, signup, enterGuestMode, updateProfile, logout, deleteAccount, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
+    [user, isGuest, isAuthReady, login, checkSignupDuplicates, checkNicknameDuplicate, checkPhoneDuplicate, signup, enterGuestMode, updateProfile, logout, deleteAccount, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
   );
 
   return <UserContext.Provider value={contextValue}>{children}</UserContext.Provider>;
