@@ -5,6 +5,47 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+-- 레거시 텍스트 artist ID('artist-1', 'village-cafe' 등) -> 결정적 UUID 변환 헬퍼 (이미 UUID이면 그대로 유지)
+CREATE OR REPLACE FUNCTION public.artpop_legacy_id_to_uuid(raw_id TEXT)
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+  trimmed TEXT;
+  num_part INTEGER;
+  hex32 TEXT;
+BEGIN
+  IF raw_id IS NULL OR btrim(raw_id) = '' THEN
+    RETURN NULL;
+  END IF;
+  trimmed := btrim(raw_id);
+  IF trimmed ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RETURN trimmed::uuid;
+  END IF;
+  IF trimmed = 'village-cafe' THEN
+    RETURN '00000000-0000-4000-8002-000000000001'::uuid;
+  END IF;
+  IF trimmed = 'village-plaza' THEN
+    RETURN '00000000-0000-4000-8002-000000000002'::uuid;
+  END IF;
+  IF trimmed ~ '^artist-[0-9]{1,2}$' THEN
+    num_part := substring(trimmed from '^artist-([0-9]+)$')::integer;
+    IF num_part BETWEEN 1 AND 99 THEN
+      RETURN ('00000000-0000-4000-8000-' || lpad(num_part::text, 12, '0'))::uuid;
+    END IF;
+  END IF;
+  IF trimmed ~ '^user-room-[0-9]{1,2}$' THEN
+    num_part := substring(trimmed from '^user-room-([0-9]+)$')::integer;
+    IF num_part BETWEEN 1 AND 99 THEN
+      RETURN ('00000000-0000-4000-8001-' || lpad(num_part::text, 12, '0'))::uuid;
+    END IF;
+  END IF;
+  hex32 := substring(encode(digest('artpop-id:' || trimmed, 'sha256'), 'hex') from 1 for 32);
+  RETURN hex32::uuid;
+END;
+$$;
+
 -- 1. 일반 유저 회원 프로필 테이블 (pw, avatar, is_artist, is_guest 컬럼 없음 · 일반 유저 전용)
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -135,12 +176,12 @@ BEGIN
 END $$;
 
 -- 2-B. 작가 회원 정보 + 작가 등록 정보 + 작가 갤러리 / 카페 / 광장 테이블
--- (avatar, is_artist, is_grand, is_user_room, is_cafe, is_plaza 컬럼 없음 / hide_from_world_map: true=노출, false=비노출)
+-- (avatar, is_artist, is_grand, is_user_room, is_cafe, is_plaza, cube_id 컬럼 없음 / id: UUID / hide_from_world_map: true=노출, false=비노출)
 CREATE TABLE IF NOT EXISTS public.artists (
-  id TEXT PRIMARY KEY,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id TEXT,
-  name TEXT NOT NULL,
-  nickname TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL DEFAULT '',
   coins INTEGER NOT NULL DEFAULT 2000,
@@ -156,7 +197,7 @@ CREATE TABLE IF NOT EXISTS public.artists (
   attachment_size TEXT NOT NULL DEFAULT '',
   theme_color public.artist_roof_color NOT NULL DEFAULT 'auto',
   building_type public.artist_building_type NOT NULL DEFAULT 'atelier1',
-  building_name TEXT NOT NULL,
+  building_name TEXT NOT NULL DEFAULT '',
   hide_from_world_map BOOLEAN NOT NULL DEFAULT false,
   pos_x DOUBLE PRECISION NOT NULL DEFAULT 50,
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 50,
@@ -315,6 +356,87 @@ CREATE INDEX IF NOT EXISTS idx_artists_phone
   ON public.artists(phone)
   WHERE phone <> '';
 
+-- 기존 artists.id (TEXT -> UUID) 및 외래키(artworks.artist_id, sponsorships.artist_id, profiles.cube_id) 안전 마이그레이션
+DO $$
+DECLARE
+  artists_id_type TEXT;
+  artworks_aid_type TEXT;
+  sponsorships_aid_type TEXT;
+  fk_rec RECORD;
+BEGIN
+  SELECT data_type INTO artists_id_type
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'id';
+
+  SELECT data_type INTO artworks_aid_type
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'artworks' AND column_name = 'artist_id';
+
+  SELECT data_type INTO sponsorships_aid_type
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'sponsorships' AND column_name = 'artist_id';
+
+  IF artists_id_type IS DISTINCT FROM 'uuid'
+     OR (artworks_aid_type IS NOT NULL AND artworks_aid_type IS DISTINCT FROM 'uuid')
+     OR (sponsorships_aid_type IS NOT NULL AND sponsorships_aid_type IS DISTINCT FROM 'uuid') THEN
+
+    -- 1) public.artists 를 참조하는 기존 외래키 일시 해제
+    FOR fk_rec IN
+      SELECT conrelid::regclass AS tbl, conname
+      FROM pg_constraint
+      WHERE contype = 'f' AND confrelid = 'public.artists'::regclass
+    LOOP
+      EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', fk_rec.tbl, fk_rec.conname);
+    END LOOP;
+
+    -- 2) profiles.cube_id 의 레거시 ID도 동일한 UUID 문자열로 갱신
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'cube_id'
+    ) THEN
+      UPDATE public.profiles
+      SET cube_id = public.artpop_legacy_id_to_uuid(cube_id)::text
+      WHERE cube_id IS NOT NULL AND btrim(cube_id) <> ''
+        AND cube_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+    END IF;
+
+    -- 3) artworks.artist_id (TEXT -> UUID)
+    IF artworks_aid_type IS NOT NULL AND artworks_aid_type IS DISTINCT FROM 'uuid' THEN
+      ALTER TABLE public.artworks
+        ALTER COLUMN artist_id TYPE UUID
+        USING public.artpop_legacy_id_to_uuid(artist_id);
+    END IF;
+
+    -- 4) sponsorships.artist_id (TEXT -> UUID)
+    IF sponsorships_aid_type IS NOT NULL AND sponsorships_aid_type IS DISTINCT FROM 'uuid' THEN
+      ALTER TABLE public.sponsorships
+        ALTER COLUMN artist_id TYPE UUID
+        USING public.artpop_legacy_id_to_uuid(artist_id);
+    END IF;
+
+    -- 5) artists.id (TEXT -> UUID + DEFAULT gen_random_uuid())
+    IF artists_id_type IS DISTINCT FROM 'uuid' THEN
+      ALTER TABLE public.artists ALTER COLUMN id DROP DEFAULT;
+      ALTER TABLE public.artists
+        ALTER COLUMN id TYPE UUID
+        USING public.artpop_legacy_id_to_uuid(id);
+    END IF;
+    ALTER TABLE public.artists ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+    -- 6) 외래키 재연결
+    IF artworks_aid_type IS NOT NULL THEN
+      ALTER TABLE public.artworks
+        ADD CONSTRAINT artworks_artist_id_fkey
+        FOREIGN KEY (artist_id) REFERENCES public.artists(id) ON DELETE CASCADE;
+    END IF;
+    IF sponsorships_aid_type IS NOT NULL THEN
+      ALTER TABLE public.sponsorships
+        ADD CONSTRAINT sponsorships_artist_id_fkey
+        FOREIGN KEY (artist_id) REFERENCES public.artists(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+END $$;
+
 -- 기존 profiles 데이터 안전 마이그레이션:
 -- (1) 기존 pw 컬럼이 있으면 SHA-256 해시로 account_auth에 이관
 -- (2) 기존 profiles에 is_artist 컬럼이 남아있으면 작가 회원을 artists로 이동 후 profiles에서 제거
@@ -365,7 +487,7 @@ BEGIN
         character_custom, building_type, building_name, hide_from_world_map, updated_at
       )
       SELECT
-        COALESCE(NULLIF(p.cube_id, ''), 'artist-member-' || p.user_id),
+        public.artpop_legacy_id_to_uuid(COALESCE(NULLIF(p.cube_id, ''), 'artist-member-' || p.user_id)),
         p.user_id,
         COALESCE(NULLIF(p.name, ''), p.nickname, p.user_id),
         COALESCE(NULLIF(p.nickname, ''), p.user_id),
@@ -402,7 +524,7 @@ ALTER TABLE public.profiles DROP COLUMN IF EXISTS is_guest;
 -- 3. 작품 테이블 (화이트큐브 4방향 벽면 전시)
 CREATE TABLE IF NOT EXISTS public.artworks (
   id TEXT PRIMARY KEY,
-  artist_id TEXT NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
+  artist_id UUID NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
   title TEXT NOT NULL DEFAULT '',
   year TEXT DEFAULT '',
   medium TEXT DEFAULT '',
@@ -423,7 +545,7 @@ CREATE INDEX IF NOT EXISTS idx_artworks_artist_id ON public.artworks(artist_id);
 -- 4. 후원 및 방명록 테이블 (포스트잇, 커피, 꽃다발, 화분, 물감, 화환, 곰인형, 몬스테라, 방명록)
 CREATE TABLE IF NOT EXISTS public.sponsorships (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  artist_id TEXT NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
+  artist_id UUID NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
   artwork_id TEXT,
   artwork_title TEXT NOT NULL DEFAULT '',
   sender_nickname TEXT NOT NULL,
@@ -445,13 +567,13 @@ ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall_pos REAL DEFAULT 0
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artist_id ON public.sponsorships(artist_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artwork_id ON public.sponsorships(artwork_id);
 
--- 5. 신규 작가 입점 신청 테이블 (1. 기본정보 + 2. 캐릭터 + 3. 작가 등록 정보 전체 저장)
+-- 5. 신규 작가 입점 신청 테이블 (작가 신청 핵심 정보 + status)
 CREATE TABLE IF NOT EXISTS public.artist_applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id TEXT NOT NULL DEFAULT '',
-  real_name TEXT NOT NULL DEFAULT '',
-  artist_name TEXT NOT NULL,
-  contact_email TEXT NOT NULL,
+  user_id TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL DEFAULT '',
   artist_field TEXT NOT NULL DEFAULT '',
   instagram TEXT NOT NULL DEFAULT '',
@@ -459,40 +581,188 @@ CREATE TABLE IF NOT EXISTS public.artist_applications (
   homepage TEXT NOT NULL DEFAULT '',
   attachment_name TEXT NOT NULL DEFAULT '',
   attachment_size TEXT NOT NULL DEFAULT '',
-  character_custom JSONB,
-  portfolio_url TEXT NOT NULL DEFAULT '',
-  bio TEXT NOT NULL DEFAULT '',
-  preferred_building TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected'))
 );
 
--- 기존 artist_applications 테이블에 작가 등록 상세 컬럼 전체 추가
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS real_name TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS artist_field TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS instagram TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS youtube TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS attachment_name TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS attachment_size TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS character_custom JSONB;
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS portfolio_url TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS preferred_building TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
+-- 기존 artist_applications 테이블이 구 스키마(real_name/artist_name/contact_email 등)인 경우
+-- 기존 신청 데이터를 보존하면서 최신 컬럼 순서 + status 로 재구성
+DO $$
+DECLARE
+  needs_rebuild BOOLEAN;
+  has_user_id BOOLEAN;
+  has_real_name BOOLEAN;
+  has_artist_name BOOLEAN;
+  has_name BOOLEAN;
+  has_nickname BOOLEAN;
+  has_contact_email BOOLEAN;
+  has_email BOOLEAN;
+  has_phone BOOLEAN;
+  has_artist_field BOOLEAN;
+  has_instagram BOOLEAN;
+  has_youtube BOOLEAN;
+  has_homepage BOOLEAN;
+  has_portfolio_url BOOLEAN;
+  has_attachment_name BOOLEAN;
+  has_attachment_size BOOLEAN;
+  has_preferred_building BOOLEAN;
+  has_created_at BOOLEAN;
+  has_updated_at BOOLEAN;
+  has_status BOOLEAN;
+  expr_user_id TEXT;
+  expr_name TEXT;
+  expr_nickname TEXT;
+  expr_email TEXT;
+  expr_artist_field TEXT;
+  expr_homepage TEXT;
+BEGIN
+  SELECT (
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'artist_applications'
+        AND column_name IN ('real_name', 'artist_name', 'contact_email', 'portfolio_url', 'preferred_building')
+    )
+    OR NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'artist_applications'
+        AND column_name = 'status'
+    )
+  ) INTO needs_rebuild;
+
+  IF needs_rebuild THEN
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='user_id') INTO has_user_id;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='real_name') INTO has_real_name;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='artist_name') INTO has_artist_name;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='name') INTO has_name;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='nickname') INTO has_nickname;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='contact_email') INTO has_contact_email;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='email') INTO has_email;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='phone') INTO has_phone;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='artist_field') INTO has_artist_field;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='instagram') INTO has_instagram;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='youtube') INTO has_youtube;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='homepage') INTO has_homepage;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='portfolio_url') INTO has_portfolio_url;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='attachment_name') INTO has_attachment_name;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='attachment_size') INTO has_attachment_size;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='preferred_building') INTO has_preferred_building;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='created_at') INTO has_created_at;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='updated_at') INTO has_updated_at;
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='artist_applications' AND column_name='status') INTO has_status;
+
+    DROP INDEX IF EXISTS public.idx_artist_applications_status_created;
+    DROP INDEX IF EXISTS public.idx_artist_applications_user_id;
+    DROP TABLE IF EXISTS public.artist_applications_legacy_backup;
+
+    ALTER TABLE public.artist_applications RENAME TO artist_applications_legacy_backup;
+
+    CREATE TABLE public.artist_applications (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id TEXT,
+      name TEXT NOT NULL DEFAULT '',
+      nickname TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      artist_field TEXT NOT NULL DEFAULT '',
+      instagram TEXT NOT NULL DEFAULT '',
+      youtube TEXT NOT NULL DEFAULT '',
+      homepage TEXT NOT NULL DEFAULT '',
+      attachment_name TEXT NOT NULL DEFAULT '',
+      attachment_size TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected'))
+    );
+
+    expr_user_id := CASE WHEN has_user_id THEN 'NULLIF(b.user_id, '''')' ELSE 'NULL' END;
+    expr_name := CASE
+      WHEN has_name AND has_real_name AND has_artist_name THEN 'COALESCE(NULLIF(b.name, ''''), NULLIF(b.real_name, ''''), NULLIF(b.artist_name, ''''), '''')'
+      WHEN has_real_name AND has_artist_name THEN 'COALESCE(NULLIF(b.real_name, ''''), NULLIF(b.artist_name, ''''), '''')'
+      WHEN has_name THEN 'COALESCE(b.name, '''')'
+      WHEN has_artist_name THEN 'COALESCE(b.artist_name, '''')'
+      ELSE ''''''
+    END;
+    expr_nickname := CASE
+      WHEN has_nickname AND has_artist_name THEN 'COALESCE(NULLIF(b.nickname, ''''), NULLIF(b.artist_name, ''''), '''')'
+      WHEN has_artist_name AND has_real_name THEN 'COALESCE(NULLIF(b.artist_name, ''''), NULLIF(b.real_name, ''''), '''')'
+      WHEN has_nickname THEN 'COALESCE(b.nickname, '''')'
+      WHEN has_artist_name THEN 'COALESCE(b.artist_name, '''')'
+      ELSE ''''''
+    END;
+    expr_email := CASE
+      WHEN has_email AND has_contact_email THEN 'COALESCE(NULLIF(b.email, ''''), NULLIF(b.contact_email, ''''), '''')'
+      WHEN has_contact_email THEN 'COALESCE(b.contact_email, '''')'
+      WHEN has_email THEN 'COALESCE(b.email, '''')'
+      ELSE ''''''
+    END;
+    expr_artist_field := CASE
+      WHEN has_artist_field AND has_preferred_building THEN 'COALESCE(NULLIF(b.artist_field, ''''), NULLIF(b.preferred_building, ''''), '''')'
+      WHEN has_artist_field THEN 'COALESCE(b.artist_field, '''')'
+      WHEN has_preferred_building THEN 'COALESCE(b.preferred_building, '''')'
+      ELSE ''''''
+    END;
+    expr_homepage := CASE
+      WHEN has_homepage AND has_portfolio_url THEN 'COALESCE(NULLIF(b.homepage, ''''), NULLIF(b.portfolio_url, ''''), '''')'
+      WHEN has_homepage THEN 'COALESCE(b.homepage, '''')'
+      WHEN has_portfolio_url THEN 'COALESCE(b.portfolio_url, '''')'
+      ELSE ''''''
+    END;
+
+    EXECUTE format(
+      $ins$
+      INSERT INTO public.artist_applications (
+        id, user_id, name, nickname, email, phone,
+        artist_field, instagram, youtube, homepage,
+        attachment_name, attachment_size, created_at, updated_at, status
+      )
+      SELECT
+        COALESCE(b.id, gen_random_uuid()),
+        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+      FROM public.artist_applications_legacy_backup b
+      $ins$,
+      expr_user_id,
+      expr_name,
+      expr_nickname,
+      expr_email,
+      CASE WHEN has_phone THEN 'COALESCE(b.phone, '''')' ELSE '''''' END,
+      expr_artist_field,
+      CASE WHEN has_instagram THEN 'COALESCE(b.instagram, '''')' ELSE '''''' END,
+      CASE WHEN has_youtube THEN 'COALESCE(b.youtube, '''')' ELSE '''''' END,
+      expr_homepage,
+      CASE WHEN has_attachment_name THEN 'COALESCE(b.attachment_name, '''')' ELSE '''''' END,
+      CASE WHEN has_attachment_size THEN 'COALESCE(b.attachment_size, '''')' ELSE '''''' END,
+      CASE WHEN has_created_at THEN 'COALESCE(b.created_at, now())' ELSE 'now()' END,
+      CASE WHEN has_updated_at THEN 'COALESCE(b.updated_at, now())' WHEN has_created_at THEN 'COALESCE(b.created_at, now())' ELSE 'now()' END,
+      CASE WHEN has_status THEN 'CASE WHEN b.status IN (''pending'',''approved'',''rejected'') THEN b.status ELSE ''pending'' END' ELSE '''pending''' END
+    );
+
+    DROP TABLE public.artist_applications_legacy_backup;
+  END IF;
+END $$;
+
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS coins;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS diamonds;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS character_custom;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS bio;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS statement;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS theme_color;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS building_type;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS building_name;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS hide_from_world_map;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS pos_x;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS pos_y;
+ALTER TABLE public.artist_applications DROP COLUMN IF EXISTS visitor_count;
 
 CREATE INDEX IF NOT EXISTS idx_artist_applications_status_created
   ON public.artist_applications(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_artist_applications_user_id
   ON public.artist_applications(user_id)
-  WHERE user_id <> '';
+  WHERE user_id IS NOT NULL AND user_id <> '';
 
 -- 6. Data API 권한 명시적 부여 (anon, authenticated)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.account_auth, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE ON public.artist_applications TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.account_auth, public.artists, public.artworks, public.sponsorships, public.artist_applications TO anon, authenticated;
 
 -- 7. Row Level Security (RLS) 활성화 및 정책 설정
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -553,8 +823,12 @@ CREATE POLICY "Allow public delete on sponsorships" ON public.sponsorships FOR D
 -- artist_applications 정책
 DROP POLICY IF EXISTS "Allow public read on artist_applications" ON public.artist_applications;
 DROP POLICY IF EXISTS "Allow public insert on artist_applications" ON public.artist_applications;
+DROP POLICY IF EXISTS "Allow public update on artist_applications" ON public.artist_applications;
+DROP POLICY IF EXISTS "Allow public delete on artist_applications" ON public.artist_applications;
 CREATE POLICY "Allow public read on artist_applications" ON public.artist_applications FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Allow public insert on artist_applications" ON public.artist_applications FOR INSERT TO anon, authenticated WITH CHECK (status = 'pending');
+CREATE POLICY "Allow public update on artist_applications" ON public.artist_applications FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public delete on artist_applications" ON public.artist_applications FOR DELETE TO anon, authenticated USING (true);
 
 -- 8. Supabase Realtime 실시간 구독 활성화 (profiles, artists, artworks, sponsorships)
 DO $$
