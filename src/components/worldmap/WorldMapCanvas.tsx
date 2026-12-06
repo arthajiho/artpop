@@ -1494,6 +1494,20 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58 });
     };
     const roofPaletteMats = roofColorHexPool.map(createSlateTileRoofMaterial);
+    const ROOF_COLOR_ENUM_INDEX: Record<string, number> = {
+      red: 0,
+      blue: 1,
+      green: 2,
+      yellow: 3,
+      brown: 4,
+      gray: 5,
+      navy: 6,
+      purple: 7,
+      orange: 8,
+      skyblue: 9,
+      lime: 10,
+      black: 11,
+    };
     const pickIrregularRoofMat = (wx: number, wz: number, seed: number) => {
       const ix = Math.round((wx + 60) * 13.7);
       const iz = Math.round((wz + 60) * 17.3);
@@ -1679,7 +1693,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const desiredX = toWorldX(artist.coordinates.x);
       const desiredZ = toWorldZ(artist.coordinates.y);
       const { wx, wz } = claimNearestLotSlot(desiredX, desiredZ);
-      const roofMat = pickIrregularRoofMat(wx, wz, artistCottageSeed * 29 + 7);
+      const explicitRoofIdx = artist.themeColor
+        ? ROOF_COLOR_ENUM_INDEX[String(artist.themeColor).trim().toLowerCase()]
+        : undefined;
+      const roofMat =
+        explicitRoofIdx !== undefined
+          ? roofPaletteMats[explicitRoofIdx]
+          : pickIrregularRoofMat(wx, wz, artistCottageSeed * 29 + 7);
 
       if (artist.isGrand) {
         // 1-Story Classical Art Gallery (1층 구조, 기와/슬레이트 지붕 + 입체 간판)

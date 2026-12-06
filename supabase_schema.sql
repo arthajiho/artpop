@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.account_auth (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 2. 건물 타입 선택형 ENUM (드롭다운: atelier1~5, is_plaza_city)
+-- 2. 건물 타입 & 지붕 색상 선택형 ENUM (드롭다운)
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -97,13 +97,45 @@ BEGIN
       'atelier3',
       'atelier4',
       'atelier5',
-      'is_plaza_city'
+      'cafe',
+      'plaza_city'
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname = 'artist_building_type' AND e.enumlabel = 'is_plaza_city'
+  ) THEN
+    ALTER TYPE public.artist_building_type RENAME VALUE 'is_plaza_city' TO 'plaza_city';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname = 'artist_roof_color'
+  ) THEN
+    CREATE TYPE public.artist_roof_color AS ENUM (
+      'auto',
+      'red',
+      'blue',
+      'green',
+      'yellow',
+      'brown',
+      'gray',
+      'navy',
+      'purple',
+      'orange',
+      'skyblue',
+      'lime',
+      'black'
     );
   END IF;
 END $$;
 
 -- 2-B. 작가 회원 정보 + 작가 등록 정보 + 작가 갤러리 / 카페 / 광장 테이블
--- (avatar, is_artist, is_grand, is_user_room 컬럼 없음 / hide_from_world_map: true=노출, false=비노출)
+-- (avatar, is_artist, is_grand, is_user_room, is_cafe, is_plaza 컬럼 없음 / hide_from_world_map: true=노출, false=비노출)
 CREATE TABLE IF NOT EXISTS public.artists (
   id TEXT PRIMARY KEY,
   user_id TEXT,
@@ -123,12 +155,10 @@ CREATE TABLE IF NOT EXISTS public.artists (
   homepage TEXT NOT NULL DEFAULT '',
   attachment_name TEXT NOT NULL DEFAULT '',
   attachment_size TEXT NOT NULL DEFAULT '',
-  theme_color TEXT DEFAULT '#2b3c53',
+  theme_color public.artist_roof_color NOT NULL DEFAULT 'auto',
   building_type public.artist_building_type NOT NULL DEFAULT 'atelier1',
   building_name TEXT NOT NULL,
   hide_from_world_map BOOLEAN NOT NULL DEFAULT false,
-  is_cafe BOOLEAN NOT NULL DEFAULT false,
-  is_plaza BOOLEAN NOT NULL DEFAULT false,
   pos_x DOUBLE PRECISION NOT NULL DEFAULT 50,
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 50,
   visitor_count INTEGER NOT NULL DEFAULT 0,
@@ -136,11 +166,15 @@ CREATE TABLE IF NOT EXISTS public.artists (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 기존 artists 테이블 username -> user_id 안전 변경 & building_type text -> ENUM 변환 & 불필요 컬럼 삭제
+-- 기존 artists 테이블 username -> user_id 안전 변경 & building_type / theme_color ENUM 변환 & 불필요 컬럼 삭제
 DO $$
 DECLARE
   has_is_grand BOOLEAN;
+  has_is_cafe BOOLEAN;
+  has_is_plaza BOOLEAN;
+  has_cafe_enum BOOLEAN;
   bt_udt TEXT;
+  tc_udt TEXT;
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -161,34 +195,64 @@ BEGIN
   FROM information_schema.columns
   WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'building_type';
 
-  IF bt_udt IS NOT NULL AND bt_udt <> 'artist_building_type' THEN
+  SELECT EXISTS (
+    SELECT 1 FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname = 'artist_building_type' AND e.enumlabel = 'cafe'
+  ) INTO has_cafe_enum;
+
+  IF bt_udt IS NOT NULL AND (bt_udt <> 'artist_building_type' OR NOT has_cafe_enum) THEN
     SELECT EXISTS (
       SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'is_grand'
     ) INTO has_is_grand;
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'is_cafe'
+    ) INTO has_is_cafe;
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'is_plaza'
+    ) INTO has_is_plaza;
 
     ALTER TABLE public.artists ALTER COLUMN building_type DROP DEFAULT;
-    IF has_is_grand THEN
-      EXECUTE $sql$
-        UPDATE public.artists
-        SET building_type = CASE
-          WHEN building_type IN ('atelier1','atelier2','atelier3','atelier4','atelier5','is_plaza_city') THEN building_type
-          WHEN is_plaza = true OR id = 'village-plaza' OR building_type IN ('plaza','is_plaza','city') THEN 'is_plaza_city'
-          WHEN is_grand = true OR building_type = 'classical_grand' THEN 'atelier2'
-          ELSE 'atelier1'
-        END
-      $sql$;
+    ALTER TABLE public.artists ALTER COLUMN building_type TYPE TEXT USING building_type::text;
+
+    DROP TYPE IF EXISTS public.artist_building_type;
+    CREATE TYPE public.artist_building_type AS ENUM (
+      'atelier1',
+      'atelier2',
+      'atelier3',
+      'atelier4',
+      'atelier5',
+      'cafe',
+      'plaza_city'
+    );
+
+    IF has_is_cafe THEN
+      EXECUTE 'UPDATE public.artists SET building_type = ''cafe'' WHERE is_cafe = true OR id = ''village-cafe''';
     ELSE
-      EXECUTE $sql$
-        UPDATE public.artists
-        SET building_type = CASE
-          WHEN building_type IN ('atelier1','atelier2','atelier3','atelier4','atelier5','is_plaza_city') THEN building_type
-          WHEN is_plaza = true OR id = 'village-plaza' OR building_type IN ('plaza','is_plaza','city') THEN 'is_plaza_city'
-          WHEN building_type = 'classical_grand' THEN 'atelier2'
-          ELSE 'atelier1'
-        END
-      $sql$;
+      UPDATE public.artists SET building_type = 'cafe' WHERE id = 'village-cafe';
     END IF;
+
+    IF has_is_plaza THEN
+      EXECUTE 'UPDATE public.artists SET building_type = ''plaza_city'' WHERE is_plaza = true OR id = ''village-plaza''';
+    ELSE
+      UPDATE public.artists SET building_type = 'plaza_city' WHERE id = 'village-plaza';
+    END IF;
+
+    IF has_is_grand THEN
+      EXECUTE 'UPDATE public.artists SET building_type = ''atelier2'' WHERE is_grand = true AND building_type NOT IN (''cafe'',''plaza_city'')';
+    END IF;
+
+    UPDATE public.artists
+    SET building_type = CASE
+      WHEN building_type IN ('atelier1','atelier2','atelier3','atelier4','atelier5','cafe','plaza_city') THEN building_type
+      WHEN building_type IN ('plaza','is_plaza','is_plaza_city','city') THEN 'plaza_city'
+      WHEN building_type = 'classical_grand' THEN 'atelier2'
+      ELSE 'atelier1'
+    END;
 
     ALTER TABLE public.artists
       ALTER COLUMN building_type TYPE public.artist_building_type
@@ -196,12 +260,34 @@ BEGIN
     ALTER TABLE public.artists
       ALTER COLUMN building_type SET DEFAULT 'atelier1'::public.artist_building_type;
   END IF;
+
+  SELECT udt_name INTO tc_udt
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'theme_color';
+
+  IF tc_udt IS NOT NULL AND tc_udt <> 'artist_roof_color' THEN
+    ALTER TABLE public.artists ALTER COLUMN theme_color DROP DEFAULT;
+    UPDATE public.artists
+    SET theme_color = CASE
+      WHEN theme_color IN ('auto','red','blue','green','yellow','brown','gray','navy','purple','orange','skyblue','lime','black') THEN theme_color
+      ELSE 'auto'
+    END;
+    ALTER TABLE public.artists
+      ALTER COLUMN theme_color TYPE public.artist_roof_color
+      USING COALESCE(NULLIF(theme_color, ''), 'auto')::public.artist_roof_color;
+    ALTER TABLE public.artists
+      ALTER COLUMN theme_color SET NOT NULL;
+    ALTER TABLE public.artists
+      ALTER COLUMN theme_color SET DEFAULT 'auto'::public.artist_roof_color;
+  END IF;
 END $$;
 
 ALTER TABLE public.artists DROP COLUMN IF EXISTS avatar;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_artist;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_grand;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_user_room;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS is_cafe;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS is_plaza;
 
 -- 기존 artists 테이블에 profiles 동일 회원정보 컬럼 + 작가 등록 정보 컬럼 전체 추가
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS user_id TEXT;
@@ -220,8 +306,6 @@ ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAU
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_size TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS hide_from_world_map BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_cafe BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_plaza BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 DROP INDEX IF EXISTS public.idx_artists_username;

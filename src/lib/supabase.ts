@@ -367,18 +367,52 @@ const VALID_ARTIST_BUILDING_TYPES = new Set([
   'atelier3',
   'atelier4',
   'atelier5',
-  'is_plaza_city',
+  'cafe',
+  'plaza_city',
 ]);
+
+const VALID_ARTIST_ROOF_COLORS = new Set([
+  'auto',
+  'red',
+  'blue',
+  'green',
+  'yellow',
+  'brown',
+  'gray',
+  'navy',
+  'purple',
+  'orange',
+  'skyblue',
+  'lime',
+  'black',
+]);
+
+function normalizeArtistRoofColor(rawColor?: string): string {
+  const c = String(rawColor || '').trim().toLowerCase();
+  return VALID_ARTIST_ROOF_COLORS.has(c) ? c : 'auto';
+}
+
+type ArtistBuildingTypeEnum =
+  | 'atelier1'
+  | 'atelier2'
+  | 'atelier3'
+  | 'atelier4'
+  | 'atelier5'
+  | 'cafe'
+  | 'plaza_city';
 
 function normalizeArtistBuildingType(
   rawType?: string,
-  options?: { isPlaza?: boolean; isGrand?: boolean; id?: string }
-): 'atelier1' | 'atelier2' | 'atelier3' | 'atelier4' | 'atelier5' | 'is_plaza_city' {
+  options?: { isCafe?: boolean; isPlaza?: boolean; isGrand?: boolean; id?: string }
+): ArtistBuildingTypeEnum {
   if (rawType && VALID_ARTIST_BUILDING_TYPES.has(rawType)) {
-    return rawType as 'atelier1' | 'atelier2' | 'atelier3' | 'atelier4' | 'atelier5' | 'is_plaza_city';
+    return rawType as ArtistBuildingTypeEnum;
   }
-  if (options?.isPlaza || options?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'city') {
-    return 'is_plaza_city';
+  if (options?.isCafe || options?.id === 'village-cafe' || rawType === 'cafe') {
+    return 'cafe';
+  }
+  if (options?.isPlaza || options?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'is_plaza_city' || rawType === 'city') {
+    return 'plaza_city';
   }
   if (options?.isGrand || rawType === 'classical_grand') {
     return 'atelier2';
@@ -386,7 +420,7 @@ function normalizeArtistBuildingType(
   return 'atelier1';
 }
 
-// 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room 컬럼 없음)
+// 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room/is_cafe/is_plaza 컬럼 없음)
 // hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
 function artistMemberToRow(u: UserProfile) {
   const resolvedId = u.artistId || `artist-member-${u.id}`;
@@ -410,12 +444,10 @@ function artistMemberToRow(u: UserProfile) {
     homepage: u.snsLinks?.homepage || '',
     attachment_name: u.attachmentName || '',
     attachment_size: u.attachmentSize || '',
-    theme_color: '#2b3c53',
+    theme_color: 'auto',
     building_type: 'atelier1' as const,
     building_name: u.buildingName || `${displayNick}의 갤러리`,
     hide_from_world_map: Boolean(u.artistId),
-    is_cafe: false,
-    is_plaza: false,
     pos_x: 50,
     pos_y: 50,
     visitor_count: 0,
@@ -480,11 +512,10 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
   const rowId = String(row.id);
   const isUserRoom = rowId.startsWith('user-room-');
   const buildingType = normalizeArtistBuildingType(row.building_type, {
-    isPlaza: Boolean(row.is_plaza),
     id: rowId,
   });
-  const isPlaza = Boolean(row.is_plaza) || buildingType === 'is_plaza_city' || rowId === 'village-plaza';
-  const isCafe = Boolean(row.is_cafe);
+  const isCafe = buildingType === 'cafe' || rowId === 'village-cafe';
+  const isPlaza = buildingType === 'plaza_city' || rowId === 'village-plaza';
   const isGrand = buildingType === 'atelier2';
   // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
   const isVisibleOnMap =
@@ -496,7 +527,7 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
     avatar: String(row.avatar ?? (isUserRoom ? '🏠' : isCafe ? '☕' : '🎨')),
     bio: String(row.bio ?? ''),
     statement: String(row.statement ?? ''),
-    themeColor: String(row.theme_color || '#2b3c53'),
+    themeColor: normalizeArtistRoofColor(row.theme_color),
     buildingType,
     buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
     isGrand,
@@ -520,8 +551,9 @@ function artistToRow(artist: Artist) {
     nickname: artist.nickname || artist.name,
     bio: artist.bio ?? '',
     statement: artist.statement ?? '',
-    theme_color: artist.themeColor || '#2b3c53',
+    theme_color: normalizeArtistRoofColor(artist.themeColor),
     building_type: normalizeArtistBuildingType(artist.buildingType, {
+      isCafe: Boolean(artist.isCafe),
       isPlaza: Boolean(artist.isPlaza),
       isGrand: Boolean(artist.isGrand),
       id: artist.id,
@@ -529,8 +561,6 @@ function artistToRow(artist: Artist) {
     building_name: artist.buildingName,
     // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
     hide_from_world_map: !Boolean(artist.hideFromWorldMap) && !Boolean(artist.isUserRoom),
-    is_cafe: Boolean(artist.isCafe),
-    is_plaza: Boolean(artist.isPlaza),
     pos_x: artist.coordinates?.x ?? 50,
     pos_y: artist.coordinates?.y ?? 50,
     visitor_count: artist.visitorCount ?? 0,
@@ -678,7 +708,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
   try {
     const [profRes, artRes] = await Promise.all([
       supabase.from('profiles').select('user_id, nickname, phone'),
-      supabase.from('artists').select('user_id, nickname, phone, is_plaza, is_cafe'),
+      supabase.from('artists').select('user_id, nickname, phone, building_type'),
     ]);
     if (profRes.error && artRes.error) return { status: 'unavailable' };
 
@@ -720,7 +750,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
 
     // 2. 작가 회원(artists) 검사: 아이디·닉네임 전체 중복 검사 + 작가 가입 시 핸드폰 중복 검사
     for (const row of artistRows) {
-      if (row.is_plaza || row.is_cafe) continue;
+      if (row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
       const rowId = String(row.user_id || row.username || '').trim().toLowerCase();
       if (targetId && rowId && rowId === targetId) {
         return {

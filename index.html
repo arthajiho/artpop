@@ -2281,18 +2281,28 @@
     }
 
     const SB_VALID_ARTIST_BUILDING_TYPES = new Set([
-      'atelier1', 'atelier2', 'atelier3', 'atelier4', 'atelier5', 'is_plaza_city'
+      'atelier1', 'atelier2', 'atelier3', 'atelier4', 'atelier5', 'cafe', 'plaza_city'
     ]);
+    const SB_VALID_ARTIST_ROOF_COLORS = new Set([
+      'auto', 'red', 'blue', 'green', 'yellow', 'brown', 'gray', 'navy', 'purple', 'orange', 'skyblue', 'lime', 'black'
+    ]);
+    function sbNormalizeArtistRoofColor(rawColor) {
+      const c = String(rawColor || '').trim().toLowerCase();
+      return SB_VALID_ARTIST_ROOF_COLORS.has(c) ? c : 'auto';
+    }
     function sbNormalizeArtistBuildingType(rawType, opts) {
       if (rawType && SB_VALID_ARTIST_BUILDING_TYPES.has(rawType)) return rawType;
-      if (opts?.isPlaza || opts?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'city') {
-        return 'is_plaza_city';
+      if (opts?.isCafe || opts?.id === 'village-cafe' || rawType === 'cafe') {
+        return 'cafe';
+      }
+      if (opts?.isPlaza || opts?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'is_plaza_city' || rawType === 'city') {
+        return 'plaza_city';
       }
       if (opts?.isGrand || rawType === 'classical_grand') return 'atelier2';
       return 'atelier1';
     }
 
-    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room 컬럼 없음)
+    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room/is_cafe/is_plaza 컬럼 없음)
     // hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
     function sbArtistMemberToRow(u) {
       const resolvedId = u.artistId || ('artist-member-' + u.id);
@@ -2316,12 +2326,10 @@
         homepage: u.snsLinks?.homepage || '',
         attachment_name: u.attachmentName || '',
         attachment_size: u.attachmentSize || '',
-        theme_color: '#2b3c53',
+        theme_color: 'auto',
         building_type: 'atelier1',
         building_name: u.buildingName || `${displayNick}의 갤러리`,
         hide_from_world_map: Boolean(u.artistId),
-        is_cafe: false,
-        is_plaza: false,
         pos_x: 50,
         pos_y: 50,
         visitor_count: 0,
@@ -2336,8 +2344,9 @@
         nickname: a.nickname || a.name,
         bio: a.bio || '',
         statement: a.statement || '',
-        theme_color: a.roofColor || '#2b3c53',
+        theme_color: sbNormalizeArtistRoofColor(a.roofColor),
         building_type: sbNormalizeArtistBuildingType(a.buildingType, {
+          isCafe: Boolean(a.isCafe),
           isPlaza: Boolean(a.isPlaza),
           isGrand: Boolean(a.isGrand),
           id: a.id
@@ -2345,8 +2354,6 @@
         building_name: a.buildingName,
         // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
         hide_from_world_map: !Boolean(a.hideFromWorldMap) && !Boolean(a.isUserRoom),
-        is_cafe: Boolean(a.isCafe),
-        is_plaza: Boolean(a.isPlaza),
         pos_x: Number(a.x ?? 50),
         pos_y: Number(a.y ?? 50),
         visitor_count: Number(a.visitors ?? 0)
@@ -2403,11 +2410,10 @@
       const rowId = String(row.id);
       const isUserRoom = rowId.startsWith('user-room-');
       const buildingType = sbNormalizeArtistBuildingType(row.building_type, {
-        isPlaza: Boolean(row.is_plaza),
         id: rowId
       });
-      const isPlaza = Boolean(row.is_plaza) || buildingType === 'is_plaza_city' || rowId === 'village-plaza';
-      const isCafe = Boolean(row.is_cafe);
+      const isCafe = buildingType === 'cafe' || rowId === 'village-cafe';
+      const isPlaza = buildingType === 'plaza_city' || rowId === 'village-plaza';
       const isGrand = buildingType === 'atelier2';
       // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
       const isVisibleOnMap =
@@ -2419,7 +2425,7 @@
         avatar: String(row.avatar || (isUserRoom ? '🏠' : isCafe ? '☕' : '🎨')),
         buildingType,
         buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
-        roofColor: String(row.theme_color || '#2b3c53'),
+        roofColor: sbNormalizeArtistRoofColor(row.theme_color),
         isGrand,
         isUserRoom,
         hideFromWorldMap: !isVisibleOnMap,
@@ -3601,7 +3607,7 @@
         try {
           const [profRes, artRes] = await Promise.all([
             sbClient.from('profiles').select('user_id, nickname, phone'),
-            sbClient.from('artists').select('user_id, nickname, phone, is_plaza, is_cafe')
+            sbClient.from('artists').select('user_id, nickname, phone, building_type')
           ]);
           const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
           const artRows = (!artRes.error && Array.isArray(artRes.data)) ? artRes.data : [];
@@ -3625,7 +3631,7 @@
 
           for (let i = 0; i < artRows.length; i++) {
             const row = artRows[i];
-            if (!row || row.is_plaza || row.is_cafe) continue;
+            if (!row || row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
             const rowId = String(row.user_id || row.username || '').trim().toLowerCase();
             if (targetId && rowId && rowId === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
@@ -5177,6 +5183,10 @@
         return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58 });
       };
       const roofPaletteMats = roofColorHexPool.map(createSlateTileRoofMaterial);
+      const WM_ROOF_COLOR_ENUM_INDEX = {
+        red: 0, blue: 1, green: 2, yellow: 3, brown: 4, gray: 5,
+        navy: 6, purple: 7, orange: 8, skyblue: 9, lime: 10, black: 11
+      };
       const pickIrregularRoofMat = (wx, wz, seed) => {
         const ix = Math.round((wx + 60) * 13.7);
         const iz = Math.round((wz + 60) * 17.3);
@@ -5274,7 +5284,13 @@
         const desiredX = toWorldX(art.x);
         const desiredZ = toWorldZ(art.y);
         const { wx, wz } = claimNearestLotSlot(desiredX, desiredZ);
-        const roofMat = pickIrregularRoofMat(wx, wz, artistCottageSeed * 29 + 7);
+        const explicitRoofIdx = art.roofColor
+          ? WM_ROOF_COLOR_ENUM_INDEX[String(art.roofColor).trim().toLowerCase()]
+          : undefined;
+        const roofMat =
+          explicitRoofIdx !== undefined
+            ? roofPaletteMats[explicitRoofIdx]
+            : pickIrregularRoofMat(wx, wz, artistCottageSeed * 29 + 7);
 
         if (art.isGrand) {
           // === 1-STORY CLASSICAL ART GALLERY (모두 1층 구조, Seamless Gable Roof) ===
