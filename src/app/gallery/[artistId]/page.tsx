@@ -529,9 +529,11 @@ export default function GalleryPage() {
   const handleEnterRandomArtistRoom = useCallback(() => {
     const all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
     const artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-    const pool = artistRooms.length > 0 ? artistRooms : all;
-    if (pool.length === 0) return;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (artistRooms.length === 0) {
+      alert('현재 등록된 작가 갤러리가 없습니다.');
+      return;
+    }
+    const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [allArtistsList, playSfx, router]);

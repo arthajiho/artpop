@@ -19,7 +19,7 @@ export interface ProfileFriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001', '00000000-0000-4000-8000-000000000001']);
+const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
 
 export function isFriendOnline(friendId: string): boolean {
   return ONLINE_FRIEND_IDS.has(friendId);
@@ -32,13 +32,9 @@ export const DEFAULT_PROFILE_FRIENDS_DATA: {
   followers: [
     { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
     { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
   ],
   following: [
     { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
   ],
 };
 
@@ -64,32 +60,17 @@ export function getSocialListsForTarget(
   const pool: ProfileFriendEntry[] = [
     { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
     { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true },
-    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false },
-    { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false },
-    { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false },
   ].filter((p) => p.id !== targetId);
 
-  let hash = 0;
-  const str = String(targetId || 'default');
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) | 0;
-  }
-  const absH = Math.abs(hash);
-  const followersCount = 2 + (absH % Math.max(1, pool.length - 1));
-  const followingCount = 1 + ((absH >> 2) % Math.max(1, pool.length - 1));
-
   return {
-    followers: pool.slice(0, followersCount),
-    following: pool.slice().reverse().slice(0, followingCount),
+    followers: pool,
+    following: pool.slice().reverse(),
   };
 }
 
 export const PRESET_CHAR_CUSTOM_BY_ID: Record<string, CharacterCustom> = {
   '00000000-0000-4000-8001-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' },
   '00000000-0000-4000-8001-000000000002': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' },
-  '00000000-0000-4000-8000-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'peach', eyeShape: 'quiet' },
-  '00000000-0000-4000-8000-000000000002': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'smile' },
-  '00000000-0000-4000-8000-000000000003': { gender: 'male', hairStyle: 'sport', skinColor: 'tan', eyeShape: 'lucid' },
 };
 
 export function getCharCustomForArtistId(targetId: string, overrideCustom?: CharacterCustom): CharacterCustom {

@@ -66,7 +66,7 @@ const MemoizedThreeViewport = React.memo(
 MemoizedThreeViewport.displayName = 'MemoizedThreeViewport';
 
 // 2. Memoized Static Building Nametag List & Roof Live Badges (Positioned via transform: translate3d without CSS transition)
-const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['00000000-0000-4000-8000-000000000001']);
+const ACTIVE_IN_CUBE_ARTIST_IDS = new Set<string>();
 
 export function isArtistActiveInOwnCube(artistId: string): boolean {
   if (ACTIVE_IN_CUBE_ARTIST_IDS.has(artistId)) return true;
@@ -251,19 +251,15 @@ interface FriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001', '00000000-0000-4000-8000-000000000001']);
+const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
   followers: [
     { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
     { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false },
   ],
   following: [
     { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-    { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false },
   ],
 };
 
@@ -998,10 +994,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const handleEnterRandomArtistRoom = useCallback(() => {
     const artistRooms = artists.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-    const pool = artistRooms.length > 0 ? artistRooms : artists;
-    if (pool.length === 0) return;
+    if (artistRooms.length === 0) {
+      alert('현재 등록된 작가 갤러리가 없습니다.');
+      return;
+    }
     saveWorldMapReturnState();
-    const picked = pool[Math.floor(Math.random() * pool.length)];
+    const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [artists, playSfx, router, saveWorldMapReturnState]);
@@ -2324,8 +2322,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       createBakedFacadeMaterial(hex, idx)
     );
 
-    const clickableArtistPool = villageArtists.filter((a) => !a.isPlaza);
-    const fallbackArtistPool = clickableArtistPool.length > 0 ? clickableArtistPool : artists;
+    const clickableArtistPool = villageArtists.filter((a) => !a.isPlaza && !a.isCafe && !a.isUserRoom);
+    const fallbackArtistPool = clickableArtistPool;
 
     // Build 1-Story Perimeter Block Building (모든 건물 1층 구조, 지붕 틈새 제거, 12색 불규칙 지붕)
     const buildPerimeterBlockBuilding = (wx: number, wz: number, seedIdx: number) => {
@@ -2473,12 +2471,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     allBuildingLotSlots.forEach((slot) => {
       if (!slot.occupied) {
-        // 분수대 좌측 하단(좌표 38, 58 · seed=324, 노엘 아래/장우진 오른쪽) 차은결 갤러리 -> ARTPop_VerbleStudio.glb
         if (slot.seed === 324) {
-          const chaArtist =
-            villageArtists.find((a) => a.id === '00000000-0000-4000-8000-000000000019') ||
-            (fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined);
-          attachVerbleStudioBuilding(slot.wx, slot.wz, chaArtist);
+          const verbleArtist =
+            fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined;
+          attachVerbleStudioBuilding(slot.wx, slot.wz, verbleArtist);
           return;
         }
         buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
@@ -3006,8 +3002,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const otherCharConfigs = [
       { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45 },
       { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5 },
-      { id: '00000000-0000-4000-8000-000000000001', name: '이은우', x: -3.4, z: -2.1, angle: 2.4 },
-      { id: '00000000-0000-4000-8000-000000000002', name: '박서연', x: 3.5, z: -2.2, angle: -2.3 },
     ];
     const npcCharRigs: Array<{ rig: ReturnType<typeof build3DCharacterRig>; angle: number }> = [];
     otherCharConfigs.forEach((cfg) => {

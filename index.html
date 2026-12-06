@@ -636,7 +636,7 @@
         <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
           <div id="galleryArtistInitial" class="hidden" style="display: none !important;">이</div>
           <span id="gallerySpaceBadge" class="hidden" style="display: none !important;"></span>
-          <h1 id="galleryArtistName" class="font-bold text-[#4a3525] text-base">이은우 작가</h1>
+          <h1 id="galleryArtistName" class="font-bold text-[#4a3525] text-base">갤러리</h1>
           <p id="galleryBuildingName" class="text-xs text-[#8c735e] font-medium mt-0.5">달빛 코티지 아틀리에</p>
         </div>
         <button id="btnGalleryStudio" onclick="openArtistStudioModal('location')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95">
@@ -812,7 +812,7 @@
       <div class="md:w-[42%] lg:w-[40%] p-6 sm:p-7 flex flex-col justify-between overflow-y-auto max-h-[54vh] md:max-h-[94vh]">
         <div>
           <div class="flex items-center gap-2 mb-2 text-xs font-semibold text-[#8c735e]">
-            <span id="modalArtArtist">이은우 작가</span>
+            <span id="modalArtArtist">작가</span>
             <span id="modalArtYearSep">•</span>
             <span id="modalArtYear">2026</span>
           </div>
@@ -1441,554 +1441,8 @@
     // DEFAULT USERS DB (초기 테스트 계정 없음)
     const DEFAULT_USERS = [];
 
-    // INITIAL ARTISTS DATA (20 COZY COTTAGES INCLUDING 5 GRAND PAVILIONS)
+    // INITIAL ARTISTS DATA (기본 데모 작가 없음: 기본 유저 큐브 4개 + 카페 · 광장만 유지)
     const INITIAL_ARTISTS = [
-      {
-        id: '00000000-0000-4000-8000-000000000001',
-        name: '이은우',
-        buildingName: '달빛 그랜드 아틀리에',
-        roofColor: '#7393b5',
-        isGrand: true,
-        x: 43.5, y: 43.5,
-        visitors: 442,
-        bio: '밤하늘의 침묵과 서정적인 빛의 질감을 캔버스에 담아내는 유화 화가입니다.',
-        statement: '당신의 마음속 가장 깊은 우주와 만나는 시간이 되기를 바랍니다.',
-        artworks: [
-          {
-            id: 'art-1-1', title: '자정의 푸른 호수', year: '2025', medium: 'Oil on canvas', dimensions: '120 x 150 cm',
-            desc: '달빛이 물결 위에 흩어지는 찰나의 순간을 차분한 인디고 블루 톤으로 담아낸 유화 연작입니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: -1.4, w: 1.6, h: 1.9,
-            sponsorships: { bouquet: 34, pot: 12, coffee: 45, paint: 8 }
-          },
-          {
-            id: 'art-1-2', title: '새벽 안개의 기억', year: '2026', medium: 'Mixed media on canvas', dimensions: '120 x 120 cm',
-            desc: '잠에서 깨어나기 직전 마주하는 아련한 기억들을 부드러운 안개빛 붓터치로 포착했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 1.4, w: 1.6, h: 1.6,
-            sponsorships: { bouquet: 21, pot: 7, coffee: 19, paint: 4 }
-          },
-          {
-            id: 'art-1-3', title: '침묵하는 별자리', year: '2025', medium: 'Oil & silver leaf on wood', dimensions: '100 x 130 cm',
-            desc: '은박과 오일 텍스처를 겹겹이 쌓아올려 어두운 방에서도 미세하게 빛을 반사하는 별을 표현했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 15, pot: 5, coffee: 28, paint: 6 }
-          },
-          {
-            id: 'art-1-4', title: '영혼의 쉼터', year: '2026', medium: 'Oil on canvas', dimensions: '110 x 140 cm',
-            desc: '하루의 끝, 누구에게도 방해받지 않는 따스한 안식처를 상상하며 그린 작품입니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.8,
-            sponsorships: { bouquet: 42, pot: 18, coffee: 63, paint: 11 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000002',
-        name: '하나 (Hana)',
-        buildingName: '숲속 수채화 공방',
-        roofColor: '#6e9887',
-        x: 43.5, y: 50,
-        visitors: 188,
-        bio: '계절마다 피고 지는 들꽃과 식물의 호흡을 투명한 수채 물방울로 기록합니다.',
-        statement: '머무는 동안 숲속 풀내음과 산들바람을 선물하고 싶어요.',
-        artworks: [
-          {
-            id: 'art-2-1', title: '오월의 은방울꽃', year: '2026', medium: 'Watercolor on paper', dimensions: '100 x 130 cm',
-            desc: '청초한 은방울꽃에 맺힌 아침 이슬과 연초록 잎맥의 맑은 숨결을 그렸습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783901586-78822259622d?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: -1.2, w: 1.3, h: 1.7,
-            sponsorships: { bouquet: 56, pot: 45, coffee: 33, paint: 15 }
-          },
-          {
-            id: 'art-2-2', title: '비 온 뒤의 숲길', year: '2025', medium: 'Transparent watercolor', dimensions: '120 x 120 cm',
-            desc: '물기가 촉촉하게 밴 흙과 싱그러운 피톤치드를 번짐 기법으로 표현했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.5, h: 1.5,
-            sponsorships: { bouquet: 39, pot: 38, coffee: 24, paint: 10 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000003',
-        name: '최다연',
-        buildingName: '가을빛 도예 공방',
-        roofColor: '#c9847b',
-        x: 56.5, y: 50,
-        visitors: 165,
-        bio: '흙의 거친 질감과 천연 안료를 구워내어 손길이 닿은 흔적을 예술로 치환합니다.',
-        statement: '손으로 빚어낸 온기로 차가운 일상을 포근하게 녹입니다.',
-        artworks: [
-          {
-            id: 'art-3-1', title: '테라코타의 시간', year: '2026', medium: 'Ceramic relief on panel', dimensions: '120 x 120 cm',
-            desc: '1200도 가마 속에서 구워낸 점토 부조와 황토 안료의 원초적인 질감.',
-            imageUrl: 'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.6, h: 1.6,
-            sponsorships: { bouquet: 29, pot: 34, coffee: 38, paint: 20 }
-          },
-          {
-            id: 'art-3-2', title: '달항아리의 시선', year: '2025', medium: 'White porcelain powder on canvas', dimensions: '110 x 140 cm',
-            desc: '백자 분말을 도포하여 달항아리 표면의 빙열과 우유빛 깊이를 회화로 구현했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783902235-9c9e5e783aa8?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 37, pot: 29, coffee: 41, paint: 16 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000004',
-        name: '박준서',
-        buildingName: '모노크롬 파빌리온',
-        roofColor: '#7b8ca0',
-        x: 43.5, y: 56.5,
-        visitors: 97,
-        bio: '불필요한 색과 장식을 덜어내고 여백과 면의 비례만을 남기는 순수 추상 미술가.',
-        statement: '비어있음이야말로 가장 밀도 높은 존재의 증명입니다.',
-        artworks: [
-          {
-            id: 'art-4-1', title: '침묵의 구조 01', year: '2025', medium: 'Acrylic on unprimed canvas', dimensions: '130 x 140 cm',
-            desc: '검정과 오프화이트의 긴장감 넘치는 균형, 공간과의 상호작용을 연구합니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.7,
-            sponsorships: { bouquet: 14, pot: 9, coffee: 30, paint: 12 }
-          },
-          {
-            id: 'art-4-2', title: '선의 호흡', year: '2026', medium: 'Charcoal and gesso', dimensions: '110 x 110 cm',
-            desc: '단 한 번의 호흡으로 그어내린 목탄선의 순수한 궤적.',
-            imageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.4,
-            sponsorships: { bouquet: 18, pot: 11, coffee: 42, paint: 14 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000005',
-        name: '카일 (Kyle)',
-        buildingName: '네온 사이버 팰리스',
-        roofColor: '#9484b0',
-        isGrand: true,
-        x: 50, y: 56.5,
-        visitors: 530,
-        bio: '알고리즘과 기하학적 형태, 그리고 강렬한 네온 컬러를 실험하는 디지털 미디어 아티스트입니다.',
-        statement: '순백 속에 응축된 디지털 에너지의 폭발을 느껴보세요.',
-        artworks: [
-          {
-            id: 'art-5-1', title: '신경망의 꿈 #09', year: '2026', medium: 'Generative algorithm', dimensions: '150 x 150 cm',
-            desc: 'AI 신경망의 잠재 공간을 유영하는 벡터들의 흐름을 시각화했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.8, h: 1.8,
-            sponsorships: { bouquet: 48, pot: 22, coffee: 89, paint: 19 }
-          },
-          {
-            id: 'art-5-2', title: '사이버네틱 프리즘', year: '2025', medium: '3D Render print', dimensions: '110 x 150 cm',
-            desc: '빛의 굴절과 디지털 노이즈가 교차하며 만들어내는 미래적인 텍스처.',
-            imageUrl: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.9,
-            sponsorships: { bouquet: 19, pot: 8, coffee: 37, paint: 7 }
-          },
-          {
-            id: 'art-5-3', title: '데이터 오디세이', year: '2026', medium: 'Giclee print on dibond', dimensions: '120 x 120 cm',
-            desc: '가상 세계와 물질 세계의 경계선에 서 있는 인간의 지각을 탐구합니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.5,
-            sponsorships: { bouquet: 31, pot: 14, coffee: 52, paint: 12 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000006',
-        name: '서윤아',
-        buildingName: '보타니컬 온실 갤러리',
-        roofColor: '#699486',
-        x: 56.5, y: 56.5,
-        visitors: 214,
-        bio: '따스한 유리 온실 속 이국적인 양치식물과 햇살의 결을 세밀한 세필화로 그립니다.',
-        statement: '바쁜 일상 속 초록빛 쉼표를 당신께 선물합니다.',
-        artworks: [
-          {
-            id: 'art-6-1', title: '온실의 정오', year: '2026', medium: 'Botanical gouache on linen', dimensions: '120 x 150 cm',
-            desc: '유리 천장을 투과한 한낮의 햇살이 몬스테라 잎 위에 머무는 순간.',
-            imageUrl: 'https://images.unsplash.com/photo-1582561424760-0321d75e81fa?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: -1.1, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 28, pot: 64, coffee: 40, paint: 11 }
-          },
-          {
-            id: 'art-6-2', title: '양치식물의 속삭임', year: '2025', medium: 'Ink and watercolor', dimensions: '100 x 130 cm',
-            desc: '세밀한 펜선과 담백한 녹색 조화로 피어난 식물 도감 연작.',
-            imageUrl: 'https://images.unsplash.com/photo-1463936575829-25148e1db1b8?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 19, pot: 41, coffee: 27, paint: 9 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000007',
-        name: '정민호',
-        buildingName: '빈티지 필름 사진관',
-        roofColor: '#8c6d58',
-        x: 43.5, y: 19.5,
-        visitors: 176,
-        bio: '중형 필름 카메라로 도시의 황혼과 사라져가는 골목의 온기를 인화하는 사진작가입니다.',
-        statement: '셔터를 누르는 1/60초 안에 영원이 깃듭니다.',
-        artworks: [
-          {
-            id: 'art-7-1', title: '노을 지는 간이역', year: '2025', medium: 'Silver gelatin print', dimensions: '130 x 100 cm',
-            desc: '낡은 플랫폼을 물들이는 10월의 노을빛과 기다림의 정서.',
-            imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.8, h: 1.4,
-            sponsorships: { bouquet: 33, pot: 15, coffee: 58, paint: 8 }
-          },
-          {
-            id: 'art-7-2', title: '안개 낀 새벽 다리', year: '2026', medium: 'Archival pigment print', dimensions: '110 x 140 cm',
-            desc: '강물 위로 피어오르는 물안개와 첫차를 기다리는 풍경.',
-            imageUrl: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 22, pot: 12, coffee: 49, paint: 6 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000008',
-        name: '강해린',
-        buildingName: '스테인드글라스 공방',
-        roofColor: '#6d8da6',
-        x: 50, y: 19.5,
-        visitors: 154,
-        bio: '색유리 조각을 납으로 이어 붙여 빛이 통과할 때 비로소 완성되는 유리 공예 작가입니다.',
-        statement: '투명한 색채들이 바닥에 수놓는 무지개 그림자를 감상해보세요.',
-        artworks: [
-          {
-            id: 'art-8-1', title: '프리즘의 오후', year: '2026', medium: 'Stained glass & light box', dimensions: '120 x 150 cm',
-            desc: '코발트 블루와 앰버 색유리가 교차하며 만들어내는 찬란한 빛의 교향곡.',
-            imageUrl: 'https://images.unsplash.com/photo-1557672172-298e090bd0f1?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.6, h: 1.8,
-            sponsorships: { bouquet: 41, pot: 19, coffee: 36, paint: 14 }
-          },
-          {
-            id: 'art-8-2', title: '바다의 유리 조각', year: '2025', medium: 'Fused glass panel', dimensions: '100 x 120 cm',
-            desc: '파도에 깎인 시글래스처럼 부드러운 곡선을 품은 유리 조형.',
-            imageUrl: 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.5,
-            sponsorships: { bouquet: 25, pot: 14, coffee: 29, paint: 10 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000009',
-        name: '윤도현',
-        buildingName: '우드카빙 목공예관',
-        roofColor: '#9e7558',
-        x: 56.5, y: 19.5,
-        visitors: 129,
-        bio: '호두나무와 단풍나무의 나이테를 깎아내어 자연의 시간성을 조각하는 목공예가입니다.',
-        statement: '나무가 품은 수십 년의 계절을 손끝으로 전합니다.',
-        artworks: [
-          {
-            id: 'art-9-1', title: '나이테의 서사', year: '2025', medium: 'Carved walnut wood relief', dimensions: '140 x 110 cm',
-            desc: '거친 끌 자국과 부드러운 사포질이 조화를 이루는 목조 부조.',
-            imageUrl: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.4,
-            sponsorships: { bouquet: 17, pot: 28, coffee: 34, paint: 13 }
-          },
-          {
-            id: 'art-9-2', title: '숲의 결', year: '2026', medium: 'Natural oil on oak panel', dimensions: '110 x 140 cm',
-            desc: '참나무 원목 고유의 옹이와 결을 살린 미니멀 부조.',
-            imageUrl: 'https://images.unsplash.com/photo-1578301978693-85fa9c0320b9?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 20, pot: 31, coffee: 25, paint: 8 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000010',
-        name: '한소희',
-        buildingName: '파스텔 일러스트 하우스',
-        roofColor: '#d48c88',
-        x: 43.5, y: 32.5,
-        visitors: 245,
-        bio: '동화 같은 포근한 색감과 오일 파스텔의 꾸덕한 터치로 소소한 행복을 그립니다.',
-        statement: '마음이 지친 날 언제든 찾아와 쉴 수 있는 포근한 그림집입니다.',
-        artworks: [
-          {
-            id: 'art-10-1', title: '고양이와 오후의 티타임', year: '2026', medium: 'Oil pastel on cotton paper', dimensions: '120 x 140 cm',
-            desc: '햇살 잘 드는 창가에서 홍차를 마시는 나른한 일상의 기록.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783928621-7a13d66a62d1?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: -1.1, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 61, pot: 27, coffee: 74, paint: 22 }
-          },
-          {
-            id: 'art-10-2', title: '벚꽃 흩날리는 골목', year: '2026', medium: 'Soft pastel & gouache', dimensions: '120 x 120 cm',
-            desc: '연분홍 봄바람이 스쳐 지나가는 동화 속 작은 마을 풍경.',
-            imageUrl: 'https://images.unsplash.com/photo-1578301978018-3005759f48f7?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.5,
-            sponsorships: { bouquet: 52, pot: 24, coffee: 61, paint: 17 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000011',
-        name: '송아름',
-        buildingName: '로얄 바로크 살롱',
-        roofColor: '#c27874',
-        isGrand: true,
-        x: 19.5, y: 43.5,
-        visitors: 486,
-        bio: '고전주의 빛의 명암법과 금박 회화를 현대적인 미감으로 재해석하는 살롱 화가입니다.',
-        statement: '황금빛 아치 아래에서 시대를 초월한 고전의 울림을 만나보세요.',
-        artworks: [
-          {
-            id: 'art-11-1', title: '금빛 촛불의 무도회', year: '2026', medium: 'Oil and 24k gold leaf on linen', dimensions: '150 x 180 cm',
-            desc: '따스한 촛불 아래 일렁이는 벨벳과 금박의 우아한 조화.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.8,
-            sponsorships: { bouquet: 65, pot: 24, coffee: 71, paint: 31 }
-          },
-          {
-            id: 'art-11-2', title: '벨벳 커튼 너머', year: '2025', medium: 'Oil on panel', dimensions: '110 x 140 cm',
-            desc: '고전 정물화에 담긴 은유적 상징들을 맑은 유약 기법으로 표현했습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 38, pot: 16, coffee: 44, paint: 19 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000012',
-        name: '김태오',
-        buildingName: '바다소리 아틀리에',
-        roofColor: '#7494b8',
-        x: 32.5, y: 43.5,
-        visitors: 193,
-        bio: '남해의 윤슬과 파도의 포말을 굵은 나이프 터치로 담아내는 해양 풍경화가입니다.',
-        statement: '푸른 파도가 건네는 시원한 숨결을 함께 느껴보세요.',
-        artworks: [
-          {
-            id: 'art-12-1', title: '다도해의 오후 4시', year: '2026', medium: 'Impasto oil on canvas', dimensions: '130 x 110 cm',
-            desc: '두터운 아크릴과 유화 나이프로 새겨낸 햇빛 부서지는 바다.',
-            imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.5,
-            sponsorships: { bouquet: 29, pot: 18, coffee: 47, paint: 14 }
-          },
-          {
-            id: 'art-12-2', title: '등대가 보이는 포구', year: '2025', medium: 'Oil on linen', dimensions: '110 x 130 cm',
-            desc: '바닷바람을 묵묵히 견디는 작은 하얀 등대의 초상.',
-            imageUrl: 'https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.4, h: 1.6,
-            sponsorships: { bouquet: 23, pot: 11, coffee: 39, paint: 10 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000013',
-        name: '오하늘',
-        buildingName: '먹빛 서예 산수관',
-        roofColor: '#7c8694',
-        x: 19.5, y: 56.5,
-        visitors: 168,
-        bio: '한지 위에 번지는 송연묵의 농담과 현대적인 구도를 결합한 신묵화 작가입니다.',
-        statement: '여백과 먹선의 울림 속에서 고요한 사유를 경험하세요.',
-        artworks: [
-          {
-            id: 'art-13-1', title: '구름 걷히는 산마루', year: '2026', medium: 'Sumi ink on Korean mulberry paper', dimensions: '140 x 110 cm',
-            desc: '발묵과 파묵의 자연스러운 번짐으로 그려낸 웅장한 산세.',
-            imageUrl: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.8, h: 1.4,
-            sponsorships: { bouquet: 31, pot: 27, coffee: 42, paint: 18 }
-          },
-          {
-            id: 'art-13-2', title: '대나무 숲의 바람', year: '2025', medium: 'Ink and mineral pigment', dimensions: '100 x 150 cm',
-            desc: '단숨에 내려친 댓잎 사이로 스치는 서늘한 가을 바람.',
-            imageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.8,
-            sponsorships: { bouquet: 22, pot: 20, coffee: 35, paint: 11 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000014',
-        name: '유지민',
-        buildingName: '코지 텍스타일 룸',
-        roofColor: '#c99364',
-        x: 67.5, y: 43.5,
-        visitors: 184,
-        bio: '양모와 리넨 실을 한 올씩 직조하여 입체적인 태피스트리 회화를 만드는 섬유 예술가입니다.',
-        statement: '포근한 실의 온기가 마음까지 따뜻하게 감싸줍니다.',
-        artworks: [
-          {
-            id: 'art-14-1', title: '노을빛 직조 풍경', year: '2026', medium: 'Hand-woven wool & cotton tapestry', dimensions: '120 x 140 cm',
-            desc: '천연 염색한 양모실로 한 땀씩 엮어낸 포근한 언덕.',
-            imageUrl: 'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 44, pot: 29, coffee: 53, paint: 15 }
-          },
-          {
-            id: 'art-14-2', title: '목화밭의 기억', year: '2025', medium: 'Textile relief on wood loom', dimensions: '110 x 110 cm',
-            desc: '가공하지 않은 순수한 목화솜과 매듭이 만들어내는 부드러운 부조.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783902235-9c9e5e783aa8?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.4, h: 1.4,
-            sponsorships: { bouquet: 28, pot: 19, coffee: 38, paint: 9 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000015',
-        name: '백시우',
-        buildingName: '베르사유 유리궁전',
-        roofColor: '#729b8e',
-        isGrand: true,
-        x: 80.5, y: 43.5,
-        visitors: 512,
-        bio: '투명한 유리 조각과 거울 반사, 정원 조경을 하나의 건축적 회화로 완성하는 공간 설치작가입니다.',
-        statement: '빛과 반사가 빚어내는 투명한 궁전 속으로 여러분을 초대합니다.',
-        artworks: [
-          {
-            id: 'art-15-1', title: '에메랄드 빛의 정원', year: '2026', medium: 'Mixed media & dichroic glass', dimensions: '150 x 160 cm',
-            desc: '관람자의 시선 각도에 따라 옥빛과 금빛으로 변하는 프리즘 평면.',
-            imageUrl: 'https://images.unsplash.com/photo-1557672172-298e090bd0f1?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.7,
-            sponsorships: { bouquet: 72, pot: 54, coffee: 81, paint: 28 }
-          },
-          {
-            id: 'art-15-2', title: '왕실 온실의 오전', year: '2026', medium: 'Oil and crystal dust on canvas', dimensions: '120 x 150 cm',
-            desc: '유리 돔 천장 아래 만개한 희귀 난초들의 화려한 빛깔.',
-            imageUrl: 'https://images.unsplash.com/photo-1582561424760-0321d75e81fa?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 49, pot: 47, coffee: 60, paint: 21 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000016',
-        name: '노엘 (Noel)',
-        buildingName: '재즈 밤하늘 라운지',
-        roofColor: '#8d7ea8',
-        x: 67.5, y: 56.5,
-        visitors: 221,
-        bio: '재즈 선율에서 영감을 받아 즉흥적인 색채 리듬과 붓질의 템포를 캔버스에 옮깁니다.',
-        statement: '그림에서 들려오는 따뜻한 트럼펫 선율에 귀를 기울여 보세요.',
-        artworks: [
-          {
-            id: 'art-16-1', title: '미드나잇 블루 노트', year: '2026', medium: 'Acrylic and oil stick on canvas', dimensions: '130 x 130 cm',
-            desc: '즉흥 연주의 빠른 붓터치와 코발트 블루의 깊은 여운.',
-            imageUrl: 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.6, h: 1.6,
-            sponsorships: { bouquet: 35, pot: 15, coffee: 68, paint: 16 }
-          },
-          {
-            id: 'art-16-2', title: '색소폰의 잔향', year: '2025', medium: 'Oil pastel on board', dimensions: '100 x 130 cm',
-            desc: '황동빛 사운드가 퍼져 나가는 클럽의 밤풍경.',
-            imageUrl: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 27, pot: 12, coffee: 54, paint: 11 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000017',
-        name: '임채원',
-        buildingName: '도트 팝아트 하우스',
-        roofColor: '#2d7a6e',
-        x: 43.5, y: 67.5,
-        visitors: 259,
-        bio: '비비드한 원색과 유쾌한 그래픽 패턴으로 현대인의 톡톡 튀는 일상을 표현하는 팝아티스트입니다.',
-        statement: '다채로운 컬러 폭죽처럼 기분 좋은 에너지를 전합니다!',
-        artworks: [
-          {
-            id: 'art-17-1', title: '캔디 팝 일요일', year: '2026', medium: 'Silkscreen & acrylic on panel', dimensions: '120 x 120 cm',
-            desc: '경쾌한 도트 패턴과 레트로 색감으로 채운 일요일 오후.',
-            imageUrl: 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.6, h: 1.6,
-            sponsorships: { bouquet: 51, pot: 20, coffee: 72, paint: 24 }
-          },
-          {
-            id: 'art-17-2', title: '스마일 팩토리', year: '2026', medium: 'Spray paint & enamel', dimensions: '110 x 140 cm',
-            desc: '유머와 긍정의 아이콘을 입체적인 팝 프레임으로 엮어냈습니다.',
-            imageUrl: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 39, pot: 18, coffee: 56, paint: 15 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000018',
-        name: '장우진',
-        buildingName: '아키텍처 모형 공방',
-        roofColor: '#7f93a8',
-        x: 50, y: 67.5,
-        visitors: 141,
-        bio: '상상 속 유토피아 건축물과 도시의 선율을 기하학적인 투시화로 그리는 건축 드로잉 작가입니다.',
-        statement: '선과 각도가 완성하는 완벽한 비례의 미학을 만나보세요.',
-        artworks: [
-          {
-            id: 'art-18-1', title: '공중 정원의 설계도', year: '2026', medium: 'Architectural ink & gouache', dimensions: '140 x 110 cm',
-            desc: '빛이 쏟아지는 콘크리트 보이드와 식물의 공존.',
-            imageUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.4,
-            sponsorships: { bouquet: 22, pot: 19, coffee: 45, paint: 13 }
-          },
-          {
-            id: 'art-18-2', title: '햇빛 아트리움', year: '2025', medium: 'Graphite & gold ink on vellum', dimensions: '110 x 140 cm',
-            desc: '원형 천창에서 내려오는 계단식 빛기둥 스터디.',
-            imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.7,
-            sponsorships: { bouquet: 16, pot: 11, coffee: 34, paint: 9 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000019',
-        name: '차은결',
-        buildingName: '금빛 클라식 미술관',
-        roofColor: '#c79262',
-        isGrand: true,
-        x: 56.5, y: 67.5,
-        visitors: 498,
-        bio: '대리석 돔과 오일 캔버스가 어우러진 웅장한 회화 세계를 선보이는 마스터 아티스트입니다.',
-        statement: '영원히 빛바래지 않을 황금빛 낭만의 전당으로 모십니다.',
-        artworks: [
-          {
-            id: 'art-19-1', title: '가을 궁전의 황혼', year: '2026', medium: 'Oil on Belgian linen', dimensions: '150 x 170 cm',
-            desc: '석양빛으로 물든 대리석 회랑과 고즈넉한 가을 정원.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783901586-78822259622d?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.7, h: 1.7,
-            sponsorships: { bouquet: 84, pot: 41, coffee: 95, paint: 39 }
-          },
-          {
-            id: 'art-19-2', title: '황금빛 세레나데', year: '2026', medium: 'Tempera and oil on panel', dimensions: '120 x 150 cm',
-            desc: '따뜻한 호박색 광택과 섬세한 꽃잎의 조화.',
-            imageUrl: 'https://images.unsplash.com/photo-1578301978018-3005759f48f7?q=80&w=1000&auto=format&fit=crop',
-            wall: 'west', wallPos: 0, w: 1.5, h: 1.7,
-            sponsorships: { bouquet: 57, pot: 29, coffee: 64, paint: 24 }
-          }
-        ]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000020',
-        name: '문별하',
-        buildingName: '작은별 천체 동화관',
-        roofColor: '#877ca8',
-        x: 50, y: 80.5,
-        visitors: 274,
-        bio: '은하수와 반딧불이, 어린 시절 꿈속의 밤하늘을 따스한 과슈로 수놓는 일러스트레이터입니다.',
-        statement: '당신만의 반짝이는 별 하나를 품고 돌아가시길 바랍니다.',
-        artworks: [
-          {
-            id: 'art-20-1', title: '은하수를 건너는 고래', year: '2026', medium: 'Gouache and luminescent pigment', dimensions: '130 x 140 cm',
-            desc: '별가루를 흩뿌리며 밤하늘을 유영하는 거대한 푸른 고래.',
-            imageUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop',
-            wall: 'north', wallPos: 0, w: 1.6, h: 1.7,
-            sponsorships: { bouquet: 69, pot: 31, coffee: 88, paint: 27 }
-          },
-          {
-            id: 'art-20-2', title: '반딧불이 숲속 캠프', year: '2026', medium: 'Watercolor & colored pencil', dimensions: '110 x 110 cm',
-            desc: '작은 랜턴 하나에 기대어 도란도란 이야기를 나누는 밤.',
-            imageUrl: 'https://images.unsplash.com/photo-1579783928621-7a13d66a62d1?q=80&w=1000&auto=format&fit=crop',
-            wall: 'east', wallPos: 0, w: 1.4, h: 1.4,
-            sponsorships: { bouquet: 53, pot: 25, coffee: 71, paint: 20 }
-          }
-        ]
-      },
       {
         id: '00000000-0000-4000-8001-000000000001',
         name: '단풍잎콜렉터',
@@ -2068,19 +1522,16 @@
     ];
 
     // DEFAULT PROPS ON THE FLOOR
-    const DEFAULT_PROPS = {
-      '00000000-0000-4000-8000-000000000001': [
-        { id: 'prop-1', type: 'pot', sender: '단풍잎콜렉터', message: '갤러리 개관을 축하드립니다!', x: -1.65, z: -2.3, time: '어제' },
-        { id: 'prop-2', type: 'bouquet', sender: '달빛산책자', message: '푸른 색감이 마음에 듭니다.', x: 1.7, z: -2.3, time: '3시간 전' }
-      ]
-    };
+    const DEFAULT_PROPS = {};
 
     // STATE
-    // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원 캐시 초기화
+    // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원/데모 작가 캐시 초기화
     try { localStorage.removeItem('art_current_user_v5'); } catch (e) {}
-    if (localStorage.getItem('art_accounts_reset_2026_v1') !== 'done') {
+    if (localStorage.getItem('art_accounts_artists_reset_2026_v2') !== 'done') {
       try {
         localStorage.removeItem('art_users_v5');
+        localStorage.removeItem('art_friends_v1');
+        localStorage.removeItem('art_sponsorships_v6');
         sessionStorage.removeItem('art_current_user_v5');
         const defaultArtistIds = new Set(INITIAL_ARTISTS.map(a => a.id));
         const rawArtists = localStorage.getItem('art_artists_v10');
@@ -2093,7 +1544,7 @@
             localStorage.setItem('art_artists_v9', JSON.stringify(nextBuiltins));
           }
         }
-        localStorage.setItem('art_accounts_reset_2026_v1', 'done');
+        localStorage.setItem('art_accounts_artists_reset_2026_v2', 'done');
       } catch (e) {}
     }
     let users = JSON.parse(localStorage.getItem('art_users_v5') || JSON.stringify(DEFAULT_USERS));
@@ -5070,7 +4521,7 @@
     }
 
     // ================= AUTUMN COTTAGE ROADMAP =================
-    const ACTIVE_IN_CUBE_ARTIST_IDS = new Set(['00000000-0000-4000-8000-000000000001']);
+    const ACTIVE_IN_CUBE_ARTIST_IDS = new Set();
 
     function isArtistActiveInOwnCube(artId) {
       if (ACTIVE_IN_CUBE_ARTIST_IDS.has(artId)) return true;
@@ -6502,8 +5953,7 @@
         createBakedFacadeMaterial(hex, idx)
       );
 
-      const nonPlazaPool = (filteredList || []).filter(a => !a.isPlaza);
-      const clickableArtistPool = nonPlazaPool.length > 0 ? nonPlazaPool : artists;
+      const clickableArtistPool = (filteredList || []).filter(a => !a.isPlaza && !a.isCafe && !a.isUserRoom);
 
       const buildPerimeterBlockBuilding = (wx, wz, seedIdx) => {
         const lotGrp = new THREE.Group();
@@ -6644,12 +6094,9 @@
 
       allBuildingLotSlots.forEach(slot => {
         if (!slot.occupied) {
-          // 분수대 좌측 하단(좌표 38, 58 · seed=324, 노엘 아래/장우진 오른쪽) 차은결 갤러리 -> ARTPop_VerbleStudio.glb
           if (slot.seed === 324) {
-            const chaArt =
-              filteredList.find(a => a.id === '00000000-0000-4000-8000-000000000019') ||
-              (clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null);
-            attachWmVerbleStudioBuilding(slot.wx, slot.wz, chaArt ? chaArt.id : '00000000-0000-4000-8000-000000000019', chaArt ? chaArt.name : '차은결');
+            const verbleArt = clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null;
+            attachWmVerbleStudioBuilding(slot.wx, slot.wz, verbleArt ? verbleArt.id : '', verbleArt ? verbleArt.name : '');
             return;
           }
           buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
@@ -7105,9 +6552,7 @@
       wmMeshToCharProfileMap = new WeakMap();
       const wmOtherCharConfigs = [
         { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45, custom: { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' } },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5, custom: { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' } },
-        { id: '00000000-0000-4000-8000-000000000001', name: '이은우', x: -3.4, z: -2.1, angle: 2.4, custom: { gender: 'female', hairStyle: 'bob', skinColor: 'peach', eyeShape: 'quiet' } },
-        { id: '00000000-0000-4000-8000-000000000002', name: '박서연', x: 3.5, z: -2.2, angle: -2.3, custom: { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'smile' } }
+        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5, custom: { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' } }
       ];
       const wmOtherCharRigs = [];
       const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
@@ -7590,9 +7035,11 @@
 
     function enterRandomArtistRoom() {
       const artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-      const pool = artistRooms.length > 0 ? artistRooms : artists;
-      if (pool.length === 0) return;
-      const picked = pool[Math.floor(Math.random() * pool.length)];
+      if (artistRooms.length === 0) {
+        alert('현재 등록된 작가 갤러리가 없습니다.');
+        return;
+      }
+      const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
       enterGallery(picked.id);
     }
 
@@ -13217,7 +12664,7 @@
     }
 
     // ================= FRIENDS LIST MODAL (팔로워 / 팔로잉) =================
-    const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001', '00000000-0000-4000-8000-000000000001']);
+    const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
 
     function isFriendOnline(friendId) {
       return ONLINE_FRIEND_IDS.has(friendId);
@@ -13226,14 +12673,10 @@
     const DEFAULT_FRIENDS_DATA = {
       followers: [
         { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-        { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-        { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false, isOnline: false }
+        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false }
       ],
       following: [
-        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-        { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false, isOnline: true },
-        { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false, isOnline: false }
+        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true }
       ]
     };
 
@@ -13368,10 +12811,7 @@
     // ================= CHARACTER PROFILE INTRODUCTION MODAL (캐릭터 기본 정보 & 프로필 소개 창) =================
     const PRESET_CHAR_CUSTOM_BY_ID = {
       '00000000-0000-4000-8001-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' },
-      '00000000-0000-4000-8001-000000000002': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' },
-      '00000000-0000-4000-8000-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'peach', eyeShape: 'quiet' },
-      '00000000-0000-4000-8000-000000000002': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'smile' },
-      '00000000-0000-4000-8000-000000000003': { gender: 'male', hairStyle: 'sport', skinColor: 'tan', eyeShape: 'lucid' }
+      '00000000-0000-4000-8001-000000000002': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' }
     };
 
     function getCharCustomForArtistId(targetId) {
@@ -13409,14 +12849,11 @@
       }
       const candidates = [
         { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true },
-        { id: '00000000-0000-4000-8000-000000000001', name: '이은우', buildingName: '달빛 그랜드 아틀리에', isUserRoom: false },
-        { id: '00000000-0000-4000-8000-000000000002', name: '박서연', buildingName: '햇살 수채화 공방', isUserRoom: false },
-        { id: '00000000-0000-4000-8000-000000000003', name: '정하준', buildingName: '노을빛 조각 정원', isUserRoom: false }
+        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true }
       ].filter(c => c.id !== targetId);
 
-      const followers = candidates.slice(0, 3);
-      const following = candidates.slice(1, 4);
+      const followers = candidates.slice();
+      const following = candidates.slice().reverse();
       if (currentUser && isFollowingFriend(targetId)) {
         const mySpace = getMyOwnedArtist();
         followers.unshift({

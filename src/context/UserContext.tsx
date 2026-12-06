@@ -54,7 +54,7 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 const USERS_DB_KEY = 'art_users_v4';
 const CURRENT_USER_KEY = 'art_current_user_v4';
 const SOUND_STORAGE_KEY = 'art_sound_enabled_v4';
-const ACCOUNTS_RESET_KEY = 'art_accounts_reset_2026_v1';
+const ACCOUNTS_RESET_KEY = 'art_accounts_artists_reset_2026_v2';
 const ARTISTS_STORAGE_KEY = 'oag_artists_v7';
 
 const DEFAULT_USERS: UserProfile[] = [];
@@ -76,9 +76,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // 기존 브라우저에 남아 있던 영구 로그인 키 제거 (창을 닫고 다시 열면 항상 로그인 창 표시)
       localStorage.removeItem(CURRENT_USER_KEY);
 
-      // 1회성 전체 계정 초기화 (기존 테스트/회원 로컬 캐시 정리)
+      // 1회성 전체 계정 및 기존 데모 작가 로컬 캐시 초기화
       if (localStorage.getItem(ACCOUNTS_RESET_KEY) !== 'done') {
         localStorage.removeItem(USERS_DB_KEY);
+        localStorage.removeItem('art_friends_v1');
+        localStorage.removeItem('oag_sponsorships_v2');
         sessionStorage.removeItem(CURRENT_USER_KEY);
         sessionStorage.removeItem('art_guest_mode_v1');
         sessionStorage.removeItem('oag_worldmap_return_state_v1');
