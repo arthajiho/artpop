@@ -519,9 +519,11 @@ export default function GalleryPage() {
   const handleEnterRandomUserRoom = useCallback(() => {
     const all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
     const userRooms = all.filter((a) => a.isUserRoom);
-    const pool = userRooms.length > 0 ? userRooms : all;
-    if (pool.length === 0) return;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (userRooms.length === 0) {
+      alert('현재 등록된 유저 큐브가 없습니다.');
+      return;
+    }
+    const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [allArtistsList, playSfx, router]);

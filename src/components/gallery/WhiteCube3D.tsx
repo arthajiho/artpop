@@ -1367,9 +1367,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       });
     }
     let hostCharPos: { x: number; z: number } | null = null;
-    if (!isMyOwnSpace) {
+    if (!isMyOwnSpace && !isPlaza && !isCafe) {
       const hostCustom = getCharCustomForArtistId(artist.id);
-      const hostName = artist.isPlaza || artist.isCafe ? '단풍잎콜렉터' : artist.name;
+      const hostName = artist.name;
       const hostRig = build3DCharacterRig(
         {
           id: artist.id,
@@ -1383,19 +1383,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         },
         1.0
       );
-      const hx = isPlaza ? -2.2 : isCafe ? 0.85 : -1.35;
-      const hz = isPlaza ? 2.4 : isCafe ? 1.15 : 0.85;
+      const hx = -1.35;
+      const hz = 0.85;
       hostCharPos = { x: hx, z: hz };
       hostRig.characterGroup.position.set(hx, 0, hz);
       hostRig.characterGroup.rotation.y = 0.35;
       scene.add(hostRig.characterGroup);
       registerGalleryCharacterClick(hostRig.characterGroup, {
-        id: artist.isPlaza || artist.isCafe ? '00000000-0000-4000-8001-000000000001' : artist.id,
+        id: artist.id,
         name: hostName,
-        buildingName:
-          artist.isPlaza || artist.isCafe ? '단풍잎 다락방 큐브' : artist.buildingName,
-        isUserRoom:
-          artist.isPlaza || artist.isCafe ? true : Boolean(artist.isUserRoom),
+        buildingName: artist.buildingName,
+        isUserRoom: Boolean(artist.isUserRoom),
         bio: artist.bio,
         statement: artist.statement,
         characterCustom: hostCustom,
