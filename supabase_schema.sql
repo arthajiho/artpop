@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   phone TEXT NOT NULL DEFAULT '',
   coins INTEGER NOT NULL DEFAULT 2000,
   diamonds INTEGER NOT NULL DEFAULT 100,
-  cube_id TEXT,
+  cube_id UUID,
   building_name TEXT NOT NULL DEFAULT '',
   character_custom JSONB,
   bio TEXT NOT NULL DEFAULT '',
@@ -104,7 +104,7 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 100;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cube_id TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cube_id UUID;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS building_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS character_custom JSONB;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
@@ -419,15 +419,18 @@ BEGIN
       EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', fk_rec.tbl, fk_rec.conname);
     END LOOP;
 
-    -- 2) profiles.cube_id 의 레거시 ID도 동일한 UUID 문자열로 갱신
+    -- 2) profiles.cube_id 의 레거시 ID도 동일한 UUID로 안전 변환 (TEXT -> UUID)
     IF EXISTS (
       SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'cube_id'
+      WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'cube_id' AND data_type <> 'uuid'
     ) THEN
       UPDATE public.profiles
       SET cube_id = public.artpop_legacy_id_to_uuid(cube_id)::text
       WHERE cube_id IS NOT NULL AND btrim(cube_id) <> ''
         AND cube_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+      ALTER TABLE public.profiles
+        ALTER COLUMN cube_id TYPE UUID
+        USING NULLIF(btrim(cube_id::text), '')::uuid;
     END IF;
 
     -- 3) artworks.artist_id (TEXT -> UUID)
@@ -812,9 +815,131 @@ CREATE INDEX IF NOT EXISTS idx_artist_applications_user_id
   ON public.artist_applications(user_id)
   WHERE user_id IS NOT NULL AND user_id <> '';
 
--- 6. Data API 권한 명시적 부여 (anon, authenticated)
+-- profiles.cube_id 가 아직 TEXT인 경우 UUID로 변환 (artists.id 와 타입 통일)
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'cube_id' AND data_type <> 'uuid'
+  ) THEN
+    UPDATE public.profiles
+    SET cube_id = public.artpop_legacy_id_to_uuid(cube_id)::text
+    WHERE cube_id IS NOT NULL AND btrim(cube_id) <> ''
+      AND cube_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+    ALTER TABLE public.profiles
+      ALTER COLUMN cube_id TYPE UUID
+      USING NULLIF(btrim(cube_id::text), '')::uuid;
+  END IF;
+END $$;
+
+-- 5-B. 보안 로그인/인증 전용 RPC 함수 (SECURITY DEFINER · 브라우저의 account_auth 직접 접근 차단)
+CREATE OR REPLACE FUNCTION public.artpop_verify_login(p_username TEXT, p_password_hash TEXT)
+RETURNS TABLE(ok BOOLEAN, account_type TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  found_type TEXT;
+BEGIN
+  IF p_username IS NULL OR btrim(p_username) = '' OR p_password_hash IS NULL OR btrim(p_password_hash) = '' THEN
+    RETURN QUERY SELECT false, NULL::TEXT;
+    RETURN;
+  END IF;
+  SELECT a.account_type INTO found_type
+  FROM public.account_auth a
+  WHERE a.username = p_username AND a.password_hash = p_password_hash
+  LIMIT 1;
+  IF found_type IS NOT NULL THEN
+    RETURN QUERY SELECT true, found_type;
+  ELSE
+    RETURN QUERY SELECT false, NULL::TEXT;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.artpop_register_auth(
+  p_username TEXT,
+  p_password_hash TEXT,
+  p_account_type TEXT DEFAULT 'user'
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  clean_type TEXT;
+  inserted_count INTEGER;
+BEGIN
+  IF p_username IS NULL OR btrim(p_username) = '' OR p_password_hash IS NULL OR btrim(p_password_hash) = '' THEN
+    RETURN false;
+  END IF;
+  clean_type := CASE WHEN p_account_type = 'artist' THEN 'artist' ELSE 'user' END;
+  INSERT INTO public.account_auth (username, password_hash, account_type, updated_at)
+  VALUES (btrim(p_username), p_password_hash, clean_type, now())
+  ON CONFLICT (username) DO NOTHING;
+  GET DIAGNOSTICS inserted_count = ROW_COUNT;
+  RETURN inserted_count > 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.artpop_change_password(
+  p_username TEXT,
+  p_current_hash TEXT,
+  p_new_hash TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  updated_count INTEGER;
+BEGIN
+  IF p_username IS NULL OR btrim(p_username) = '' OR p_current_hash IS NULL OR p_new_hash IS NULL OR btrim(p_new_hash) = '' THEN
+    RETURN false;
+  END IF;
+  UPDATE public.account_auth
+  SET password_hash = p_new_hash, updated_at = now()
+  WHERE username = p_username AND password_hash = p_current_hash;
+  GET DIAGNOSTICS updated_count = ROW_COUNT;
+  RETURN updated_count > 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.artpop_delete_auth(
+  p_username TEXT,
+  p_password_hash TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  deleted_count INTEGER;
+BEGIN
+  IF p_username IS NULL OR btrim(p_username) = '' OR p_password_hash IS NULL OR btrim(p_password_hash) = '' THEN
+    RETURN false;
+  END IF;
+  DELETE FROM public.account_auth
+  WHERE username = p_username AND password_hash = p_password_hash;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count > 0;
+END;
+$$;
+
+-- 6. Data API 권한 명시적 부여 (보안 강화: account_auth 직접 접근 차단, artist_applications는 INSERT 전용)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.account_auth, public.artists, public.artworks, public.sponsorships, public.artist_applications TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
+REVOKE ALL ON public.account_auth FROM anon, authenticated;
+REVOKE ALL ON public.artist_applications FROM anon, authenticated;
+GRANT INSERT ON public.artist_applications TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_verify_login(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_register_auth(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_change_password(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_delete_auth(TEXT, TEXT) TO anon, authenticated;
 
 -- 7. Row Level Security (RLS) 활성화 및 정책 설정
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -834,15 +959,11 @@ CREATE POLICY "Allow public insert on profiles" ON public.profiles FOR INSERT TO
 CREATE POLICY "Allow public update on profiles" ON public.profiles FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public delete on profiles" ON public.profiles FOR DELETE TO anon, authenticated USING (true);
 
--- account_auth 정책
+-- account_auth 정책 (보안: 공개 정책 전부 삭제 -> 브라우저 직접 접근 차단, RPC로만 인증)
 DROP POLICY IF EXISTS "Allow public read on account_auth" ON public.account_auth;
 DROP POLICY IF EXISTS "Allow public insert on account_auth" ON public.account_auth;
 DROP POLICY IF EXISTS "Allow public update on account_auth" ON public.account_auth;
 DROP POLICY IF EXISTS "Allow public delete on account_auth" ON public.account_auth;
-CREATE POLICY "Allow public read on account_auth" ON public.account_auth FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "Allow public insert on account_auth" ON public.account_auth FOR INSERT TO anon, authenticated WITH CHECK (true);
-CREATE POLICY "Allow public update on account_auth" ON public.account_auth FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public delete on account_auth" ON public.account_auth FOR DELETE TO anon, authenticated USING (true);
 
 -- artists 정책
 DROP POLICY IF EXISTS "Allow public read on artists" ON public.artists;
@@ -872,15 +993,12 @@ CREATE POLICY "Allow public read on sponsorships" ON public.sponsorships FOR SEL
 CREATE POLICY "Allow public insert on sponsorships" ON public.sponsorships FOR INSERT TO anon, authenticated WITH CHECK (true);
 CREATE POLICY "Allow public delete on sponsorships" ON public.sponsorships FOR DELETE TO anon, authenticated USING (true);
 
--- artist_applications 정책
+-- artist_applications 정책 (보안: 신청 INSERT 전용 · 조회/수정/삭제는 관리자 대시보드에서만 가능)
 DROP POLICY IF EXISTS "Allow public read on artist_applications" ON public.artist_applications;
 DROP POLICY IF EXISTS "Allow public insert on artist_applications" ON public.artist_applications;
 DROP POLICY IF EXISTS "Allow public update on artist_applications" ON public.artist_applications;
 DROP POLICY IF EXISTS "Allow public delete on artist_applications" ON public.artist_applications;
-CREATE POLICY "Allow public read on artist_applications" ON public.artist_applications FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Allow public insert on artist_applications" ON public.artist_applications FOR INSERT TO anon, authenticated WITH CHECK (status = 'pending');
-CREATE POLICY "Allow public update on artist_applications" ON public.artist_applications FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public delete on artist_applications" ON public.artist_applications FOR DELETE TO anon, authenticated USING (true);
 
 -- 8. Supabase Realtime 실시간 구독 활성화 (profiles, artists, artworks, sponsorships)
 DO $$
@@ -915,6 +1033,9 @@ ON CONFLICT (user_id) DO NOTHING;
 INSERT INTO public.account_auth (username, password_hash, account_type)
 VALUES ('admin', '14a30ec9d4442ac204dc4f593f4e5876f559a131a8d021ffa64bc16145c5d5fd', 'user')
 ON CONFLICT (username) DO NOTHING;
+
+-- 1회성 마이그레이션 헬퍼 함수 정리
+DROP FUNCTION IF EXISTS public.artpop_legacy_id_to_uuid(TEXT);
 
 -- PostgREST 스키마 캐시 즉시 갱신
 NOTIFY pgrst, 'reload schema';

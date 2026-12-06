@@ -716,56 +716,42 @@ export async function loginProfileInSupabase(
   try {
     const expectedHash = await hashAccountPassword(username, pw);
 
-    // 1. account_auth 테이블에서 비밀번호 해시 검증
-    const { data: authRow, error: authErr } = await supabase
-      .from('account_auth')
-      .select('username, password_hash, account_type')
-      .eq('username', username)
-      .limit(1)
-      .maybeSingle();
+    // 보안 RPC(SECURITY DEFINER)로 비밀번호 해시 검증 (브라우저에서 account_auth 직접 조회 차단)
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('artpop_verify_login', {
+      p_username: username,
+      p_password_hash: expectedHash,
+    });
+    if (rpcErr) return { status: 'unavailable' };
 
-    if (!authErr && authRow) {
-      if (String(authRow.password_hash || '') !== expectedHash) {
-        return { status: 'invalid' };
-      }
-      if (authRow.account_type === 'artist') {
-        const { data: artRow } = await supabase
-          .from('artists')
-          .select('*')
-          .eq('user_id', username)
-          .limit(1)
-          .maybeSingle();
-        if (artRow) return { status: 'ok', profile: artistRowToProfile(artRow) };
-      }
-      const { data: profRow } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', username)
-        .limit(1)
-        .maybeSingle();
-      if (profRow) return { status: 'ok', profile: rowToProfile(profRow) };
+    const authResult = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    if (!authResult || !authResult.ok) {
+      return { status: 'invalid' };
+    }
 
-      const { data: artFallback } = await supabase
+    if (authResult.account_type === 'artist') {
+      const { data: artRow } = await supabase
         .from('artists')
         .select('*')
         .eq('user_id', username)
         .limit(1)
         .maybeSingle();
-      if (artFallback) return { status: 'ok', profile: artistRowToProfile(artFallback) };
-      return { status: 'invalid' };
+      if (artRow) return { status: 'ok', profile: artistRowToProfile(artRow) };
     }
-
-    // 2. 레거시 호환(마이그레이션 SQL 실행 전 기존 profiles.pw가 남아있는 경우)
-    const { data: legacyRow, error: legacyErr } = await supabase
+    const { data: profRow } = await supabase
       .from('profiles')
       .select('*')
       .eq('user_id', username)
       .limit(1)
       .maybeSingle();
-    if (legacyErr) return { status: 'unavailable' };
-    if (legacyRow && legacyRow.pw !== undefined && String(legacyRow.pw) === pw) {
-      return { status: 'ok', profile: rowToProfile(legacyRow) };
-    }
+    if (profRow) return { status: 'ok', profile: rowToProfile(profRow) };
+
+    const { data: artFallback } = await supabase
+      .from('artists')
+      .select('*')
+      .eq('user_id', username)
+      .limit(1)
+      .maybeSingle();
+    if (artFallback) return { status: 'ok', profile: artistRowToProfile(artFallback) };
     return { status: 'invalid' };
   } catch {
     return { status: 'unavailable' };
@@ -908,9 +894,11 @@ export async function signupProfileInSupabase(
         console.warn('Supabase artist member insert error:', error.message);
         return { status: 'unavailable' };
       }
-      await supabase
-        .from('account_auth')
-        .upsert([{ username: profile.id, password_hash: passwordHash, account_type: accountType, updated_at: new Date().toISOString() }], { onConflict: 'username' });
+      await supabase.rpc('artpop_register_auth', {
+        p_username: profile.id,
+        p_password_hash: passwordHash,
+        p_account_type: accountType,
+      });
       return { status: 'ok', profile: data ? artistRowToProfile(data) : profile };
     }
 
@@ -927,9 +915,11 @@ export async function signupProfileInSupabase(
       console.warn('Supabase profile insert error:', error.message);
       return { status: 'unavailable' };
     }
-    await supabase
-      .from('account_auth')
-      .upsert([{ username: profile.id, password_hash: passwordHash, account_type: accountType, updated_at: new Date().toISOString() }], { onConflict: 'username' });
+    await supabase.rpc('artpop_register_auth', {
+      p_username: profile.id,
+      p_password_hash: passwordHash,
+      p_account_type: accountType,
+    });
     return { status: 'ok', profile: data ? rowToProfile(data) : profile };
   } catch {
     return { status: 'unavailable' };
@@ -941,9 +931,11 @@ export async function upsertProfileInSupabase(profile: UserProfile): Promise<voi
   try {
     if (profile.pw) {
       const passwordHash = await hashAccountPassword(profile.id, profile.pw);
-      await supabase
-        .from('account_auth')
-        .upsert([{ username: profile.id, password_hash: passwordHash, account_type: profile.isArtist ? 'artist' : 'user', updated_at: new Date().toISOString() }], { onConflict: 'username' });
+      await supabase.rpc('artpop_register_auth', {
+        p_username: profile.id,
+        p_password_hash: passwordHash,
+        p_account_type: profile.isArtist ? 'artist' : 'user',
+      });
     }
     if (profile.isArtist) {
       // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
@@ -977,15 +969,27 @@ export async function upsertProfileInSupabase(profile: UserProfile): Promise<voi
 export async function updateProfileInSupabase(
   username: string,
   partial: Partial<UserProfile>,
-  isArtist = false
+  isArtist = false,
+  currentPw?: string
 ): Promise<void> {
   if (!supabase || !username) return;
   try {
     if (partial.pw !== undefined && partial.pw !== '') {
-      const passwordHash = await hashAccountPassword(username, partial.pw);
-      await supabase
-        .from('account_auth')
-        .upsert([{ username, password_hash: passwordHash, account_type: isArtist ? 'artist' : 'user', updated_at: new Date().toISOString() }], { onConflict: 'username' });
+      const newHash = await hashAccountPassword(username, partial.pw);
+      if (currentPw) {
+        const curHash = await hashAccountPassword(username, currentPw);
+        await supabase.rpc('artpop_change_password', {
+          p_username: username,
+          p_current_hash: curHash,
+          p_new_hash: newHash,
+        });
+      } else {
+        await supabase.rpc('artpop_register_auth', {
+          p_username: username,
+          p_password_hash: newHash,
+          p_account_type: isArtist ? 'artist' : 'user',
+        });
+      }
     }
 
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
@@ -1020,7 +1024,11 @@ export async function updateProfileInSupabase(
   } catch {}
 }
 
-export async function deleteProfileFromSupabase(username: string, isArtist = false): Promise<void> {
+export async function deleteProfileFromSupabase(
+  username: string,
+  isArtist = false,
+  currentPw?: string
+): Promise<void> {
   if (!supabase || !username) return;
   try {
     if (isArtist) {
@@ -1030,7 +1038,13 @@ export async function deleteProfileFromSupabase(username: string, isArtist = fal
       const { error } = await supabase.from('profiles').delete().eq('user_id', username);
       if (error) console.warn('Supabase profile delete error:', error.message);
     }
-    await supabase.from('account_auth').delete().eq('username', username);
+    if (currentPw) {
+      const curHash = await hashAccountPassword(username, currentPw);
+      await supabase.rpc('artpop_delete_auth', {
+        p_username: username,
+        p_password_hash: curHash,
+      });
+    }
   } catch {}
 }
 

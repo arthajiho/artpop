@@ -2584,17 +2584,25 @@
       } catch (e) {}
     }
 
-    async function sbUpsertProfile(u) {
+    async function sbUpsertProfile(u, prevPw) {
       if (!sbClient || !u?.id) return;
       try {
         if (u.pw) {
           const passwordHash = await sbHashPassword(u.id, u.pw);
-          await sbClient.from('account_auth').upsert([{
-            username: u.id,
-            password_hash: passwordHash,
-            account_type: u.isArtist ? 'artist' : 'user',
-            updated_at: new Date().toISOString()
-          }], { onConflict: 'username' });
+          if (prevPw && prevPw !== u.pw) {
+            const curHash = await sbHashPassword(u.id, prevPw);
+            await sbClient.rpc('artpop_change_password', {
+              p_username: u.id,
+              p_current_hash: curHash,
+              p_new_hash: passwordHash
+            });
+          } else {
+            await sbClient.rpc('artpop_register_auth', {
+              p_username: u.id,
+              p_password_hash: passwordHash,
+              p_account_type: u.isArtist ? 'artist' : 'user'
+            });
+          }
         }
         if (u.isArtist) {
           // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
@@ -4154,18 +4162,6 @@
             body: JSON.stringify(applyPayload)
           });
         } else if (sbClient) {
-          const combinedPortfolio = [
-            instagram ? `Instagram: ${instagram}` : '',
-            youtube ? `YouTube: ${youtube}` : '',
-            homepage ? `Homepage: ${homepage}` : ''
-          ].filter(Boolean).join(' | ');
-          const summaryBio = [
-            `아이디: ${id}`,
-            `성명: ${name}`,
-            `연락처: ${phone}`,
-            `활동분야: ${artistField}`,
-            artSuApplyFileName ? `첨부파일: ${artSuApplyFileName} (${artSuApplyFileSizeText})` : ''
-          ].filter(Boolean).join(' / ');
           const displayNick = nickname || name;
           const fullRow = {
             user_id: id,
@@ -4181,17 +4177,7 @@
             attachment_size: artSuApplyFileSizeText,
             status: 'pending'
           };
-          const { error: appErr } = await sbClient.from('artist_applications').insert([fullRow]);
-          if (appErr && (appErr.code === '42703' || appErr.code === 'PGRST204')) {
-            await sbClient.from('artist_applications').insert([{
-              artist_name: displayNick,
-              contact_email: phone ? `${email} (${phone})` : email,
-              portfolio_url: combinedPortfolio,
-              bio: summaryBio,
-              preferred_building: artistField,
-              status: 'pending'
-            }]);
-          }
+          await sbClient.from('artist_applications').insert([fullRow]);
         }
       } catch (err) {}
 
@@ -4217,15 +4203,14 @@
       if (sbClient) {
         try {
           const expectedHash = await sbHashPassword(id, pw);
-          const { data: authRow, error: authErr } = await sbClient
-            .from('account_auth')
-            .select('username, password_hash, account_type')
-            .eq('username', id)
-            .limit(1)
-            .maybeSingle();
+          const { data: rpcData, error: rpcErr } = await sbClient.rpc('artpop_verify_login', {
+            p_username: id,
+            p_password_hash: expectedHash
+          });
+          const authResult = Array.isArray(rpcData) ? rpcData[0] : rpcData;
 
-          if (!authErr && authRow && String(authRow.password_hash || '') === expectedHash) {
-            if (authRow.account_type === 'artist') {
+          if (!rpcErr && authResult && authResult.ok) {
+            if (authResult.account_type === 'artist') {
               const { data: artRow } = await sbClient.from('artists').select('*').eq('user_id', id).limit(1).maybeSingle();
               if (artRow) found = sbArtistMemberRowToUser(artRow);
             }
@@ -4236,16 +4221,6 @@
             if (!found) {
               const { data: artFallback } = await sbClient.from('artists').select('*').eq('user_id', id).limit(1).maybeSingle();
               if (artFallback) found = sbArtistMemberRowToUser(artFallback);
-            }
-          } else if (authErr || !authRow) {
-            const { data, error } = await sbClient
-              .from('profiles')
-              .select('*')
-              .eq('user_id', id)
-              .limit(1)
-              .maybeSingle();
-            if (!error && data && data.pw !== undefined && String(data.pw) === pw) {
-              found = sbRowToUser(data);
             }
           }
 
@@ -4579,6 +4554,7 @@
       }
       const targetId = currentUser.id;
       const targetIsArtist = Boolean(currentUser.isArtist);
+      const targetPw = currentUser.pw || '';
       try {
         if (sbClient && targetId) {
           if (targetIsArtist) {
@@ -4586,7 +4562,13 @@
           } else {
             await sbClient.from('profiles').delete().eq('user_id', targetId);
           }
-          await sbClient.from('account_auth').delete().eq('username', targetId);
+          if (targetPw) {
+            const curHash = await sbHashPassword(targetId, targetPw);
+            await sbClient.rpc('artpop_delete_auth', {
+              p_username: targetId,
+              p_password_hash: curHash
+            });
+          }
         }
       } catch (e) {}
       users = users.filter(u => u.id !== targetId);
@@ -4608,6 +4590,7 @@
       const newPw = document.getElementById('myNewPw')?.value.trim() || '';
       const newPwConfirm = document.getElementById('myNewPwConfirm')?.value.trim() || '';
 
+      const prevPw = currentUser.pw || '';
       if (curPw || newPw || newPwConfirm) {
         if (currentUser.pw && curPw !== currentUser.pw) {
           notice.className = 'p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs';
@@ -4635,6 +4618,9 @@
       currentUser.email = document.getElementById('myEmail').value.trim();
       currentUser.phone = document.getElementById('myPhone').value.trim();
 
+      if (newPw && prevPw && prevPw !== newPw) {
+        sbUpsertProfile(currentUser, prevPw);
+      }
       saveCurrentUserData();
       updateUserUI();
       playTone('gift');

@@ -220,7 +220,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       Boolean(user.isArtist)
     );
     return unsubscribe;
-  }, [user?.id, user?.isArtist]);
+  }, [user?.id, user?.isArtist, user?.pw]);
 
   const login = useCallback(
     async (id: string, pw: string): Promise<boolean> => {
@@ -231,10 +231,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? {
               ...localMatch,
               ...remoteRes.profile,
+              pw,
               artistField: remoteRes.profile.artistField ?? localMatch.artistField,
               snsLinks: remoteRes.profile.snsLinks ?? localMatch.snsLinks,
             }
-          : remoteRes.profile;
+          : { ...remoteRes.profile, pw };
         setUser(synced);
         setIsGuest(false);
         sessionStorage.removeItem('art_guest_mode_v1');
@@ -375,7 +376,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
         return updatedUsers;
       });
-      updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist));
+      updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist), prevUser.pw);
       return updatedUser;
     });
   }, []);
@@ -393,8 +394,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = useCallback(async () => {
     const targetId = user?.id;
     const targetIsArtist = Boolean(user?.isArtist);
+    const targetPw = user?.pw;
     if (!targetId) return;
-    await deleteProfileFromSupabase(targetId, targetIsArtist);
+    await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw);
     setUsers((prevUsers) => {
       const remaining = prevUsers.filter((u) => u.id !== targetId);
       try {
@@ -409,7 +411,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
-  }, [user?.id, user?.isArtist]);
+  }, [user?.id, user?.isArtist, user?.pw]);
 
   const deductCoins = useCallback(
     (amount: number): boolean => {

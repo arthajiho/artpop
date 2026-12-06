@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
@@ -336,7 +337,9 @@ export async function POST(request: NextRequest) {
 
     const serverSupabase = getServerSupabaseClient();
     if (serverSupabase) {
+      const generatedAppId = randomUUID();
       const fullInsertPayload = {
+        id: generatedAppId,
         user_id: userId || null,
         name: realName || artistName,
         nickname: artistName,
@@ -350,38 +353,17 @@ export async function POST(request: NextRequest) {
         attachment_size: attachmentSize,
         status: 'pending',
       };
-      let { data, error } = await serverSupabase
+      // INSERT 전용 RLS 정책 호환: .select() 없이 클라이언트 생성 UUID로 저장
+      const { error } = await serverSupabase
         .from('artist_applications')
-        .insert([fullInsertPayload])
-        .select('id')
-        .single();
-
-      // 마이그레이션 SQL 적용 전 레거시 스키마 호환 폴백
-      if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-        const legacyRes = await serverSupabase
-          .from('artist_applications')
-          .insert([
-            {
-              artist_name: artistName,
-              contact_email: phone ? `${contactEmail} (${phone})` : contactEmail,
-              portfolio_url: combinedPortfolio,
-              bio: dbBio,
-              preferred_building: preferredBuilding,
-              status: 'pending',
-            },
-          ])
-          .select('id')
-          .single();
-        data = legacyRes.data;
-        error = legacyRes.error;
-      }
+        .insert([fullInsertPayload]);
 
       if (error) {
         dbError = error.message;
         console.error('[artist-apply] Supabase insert error:', error.message);
       } else {
         dbSaved = true;
-        applicationId = data?.id ? String(data.id) : null;
+        applicationId = generatedAppId;
       }
     } else {
       dbError = 'Supabase environment variables are not configured.';
