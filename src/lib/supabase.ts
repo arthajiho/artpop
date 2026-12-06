@@ -304,8 +304,8 @@ function rowToProfile(row: Record<string, any>): UserProfile {
     phone: String(row.phone || ''),
     coins: typeof row.coins === 'number' ? row.coins : 2000,
     diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
-    isArtist: Boolean(row.is_artist),
-    artistId: row.artist_id || undefined,
+    isArtist: false,
+    artistId: row.cube_id || row.artist_id || undefined,
     characterCustom: row.character_custom || undefined,
     createdAt: row.created_at || new Date().toISOString(),
   };
@@ -333,7 +333,7 @@ function artistRowToProfile(row: Record<string, any>): UserProfile {
   };
 }
 
-// 일반 유저 전용 profiles 행 (pw, avatar 컬럼 없음)
+// 일반 유저 전용 profiles 행 (pw, avatar, is_artist, is_guest 컬럼 없음)
 function profileToRow(u: UserProfile) {
   return {
     username: u.id,
@@ -343,9 +343,7 @@ function profileToRow(u: UserProfile) {
     phone: u.phone || '',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    is_artist: false,
-    is_guest: false,
-    artist_id: u.artistId || null,
+    cube_id: u.artistId || null,
     character_custom: u.characterCustom || null,
     updated_at: new Date().toISOString(),
   };
@@ -829,7 +827,7 @@ export async function updateProfileInSupabase(
       return;
     }
 
-    if (partial.artistId !== undefined) patch.artist_id = partial.artistId || null;
+    if (partial.artistId !== undefined) patch.cube_id = partial.artistId || null;
     const { error } = await supabase.from('profiles').update(patch).eq('username', username);
     if (error) console.warn('Supabase profile update error:', error.message);
   } catch {}

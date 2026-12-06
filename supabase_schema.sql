@@ -5,7 +5,7 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- 1. 일반 유저 회원 프로필 테이블 (pw, avatar 컬럼 없음 · 일반 유저 전용)
+-- 1. 일반 유저 회원 프로필 테이블 (pw, avatar, is_artist, is_guest 컬럼 없음 · 일반 유저 전용)
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   username TEXT UNIQUE NOT NULL,
@@ -15,23 +15,37 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   phone TEXT NOT NULL DEFAULT '',
   coins INTEGER NOT NULL DEFAULT 2000,
   diamonds INTEGER NOT NULL DEFAULT 100,
-  is_artist BOOLEAN NOT NULL DEFAULT false,
-  is_guest BOOLEAN NOT NULL DEFAULT false,
-  artist_id TEXT,
+  cube_id TEXT,
   character_custom JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 기존 profiles 테이블 누락 컬럼 보완
+-- 기존 profiles 테이블 누락 컬럼 보완 및 artist_id -> cube_id 안전 이름 변경
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'artist_id'
+  ) THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'cube_id'
+    ) THEN
+      ALTER TABLE public.profiles RENAME COLUMN artist_id TO cube_id;
+    ELSE
+      UPDATE public.profiles SET cube_id = COALESCE(cube_id, artist_id) WHERE artist_id IS NOT NULL;
+      ALTER TABLE public.profiles DROP COLUMN artist_id;
+    END IF;
+  END IF;
+END $$;
+
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS username TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 100;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_artist BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS artist_id TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS cube_id TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS character_custom JSONB;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
@@ -109,59 +123,88 @@ CREATE INDEX IF NOT EXISTS idx_artists_phone
 
 -- 기존 profiles 데이터 안전 마이그레이션:
 -- (1) 기존 pw 컬럼이 있으면 SHA-256 해시로 account_auth에 이관
--- (2) 기존 profiles에 있던 작가 회원(is_artist = true)은 artists 테이블로 이동 후 profiles에서 제거
--- (3) profiles에서 pw, avatar 컬럼 삭제
+-- (2) 기존 profiles에 is_artist 컬럼이 남아있으면 작가 회원을 artists로 이동 후 profiles에서 제거
+-- (3) profiles에서 pw, avatar, is_artist, is_guest 컬럼 삭제
 DO $$
+DECLARE
+  has_pw BOOLEAN;
+  has_is_artist BOOLEAN;
 BEGIN
-  IF EXISTS (
+  SELECT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'pw'
-  ) THEN
-    INSERT INTO public.account_auth (username, password_hash, account_type)
-    SELECT
-      p.username,
-      encode(digest('artpop_v1:' || p.username || ':' || COALESCE(p.pw, ''), 'sha256'), 'hex'),
-      CASE WHEN p.is_artist THEN 'artist' ELSE 'user' END
-    FROM public.profiles p
-    WHERE p.username IS NOT NULL AND p.username <> ''
-    ON CONFLICT (username) DO NOTHING;
+  ) INTO has_pw;
+
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'is_artist'
+  ) INTO has_is_artist;
+
+  IF has_pw AND has_is_artist THEN
+    EXECUTE $sql$
+      INSERT INTO public.account_auth (username, password_hash, account_type)
+      SELECT
+        p.username,
+        encode(digest('artpop_v1:' || p.username || ':' || COALESCE(p.pw, ''), 'sha256'), 'hex'),
+        CASE WHEN p.is_artist THEN 'artist' ELSE 'user' END
+      FROM public.profiles p
+      WHERE p.username IS NOT NULL AND p.username <> ''
+      ON CONFLICT (username) DO NOTHING
+    $sql$;
+  ELSIF has_pw THEN
+    EXECUTE $sql$
+      INSERT INTO public.account_auth (username, password_hash, account_type)
+      SELECT
+        p.username,
+        encode(digest('artpop_v1:' || p.username || ':' || COALESCE(p.pw, ''), 'sha256'), 'hex'),
+        'user'
+      FROM public.profiles p
+      WHERE p.username IS NOT NULL AND p.username <> ''
+      ON CONFLICT (username) DO NOTHING
+    $sql$;
   END IF;
 
-  INSERT INTO public.artists (
-    id, username, name, nickname, email, phone, coins, diamonds, is_artist,
-    character_custom, building_name, hide_from_world_map, updated_at
-  )
-  SELECT
-    COALESCE(NULLIF(p.artist_id, ''), 'artist-member-' || p.username),
-    p.username,
-    COALESCE(NULLIF(p.name, ''), p.nickname, p.username),
-    COALESCE(NULLIF(p.nickname, ''), p.username),
-    COALESCE(p.email, ''),
-    COALESCE(p.phone, ''),
-    COALESCE(p.coins, 2000),
-    COALESCE(p.diamonds, 100),
-    true,
-    p.character_custom,
-    COALESCE(NULLIF(p.nickname, ''), p.username) || '의 갤러리',
-    CASE WHEN p.artist_id IS NOT NULL AND p.artist_id <> '' THEN false ELSE true END,
-    now()
-  FROM public.profiles p
-  WHERE p.is_artist = true AND p.username IS NOT NULL AND p.username <> ''
-  ON CONFLICT (id) DO UPDATE SET
-    username = EXCLUDED.username,
-    email = EXCLUDED.email,
-    phone = EXCLUDED.phone,
-    coins = EXCLUDED.coins,
-    diamonds = EXCLUDED.diamonds,
-    is_artist = true,
-    character_custom = COALESCE(EXCLUDED.character_custom, public.artists.character_custom),
-    updated_at = now();
+  IF has_is_artist THEN
+    EXECUTE $sql$
+      INSERT INTO public.artists (
+        id, username, name, nickname, email, phone, coins, diamonds, is_artist,
+        character_custom, building_name, hide_from_world_map, updated_at
+      )
+      SELECT
+        COALESCE(NULLIF(p.cube_id, ''), 'artist-member-' || p.username),
+        p.username,
+        COALESCE(NULLIF(p.name, ''), p.nickname, p.username),
+        COALESCE(NULLIF(p.nickname, ''), p.username),
+        COALESCE(p.email, ''),
+        COALESCE(p.phone, ''),
+        COALESCE(p.coins, 2000),
+        COALESCE(p.diamonds, 100),
+        true,
+        p.character_custom,
+        COALESCE(NULLIF(p.nickname, ''), p.username) || '의 갤러리',
+        CASE WHEN p.cube_id IS NOT NULL AND p.cube_id <> '' THEN false ELSE true END,
+        now()
+      FROM public.profiles p
+      WHERE p.is_artist = true AND p.username IS NOT NULL AND p.username <> ''
+      ON CONFLICT (id) DO UPDATE SET
+        username = EXCLUDED.username,
+        email = EXCLUDED.email,
+        phone = EXCLUDED.phone,
+        coins = EXCLUDED.coins,
+        diamonds = EXCLUDED.diamonds,
+        is_artist = true,
+        character_custom = COALESCE(EXCLUDED.character_custom, public.artists.character_custom),
+        updated_at = now()
+    $sql$;
 
-  DELETE FROM public.profiles WHERE is_artist = true;
+    EXECUTE 'DELETE FROM public.profiles WHERE is_artist = true';
+  END IF;
 END $$;
 
 ALTER TABLE public.profiles DROP COLUMN IF EXISTS pw;
 ALTER TABLE public.profiles DROP COLUMN IF EXISTS avatar;
+ALTER TABLE public.profiles DROP COLUMN IF EXISTS is_artist;
+ALTER TABLE public.profiles DROP COLUMN IF EXISTS is_guest;
 
 -- 3. 작품 테이블 (화이트큐브 4방향 벽면 전시)
 CREATE TABLE IF NOT EXISTS public.artworks (
@@ -345,9 +388,9 @@ BEGIN
   END IF;
 END $$;
 
--- 9. 기본 관리자 테스트 계정 시드 (admin / 1234 -> profiles에는 pw/avatar 없이 저장, 해시는 account_auth에 저장)
-INSERT INTO public.profiles (username, name, nickname, email, phone, coins, diamonds, is_artist)
-VALUES ('admin', '홍길동', '아트마스터', 'admin@gallery.art', '01012345678', 2500, 100, false)
+-- 9. 기본 관리자 테스트 계정 시드 (admin / 1234 -> profiles에는 pw/avatar/is_artist/is_guest 없이 저장, 해시는 account_auth에 저장)
+INSERT INTO public.profiles (username, name, nickname, email, phone, coins, diamonds)
+VALUES ('admin', '홍길동', '아트마스터', 'admin@gallery.art', '01012345678', 2500, 100)
 ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO public.account_auth (username, password_hash, account_type)

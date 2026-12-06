@@ -2225,8 +2225,8 @@
         phone: String(row.phone || ''),
         coins: typeof row.coins === 'number' ? row.coins : 2000,
         diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
-        isArtist: Boolean(row.is_artist),
-        artistId: row.artist_id || undefined,
+        isArtist: false,
+        artistId: row.cube_id || row.artist_id || undefined,
         characterCustom: row.character_custom || undefined
       };
     }
@@ -2252,7 +2252,7 @@
       };
     }
 
-    // 일반 유저 전용 profiles 행 (pw, avatar 컬럼 없음)
+    // 일반 유저 전용 profiles 행 (pw, avatar, is_artist, is_guest 컬럼 없음)
     function sbUserToRow(u) {
       return {
         username: u.id,
@@ -2262,9 +2262,7 @@
         phone: u.phone || '',
         coins: typeof u.coins === 'number' ? u.coins : 2000,
         diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-        is_artist: false,
-        is_guest: false,
-        artist_id: u.artistId || null,
+        cube_id: u.artistId || null,
         character_custom: u.characterCustom || null,
         updated_at: new Date().toISOString()
       };
