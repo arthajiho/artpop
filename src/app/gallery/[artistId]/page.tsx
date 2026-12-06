@@ -334,14 +334,15 @@ export default function GalleryPage() {
         setIsStudioOpen(true);
       }
       const curUser = userRef.current;
-      if (
+      const enteredAsOwnArtistCube = Boolean(
         typeof window !== 'undefined' &&
-        !found.isUserRoom &&
-        !found.isPlaza &&
-        !found.isCafe &&
-        curUser &&
-        (curUser.artistId === found.id || curUser.nickname === found.name || curUser.name === found.name)
-      ) {
+          !found.isUserRoom &&
+          !found.isPlaza &&
+          !found.isCafe &&
+          curUser &&
+          (curUser.artistId === found.id || curUser.nickname === found.name || curUser.name === found.name)
+      );
+      if (enteredAsOwnArtistCube) {
         try {
           const raw = localStorage.getItem('oag_active_artist_cubes_v1');
           const list: string[] = raw ? JSON.parse(raw) : [];
@@ -352,6 +353,15 @@ export default function GalleryPage() {
         } catch {}
       }
     }
+
+    const enteredOwnerId =
+      found &&
+      userRef.current &&
+      (userRef.current.artistId === found.id ||
+        userRef.current.nickname === found.name ||
+        userRef.current.name === found.name)
+        ? found.id
+        : '';
 
     // Hydrate live artist, artworks & sponsorships from Supabase DB
     const hydrateGalleryFromSupabase = async () => {
@@ -404,14 +414,16 @@ export default function GalleryPage() {
       window.removeEventListener('oag-artists-updated', handleArtistsUpdated);
       unsubRealtime();
       const curUserOnLeave = userRef.current;
-      if (
+      const shouldClearActiveCube = Boolean(
         typeof window !== 'undefined' &&
-        found &&
-        curUserOnLeave &&
-        (curUserOnLeave.artistId === found.id ||
-          curUserOnLeave.nickname === found.name ||
-          curUserOnLeave.name === found.name)
-      ) {
+          found &&
+          (enteredOwnerId === found.id ||
+            (curUserOnLeave &&
+              (curUserOnLeave.artistId === found.id ||
+                curUserOnLeave.nickname === found.name ||
+                curUserOnLeave.name === found.name)))
+      );
+      if (shouldClearActiveCube && found) {
         try {
           const raw = localStorage.getItem('oag_active_artist_cubes_v1');
           const list: string[] = raw ? JSON.parse(raw) : [];

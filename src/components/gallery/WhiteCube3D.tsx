@@ -10,10 +10,7 @@ import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/s
 import { disposeObject3D } from '@/lib/threeCleanup';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
-import {
-  CharacterProfileTarget,
-  getCharCustomForArtistId,
-} from '@/components/worldmap/CharacterProfileModal';
+import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 
 interface WhiteCube3DProps {
   artist: Artist;
@@ -61,7 +58,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   chatMessage,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const { user, playSfx } = useUser();
+  const { user, isGuest, playSfx } = useUser();
 
   const isPlaza = Boolean(artist.isPlaza);
   const isCafeCube = Boolean(artist.isCafe);
@@ -138,8 +135,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     () =>
       user
         ? `${user.id}:${user.nickname}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
-        : 'guest',
-    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom]
+        : isGuest
+        ? 'guest'
+        : 'logged_out',
+    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
   );
 
   useEffect(() => {
@@ -152,6 +151,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    if (!user && !isGuest) {
+      clickableObjectsRef.current = [];
+      container.innerHTML = '';
+      return;
+    }
 
     const isUserRoom = Boolean(artist.isUserRoom);
     const isCafe = Boolean(artist.isCafe);
@@ -1366,42 +1370,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
-    let hostCharPos: { x: number; z: number } | null = null;
-    if (!isMyOwnSpace && !isPlaza && !isCafe) {
-      const hostCustom = getCharCustomForArtistId(artist.id);
-      const hostName = artist.name;
-      const hostRig = build3DCharacterRig(
-        {
-          id: artist.id,
-          name: hostName,
-          nickname: hostName,
-          email: '',
-          phone: '',
-          coins: 0,
-          characterCustom: hostCustom,
-          createdAt: '',
-        },
-        1.0
-      );
-      const hx = -1.35;
-      const hz = 0.85;
-      hostCharPos = { x: hx, z: hz };
-      hostRig.characterGroup.position.set(hx, 0, hz);
-      hostRig.characterGroup.rotation.y = 0.35;
-      scene.add(hostRig.characterGroup);
-      registerGalleryCharacterClick(hostRig.characterGroup, {
-        id: artist.id,
-        name: hostName,
-        buildingName: artist.buildingName,
-        isUserRoom: Boolean(artist.isUserRoom),
-        bio: artist.bio,
-        statement: artist.statement,
-        characterCustom: hostCustom,
-      });
-    }
-
     // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (120ms Throttled transmit + 60fps Lerp)
+    // 로그아웃/오프라인 상태인 방 주인 NPC는 생성하지 않고 실제 접속 중인 캐릭터만 실시간 동기화로 표시
     interface RemotePeerRigEntry {
+      userId?: string;
       rig: ReturnType<typeof build3DCharacterRig>;
       curX: number;
       curY: number;
@@ -1417,11 +1389,39 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     }
     const remotePeers = new Map<string, RemotePeerRigEntry>();
 
+    const removePeerFromScene = (peerKey: string, peer: RemotePeerRigEntry) => {
+      peer.rig.disposeSpeechTimer();
+      const peerMeshes = new Set<THREE.Object3D>();
+      peer.rig.characterGroup.traverse((ch) => {
+        if ((ch as THREE.Mesh).isMesh) {
+          peerMeshes.add(ch);
+        }
+      });
+      if (peerMeshes.size > 0) {
+        clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => !peerMeshes.has(o.mesh));
+      }
+      scene.remove(peer.rig.characterGroup);
+      disposeObject3D(peer.rig.characterGroup);
+      remotePeers.delete(peerKey);
+    };
+
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
+      if (!payload?.peerId) return;
+      if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
+      if (user?.id && payload.userId && payload.userId === user.id) return;
+
+      if (payload.userId) {
+        Array.from(remotePeers.entries()).forEach(([existingKey, existingPeer]) => {
+          if (existingKey !== payload.peerId && existingPeer.userId === payload.userId) {
+            removePeerFromScene(existingKey, existingPeer);
+          }
+        });
+      }
+
       let peer = remotePeers.get(payload.peerId);
       if (!peer) {
         const fakeProfile = {
-          id: payload.peerId,
+          id: payload.userId || payload.peerId,
           name: payload.nickname,
           nickname: payload.nickname,
           email: '',
@@ -1435,7 +1435,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
         registerGalleryCharacterClick(rig.characterGroup, {
-          id: payload.peerId,
+          id: payload.userId || payload.peerId,
           name: payload.nickname,
           buildingName: `${payload.nickname}의 큐브`,
           isUserRoom: true,
@@ -1444,6 +1444,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           characterCustom: payload.characterCustom,
         });
         peer = {
+          userId: payload.userId,
           rig,
           curX: payload.x,
           curY: payload.y || 0,
@@ -1459,6 +1460,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         };
         remotePeers.set(payload.peerId, peer);
       } else {
+        peer.userId = payload.userId || peer.userId;
         peer.targetX = payload.x;
         peer.targetY = payload.y || 0;
         peer.targetZ = payload.z;
@@ -1475,18 +1477,26 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
     };
 
-    const handlePeerLeave = (peerId: string) => {
-      const peer = remotePeers.get(peerId);
-      if (peer) {
-        peer.rig.disposeSpeechTimer();
-        scene.remove(peer.rig.characterGroup);
-        remotePeers.delete(peerId);
+    const handlePeerLeave = (leftPeerId: string, leftUserId?: string) => {
+      if (leftPeerId) {
+        const peer = remotePeers.get(leftPeerId);
+        if (peer) {
+          removePeerFromScene(leftPeerId, peer);
+        }
+      }
+      if (leftUserId) {
+        Array.from(remotePeers.entries()).forEach(([peerKey, peer]) => {
+          if (peer.userId === leftUserId || peerKey.startsWith(`${leftUserId}-peer-`)) {
+            removePeerFromScene(peerKey, peer);
+          }
+        });
       }
     };
 
     const realtimeSync = createRealtimePositionSync({
       roomId: `gallery:${artist.id}`,
       peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
+      userId: user?.id,
       nickname: user?.nickname || '관람객',
       characterCustom: user?.characterCustom,
       onPeerPosition: handlePeerPosition,
@@ -2819,11 +2829,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
       // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
       const CHAR_COLLISION_RADIUS = 0.15;
-      if (hostCharPos) {
-        const dNew = Math.hypot(nx - hostCharPos.x, nz - hostCharPos.z);
-        const dCur = Math.hypot(curX - hostCharPos.x, curZ - hostCharPos.z);
-        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
-      }
       let blockedByPeer = false;
       remotePeers.forEach((peer) => {
         if (blockedByPeer) return;
@@ -3010,11 +3015,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const lerpFactor = Math.min(1, dt * 11.5);
       const nowPerf = performance.now();
       remotePeers.forEach((peer, peerId) => {
-        if (nowPerf - peer.lastSeen > 30000) {
-          peer.rig.disposeSpeechTimer();
-          scene.remove(peer.rig.characterGroup);
-          disposeObject3D(peer.rig.characterGroup);
-          remotePeers.delete(peerId);
+        if (nowPerf - peer.lastSeen > 15000) {
+          removePeerFromScene(peerId, peer);
           return;
         }
         peer.curX += (peer.targetX - peer.curX) * lerpFactor;
@@ -3087,6 +3089,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         disposeObject3D(peer.rig.characterGroup);
       });
       remotePeers.clear();
+      clickableObjectsRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
       container.removeEventListener('mousedown', handlePointerDown);
@@ -3098,6 +3101,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('blur', handleWindowBlur);
       disposeObject3D(scene);
       renderer.dispose();
+      container.innerHTML = '';
     };
   }, [artistVisualKey, sponsorshipsVisualKey, userVisualKey]);
 

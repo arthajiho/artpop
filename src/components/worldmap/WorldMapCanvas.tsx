@@ -803,7 +803,7 @@ MemoizedMiniMap.displayName = 'MemoizedMiniMap';
 
 export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) => {
   const router = useRouter();
-  const { user, playSfx } = useUser();
+  const { user, isGuest, playSfx } = useUser();
 
   const zoomRef = useRef(1.0);
   const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
@@ -857,6 +857,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const saveWorldMapReturnState = useCallback(() => {
     if (typeof window === 'undefined') return;
+    const hasActiveSession = Boolean(
+      sessionStorage.getItem('art_current_user_v4') ||
+        sessionStorage.getItem('art_guest_mode_v1') === 'true'
+    );
+    if (!hasActiveSession) {
+      try {
+        sessionStorage.removeItem(WORLDMAP_RETURN_STATE_KEY);
+      } catch {}
+      return;
+    }
     try {
       sessionStorage.setItem(
         WORLDMAP_RETURN_STATE_KEY,
@@ -912,8 +922,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     () =>
       user
         ? `${user.id}:${user.nickname}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
-        : 'guest',
-    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom]
+        : isGuest
+        ? 'guest'
+        : 'logged_out',
+    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
   );
 
   const clampZoom = useCallback((z: number) => Math.max(0.5, Math.min(1.8, Number(z.toFixed(3)))), []);
@@ -1097,6 +1109,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   useEffect(() => {
     const container = threeMapRef.current;
     if (!container) return;
+    if (!user && !isGuest) {
+      clickableCharMeshesRef.current = [];
+      clickableMeshesRef.current = [];
+      container.innerHTML = '';
+      return;
+    }
 
     // Match Three.js r128 (index.html) exact linear color tone & pastel palette
     THREE.ColorManagement.enabled = false;
@@ -3032,6 +3050,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     // Real-time multi-user position sync (120ms Throttled transmit + 60fps Lerp interpolation)
     interface RemotePeerRigEntry {
+      userId?: string;
       rig: ReturnType<typeof build3DCharacterRig>;
       curX: number;
       curY: number;
@@ -3047,11 +3066,40 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
     const remotePeers = new Map<string, RemotePeerRigEntry>();
 
+    const removePeerFromScene = (peerKey: string, peer: RemotePeerRigEntry) => {
+      peer.rig.disposeSpeechTimer();
+      const peerMeshes = new Set<THREE.Object3D>();
+      peer.rig.characterGroup.traverse((ch) => {
+        if ((ch as THREE.Mesh).isMesh) {
+          peerMeshes.add(ch);
+        }
+      });
+      if (peerMeshes.size > 0) {
+        clickableCharMeshesRef.current = clickableCharMeshesRef.current.filter((m) => !peerMeshes.has(m));
+      }
+      scene.remove(peer.rig.characterGroup);
+      disposeObject3D(peer.rig.characterGroup);
+      remotePeers.delete(peerKey);
+    };
+
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
+      if (!payload?.peerId) return;
+      if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
+      if (user?.id && payload.userId && payload.userId === user.id) return;
+
+      // Remove any older peer session belonging to the same userId (e.g. after refresh/re-login)
+      if (payload.userId) {
+        Array.from(remotePeers.entries()).forEach(([existingKey, existingPeer]) => {
+          if (existingKey !== payload.peerId && existingPeer.userId === payload.userId) {
+            removePeerFromScene(existingKey, existingPeer);
+          }
+        });
+      }
+
       let peer = remotePeers.get(payload.peerId);
       if (!peer) {
         const fakeProfile = {
-          id: payload.peerId,
+          id: payload.userId || payload.peerId,
           name: payload.nickname,
           nickname: payload.nickname,
           email: '',
@@ -3068,7 +3116,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           (a) => a.name === payload.nickname || a.nickname === payload.nickname
         );
         registerCharacterRigForClick(rig.characterGroup, {
-          id: matchedPeerArt?.id || payload.peerId,
+          id: matchedPeerArt?.id || payload.userId || payload.peerId,
           name: payload.nickname,
           buildingName: matchedPeerArt?.buildingName || `${payload.nickname}의 큐브`,
           isUserRoom: matchedPeerArt ? Boolean(matchedPeerArt.isUserRoom) : true,
@@ -3077,6 +3125,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           characterCustom: payload.characterCustom,
         });
         peer = {
+          userId: payload.userId,
           rig,
           curX: payload.x,
           curY: payload.y || 0.08,
@@ -3092,6 +3141,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         };
         remotePeers.set(payload.peerId, peer);
       } else {
+        peer.userId = payload.userId || peer.userId;
         peer.targetX = payload.x;
         peer.targetY = payload.y || 0.08;
         peer.targetZ = payload.z;
@@ -3108,18 +3158,26 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
     };
 
-    const handlePeerLeave = (peerId: string) => {
-      const peer = remotePeers.get(peerId);
-      if (peer) {
-        peer.rig.disposeSpeechTimer();
-        scene.remove(peer.rig.characterGroup);
-        remotePeers.delete(peerId);
+    const handlePeerLeave = (leftPeerId: string, leftUserId?: string) => {
+      if (leftPeerId) {
+        const peer = remotePeers.get(leftPeerId);
+        if (peer) {
+          removePeerFromScene(leftPeerId, peer);
+        }
+      }
+      if (leftUserId) {
+        Array.from(remotePeers.entries()).forEach(([peerKey, peer]) => {
+          if (peer.userId === leftUserId || peerKey.startsWith(`${leftUserId}-peer-`)) {
+            removePeerFromScene(peerKey, peer);
+          }
+        });
       }
     };
 
     const realtimeSync = createRealtimePositionSync({
       roomId: 'worldmap',
       peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
+      userId: user?.id,
       nickname: user?.nickname || '관람객',
       characterCustom: user?.characterCustom,
       onPeerPosition: handlePeerPosition,
@@ -3593,11 +3651,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const lerpFactor = Math.min(1, dt * 11.5);
       const nowPerf = performance.now();
       remotePeers.forEach((peer, peerId) => {
-        if (nowPerf - peer.lastSeen > 30000) {
-          peer.rig.disposeSpeechTimer();
-          scene.remove(peer.rig.characterGroup);
-          disposeObject3D(peer.rig.characterGroup);
-          remotePeers.delete(peerId);
+        if (nowPerf - peer.lastSeen > 15000) {
+          removePeerFromScene(peerId, peer);
           return;
         }
         peer.curX += (peer.targetX - peer.curX) * lerpFactor;
@@ -3770,6 +3825,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         disposeObject3D(peer.rig.characterGroup);
       });
       remotePeers.clear();
+      clickableCharMeshesRef.current = [];
+      clickableMeshesRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
       mapAreaEl?.removeEventListener('mousedown', onMouseDown);
@@ -3787,6 +3844,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       batchedGeosToDispose.forEach((g) => g.dispose());
       disposeObject3D(scene);
       renderer.dispose();
+      container.innerHTML = '';
     };
   }, [villageVisualKey, userVisualKey, playSfx]);
 

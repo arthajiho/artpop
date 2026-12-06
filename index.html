@@ -4105,8 +4105,22 @@
       });
     }
 
-    function handleGuestLogin() {
-      playTone('enter');
+    function disposeAll3DScenesOnLogout(prevUser) {
+      const prevUserId = prevUser?.id || '';
+      const prevCubeId = prevUser?.artistId ? sbNormalizeArtistUuid(prevUser.artistId) : '';
+      if (currentArtist && typeof setArtistActiveInOwnCube === 'function') {
+        setArtistActiveInOwnCube(currentArtist.id, false);
+      }
+      if (prevCubeId && typeof setArtistActiveInOwnCube === 'function') {
+        setArtistActiveInOwnCube(prevCubeId, false);
+      }
+      if ('BroadcastChannel' in window && prevUserId) {
+        try {
+          const authBc = new BroadcastChannel('artpop-auth-sync');
+          authBc.postMessage({ type: 'logout', userId: prevUserId });
+          authBc.close();
+        } catch (e) {}
+      }
       if (wmAnimFrameId) {
         cancelAnimationFrame(wmAnimFrameId);
         wmAnimFrameId = null;
@@ -4115,6 +4129,77 @@
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
       }
+      if (wmResizeHandler) {
+        window.removeEventListener('resize', wmResizeHandler);
+        wmResizeHandler = null;
+      }
+      if (wmSpeechTimeout) {
+        clearTimeout(wmSpeechTimeout);
+        wmSpeechTimeout = null;
+      }
+      if (charSpeechTimeout) {
+        clearTimeout(charSpeechTimeout);
+        charSpeechTimeout = null;
+      }
+      wmResumeLoopFn = null;
+      wmLastVisualKey = '';
+      if (wmScene) {
+        disposeThreeObject(wmScene);
+        wmScene = null;
+      }
+      if (wmRenderer) {
+        try { wmRenderer.dispose(); } catch (e) {}
+        wmRenderer = null;
+      }
+      wmCamera = null;
+      wmClickableBuildings = [];
+      wmClickableMeshesOnly = [];
+      wmClickableCharMeshes = [];
+      wmMeshToBuildingMap = new WeakMap();
+      wmMeshToCharProfileMap = new WeakMap();
+      selectedMapBuildingId = null;
+      selectedMapBuildingPos = null;
+      wmSpeechCanvas = null;
+      wmSpeechTex = null;
+      wmSpeechBubbleMesh = null;
+      wmJumpY = 0;
+      wmJumpVel = 0;
+      wmCurSupportY = 0;
+      const wmContainer = document.getElementById('worldMapThreeContainer');
+      if (wmContainer) wmContainer.innerHTML = '';
+      const bldgLayer = document.getElementById('buildingsLayer');
+      if (bldgLayer) bldgLayer.innerHTML = '';
+
+      if (gScene) {
+        disposeThreeObject(gScene);
+        gScene = null;
+      }
+      if (gRenderer) {
+        try { gRenderer.dispose(); } catch (e) {}
+        gRenderer = null;
+      }
+      gCamera = null;
+      currentArtist = null;
+      clickableMeshes = [];
+      characterGroup = null;
+      guestbookLabelMesh = null;
+      charSpeechBubbleMesh = null;
+      charSpeechCanvas = null;
+      charSpeechTex = null;
+      galleryJumpTrig = null;
+      if (typeof propMeshes !== 'undefined' && Array.isArray(propMeshes)) {
+        propMeshes = [];
+      }
+      const galContainer = document.getElementById('threeCanvasContainer');
+      if (galContainer) galContainer.innerHTML = '';
+
+      signupCharCustom = { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+    }
+
+    function handleGuestLogin() {
+      playTone('enter');
+      const prevUser = currentUser;
+      disposeAll3DScenesOnLogout(prevUser);
       clearAllPressedKeys();
       resetWorldMapReturnState();
       sessionStorage.removeItem('art_current_user_v5');
@@ -4249,14 +4334,8 @@
 
     function logout() {
       playTone('click');
-      if (wmAnimFrameId) {
-        cancelAnimationFrame(wmAnimFrameId);
-        wmAnimFrameId = null;
-      }
-      if (gAnimFrameId) {
-        cancelAnimationFrame(gAnimFrameId);
-        gAnimFrameId = null;
-      }
+      const prevUser = currentUser;
+      disposeAll3DScenesOnLogout(prevUser);
       clearAllPressedKeys();
       resetWorldMapReturnState();
       sessionStorage.removeItem('art_current_user_v5');
@@ -9566,30 +9645,8 @@
         });
       }
 
-      // Spawn Clickable Host / Visitor Character inside Gallery / Cube / Plaza / Cafe
+      // 로그아웃/오프라인 상태인 방 주인의 고정 NPC 복제 캐릭터는 생성하지 않음 (로그인 중인 본인 캐릭터만 표시)
       let galleryHostRig = null;
-      const isMyOwnSpace = currentUser && (currentUser.artistId === artist.id || currentUser.nickname === artist.name);
-      if (!isMyOwnSpace && !isPlaza && !isCafe) {
-        const hostTargetArt = artist;
-        const hostCustom = getCharCustomForArtistId(hostTargetArt.id);
-        galleryHostRig = build3DMapleCharacterAndCatRig(1.0, hostCustom, false, hostTargetArt.name);
-        const hx = -1.35;
-        const hz = 0.85;
-        galleryHostRig.characterGroup.position.set(hx, 0, hz);
-        galleryHostRig.characterGroup.rotation.y = 0.35;
-        const hostHitBox = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-        );
-        hostHitBox.position.set(0, 0.45, 0);
-        galleryHostRig.characterGroup.add(hostHitBox);
-        gScene.add(galleryHostRig.characterGroup);
-        galleryHostRig.characterGroup.traverse(ch => {
-          if (ch.isMesh) {
-            clickableMeshes.push({ mesh: ch, type: 'character', data: hostTargetArt.id });
-          }
-        });
-      }
 
       // 7. HANG FRAMELESS PROTRUDING ARTWORKS ON WALLS (테두리가 없는 액자/캔버스처럼 벽면에서 살짝 튀어나오게 배치)
       currentGalleryWallObstacles = {

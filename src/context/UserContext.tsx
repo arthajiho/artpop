@@ -446,7 +446,40 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist), prevUser.pw);
   }, []);
 
+  const broadcastCharacterLogout = useCallback((prevUser: UserProfile | null) => {
+    if (typeof window === 'undefined') return;
+    const prevUserId = prevUser?.id || '';
+    const prevCubeId = prevUser?.artistId ? normalizeArtistUuid(prevUser.artistId) : '';
+    try {
+      // Remove logged-out user/artist from active cube LIVE badge list
+      if (prevCubeId) {
+        const raw = localStorage.getItem('oag_active_artist_cubes_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const next = parsed.filter((id: string) => id !== prevCubeId && id !== prevUser?.artistId);
+            localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(next));
+          }
+        }
+      }
+    } catch {}
+    try {
+      // Synchronously flush Realtime leave + Presence untrack BEFORE unmounting canvas
+      window.dispatchEvent(new CustomEvent('artpop-force-leave', { detail: { userId: prevUserId } }));
+    } catch {}
+    if ('BroadcastChannel' in window && prevUserId) {
+      try {
+        const authBc = new BroadcastChannel('artpop-auth-sync');
+        authBc.postMessage({ type: 'logout', userId: prevUserId });
+        authBc.close();
+      } catch {}
+    }
+  }, []);
+
   const logout = useCallback(() => {
+    const prevUser = userRef.current;
+    broadcastCharacterLogout(prevUser);
+    userRef.current = null;
     setUser(null);
     setIsGuest(false);
     sessionStorage.removeItem(CURRENT_USER_KEY);
@@ -455,7 +488,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
-  }, []);
+  }, [broadcastCharacterLogout]);
 
   const deleteAccount = useCallback(async () => {
     const cur = userRef.current;
@@ -464,6 +497,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const targetPw = cur?.pw;
     const targetCubeId = cur?.artistId ? normalizeArtistUuid(cur.artistId) : undefined;
     if (!targetId) return;
+    broadcastCharacterLogout(cur);
     await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
     if (
       targetCubeId &&
@@ -490,6 +524,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {}
       return remaining;
     });
+    userRef.current = null;
     setUser(null);
     setIsGuest(false);
     sessionStorage.removeItem(CURRENT_USER_KEY);
@@ -498,7 +533,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
-  }, []);
+  }, [broadcastCharacterLogout]);
 
   const deductCoins = useCallback(
     (amount: number): boolean => {
