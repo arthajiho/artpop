@@ -2280,7 +2280,20 @@
       };
     }
 
-    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar 컬럼 없음)
+    const SB_VALID_ARTIST_BUILDING_TYPES = new Set([
+      'atelier1', 'atelier2', 'atelier3', 'atelier4', 'atelier5', 'is_plaza_city'
+    ]);
+    function sbNormalizeArtistBuildingType(rawType, opts) {
+      if (rawType && SB_VALID_ARTIST_BUILDING_TYPES.has(rawType)) return rawType;
+      if (opts?.isPlaza || opts?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'city') {
+        return 'is_plaza_city';
+      }
+      if (opts?.isGrand || rawType === 'classical_grand') return 'atelier2';
+      return 'atelier1';
+    }
+
+    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room 컬럼 없음)
+    // hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
     function sbArtistMemberToRow(u) {
       const resolvedId = u.artistId || ('artist-member-' + u.id);
       const displayNick = u.nickname || u.name || u.id;
@@ -2303,13 +2316,10 @@
         homepage: u.snsLinks?.homepage || '',
         attachment_name: u.attachmentName || '',
         attachment_size: u.attachmentSize || '',
-        is_artist: true,
         theme_color: '#2b3c53',
-        building_type: 'wooden_atelier',
+        building_type: 'atelier1',
         building_name: u.buildingName || `${displayNick}의 갤러리`,
-        is_grand: false,
-        is_user_room: false,
-        hide_from_world_map: !u.artistId,
+        hide_from_world_map: Boolean(u.artistId),
         is_cafe: false,
         is_plaza: false,
         pos_x: 50,
@@ -2327,11 +2337,14 @@
         bio: a.bio || '',
         statement: a.statement || '',
         theme_color: a.roofColor || '#2b3c53',
-        building_type: a.isUserRoom ? 'user_cube' : 'wooden_atelier',
+        building_type: sbNormalizeArtistBuildingType(a.buildingType, {
+          isPlaza: Boolean(a.isPlaza),
+          isGrand: Boolean(a.isGrand),
+          id: a.id
+        }),
         building_name: a.buildingName,
-        is_grand: Boolean(a.isGrand),
-        is_user_room: Boolean(a.isUserRoom),
-        hide_from_world_map: Boolean(a.hideFromWorldMap),
+        // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
+        hide_from_world_map: !Boolean(a.hideFromWorldMap) && !Boolean(a.isUserRoom),
         is_cafe: Boolean(a.isCafe),
         is_plaza: Boolean(a.isPlaza),
         pos_x: Number(a.x ?? 50),
@@ -2387,18 +2400,31 @@
     }
 
     function sbRowToArtist(row, awList) {
+      const rowId = String(row.id);
+      const isUserRoom = rowId.startsWith('user-room-');
+      const buildingType = sbNormalizeArtistBuildingType(row.building_type, {
+        isPlaza: Boolean(row.is_plaza),
+        id: rowId
+      });
+      const isPlaza = Boolean(row.is_plaza) || buildingType === 'is_plaza_city' || rowId === 'village-plaza';
+      const isCafe = Boolean(row.is_cafe);
+      const isGrand = buildingType === 'atelier2';
+      // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
+      const isVisibleOnMap =
+        row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
       return {
-        id: String(row.id),
+        id: rowId,
         name: String(row.name || ''),
         nickname: String(row.nickname || row.name || ''),
-        avatar: String(row.avatar || (row.is_user_room ? '🏠' : row.is_cafe ? '☕' : '🎨')),
+        avatar: String(row.avatar || (isUserRoom ? '🏠' : isCafe ? '☕' : '🎨')),
+        buildingType,
         buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
         roofColor: String(row.theme_color || '#2b3c53'),
-        isGrand: Boolean(row.is_grand),
-        isUserRoom: Boolean(row.is_user_room),
-        hideFromWorldMap: Boolean(row.hide_from_world_map),
-        isCafe: Boolean(row.is_cafe),
-        isPlaza: Boolean(row.is_plaza),
+        isGrand,
+        isUserRoom,
+        hideFromWorldMap: !isVisibleOnMap,
+        isCafe,
+        isPlaza,
         x: Number(row.pos_x ?? 50),
         y: Number(row.pos_y ?? 50),
         visitors: Number(row.visitor_count ?? 0),

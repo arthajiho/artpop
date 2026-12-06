@@ -361,7 +361,33 @@ function profileToRow(u: UserProfile) {
   };
 }
 
-// 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar 컬럼 없음)
+const VALID_ARTIST_BUILDING_TYPES = new Set([
+  'atelier1',
+  'atelier2',
+  'atelier3',
+  'atelier4',
+  'atelier5',
+  'is_plaza_city',
+]);
+
+function normalizeArtistBuildingType(
+  rawType?: string,
+  options?: { isPlaza?: boolean; isGrand?: boolean; id?: string }
+): 'atelier1' | 'atelier2' | 'atelier3' | 'atelier4' | 'atelier5' | 'is_plaza_city' {
+  if (rawType && VALID_ARTIST_BUILDING_TYPES.has(rawType)) {
+    return rawType as 'atelier1' | 'atelier2' | 'atelier3' | 'atelier4' | 'atelier5' | 'is_plaza_city';
+  }
+  if (options?.isPlaza || options?.id === 'village-plaza' || rawType === 'plaza' || rawType === 'is_plaza' || rawType === 'city') {
+    return 'is_plaza_city';
+  }
+  if (options?.isGrand || rawType === 'classical_grand') {
+    return 'atelier2';
+  }
+  return 'atelier1';
+}
+
+// 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar/is_artist/is_grand/is_user_room 컬럼 없음)
+// hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
 function artistMemberToRow(u: UserProfile) {
   const resolvedId = u.artistId || `artist-member-${u.id}`;
   const displayNick = u.nickname || u.name || u.id;
@@ -384,13 +410,10 @@ function artistMemberToRow(u: UserProfile) {
     homepage: u.snsLinks?.homepage || '',
     attachment_name: u.attachmentName || '',
     attachment_size: u.attachmentSize || '',
-    is_artist: true,
     theme_color: '#2b3c53',
-    building_type: 'wooden_atelier',
+    building_type: 'atelier1' as const,
     building_name: u.buildingName || `${displayNick}의 갤러리`,
-    is_grand: false,
-    is_user_room: false,
-    hide_from_world_map: !u.artistId,
+    hide_from_world_map: Boolean(u.artistId),
     is_cafe: false,
     is_plaza: false,
     pos_x: 50,
@@ -454,21 +477,33 @@ function artworkToRow(aw: Artwork) {
 }
 
 function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
+  const rowId = String(row.id);
+  const isUserRoom = rowId.startsWith('user-room-');
+  const buildingType = normalizeArtistBuildingType(row.building_type, {
+    isPlaza: Boolean(row.is_plaza),
+    id: rowId,
+  });
+  const isPlaza = Boolean(row.is_plaza) || buildingType === 'is_plaza_city' || rowId === 'village-plaza';
+  const isCafe = Boolean(row.is_cafe);
+  const isGrand = buildingType === 'atelier2';
+  // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
+  const isVisibleOnMap =
+    row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
   return {
-    id: String(row.id),
+    id: rowId,
     name: String(row.name || ''),
     nickname: String(row.nickname || row.name || ''),
-    avatar: String(row.avatar ?? (row.is_user_room ? '🏠' : row.is_cafe ? '☕' : '🎨')),
+    avatar: String(row.avatar ?? (isUserRoom ? '🏠' : isCafe ? '☕' : '🎨')),
     bio: String(row.bio ?? ''),
     statement: String(row.statement ?? ''),
     themeColor: String(row.theme_color || '#2b3c53'),
-    buildingType: String(row.building_type || 'wooden_atelier'),
+    buildingType,
     buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
-    isGrand: Boolean(row.is_grand),
-    isUserRoom: Boolean(row.is_user_room),
-    hideFromWorldMap: Boolean(row.hide_from_world_map),
-    isCafe: Boolean(row.is_cafe),
-    isPlaza: Boolean(row.is_plaza),
+    isGrand,
+    isUserRoom,
+    hideFromWorldMap: !isVisibleOnMap,
+    isCafe,
+    isPlaza,
     coordinates: {
       x: typeof row.pos_x === 'number' ? row.pos_x : Number(row.pos_x || 50),
       y: typeof row.pos_y === 'number' ? row.pos_y : Number(row.pos_y || 50),
@@ -486,11 +521,14 @@ function artistToRow(artist: Artist) {
     bio: artist.bio ?? '',
     statement: artist.statement ?? '',
     theme_color: artist.themeColor || '#2b3c53',
-    building_type: artist.buildingType || (artist.isUserRoom ? 'user_cube' : 'wooden_atelier'),
+    building_type: normalizeArtistBuildingType(artist.buildingType, {
+      isPlaza: Boolean(artist.isPlaza),
+      isGrand: Boolean(artist.isGrand),
+      id: artist.id,
+    }),
     building_name: artist.buildingName,
-    is_grand: Boolean(artist.isGrand),
-    is_user_room: Boolean(artist.isUserRoom),
-    hide_from_world_map: Boolean(artist.hideFromWorldMap),
+    // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
+    hide_from_world_map: !Boolean(artist.hideFromWorldMap) && !Boolean(artist.isUserRoom),
     is_cafe: Boolean(artist.isCafe),
     is_plaza: Boolean(artist.isPlaza),
     pos_x: artist.coordinates?.x ?? 50,

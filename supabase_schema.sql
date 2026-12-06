@@ -83,7 +83,27 @@ CREATE TABLE IF NOT EXISTS public.account_auth (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 2. 작가 회원 정보 + 작가 등록 정보 + 작가 갤러리 / 유저 큐브 / 카페 / 광장 테이블 (avatar 컬럼 없음)
+-- 2. 건물 타입 선택형 ENUM (드롭다운: atelier1~5, is_plaza_city)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname = 'artist_building_type'
+  ) THEN
+    CREATE TYPE public.artist_building_type AS ENUM (
+      'atelier1',
+      'atelier2',
+      'atelier3',
+      'atelier4',
+      'atelier5',
+      'is_plaza_city'
+    );
+  END IF;
+END $$;
+
+-- 2-B. 작가 회원 정보 + 작가 등록 정보 + 작가 갤러리 / 카페 / 광장 테이블
+-- (avatar, is_artist, is_grand, is_user_room 컬럼 없음 / hide_from_world_map: true=노출, false=비노출)
 CREATE TABLE IF NOT EXISTS public.artists (
   id TEXT PRIMARY KEY,
   user_id TEXT,
@@ -103,12 +123,9 @@ CREATE TABLE IF NOT EXISTS public.artists (
   homepage TEXT NOT NULL DEFAULT '',
   attachment_name TEXT NOT NULL DEFAULT '',
   attachment_size TEXT NOT NULL DEFAULT '',
-  is_artist BOOLEAN NOT NULL DEFAULT true,
   theme_color TEXT DEFAULT '#2b3c53',
-  building_type TEXT NOT NULL DEFAULT 'wooden_atelier',
+  building_type public.artist_building_type NOT NULL DEFAULT 'atelier1',
   building_name TEXT NOT NULL,
-  is_grand BOOLEAN NOT NULL DEFAULT false,
-  is_user_room BOOLEAN NOT NULL DEFAULT false,
   hide_from_world_map BOOLEAN NOT NULL DEFAULT false,
   is_cafe BOOLEAN NOT NULL DEFAULT false,
   is_plaza BOOLEAN NOT NULL DEFAULT false,
@@ -119,8 +136,11 @@ CREATE TABLE IF NOT EXISTS public.artists (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 기존 artists 테이블 username -> user_id 안전 변경 & avatar 컬럼 삭제
+-- 기존 artists 테이블 username -> user_id 안전 변경 & building_type text -> ENUM 변환 & 불필요 컬럼 삭제
 DO $$
+DECLARE
+  has_is_grand BOOLEAN;
+  bt_udt TEXT;
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -136,9 +156,52 @@ BEGIN
       ALTER TABLE public.artists DROP COLUMN username;
     END IF;
   END IF;
+
+  SELECT udt_name INTO bt_udt
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'building_type';
+
+  IF bt_udt IS NOT NULL AND bt_udt <> 'artist_building_type' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'artists' AND column_name = 'is_grand'
+    ) INTO has_is_grand;
+
+    ALTER TABLE public.artists ALTER COLUMN building_type DROP DEFAULT;
+    IF has_is_grand THEN
+      EXECUTE $sql$
+        UPDATE public.artists
+        SET building_type = CASE
+          WHEN building_type IN ('atelier1','atelier2','atelier3','atelier4','atelier5','is_plaza_city') THEN building_type
+          WHEN is_plaza = true OR id = 'village-plaza' OR building_type IN ('plaza','is_plaza','city') THEN 'is_plaza_city'
+          WHEN is_grand = true OR building_type = 'classical_grand' THEN 'atelier2'
+          ELSE 'atelier1'
+        END
+      $sql$;
+    ELSE
+      EXECUTE $sql$
+        UPDATE public.artists
+        SET building_type = CASE
+          WHEN building_type IN ('atelier1','atelier2','atelier3','atelier4','atelier5','is_plaza_city') THEN building_type
+          WHEN is_plaza = true OR id = 'village-plaza' OR building_type IN ('plaza','is_plaza','city') THEN 'is_plaza_city'
+          WHEN building_type = 'classical_grand' THEN 'atelier2'
+          ELSE 'atelier1'
+        END
+      $sql$;
+    END IF;
+
+    ALTER TABLE public.artists
+      ALTER COLUMN building_type TYPE public.artist_building_type
+      USING building_type::public.artist_building_type;
+    ALTER TABLE public.artists
+      ALTER COLUMN building_type SET DEFAULT 'atelier1'::public.artist_building_type;
+  END IF;
 END $$;
 
 ALTER TABLE public.artists DROP COLUMN IF EXISTS avatar;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS is_artist;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS is_grand;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS is_user_room;
 
 -- 기존 artists 테이블에 profiles 동일 회원정보 컬럼 + 작가 등록 정보 컬럼 전체 추가
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS user_id TEXT;
@@ -156,9 +219,6 @@ ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS youtube TEXT NOT NULL DEFAUL
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_size TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_artist BOOLEAN NOT NULL DEFAULT true;
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_grand BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_user_room BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS hide_from_world_map BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_cafe BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_plaza BOOLEAN NOT NULL DEFAULT false;
@@ -218,8 +278,8 @@ BEGIN
   IF has_is_artist THEN
     EXECUTE $sql$
       INSERT INTO public.artists (
-        id, user_id, name, nickname, email, phone, coins, diamonds, is_artist,
-        character_custom, building_name, hide_from_world_map, updated_at
+        id, user_id, name, nickname, email, phone, coins, diamonds,
+        character_custom, building_type, building_name, hide_from_world_map, updated_at
       )
       SELECT
         COALESCE(NULLIF(p.cube_id, ''), 'artist-member-' || p.user_id),
@@ -230,10 +290,10 @@ BEGIN
         COALESCE(p.phone, ''),
         COALESCE(p.coins, 2000),
         COALESCE(p.diamonds, 100),
-        true,
         p.character_custom,
+        'atelier1'::public.artist_building_type,
         COALESCE(NULLIF(p.building_name, ''), COALESCE(NULLIF(p.nickname, ''), p.user_id) || '의 갤러리'),
-        CASE WHEN p.cube_id IS NOT NULL AND p.cube_id <> '' THEN false ELSE true END,
+        CASE WHEN p.cube_id IS NOT NULL AND p.cube_id <> '' THEN true ELSE false END,
         now()
       FROM public.profiles p
       WHERE p.is_artist = true AND p.user_id IS NOT NULL AND p.user_id <> ''
@@ -243,7 +303,6 @@ BEGIN
         phone = EXCLUDED.phone,
         coins = EXCLUDED.coins,
         diamonds = EXCLUDED.diamonds,
-        is_artist = true,
         character_custom = COALESCE(EXCLUDED.character_custom, public.artists.character_custom),
         updated_at = now()
     $sql$;
