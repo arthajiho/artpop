@@ -857,16 +857,18 @@ export async function checkSignupDuplicatesInSupabase(params: {
 
 export async function checkNicknameDuplicateInSupabase(
   nickname: string,
-  excludeUserId?: string
+  excludeUserId?: string,
+  excludeArtistId?: string
 ): Promise<string | null> {
   if (!supabase) return null;
   const targetNick = nickname.trim().toLowerCase();
   if (!targetNick) return null;
   const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+  const excludeArtistNorm = excludeArtistId ? normalizeArtistUuid(excludeArtistId) : '';
   try {
     const [profRes, artRes] = await Promise.all([
       supabase.from('profiles').select('user_id, nickname'),
-      supabase.from('artists').select('user_id, name, nickname, building_type'),
+      supabase.from('artists').select('id, user_id, name, nickname, building_type'),
     ]);
     const profRows = (!profRes.error && Array.isArray(profRes.data) ? profRes.data : []) as Array<Record<string, any>>;
     for (const row of profRows) {
@@ -879,6 +881,7 @@ export async function checkNicknameDuplicateInSupabase(
     const artRows = (!artRes.error && Array.isArray(artRes.data) ? artRes.data : []) as Array<Record<string, any>>;
     for (const row of artRows) {
       if (row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+      if (excludeArtistNorm && String(row.id || '').toLowerCase() === excludeArtistNorm) continue;
       const rowUid = String(row.user_id || '').trim().toLowerCase();
       if (excludeLower && rowUid && rowUid === excludeLower) continue;
       if (String(row.nickname || row.name || '').trim().toLowerCase() === targetNick) {
@@ -982,11 +985,21 @@ export async function signupProfileInSupabase(
         console.warn('Supabase artist member insert error:', error.message);
         return { status: 'unavailable' };
       }
-      await supabase.rpc('artpop_register_auth', {
+      const { data: authOk, error: authErr } = await supabase.rpc('artpop_register_auth', {
         p_username: profile.id,
         p_password_hash: passwordHash,
         p_account_type: accountType,
       });
+      if (authErr || authOk === false) {
+        if (data?.id) {
+          await supabase.from('artists').delete().eq('id', data.id);
+        }
+        if (authOk === false) {
+          return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+        }
+        console.warn('Supabase artist auth register error:', authErr?.message);
+        return { status: 'unavailable' };
+      }
       return { status: 'ok', profile: data ? artistRowToProfile(data) : profile };
     }
 
@@ -1016,11 +1029,21 @@ export async function signupProfileInSupabase(
       console.warn('Supabase profile insert error:', error.message);
       return { status: 'unavailable' };
     }
-    await supabase.rpc('artpop_register_auth', {
+    const { data: authOk, error: authErr } = await supabase.rpc('artpop_register_auth', {
       p_username: profile.id,
       p_password_hash: passwordHash,
       p_account_type: accountType,
     });
+    if (authErr || authOk === false) {
+      if (data?.id) {
+        await supabase.from('profiles').delete().eq('id', data.id);
+      }
+      if (authOk === false) {
+        return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+      }
+      console.warn('Supabase profile auth register error:', authErr?.message);
+      return { status: 'unavailable' };
+    }
     return { status: 'ok', profile: data ? rowToProfile(data) : profile };
   } catch {
     return { status: 'unavailable' };

@@ -143,7 +143,7 @@ BEGIN
     ALTER TABLE public.profiles ADD CONSTRAINT profiles_user_id_key UNIQUE (user_id);
   END IF;
 END $$;
-CREATE INDEX IF NOT EXISTS idx_profiles_phone ON public.profiles(phone) WHERE phone <> '';
+DROP INDEX IF EXISTS public.idx_profiles_phone;
 
 -- 1-B. 로그인 비밀번호 해시 전용 테이블 (profiles / artists에 비밀번호 컬럼을 두지 않음)
 CREATE TABLE IF NOT EXISTS public.account_auth (
@@ -382,9 +382,7 @@ DROP INDEX IF EXISTS public.idx_artists_username;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_artists_user_id
   ON public.artists(user_id)
   WHERE user_id IS NOT NULL AND user_id <> '';
-CREATE INDEX IF NOT EXISTS idx_artists_phone
-  ON public.artists(phone)
-  WHERE phone <> '';
+DROP INDEX IF EXISTS public.idx_artists_phone;
 
 -- 기존 artists.id (TEXT -> UUID) 및 외래키(artworks.artist_id, sponsorships.artist_id, profiles.cube_id) 안전 마이그레이션
 DO $$
@@ -968,7 +966,11 @@ DECLARE
   norm_phone TEXT;
   old_phone TEXT;
 BEGIN
-  IF TG_TABLE_NAME = 'artists' AND NEW.building_type IN ('cafe', 'plaza_city') THEN
+  -- 카페/광장 시설 및 일반 유저 개인 큐브(user_id 없음 + 로드맵 비노출)는 작가 회원 중복 검사 대상에서 제외
+  IF TG_TABLE_NAME = 'artists' AND (
+    NEW.building_type IN ('cafe', 'plaza_city')
+    OR (COALESCE(btrim(NEW.user_id), '') = '' AND COALESCE(NEW.hide_from_world_map, false) = false)
+  ) THEN
     RETURN NEW;
   END IF;
 
@@ -1006,7 +1008,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- 2) 활동 닉네임(nickname): 일반 유저(profiles) + 작가(artists) 전체 중복 불가
+  -- 2) 활동 닉네임(nickname): 일반 유저(profiles) + 작가(artists) 전체 중복 불가 (일반 유저 본인 개인 큐브 행 제외)
   IF norm_nick <> '' AND (TG_OP = 'INSERT' OR norm_nick <> old_nick) THEN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
@@ -1015,6 +1017,7 @@ BEGIN
       ) OR EXISTS (
         SELECT 1 FROM public.artists a
         WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+          AND a.id IS DISTINCT FROM NEW.cube_id
           AND lower(btrim(a.nickname)) = norm_nick
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
@@ -1028,6 +1031,7 @@ BEGIN
       ) OR EXISTS (
         SELECT 1 FROM public.profiles p
         WHERE lower(btrim(p.nickname)) = norm_nick
+          AND p.cube_id IS DISTINCT FROM NEW.id
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
       END IF;

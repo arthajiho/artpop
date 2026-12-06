@@ -336,7 +336,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
         }
       }
-      return checkNicknameDuplicateInSupabase(nickname, excludeUserId);
+      return checkNicknameDuplicateInSupabase(nickname, excludeUserId, ownArtistId);
     },
     [users, user]
   );

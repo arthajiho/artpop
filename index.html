@@ -3825,8 +3825,9 @@
         try {
           const [profRes, artRes] = await Promise.all([
             sbClient.from('profiles').select('user_id, nickname'),
-            sbClient.from('artists').select('user_id, name, nickname, building_type')
+            sbClient.from('artists').select('id, user_id, name, nickname, building_type')
           ]);
+          const ownArtistNorm = ownArtistId ? sbNormalizeArtistUuid(ownArtistId) : '';
           const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
           for (let i = 0; i < profRows.length; i++) {
             const row = profRows[i];
@@ -3840,6 +3841,7 @@
           for (let i = 0; i < artRows.length; i++) {
             const row = artRows[i];
             if (!row || row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+            if (ownArtistNorm && String(row.id || '').toLowerCase() === ownArtistNorm) continue;
             const rowUid = String(row.user_id || '').trim().toLowerCase();
             if (excludeLower && rowUid && rowUid === excludeLower) continue;
             if (String(row.nickname || row.name || '').trim().toLowerCase() === targetNick) {
