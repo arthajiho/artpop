@@ -219,7 +219,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         1.0
       );
       rig.tagMesh.visible = false;
-      rig.catGroup.visible = false;
       rig.characterGroup.rotation.y = -0.16;
       scene.add(rig.characterGroup);
 

@@ -3633,7 +3633,6 @@
       }
       const rig = build3DMapleCharacterAndCatRig(1.0, signupCharCustom, true);
       rig.tagMesh.visible = false;
-      rig.catGroup.visible = false;
       rig.characterGroup.rotation.y = -0.16;
       st.holder.add(rig.characterGroup);
       st.activeRig = rig;
@@ -4368,6 +4367,7 @@
         gAnimFrameId = null;
       }
       clearAllPressedKeys();
+      resetWorldMapReturnState();
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       document.getElementById('userBadge').classList.add('hidden');
@@ -4508,6 +4508,7 @@
         gAnimFrameId = null;
       }
       clearAllPressedKeys();
+      resetWorldMapReturnState();
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       const guestBtn = document.getElementById('guestLoginBtn');
@@ -4698,6 +4699,7 @@
       }
       document.getElementById('btnBackToMap').classList.add('hidden');
       document.getElementById('locationBadge').classList.add('hidden');
+      restoreWorldMapReturnState();
       renderCottageBuildings();
     }
 
@@ -4705,6 +4707,7 @@
       updateWorldMapSearchDropdownOnly();
     }
 
+    const WM_RETURN_STATE_KEY = 'oag_worldmap_return_state_v1';
     let wmAnimFrameId = null;
     let wmScene = null;
     let wmRenderer = null;
@@ -4720,6 +4723,46 @@
     let wmDragDist = 0;
     let wmOrbit = { yaw: 0.0, pitch: 0.46, distance: 5.2 };
     let wmCharPos = { x: 0, z: 3.8, angle: -0.25 };
+
+    function saveWorldMapReturnState() {
+      try {
+        sessionStorage.setItem(WM_RETURN_STATE_KEY, JSON.stringify({
+          x: wmCharPos.x,
+          z: wmCharPos.z,
+          angle: wmCharPos.angle,
+          yaw: wmOrbit.yaw,
+          pitch: wmOrbit.pitch,
+          distance: wmOrbit.distance
+        }));
+      } catch (e) {}
+    }
+
+    function restoreWorldMapReturnState() {
+      try {
+        const raw = sessionStorage.getItem(WM_RETURN_STATE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const x = Number(parsed?.x);
+        const z = Number(parsed?.z);
+        const angle = Number(parsed?.angle);
+        const yaw = Number(parsed?.yaw);
+        const pitch = Number(parsed?.pitch);
+        const distance = Number(parsed?.distance);
+        if (Number.isFinite(x)) wmCharPos.x = Math.max(-47.5, Math.min(47.5, x));
+        if (Number.isFinite(z)) wmCharPos.z = Math.max(-41.5, Math.min(41.5, z));
+        if (Number.isFinite(angle)) wmCharPos.angle = angle;
+        if (Number.isFinite(yaw)) wmOrbit.yaw = yaw;
+        if (Number.isFinite(pitch)) wmOrbit.pitch = Math.max(-0.65, Math.min(1.15, pitch));
+        if (Number.isFinite(distance)) wmOrbit.distance = Math.max(2.8, Math.min(10.4, distance));
+      } catch (e) {}
+    }
+
+    function resetWorldMapReturnState() {
+      wmCharPos = { x: 0, z: 3.8, angle: -0.25 };
+      wmOrbit = { yaw: 0.0, pitch: 0.46, distance: 5.2 };
+      try { sessionStorage.removeItem(WM_RETURN_STATE_KEY); } catch (e) {}
+    }
+    restoreWorldMapReturnState();
     let wmJumpY = 0;
     let wmJumpVel = 0;
     let wmCurSupportY = 0;
@@ -6943,13 +6986,6 @@
               wmCharRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
               wmCharRig.girlBodyRoot.position.y = wmJumpY + (isAirborne ? 0 : Math.abs(Math.sin(wmWalkAnimTime)) * 0.016);
               wmCharRig.girlHeadGroup.rotation.z = swing * 0.03;
-
-              wmCharRig.catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(wmWalkAnimTime)) * 0.014;
-              wmCharRig.catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(wmWalkAnimTime)) * 0.014;
-              wmCharRig.catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(wmWalkAnimTime)) * 0.014;
-              wmCharRig.catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(wmWalkAnimTime)) * 0.014;
-              wmCharRig.catBodyRoot.position.y = wmJumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(wmWalkAnimTime + 0.8)) * 0.014);
-              wmCharRig.catTailPivot.rotation.z = Math.sin(wmWalkAnimTime * 0.9) * 0.35;
             }
           } else {
             const settle = Math.min(1, dt * 12);
@@ -6959,19 +6995,12 @@
             wmCharRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : wmCharRig.rightLegGroup.rotation.x * (1 - settle);
             wmCharRig.girlHeadGroup.rotation.z *= 1 - settle;
             wmCharRig.girlBodyRoot.position.y = wmJumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
-            wmCharRig.catBodyRoot.position.y = wmJumpY * 0.85 + (isAirborne ? 0 : Math.sin(t * 2.6 + 1) * 0.003);
-            wmCharRig.catTailPivot.rotation.z = Math.sin(t * 4.5) * 0.28;
-            wmCharRig.catPaws[0].position.y = 0.018;
-            wmCharRig.catPaws[1].position.y = 0.018;
-            wmCharRig.catPaws[2].position.y = 0.018;
-            wmCharRig.catPaws[3].position.y = 0.018;
           }
 
           wmCharRig.leftArmGroup.rotation.z = 0.11;
           wmCharRig.rightArmGroup.rotation.z = -0.11;
           const shadowScale = Math.max(0.55, 1 - wmJumpY * 0.85);
           wmCharRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
-          wmCharRig.catShadow.scale.set(shadowScale, shadowScale, 1);
 
           const wmTerrainY = getWmTerrainHeight(wmCharPos.x, wmCharPos.z);
           wmCharRig.characterGroup.position.x = wmCharPos.x;
@@ -7017,11 +7046,12 @@
             }
           }
 
-          // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d()
+          // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d() + perspective scale matching 3D roof sprites
           if (selectedMapBuildingId && selectedMapBuildingPos) {
             const domEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
             if (domEl) {
-              projVec.set(selectedMapBuildingPos.x, selectedMapBuildingPos.y || 1.55, selectedMapBuildingPos.z);
+              const selY = selectedMapBuildingPos.y || 1.55;
+              projVec.set(selectedMapBuildingPos.x, selY, selectedMapBuildingPos.z);
               projVec.project(camera);
               if (projVec.z > 1.0 || projVec.z < -1.0) {
                 domEl.style.display = 'none';
@@ -7029,7 +7059,16 @@
                 domEl.style.display = 'block';
                 const px = (projVec.x * 0.5 + 0.5) * viewW;
                 const py = (-projVec.y * 0.5 + 0.5) * viewH;
-                domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+                const camDist = Math.hypot(
+                  camera.position.x - selectedMapBuildingPos.x,
+                  camera.position.y - selY,
+                  camera.position.z - selectedMapBuildingPos.z
+                );
+                const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+                const refViewScale = Math.max(0.75, Math.min(1.25, viewH / 900));
+                const baseRef = 5.5 * Math.tan(THREE.MathUtils.degToRad(54 * 0.5)) * refViewScale;
+                const cardScale = Math.max(0.52, Math.min(2.2, baseRef / Math.max(1.0, camDist * fovTan)));
+                domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) scale(${cardScale.toFixed(3)}) translate(-50%, -100%)`;
               }
             }
           }
@@ -7220,7 +7259,7 @@
         ` : '';
         return `
         ${roofLiveHtml}
-        <div id="wm-cottage-${art.id}" style="display: none; left: 0; top: 0; transform: translate3d(0px, 0px, 0px) translate(-50%, -100%); will-change: transform;"
+        <div id="wm-cottage-${art.id}" style="display: none; left: 0; top: 0; transform-origin: 0 0; transform: translate3d(0px, 0px, 0px) scale(1) translate(-50%, -100%); will-change: transform;"
           class="absolute pointer-events-auto cursor-pointer group z-30"
           onclick="event.stopPropagation(); if (wmDragDist > 5) return; enterGallery('${art.id}')">
 
@@ -7361,7 +7400,7 @@
 
     let gScene, gCamera, gRenderer;
     let gAnimFrameId = null;
-    let characterGroup, catGroup;
+    let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
     let charSpeechCanvas = null;
@@ -7596,6 +7635,7 @@
       }
 
       playTone('enter');
+      saveWorldMapReturnState();
       if (wmAnimFrameId) {
         cancelAnimationFrame(wmAnimFrameId);
         wmAnimFrameId = null;
@@ -8205,78 +8245,6 @@
         return tex;
       }
 
-      function createCatFaceTexture() {
-        const cv = document.createElement('canvas');
-        cv.width = 512; cv.height = 256;
-        const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, 512, 256);
-
-        ctx.fillStyle = '#78350f';
-        ctx.beginPath();
-        ctx.ellipse(160, 62, 74, 48, 0.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ea580c';
-        ctx.beginPath();
-        ctx.ellipse(348, 66, 68, 46, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#18181b';
-        ctx.lineWidth = 6.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(216, 134, 18, Math.PI * 1.15, Math.PI * 1.85);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(296, 134, 18, Math.PI * 1.15, Math.PI * 1.85);
-        ctx.stroke();
-
-        [196, 316].forEach(cx => {
-          const bg = ctx.createRadialGradient(cx, 152, 2, cx, 152, 20);
-          bg.addColorStop(0, 'rgba(251, 146, 165, 0.65)');
-          bg.addColorStop(1, 'rgba(251, 146, 165, 0)');
-          ctx.fillStyle = bg;
-          ctx.beginPath();
-          ctx.ellipse(cx, 152, 20, 12, 0, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        ctx.fillStyle = '#fb7185';
-        ctx.beginPath();
-        ctx.moveTo(250, 144);
-        ctx.lineTo(262, 144);
-        ctx.lineTo(256, 152);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = '#18181b';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(246, 154, 10, 0.1 * Math.PI, 0.9 * Math.PI);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(266, 154, 10, 0.1 * Math.PI, 0.9 * Math.PI);
-        ctx.stroke();
-
-        ctx.lineWidth = 2.5;
-        [
-          [182, 140, 144, 134],
-          [182, 150, 142, 152],
-          [330, 140, 368, 134],
-          [330, 150, 370, 152]
-        ].forEach(([x1, y1, x2, y2]) => {
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        });
-
-        const tex = new THREE.CanvasTexture(cv);
-        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-        tex.needsUpdate = true;
-        return tex;
-      }
-
       const characterGroup = new THREE.Group();
 
       const shadowMesh = new THREE.Mesh(
@@ -8659,102 +8627,12 @@
       charSpeechBubbleMesh.renderOrder = 999;
       characterGroup.add(charSpeechBubbleMesh);
 
-      // 7. True 360° 3D Smiling Calico Cat Companion (Hidden for Guest White Mannequin)
-      const catGroup = new THREE.Group();
-      catGroup.position.set(0.24, 0, -0.02);
-      catGroup.visible = !isGuestMannequin;
-      characterGroup.add(catGroup);
-
-      const catShadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.20, 0.12),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
-      );
-      catShadow.rotation.x = -Math.PI / 2;
-      catShadow.position.y = 0.002;
-      catGroup.add(catShadow);
-
-      const catBodyRoot = new THREE.Group();
-      catGroup.add(catBodyRoot);
-
-      const catOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.72 });
-      const catBrownMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
-      const pinkMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.7 });
-      const redCollarMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
-      const catFaceMat = new THREE.MeshStandardMaterial({ map: createCatFaceTexture(), roughness: 0.72 });
-
-      const catTorso = new THREE.Mesh(new THREE.SphereGeometry(0.052, 24, 24), whiteMat);
-      catTorso.scale.set(0.95, 1.0, 1.15);
-      catTorso.position.set(0, 0.070, -0.015);
-      catBodyRoot.add(catTorso);
-
-      const catSpotBack = new THREE.Mesh(new THREE.SphereGeometry(0.026, 16, 16), catBrownMat);
-      catSpotBack.scale.set(1.1, 0.5, 1.2);
-      catSpotBack.position.set(-0.018, 0.108, -0.036);
-      catBodyRoot.add(catSpotBack);
-
-      const catSpotSide = new THREE.Mesh(new THREE.SphereGeometry(0.024, 16, 16), catOrangeMat);
-      catSpotSide.scale.set(0.55, 0.9, 1.0);
-      catSpotSide.position.set(0.034, 0.072, -0.025);
-      catBodyRoot.add(catSpotSide);
-
-      const catCollar = new THREE.Mesh(new THREE.TorusGeometry(0.040, 0.007, 10, 24), redCollarMat);
-      catCollar.rotation.x = Math.PI / 2;
-      catCollar.position.set(0, 0.106, 0.016);
-      catBodyRoot.add(catCollar);
-
-      const catBell = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), goldMat);
-      catBell.position.set(0, 0.100, 0.056);
-      catBodyRoot.add(catBell);
-
-      const catHead = new THREE.Mesh(new THREE.SphereGeometry(0.058, 32, 32), catFaceMat);
-      catHead.scale.set(1.12, 0.94, 0.98);
-      catHead.position.set(0, 0.145, 0.026);
-      catHead.rotation.y = -Math.PI / 2;
-      catBodyRoot.add(catHead);
-
-      [-1, 1].forEach(side => {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.040, 12), side < 0 ? whiteMat : catOrangeMat);
-        ear.position.set(side * 0.038, 0.194, 0.022);
-        ear.rotation.z = side * -0.24;
-        catBodyRoot.add(ear);
-
-        const innerEar = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.024, 10), pinkMat);
-        innerEar.position.set(side * 0.038, 0.191, 0.029);
-        innerEar.rotation.z = side * -0.24;
-        catBodyRoot.add(innerEar);
-      });
-
-      const catPaws = [
-        [0.025, 0.018],
-        [-0.025, 0.018],
-        [0.026, -0.044],
-        [-0.026, -0.044]
-      ].map(([px, pz]) => {
-        const paw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.036, 12), whiteMat);
-        paw.position.set(px, 0.018, pz);
-        catBodyRoot.add(paw);
-        return paw;
-      });
-
-      const catTailPivot = new THREE.Group();
-      catTailPivot.position.set(0, 0.068, -0.070);
-      catBodyRoot.add(catTailPivot);
-
-      const tailSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.048, 10), catOrangeMat);
-      tailSeg1.position.set(0, 0.020, -0.012);
-      tailSeg1.rotation.x = -0.55;
-      catTailPivot.add(tailSeg1);
-
-      const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 12), catBrownMat);
-      tailTip.position.set(0, 0.044, -0.026);
-      catTailPivot.add(tailTip);
-
       characterGroup.scale.setScalar(scaleFactor);
       if (scaleFactor > 1.01) {
         tagMesh.scale.setScalar(1.3);
         charSpeechBubbleMesh.scale.setScalar(1.4);
       }
-      return { characterGroup, catGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, catBodyRoot, catShadow, catPaws, catTailPivot, tagMesh, speechCanvas: charSpeechCanvas, speechTex: charSpeechTex, speechBubbleMesh: charSpeechBubbleMesh };
+      return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, speechCanvas: charSpeechCanvas, speechTex: charSpeechTex, speechBubbleMesh: charSpeechBubbleMesh };
     }
 
     function init3DGallery(artist, preserveView = false) {
@@ -9845,14 +9723,13 @@
         });
       }
 
-      // 6. BUILD TRUE 360° 3D CHIBI CHARACTER & 3D CALICO CAT COMPANION
+      // 6. BUILD TRUE 360° 3D CHIBI CHARACTER
       const galleryRig = build3DMapleCharacterAndCatRig(1.0);
       characterGroup = galleryRig.characterGroup;
-      catGroup = galleryRig.catGroup;
       charSpeechCanvas = galleryRig.speechCanvas;
       charSpeechTex = galleryRig.speechTex;
       charSpeechBubbleMesh = galleryRig.speechBubbleMesh;
-      const { girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, catBodyRoot, catShadow, catPaws, catTailPivot, tagMesh } = galleryRig;
+      const { girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh } = galleryRig;
       characterGroup.position.set(charPos.x, 0, charPos.z);
       characterGroup.rotation.y = charPos.angle;
       gScene.add(characterGroup);
@@ -10318,13 +10195,6 @@
               rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
               girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
               girlHeadGroup.rotation.z = swing * 0.03;
-
-              catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-              catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-              catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-              catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-              catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
-              catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
             }
           } else {
             const settle = Math.min(1, dt * 12);
@@ -10334,16 +10204,12 @@
             rightLegGroup.rotation.x = isAirborne ? -0.72 : rightLegGroup.rotation.x * (1 - settle);
             girlHeadGroup.rotation.z *= 1 - settle;
             girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(idleTime * 2.2) * 0.004);
-            catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(idleTime * 2.6 + 1) * 0.003);
-            catTailPivot.rotation.z = Math.sin(idleTime * 4.5) * 0.28;
-            catPaws.forEach(paw => { paw.position.y = 0.018; });
           }
 
           leftArmGroup.rotation.z = 0.11;
           rightArmGroup.rotation.z = -0.11;
           const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
           shadowMesh.scale.set(shadowScale, shadowScale, 1);
-          catShadow.scale.set(shadowScale, shadowScale, 1);
 
           characterGroup.position.x = charPos.x;
           characterGroup.position.y = charFloorY;
@@ -13162,7 +13028,6 @@
       }
       const rig = build3DMapleCharacterAndCatRig(1.0, customCfg, true);
       rig.tagMesh.visible = false;
-      rig.catGroup.visible = false;
       rig.characterGroup.rotation.y = -0.16;
       st.holder.add(rig.characterGroup);
       st.activeRig = rig;

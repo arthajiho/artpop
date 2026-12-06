@@ -846,7 +846,6 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
       1.0
     );
     rig.tagMesh.visible = false;
-    rig.catGroup.visible = false;
     rig.characterGroup.rotation.y = -0.16;
 
     st.holder.add(rig.characterGroup);

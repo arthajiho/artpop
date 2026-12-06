@@ -1315,10 +1315,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       leftLegGroup,
       rightLegGroup,
       shadowMesh,
-      catBodyRoot,
-      catShadow,
-      catPaws,
-      catTailPivot,
       tagMesh,
       charSpeechBubbleMesh,
       showSpeechBubble,
@@ -2979,13 +2975,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
         girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
         girlHeadGroup.rotation.z = swing * 0.03;
-
-        catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-        catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-        catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-        catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-        catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
-        catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
       } else {
         const settle = Math.min(1, dt * 12);
         leftArmGroup.rotation.x = isAirborne ? -0.72 : leftArmGroup.rotation.x * (1 - settle);
@@ -2994,19 +2983,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         rightLegGroup.rotation.x = isAirborne ? -0.72 : rightLegGroup.rotation.x * (1 - settle);
         girlHeadGroup.rotation.z *= 1 - settle;
         girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(idleTime * 2.2) * 0.004);
-        catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(idleTime * 2.6 + 1) * 0.003);
-        catTailPivot.rotation.z = Math.sin(idleTime * 4.5) * 0.28;
-        catPaws[0].position.y = 0.018;
-        catPaws[1].position.y = 0.018;
-        catPaws[2].position.y = 0.018;
-        catPaws[3].position.y = 0.018;
       }
 
       leftArmGroup.rotation.z = 0.11;
       rightArmGroup.rotation.z = -0.11;
       const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
       shadowMesh.scale.set(shadowScale, shadowScale, 1);
-      catShadow.scale.set(shadowScale, shadowScale, 1);
 
       characterGroup.position.x = charPosRef.current.x;
       characterGroup.position.y = charFloorY;

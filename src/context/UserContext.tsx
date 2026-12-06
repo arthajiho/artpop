@@ -386,6 +386,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem(CURRENT_USER_KEY);
     try {
       sessionStorage.removeItem('art_guest_mode_v1');
+      sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
   }, []);
 
@@ -406,6 +407,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem(CURRENT_USER_KEY);
     try {
       sessionStorage.removeItem('art_guest_mode_v1');
+      sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
   }, [user?.id, user?.isArtist]);
 

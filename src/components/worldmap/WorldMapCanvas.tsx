@@ -127,7 +127,8 @@ const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
                   display: 'none',
                   left: 0,
                   top: 0,
-                  transform: 'translate3d(0px, 0px, 0px) translate(-50%, -100%)',
+                  transformOrigin: '0 0',
+                  transform: 'translate3d(0px, 0px, 0px) scale(1) translate(-50%, -100%)',
                   willChange: 'transform',
                 }}
                 className="absolute z-30 group pointer-events-auto cursor-pointer"
@@ -822,8 +823,69 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
-  const charPosRef = useRef({ x: 0, z: 3.8, angle: -0.25 });
-  const wmOrbitRef = useRef({ yaw: 0.0, pitch: 0.46, distance: 5.2 });
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v1';
+  const loadSavedWorldMapState = () => {
+    const fallback = {
+      pos: { x: 0, z: 3.8, angle: -0.25 },
+      orbit: { yaw: 0.0, pitch: 0.46, distance: 5.2 },
+    };
+    if (typeof window === 'undefined') return fallback;
+    try {
+      const raw = sessionStorage.getItem(WORLDMAP_RETURN_STATE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      const x = Number(parsed?.x);
+      const z = Number(parsed?.z);
+      const angle = Number(parsed?.angle);
+      const yaw = Number(parsed?.yaw);
+      const pitch = Number(parsed?.pitch);
+      const distance = Number(parsed?.distance);
+      return {
+        pos: {
+          x: Number.isFinite(x) ? Math.max(-47.5, Math.min(47.5, x)) : fallback.pos.x,
+          z: Number.isFinite(z) ? Math.max(-41.5, Math.min(41.5, z)) : fallback.pos.z,
+          angle: Number.isFinite(angle) ? angle : fallback.pos.angle,
+        },
+        orbit: {
+          yaw: Number.isFinite(yaw) ? yaw : fallback.orbit.yaw,
+          pitch: Number.isFinite(pitch) ? Math.max(-0.65, Math.min(1.15, pitch)) : fallback.orbit.pitch,
+          distance: Number.isFinite(distance) ? Math.max(2.8, Math.min(10.4, distance)) : fallback.orbit.distance,
+        },
+      };
+    } catch {
+      return fallback;
+    }
+  };
+
+  const initialWorldStateRef = useRef<ReturnType<typeof loadSavedWorldMapState> | null>(null);
+  if (!initialWorldStateRef.current) {
+    initialWorldStateRef.current = loadSavedWorldMapState();
+  }
+  const charPosRef = useRef(initialWorldStateRef.current.pos);
+  const wmOrbitRef = useRef(initialWorldStateRef.current.orbit);
+
+  const saveWorldMapReturnState = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(
+        WORLDMAP_RETURN_STATE_KEY,
+        JSON.stringify({
+          x: charPosRef.current.x,
+          z: charPosRef.current.z,
+          angle: charPosRef.current.angle,
+          yaw: wmOrbitRef.current.yaw,
+          pitch: wmOrbitRef.current.pitch,
+          distance: wmOrbitRef.current.distance,
+        })
+      );
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      saveWorldMapReturnState();
+    };
+  }, [saveWorldMapReturnState]);
   const miniMapPinRef = useRef<HTMLDivElement | null>(null);
   const miniMapCoordsRef = useRef<HTMLSpanElement | null>(null);
 
@@ -910,6 +972,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const handleEnterGallery = useCallback(
     (artist: Artist) => {
+      saveWorldMapReturnState();
       if (selectedBuildingRef.current) {
         const prevEl = cottageDomRefs.current[selectedBuildingRef.current.artistId];
         if (prevEl) prevEl.style.display = 'none';
@@ -920,26 +983,28 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       playSfx('enter');
       router.push(`/gallery/${artist.id}`);
     },
-    [playSfx, router]
+    [playSfx, router, saveWorldMapReturnState]
   );
 
   const handleEnterRandomUserRoom = useCallback(() => {
     const userRooms = artists.filter((a) => a.isUserRoom);
     const pool = userRooms.length > 0 ? userRooms : artists;
     if (pool.length === 0) return;
+    saveWorldMapReturnState();
     const picked = pool[Math.floor(Math.random() * pool.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [artists, playSfx, router]);
+  }, [artists, playSfx, router, saveWorldMapReturnState]);
 
   const handleEnterRandomArtistRoom = useCallback(() => {
     const artistRooms = artists.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
     const pool = artistRooms.length > 0 ? artistRooms : artists;
     if (pool.length === 0) return;
+    saveWorldMapReturnState();
     const picked = pool[Math.floor(Math.random() * pool.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [artists, playSfx, router]);
+  }, [artists, playSfx, router, saveWorldMapReturnState]);
 
   useEffect(() => {
     const el = mapRef.current;
@@ -3498,14 +3563,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
         charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
         charRig.girlHeadGroup.rotation.z = swing * 0.03;
-
-        charRig.catPaws[0].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-        charRig.catPaws[1].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-        charRig.catPaws[2].position.y = 0.018 + Math.max(0, -Math.sin(walkAnimTime)) * 0.014;
-        charRig.catPaws[3].position.y = 0.018 + Math.max(0, Math.sin(walkAnimTime)) * 0.014;
-        charRig.catBodyRoot.position.y =
-          jumpY * 0.85 + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime + 0.8)) * 0.014);
-        charRig.catTailPivot.rotation.z = Math.sin(walkAnimTime * 0.9) * 0.35;
       } else {
         const settle = Math.min(1, dt * 12);
         charRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : charRig.leftArmGroup.rotation.x * (1 - settle);
@@ -3514,19 +3571,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         charRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : charRig.rightLegGroup.rotation.x * (1 - settle);
         charRig.girlHeadGroup.rotation.z *= 1 - settle;
         charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
-        charRig.catBodyRoot.position.y = jumpY * 0.85 + (isAirborne ? 0 : Math.sin(t * 2.6 + 1) * 0.003);
-        charRig.catTailPivot.rotation.z = Math.sin(t * 4.5) * 0.28;
-        charRig.catPaws[0].position.y = 0.018;
-        charRig.catPaws[1].position.y = 0.018;
-        charRig.catPaws[2].position.y = 0.018;
-        charRig.catPaws[3].position.y = 0.018;
       }
 
       charRig.leftArmGroup.rotation.z = 0.11;
       charRig.rightArmGroup.rotation.z = -0.11;
       const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
       charRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
-      charRig.catShadow.scale.set(shadowScale, shadowScale, 1);
 
       const terrainY = getTerrainHeight(cPos.x, cPos.z);
       charRig.characterGroup.position.x = cPos.x;
@@ -3622,7 +3672,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
       }
 
-      // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d()
+      // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d() + perspective scale matching 3D roof sprites
       const sel = selectedBuildingRef.current;
       if (sel) {
         const domEl = cottageDomRefs.current[sel.artistId];
@@ -3635,7 +3685,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             domEl.style.display = 'block';
             const px = (projVec.x * 0.5 + 0.5) * viewW;
             const py = (-projVec.y * 0.5 + 0.5) * viewH;
-            domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+            const camDist = Math.hypot(
+              camera.position.x - sel.x,
+              camera.position.y - sel.y,
+              camera.position.z - sel.z
+            );
+            const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+            const refViewScale = Math.max(0.75, Math.min(1.25, viewH / 900));
+            const baseRef = 5.5 * Math.tan(THREE.MathUtils.degToRad(54 * 0.5)) * refViewScale;
+            const cardScale = Math.max(0.52, Math.min(2.2, baseRef / Math.max(1.0, camDist * fovTan)));
+            domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) scale(${cardScale.toFixed(3)}) translate(-50%, -100%)`;
           }
         }
       }
