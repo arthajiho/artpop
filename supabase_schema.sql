@@ -928,6 +928,111 @@ BEGIN
 END;
 $$;
 
+-- 보안·최적화 중복검사 RPC (전체 회원 테이블 다운로드 없이 인덱스 스캔으로 아이디/닉네임/핸드폰 중복 여부만 반환)
+CREATE OR REPLACE FUNCTION public.artpop_check_member_duplicates(
+  p_user_id TEXT DEFAULT NULL,
+  p_nickname TEXT DEFAULT NULL,
+  p_phone TEXT DEFAULT NULL,
+  p_is_artist BOOLEAN DEFAULT false,
+  p_exclude_user_id TEXT DEFAULT NULL,
+  p_exclude_artist_id UUID DEFAULT NULL
+)
+RETURNS TABLE(dup_field TEXT, message TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  norm_uid TEXT;
+  norm_nick TEXT;
+  norm_phone TEXT;
+  norm_excl_uid TEXT;
+  own_cube_id UUID;
+BEGIN
+  norm_uid := lower(btrim(COALESCE(p_user_id, '')));
+  norm_nick := lower(btrim(COALESCE(p_nickname, '')));
+  norm_phone := regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g');
+  norm_excl_uid := lower(btrim(COALESCE(p_exclude_user_id, '')));
+  own_cube_id := p_exclude_artist_id;
+
+  IF own_cube_id IS NULL AND norm_excl_uid <> '' THEN
+    SELECT p.cube_id INTO own_cube_id
+    FROM public.profiles p
+    WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_excl_uid
+    LIMIT 1;
+  END IF;
+
+  -- 1) 가입 아이디(user_id): 일반 유저(profiles) + 작가(artists) 전체 통합 중복 검사
+  IF norm_uid <> '' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE btrim(p.user_id) <> ''
+        AND lower(btrim(p.user_id)) = norm_uid
+        AND (norm_excl_uid = '' OR lower(btrim(p.user_id)) <> norm_excl_uid)
+    ) OR EXISTS (
+      SELECT 1 FROM public.artists a
+      WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> ''
+        AND lower(btrim(a.user_id)) = norm_uid
+        AND (norm_excl_uid = '' OR lower(btrim(a.user_id)) <> norm_excl_uid)
+        AND (p_exclude_artist_id IS NULL OR a.id IS DISTINCT FROM p_exclude_artist_id)
+    ) THEN
+      RETURN QUERY SELECT 'user_id'::TEXT, '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.'::TEXT;
+      RETURN;
+    END IF;
+  END IF;
+
+  -- 2) 활동 닉네임(nickname): 일반 유저(profiles) + 작가(artists) 전체 통합 중복 검사 (카페/광장 및 본인 큐브 제외)
+  IF norm_nick <> '' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE btrim(p.nickname) <> ''
+        AND lower(btrim(p.nickname)) = norm_nick
+        AND (norm_excl_uid = '' OR lower(btrim(p.user_id)) <> norm_excl_uid)
+        AND (own_cube_id IS NULL OR p.cube_id IS DISTINCT FROM own_cube_id)
+    ) OR EXISTS (
+      SELECT 1 FROM public.artists a
+      WHERE btrim(a.nickname) <> ''
+        AND a.building_type NOT IN ('cafe', 'plaza_city')
+        AND lower(btrim(a.nickname)) = norm_nick
+        AND (norm_excl_uid = '' OR a.user_id IS NULL OR lower(btrim(a.user_id)) <> norm_excl_uid)
+        AND (own_cube_id IS NULL OR a.id IS DISTINCT FROM own_cube_id)
+    ) THEN
+      RETURN QUERY SELECT 'nickname'::TEXT, '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'::TEXT;
+      RETURN;
+    END IF;
+  END IF;
+
+  -- 3) 핸드폰 번호(phone): 일반 유저는 profiles 내에서만, 작가는 artists 내에서만 중복 검사
+  IF norm_phone <> '' THEN
+    IF COALESCE(p_is_artist, false) THEN
+      IF EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+          AND regexp_replace(a.phone, '[^0-9]', '', 'g') <> ''
+          AND regexp_replace(a.phone, '[^0-9]', '', 'g') = norm_phone
+          AND (norm_excl_uid = '' OR a.user_id IS NULL OR lower(btrim(a.user_id)) <> norm_excl_uid)
+          AND (p_exclude_artist_id IS NULL OR a.id IS DISTINCT FROM p_exclude_artist_id)
+      ) THEN
+        RETURN QUERY SELECT 'phone_artist'::TEXT, '이미 작가 회원으로 가입된 핸드폰번호입니다.'::TEXT;
+        RETURN;
+      END IF;
+    ELSE
+      IF EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE regexp_replace(p.phone, '[^0-9]', '', 'g') <> ''
+          AND regexp_replace(p.phone, '[^0-9]', '', 'g') = norm_phone
+          AND (norm_excl_uid = '' OR lower(btrim(p.user_id)) <> norm_excl_uid)
+      ) THEN
+        RETURN QUERY SELECT 'phone_user'::TEXT, '이미 일반 회원으로 가입된 핸드폰번호입니다.'::TEXT;
+        RETURN;
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN QUERY SELECT 'ok'::TEXT, ''::TEXT;
+END;
+$$;
+
 -- 5-C. 아이디(전체 통합) · 활동 닉네임(전체 통합) · 핸드폰번호(일반 유저 내 / 작가 내 각각) 중복 방지 트리거
 CREATE INDEX IF NOT EXISTS idx_profiles_user_id_norm
   ON public.profiles (lower(btrim(user_id)))
@@ -988,20 +1093,20 @@ BEGIN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE lower(btrim(COALESCE(p.user_id, ''))) = norm_uid AND p.id IS DISTINCT FROM NEW.id
+        WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid AND p.id IS DISTINCT FROM NEW.id
       ) OR EXISTS (
         SELECT 1 FROM public.artists a
-        WHERE a.user_id IS NOT NULL AND lower(btrim(a.user_id)) = norm_uid
+        WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND lower(btrim(a.user_id)) = norm_uid
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' USING ERRCODE = '23505';
       END IF;
     ELSIF TG_TABLE_NAME = 'artists' THEN
       IF EXISTS (
         SELECT 1 FROM public.artists a
-        WHERE a.user_id IS NOT NULL AND lower(btrim(a.user_id)) = norm_uid AND a.id IS DISTINCT FROM NEW.id
+        WHERE a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND lower(btrim(a.user_id)) = norm_uid AND a.id IS DISTINCT FROM NEW.id
       ) OR EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE lower(btrim(COALESCE(p.user_id, ''))) = norm_uid
+        WHERE btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' USING ERRCODE = '23505';
       END IF;
@@ -1013,10 +1118,11 @@ BEGIN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE lower(btrim(p.nickname)) = norm_nick AND p.id IS DISTINCT FROM NEW.id
+        WHERE btrim(p.nickname) <> '' AND lower(btrim(p.nickname)) = norm_nick AND p.id IS DISTINCT FROM NEW.id
       ) OR EXISTS (
         SELECT 1 FROM public.artists a
-        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+        WHERE btrim(a.nickname) <> ''
+          AND a.building_type NOT IN ('cafe', 'plaza_city')
           AND a.id IS DISTINCT FROM NEW.cube_id
           AND lower(btrim(a.nickname)) = norm_nick
       ) THEN
@@ -1025,12 +1131,14 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'artists' THEN
       IF EXISTS (
         SELECT 1 FROM public.artists a
-        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+        WHERE btrim(a.nickname) <> ''
+          AND a.building_type NOT IN ('cafe', 'plaza_city')
           AND lower(btrim(a.nickname)) = norm_nick
           AND a.id IS DISTINCT FROM NEW.id
       ) OR EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE lower(btrim(p.nickname)) = norm_nick
+        WHERE btrim(p.nickname) <> ''
+          AND lower(btrim(p.nickname)) = norm_nick
           AND p.cube_id IS DISTINCT FROM NEW.id
       ) THEN
         RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
@@ -1043,7 +1151,8 @@ BEGIN
     IF TG_TABLE_NAME = 'profiles' THEN
       IF EXISTS (
         SELECT 1 FROM public.profiles p
-        WHERE regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g') = norm_phone
+        WHERE regexp_replace(p.phone, '[^0-9]', '', 'g') <> ''
+          AND regexp_replace(p.phone, '[^0-9]', '', 'g') = norm_phone
           AND p.id IS DISTINCT FROM NEW.id
       ) THEN
         RAISE EXCEPTION '이미 일반 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
@@ -1052,7 +1161,8 @@ BEGIN
       IF EXISTS (
         SELECT 1 FROM public.artists a
         WHERE a.building_type NOT IN ('cafe', 'plaza_city')
-          AND regexp_replace(COALESCE(a.phone, ''), '[^0-9]', '', 'g') = norm_phone
+          AND regexp_replace(a.phone, '[^0-9]', '', 'g') <> ''
+          AND regexp_replace(a.phone, '[^0-9]', '', 'g') = norm_phone
           AND a.id IS DISTINCT FROM NEW.id
       ) THEN
         RAISE EXCEPTION '이미 작가 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
@@ -1086,6 +1196,7 @@ GRANT EXECUTE ON FUNCTION public.artpop_verify_login(TEXT, TEXT) TO anon, authen
 GRANT EXECUTE ON FUNCTION public.artpop_register_auth(TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_change_password(TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_delete_auth(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_check_member_duplicates(TEXT, TEXT, TEXT, BOOLEAN, TEXT, UUID) TO anon, authenticated;
 
 -- 7. Row Level Security (RLS) 활성화 및 정책 설정
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;

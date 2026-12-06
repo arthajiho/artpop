@@ -10,6 +10,7 @@ import {
   incrementVisitorCount,
   saveArtistsToStorage,
   fetchArtistsFromSupabase,
+  fetchSingleArtistFromSupabase,
   fetchSponsorshipsFromSupabase,
   upsertArtistToSupabase,
   subscribeGalleryRealtime,
@@ -375,11 +376,15 @@ export default function GalleryPage() {
 
     const unsubRealtime = subscribeGalleryRealtime(artistId, {
       onArtistOrArtworkChange: async () => {
-        const liveArtists = await fetchArtistsFromSupabase();
-        if (!active) return;
-        setAllArtistsList(liveArtists);
-        const liveFound = liveArtists.find((a) => a.id === artistId);
-        if (liveFound) setArtist(liveFound);
+        // 해당 갤러리 1건 + 작품만 단건 조회 (전체 작가/작품 테이블 재조회 방지)
+        const liveFound = await fetchSingleArtistFromSupabase(artistId);
+        if (!active || !liveFound) return;
+        setArtist(liveFound);
+        setAllArtistsList((prev) =>
+          prev.some((a) => a.id === liveFound.id)
+            ? prev.map((a) => (a.id === liveFound.id ? liveFound : a))
+            : [...prev, liveFound]
+        );
       },
       onSponsorshipChange: async () => {
         const liveSp = await fetchSponsorshipsFromSupabase(artistId);

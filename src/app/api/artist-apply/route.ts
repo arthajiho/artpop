@@ -296,27 +296,6 @@ export async function POST(request: NextRequest) {
     const rawBio = (body.bio || '').trim();
     const preferredBuilding = (body.preferred_building || artistField || '').trim();
 
-    const combinedPortfolio = [
-      instagram ? `Instagram: ${instagram}` : '',
-      youtube ? `YouTube: ${youtube}` : '',
-      homepage ? `Homepage: ${homepage}` : '',
-      (body.portfolio_url || '').trim(),
-    ]
-      .filter(Boolean)
-      .join(' | ');
-
-    const dbBio =
-      rawBio ||
-      [
-        userId ? `아이디: ${userId}` : '',
-        realName ? `성명: ${realName}` : '',
-        phone ? `연락처: ${phone}` : '',
-        artistField ? `활동분야: ${artistField}` : '',
-        attachmentLabel ? `첨부파일: ${attachmentLabel}` : '',
-      ]
-        .filter(Boolean)
-        .join(' / ');
-
     if (!artistName) {
       return NextResponse.json(
         { ok: false, error: '작가 활동명을 입력해주세요.' },

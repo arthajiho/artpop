@@ -2217,6 +2217,9 @@
     }
 
     const SB_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function sbIsUuid(val) {
+      return Boolean(val && SB_UUID_REGEX.test(String(val).trim()));
+    }
     const SB_VILLAGE_CAFE_UUID = '00000000-0000-4000-8002-000000000001';
     const SB_VILLAGE_PLAZA_UUID = '00000000-0000-4000-8002-000000000002';
     const SB_USER_ROOM_UUIDS = new Set([
@@ -2479,7 +2482,10 @@
         wall_position: Number(aw.wallPos ?? 0),
         width_meter: Number(aw.w ?? 1.2),
         height_meter: Number(aw.h ?? 1.5),
-        sponsorship_count: aw.sponsorships || { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+        sponsorship_count: aw.sponsorships || {
+          postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0,
+          wreath: 0, teddy: 0, monstera: 0, guestbook: 0
+        }
       };
     }
 
@@ -2531,7 +2537,7 @@
         id: rowId,
         name: String(row.name || ''),
         nickname: String(row.nickname || row.name || ''),
-        avatar: String(row.avatar || (isUserRoom ? '🏠' : isCafe ? '☕' : '🎨')),
+        avatar: isUserRoom ? '🏠' : isCafe ? '☕' : '🎨',
         buildingType,
         buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
         roofColor: sbNormalizeArtistRoofColor(row.theme_color),
@@ -2549,72 +2555,170 @@
       };
     }
 
+    const SB_PUBLIC_ARTIST_SELECT_COLUMNS =
+      'id, user_id, name, nickname, bio, statement, artist_field, instagram, youtube, homepage, theme_color, building_type, building_name, hide_from_world_map, pos_x, pos_y, visitor_count, created_at';
+
+    function sbIsMissingDupRpc(err) {
+      if (!err) return false;
+      return (
+        err.code === 'PGRST202' ||
+        err.code === '42883' ||
+        /artpop_check_member_duplicates/i.test(String(err.message || ''))
+      );
+    }
+
+    // 로그인한 본인 1명의 프로필만 단건 조회 (전체 회원 개인정보 다운로드 차단)
     async function sbHydrateProfiles() {
-      if (!sbClient) return;
+      if (!sbClient || !currentUser?.id) return;
       try {
-        const [profRes, artRes] = await Promise.all([
-          sbClient.from('profiles').select('*').order('created_at', { ascending: true }),
-          sbClient.from('artists').select('*').order('created_at', { ascending: true })
-        ]);
-        const byId = new Map();
-        users.forEach(u => byId.set(u.id, u));
-        if (!profRes.error && Array.isArray(profRes.data)) {
-          profRes.data.filter(r => r.user_id || r.username).forEach(r => {
-            const uid = String(r.user_id || r.username);
-            const existing = byId.get(uid);
-            const mapped = sbRowToUser(r);
-            byId.set(uid, existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
-          });
+        let mapped = null;
+        if (currentUser.isArtist) {
+          const { data: artRow } = await sbClient
+            .from('artists')
+            .select('*')
+            .eq('user_id', currentUser.id)
+            .limit(1)
+            .maybeSingle();
+          if (artRow) mapped = sbArtistMemberRowToUser(artRow);
         }
-        if (!artRes.error && Array.isArray(artRes.data)) {
-          artRes.data.filter(r => r.user_id || r.username).forEach(r => {
-            const uid = String(r.user_id || r.username);
-            const existing = byId.get(uid);
-            const mapped = sbArtistMemberRowToUser(r);
-            byId.set(uid, existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
-          });
+        if (!mapped) {
+          const { data: profRow } = await sbClient
+            .from('profiles')
+            .select('*')
+            .eq('user_id', currentUser.id)
+            .limit(1)
+            .maybeSingle();
+          if (profRow) mapped = sbRowToUser(profRow);
         }
-        users = Array.from(byId.values());
-        localStorage.setItem('art_users_v5', JSON.stringify(users));
-        if (currentUser && byId.has(currentUser.id)) {
-          currentUser = { ...currentUser, ...byId.get(currentUser.id) };
+        if (!mapped && !currentUser.isArtist) {
+          const { data: artFallback } = await sbClient
+            .from('artists')
+            .select('*')
+            .eq('user_id', currentUser.id)
+            .limit(1)
+            .maybeSingle();
+          if (artFallback) mapped = sbArtistMemberRowToUser(artFallback);
+        }
+        if (mapped) {
+          currentUser = { ...currentUser, ...mapped, pw: currentUser.pw };
+          const idx = users.findIndex(u => u.id === currentUser.id);
+          if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
+          else users.push(currentUser);
+          localStorage.setItem('art_users_v5', JSON.stringify(users));
           localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
           updateUserUI();
         }
       } catch (e) {}
     }
 
-    async function sbUpsertProfile(u, prevPw) {
+    // 회원가입 전용: profiles/artists 먼저 INSERT -> 트리거 중복검사(23505) 확인 -> account_auth 등록 (실패 시 롤백)
+    async function sbSignupProfile(u) {
+      if (!sbClient || !u?.id) return { status: 'unavailable' };
+      try {
+        const passwordHash = await sbHashPassword(u.id, u.pw || '');
+        const accountType = u.isArtist ? 'artist' : 'user';
+        if (u.isArtist) {
+          const { data, error } = await sbClient
+            .from('artists')
+            .insert([sbArtistMemberToRow(u)])
+            .select('*')
+            .single();
+          if (error) {
+            if (error.code === '23505') {
+              const msg = error.message || '';
+              if (/핸드폰|phone/i.test(msg)) {
+                return { status: 'duplicate', message: '이미 작가 회원으로 가입된 핸드폰번호입니다.' };
+              }
+              return {
+                status: 'duplicate',
+                message: /닉네임|nickname/i.test(msg)
+                  ? '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'
+                  : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.'
+              };
+            }
+            return { status: 'unavailable' };
+          }
+          const { data: authOk, error: authErr } = await sbClient.rpc('artpop_register_auth', {
+            p_username: u.id,
+            p_password_hash: passwordHash,
+            p_account_type: accountType
+          });
+          if (authErr || authOk === false) {
+            if (data?.id) await sbClient.from('artists').delete().eq('id', data.id);
+            if (authOk === false) {
+              return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+            }
+            return { status: 'unavailable' };
+          }
+          return { status: 'ok', profile: data ? sbArtistMemberRowToUser(data) : u };
+        }
+
+        const { data, error } = await sbClient
+          .from('profiles')
+          .insert([sbUserToRow(u)])
+          .select('*')
+          .single();
+        if (error) {
+          if (error.code === '23505') {
+            const msg = error.message || '';
+            if (/핸드폰|phone/i.test(msg)) {
+              return { status: 'duplicate', message: '이미 일반 회원으로 가입된 핸드폰번호입니다.' };
+            }
+            return {
+              status: 'duplicate',
+              message: /닉네임|nickname/i.test(msg)
+                ? '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'
+                : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.'
+            };
+          }
+          return { status: 'unavailable' };
+        }
+        const { data: authOk, error: authErr } = await sbClient.rpc('artpop_register_auth', {
+          p_username: u.id,
+          p_password_hash: passwordHash,
+          p_account_type: accountType
+        });
+        if (authErr || authOk === false) {
+          if (data?.id) await sbClient.from('profiles').delete().eq('id', data.id);
+          if (authOk === false) {
+            return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+          }
+          return { status: 'unavailable' };
+        }
+        return { status: 'ok', profile: data ? sbRowToUser(data) : u };
+      } catch (e) {
+        return { status: 'unavailable' };
+      }
+    }
+
+    // 프로필 갱신 전용 (비밀번호 변경 또는 명시적 마이그레이션 시에만 인증 RPC 호출 -> 코인/다이아 변경 시 불필요 RPC 제거)
+    async function sbUpsertProfile(u, prevPw, options) {
       if (!sbClient || !u?.id) return;
       try {
-        if (u.pw) {
+        if (u.pw && prevPw && prevPw !== u.pw) {
+          const curHash = await sbHashPassword(u.id, prevPw);
+          const newHash = await sbHashPassword(u.id, u.pw);
+          await sbClient.rpc('artpop_change_password', {
+            p_username: u.id,
+            p_current_hash: curHash,
+            p_new_hash: newHash
+          });
+        } else if (options?.registerAuth && u.pw) {
           const passwordHash = await sbHashPassword(u.id, u.pw);
-          if (prevPw && prevPw !== u.pw) {
-            const curHash = await sbHashPassword(u.id, prevPw);
-            await sbClient.rpc('artpop_change_password', {
-              p_username: u.id,
-              p_current_hash: curHash,
-              p_new_hash: passwordHash
-            });
-          } else {
-            await sbClient.rpc('artpop_register_auth', {
-              p_username: u.id,
-              p_password_hash: passwordHash,
-              p_account_type: u.isArtist ? 'artist' : 'user'
-            });
-          }
+          await sbClient.rpc('artpop_register_auth', {
+            p_username: u.id,
+            p_password_hash: passwordHash,
+            p_account_type: u.isArtist ? 'artist' : 'user'
+          });
         }
         if (u.isArtist) {
           // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
-          const { data: existing } = await sbClient
+          const { data: updatedRows, error: updErr } = await sbClient
             .from('artists')
-            .select('id')
+            .update(sbArtistMemberToUpdatePatch(u))
             .eq('user_id', u.id)
-            .limit(1)
-            .maybeSingle();
-          if (existing && existing.id) {
-            await sbClient.from('artists').update(sbArtistMemberToUpdatePatch(u)).eq('id', existing.id);
-          } else {
+            .select('id');
+          if (!updErr && (!updatedRows || updatedRows.length === 0)) {
             await sbClient.from('artists').insert([sbArtistMemberToRow(u)]);
           }
         } else {
@@ -2676,7 +2780,7 @@
       sbInFlightArtistsFetch = (async () => {
       try {
         const [artRes, awRes] = await Promise.all([
-          sbClient.from('artists').select('*').order('created_at', { ascending: true }),
+          sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).order('created_at', { ascending: true }),
           sbClient.from('artworks').select('*').order('created_at', { ascending: true })
         ]);
         if (artRes.error) return;
@@ -2803,7 +2907,49 @@
       } catch (e) {}
     }
 
+    async function sbHydrateSingleArtist(artistId) {
+      if (!sbClient || !artistId) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      try {
+        const [artRes, awRes] = await Promise.all([
+          sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedAid).limit(1).maybeSingle(),
+          sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true })
+        ]);
+        if (artRes.error || !artRes.data) return;
+        const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
+        const updated = sbRowToArtist(artRes.data, awList);
+        const idx = artists.findIndex(a => a.id === resolvedAid);
+        if (idx >= 0) artists[idx] = updated;
+        else artists.push(updated);
+        saveArtistsData();
+        if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+          currentArtist = updated;
+          refreshGalleryHeaderAndStrip(currentArtist);
+        }
+      } catch (e) {}
+    }
+
+    function sbHasArtistVisualChanged(cached, row) {
+      if (!cached || !row) return true;
+      const nextVisible = row.hide_from_world_map === undefined ? !cached.hideFromWorldMap : Boolean(row.hide_from_world_map);
+      const nextHideFromMap = !nextVisible;
+      return (
+        String(row.name || '') !== String(cached.name || '') ||
+        String(row.nickname || row.name || '') !== String(cached.nickname || cached.name || '') ||
+        String(row.building_name || '') !== String(cached.buildingName || '') ||
+        sbNormalizeArtistBuildingType(row.building_type, { id: cached.id }) !== cached.buildingType ||
+        sbNormalizeArtistRoofColor(row.theme_color) !== cached.roofColor ||
+        nextHideFromMap !== Boolean(cached.hideFromWorldMap) ||
+        Number(row.pos_x ?? 50) !== Number(cached.x ?? 50) ||
+        Number(row.pos_y ?? 50) !== Number(cached.y ?? 50) ||
+        String(row.bio ?? '') !== String(cached.bio ?? '') ||
+        String(row.statement ?? '') !== String(cached.statement ?? '')
+      );
+    }
+
     let sbRealtimeArtistsTimer = null;
+    let sbRealtimeSingleArtistTimer = null;
+    let sbRealtimeSingleArtistId = null;
     let sbRealtimeSponsorTimer = null;
     let sbRealtimeSponsorPendingId = null;
 
@@ -2815,6 +2961,16 @@
           sbRealtimeArtistsTimer = setTimeout(() => {
             sbRealtimeArtistsTimer = null;
             sbHydrateArtists(true);
+          }, 450);
+        };
+        const scheduleSingleArtistSync = (aid) => {
+          sbRealtimeSingleArtistId = aid;
+          if (sbRealtimeSingleArtistTimer) clearTimeout(sbRealtimeSingleArtistTimer);
+          sbRealtimeSingleArtistTimer = setTimeout(() => {
+            sbRealtimeSingleArtistTimer = null;
+            const targetAid = sbRealtimeSingleArtistId;
+            sbRealtimeSingleArtistId = null;
+            if (targetAid) sbHydrateSingleArtist(targetAid);
           }, 450);
         };
         const scheduleSponsorSync = (aid) => {
@@ -2832,25 +2988,50 @@
 
         sbClient
           .channel('artpop-html-live')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
-            if (payload.new && (payload.new.user_id || payload.new.username)) {
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (payload) => {
+            // 로그인한 일반 회원 본인 행만 반영 (타인 개인정보 로컬 저장 차단)
+            if (currentUser && !currentUser.isArtist && payload.new && payload.new.user_id === currentUser.id) {
               const synced = sbRowToUser(payload.new);
-              const idx = users.findIndex(u => u.id === synced.id);
-              if (idx >= 0) users[idx] = { ...users[idx], ...synced };
-              else users.push(synced);
+              currentUser = { ...currentUser, ...synced, pw: currentUser.pw };
+              const idx = users.findIndex(u => u.id === currentUser.id);
+              if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
               localStorage.setItem('art_users_v5', JSON.stringify(users));
-              if (currentUser && currentUser.id === synced.id) {
-                currentUser = { ...currentUser, ...synced };
-                localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
-                updateUserUI();
-              }
+              localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+              updateUserUI();
             }
           })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, () => {
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, (payload) => {
+            // 로그인한 작가 회원 본인의 코인/다이아/프로필 변경은 즉시 UI 반영
+            if (currentUser && currentUser.isArtist && payload.new && payload.new.user_id === currentUser.id) {
+              const syncedArtistUser = sbArtistMemberRowToUser(payload.new);
+              currentUser = { ...currentUser, ...syncedArtistUser, pw: currentUser.pw };
+              const idx = users.findIndex(u => u.id === currentUser.id);
+              if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
+              localStorage.setItem('art_users_v5', JSON.stringify(users));
+              localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+              updateUserUI();
+            }
+            // 방문자 수/코인/다이아 등 비시각 컬럼 변경만으로 전체 DB 재조회 및 3D 월드맵 재빌드 방지
+            if (payload.eventType === 'UPDATE' && payload.new) {
+              const rowId = sbNormalizeArtistUuid(payload.new.id);
+              const cached = artists.find(a => a.id === rowId);
+              if (cached && !sbHasArtistVisualChanged(cached, payload.new)) {
+                const nextVisitors = Number(payload.new.visitor_count ?? cached.visitors);
+                if (nextVisitors !== cached.visitors) {
+                  cached.visitors = nextVisitors;
+                  saveArtistsData();
+                }
+                return;
+              }
+            }
             scheduleArtistsSync();
           })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, () => {
-            scheduleArtistsSync();
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'artworks' }, (payload) => {
+            // 작품 변경은 해당 갤러리에 입장 중인 경우에만 그 1곳의 작품만 단건 조회
+            const aid = sbNormalizeArtistUuid(payload.new?.artist_id || payload.old?.artist_id || '');
+            if (aid && currentArtist && sbNormalizeArtistUuid(currentArtist.id) === aid && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+              scheduleSingleArtistSync(aid);
+            }
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, (payload) => {
             const aid = payload.new?.artist_id || payload.old?.artist_id;
@@ -3710,7 +3891,7 @@
       return String(raw || '').replace(/\D/g, '');
     }
 
-    async function checkSignupDuplicates({ id, nickname, phone, isArtist }) {
+    async function checkSignupDuplicates({ id, nickname, phone, isArtist, localOnly }) {
       const targetId = String(id || '').trim().toLowerCase();
       const targetNick = String(nickname || '').trim().toLowerCase();
       const targetPhone = normalizePhoneDigits(phone);
@@ -3745,8 +3926,26 @@
         }
       }
 
-      if (sbClient) {
+      if (!localOnly && sbClient) {
         try {
+          const { data: rpcData, error: rpcErr } = await sbClient.rpc('artpop_check_member_duplicates', {
+            p_user_id: targetId || null,
+            p_nickname: targetNick || null,
+            p_phone: targetPhone || null,
+            p_is_artist: targetIsArtist,
+            p_exclude_user_id: null,
+            p_exclude_artist_id: null
+          });
+          if (!rpcErr) {
+            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            const dupField = String(row?.dup_field || 'ok');
+            if (dupField !== 'ok') {
+              return String(row?.message || '이미 사용 중인 정보가 있습니다.');
+            }
+            return null;
+          }
+          if (!sbIsMissingDupRpc(rpcErr)) return null;
+
           const [profRes, artRes] = await Promise.all([
             sbClient.from('profiles').select('user_id, nickname, phone'),
             sbClient.from('artists').select('user_id, name, nickname, phone, building_type')
@@ -3757,7 +3956,7 @@
           for (let i = 0; i < profRows.length; i++) {
             const row = profRows[i];
             if (!row) continue;
-            if (targetId && String(row.user_id || row.username || '').trim().toLowerCase() === targetId) {
+            if (targetId && String(row.user_id || '').trim().toLowerCase() === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
             }
             if (targetNick && String(row.nickname || '').trim().toLowerCase() === targetNick) {
@@ -3774,7 +3973,7 @@
           for (let i = 0; i < artRows.length; i++) {
             const row = artRows[i];
             if (!row || row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
-            const rowId = String(row.user_id || row.username || '').trim().toLowerCase();
+            const rowId = String(row.user_id || '').trim().toLowerCase();
             if (targetId && rowId && rowId === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
             }
@@ -3823,11 +4022,27 @@
       }
       if (sbClient) {
         try {
+          const ownArtistNorm = ownArtistId ? sbNormalizeArtistUuid(ownArtistId) : '';
+          const { data: rpcData, error: rpcErr } = await sbClient.rpc('artpop_check_member_duplicates', {
+            p_user_id: null,
+            p_nickname: targetNick,
+            p_phone: null,
+            p_is_artist: false,
+            p_exclude_user_id: excludeLower || null,
+            p_exclude_artist_id: (ownArtistNorm && sbIsUuid(ownArtistNorm)) ? ownArtistNorm : null
+          });
+          if (!rpcErr) {
+            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            return row?.dup_field === 'nickname'
+              ? String(row.message || '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.')
+              : null;
+          }
+          if (!sbIsMissingDupRpc(rpcErr)) return null;
+
           const [profRes, artRes] = await Promise.all([
             sbClient.from('profiles').select('user_id, nickname'),
             sbClient.from('artists').select('id, user_id, name, nickname, building_type')
           ]);
-          const ownArtistNorm = ownArtistId ? sbNormalizeArtistUuid(ownArtistId) : '';
           const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
           for (let i = 0; i < profRows.length; i++) {
             const row = profRows[i];
@@ -3870,6 +4085,23 @@
       }
       if (sbClient) {
         try {
+          const { data: rpcData, error: rpcErr } = await sbClient.rpc('artpop_check_member_duplicates', {
+            p_user_id: null,
+            p_nickname: null,
+            p_phone: targetPhone,
+            p_is_artist: Boolean(isArtist),
+            p_exclude_user_id: excludeLower || null,
+            p_exclude_artist_id: null
+          });
+          if (!rpcErr) {
+            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            if (row?.dup_field === 'phone_artist' || row?.dup_field === 'phone_user') {
+              return String(row.message || (isArtist ? '이미 작가 회원으로 가입된 핸드폰번호입니다.' : '이미 일반 회원으로 가입된 핸드폰번호입니다.'));
+            }
+            return null;
+          }
+          if (!sbIsMissingDupRpc(rpcErr)) return null;
+
           if (isArtist) {
             const { data, error } = await sbClient.from('artists').select('user_id, phone, building_type');
             const rows = (!error && Array.isArray(data)) ? data : [];
@@ -4225,7 +4457,7 @@
         return;
       }
 
-      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true });
+      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true, localOnly: Boolean(sbClient) });
       if (dupErr) {
         errBox.innerText = dupErr;
         errBox.classList.remove('hidden');
@@ -4245,11 +4477,20 @@
         attachmentSize: artSuApplyFileSizeText,
         characterCustom: { ...signupCharCustom }
       };
-      users.push(newUser);
+      const signupRes = await sbSignupProfile(newUser);
+      if (signupRes.status === 'duplicate') {
+        errBox.innerText = signupRes.message || '이미 사용 중인 정보가 있습니다.';
+        errBox.classList.remove('hidden');
+        await switchArtistSignupStep('info');
+        return;
+      }
+      const finalUser = signupRes.status === 'ok'
+        ? { ...newUser, ...signupRes.profile, pw, artistField, snsLinks: newUser.snsLinks }
+        : newUser;
+      users.push(finalUser);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
-      sbUpsertProfile(newUser);
 
-      currentUser = newUser;
+      currentUser = finalUser;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       // 1. 기본정보 + 3. 작가 등록 정보를 Supabase 저장 및 네이버 SMTP 메일 발송
@@ -4351,7 +4592,7 @@
       }
       if (!found) {
         found = users.find(u => u.id === id && u.pw === pw);
-        if (found) sbUpsertProfile(found);
+        if (found) sbUpsertProfile(found, undefined, { registerAuth: true });
       }
       if (found) {
         currentUser = found;
@@ -4395,7 +4636,7 @@
         return;
       }
 
-      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false });
+      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false, localOnly: Boolean(sbClient) });
       if (dupErr) {
         errBox.innerText = dupErr;
         errBox.classList.remove('hidden');
@@ -4405,11 +4646,20 @@
       errBox.classList.add('hidden');
 
       const newUser = { id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, characterCustom: { ...signupCharCustom } };
-      users.push(newUser);
+      const signupRes = await sbSignupProfile(newUser);
+      if (signupRes.status === 'duplicate') {
+        errBox.innerText = signupRes.message || '이미 사용 중인 정보가 있습니다.';
+        errBox.classList.remove('hidden');
+        await switchVisitorSignupStep('info');
+        return;
+      }
+      const finalUser = signupRes.status === 'ok'
+        ? { ...newUser, ...signupRes.profile, pw }
+        : newUser;
+      users.push(finalUser);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
-      sbUpsertProfile(newUser);
 
-      currentUser = newUser;
+      currentUser = finalUser;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       playTone('gift');
@@ -4580,12 +4830,12 @@
       playTone('gift');
     }
 
-    function saveCurrentUserData() {
+    function saveCurrentUserData(prevPw) {
       if (!currentUser) return;
       localStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
       users = users.map(u => u.id === currentUser.id ? currentUser : u);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
-      sbUpsertProfile(currentUser);
+      sbUpsertProfile(currentUser, prevPw);
     }
 
     function logout() {
@@ -4671,12 +4921,32 @@
       const targetId = currentUser.id;
       const targetIsArtist = Boolean(currentUser.isArtist);
       const targetPw = currentUser.pw || '';
+      const targetCubeId = currentUser.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : '';
       try {
         if (sbClient && targetId) {
           if (targetIsArtist) {
             await sbClient.from('artists').delete().eq('user_id', targetId);
           } else {
+            let cubeToDelete = targetCubeId;
+            if (!cubeToDelete) {
+              const { data: profRow } = await sbClient
+                .from('profiles')
+                .select('cube_id')
+                .eq('user_id', targetId)
+                .limit(1)
+                .maybeSingle();
+              if (profRow?.cube_id) cubeToDelete = sbNormalizeArtistUuid(profRow.cube_id);
+            }
             await sbClient.from('profiles').delete().eq('user_id', targetId);
+            if (
+              cubeToDelete &&
+              sbIsUuid(cubeToDelete) &&
+              !SB_USER_ROOM_UUIDS.has(cubeToDelete) &&
+              cubeToDelete !== SB_VILLAGE_CAFE_UUID &&
+              cubeToDelete !== SB_VILLAGE_PLAZA_UUID
+            ) {
+              await sbClient.from('artists').delete().eq('id', cubeToDelete).is('user_id', null);
+            }
           }
           if (targetPw) {
             const curHash = await sbHashPassword(targetId, targetPw);
@@ -4687,6 +4957,15 @@
           }
         }
       } catch (e) {}
+      if (
+        targetCubeId &&
+        !SB_USER_ROOM_UUIDS.has(targetCubeId) &&
+        targetCubeId !== SB_VILLAGE_CAFE_UUID &&
+        targetCubeId !== SB_VILLAGE_PLAZA_UUID
+      ) {
+        artists = artists.filter(a => a.id !== targetCubeId);
+        saveArtistsData();
+      }
       users = users.filter(u => u.id !== targetId);
       localStorage.setItem('art_users_v5', JSON.stringify(users));
       document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
@@ -4770,10 +5049,7 @@
       currentUser.email = document.getElementById('myEmail').value.trim();
       currentUser.phone = nextPhone || rawPhoneVal;
 
-      if (newPw && prevPw && prevPw !== newPw) {
-        sbUpsertProfile(currentUser, prevPw);
-      }
-      saveCurrentUserData();
+      saveCurrentUserData((newPw && prevPw && prevPw !== newPw) ? prevPw : undefined);
       updateUserUI();
       playTone('gift');
 

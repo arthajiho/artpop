@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { UserProfile } from '@/types';
 import { INITIAL_ARTISTS } from '@/lib/mockData';
 import {
-  fetchProfilesFromSupabase,
+  fetchSingleProfileFromSupabase,
   loginProfileInSupabase,
   signupProfileInSupabase,
   checkSignupDuplicatesInSupabase,
@@ -13,6 +13,9 @@ import {
   getStoredArtists,
   normalizePhoneDigits,
   normalizeArtistUuid,
+  USER_ROOM_UUIDS,
+  VILLAGE_CAFE_UUID,
+  VILLAGE_PLAZA_UUID,
   upsertProfileInSupabase,
   updateProfileInSupabase,
   deleteProfileFromSupabase,
@@ -71,6 +74,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isGuest, setIsGuest] = useState<boolean>(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
+  const userRef = useRef<UserProfile | null>(null);
+  userRef.current = user;
   const soundEnabledRef = useRef<boolean>(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -124,6 +129,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUsers(loadedUsers);
 
       const savedCurrentUser = localStorage.getItem(CURRENT_USER_KEY);
+      let restoredUser: UserProfile | null = null;
       if (savedCurrentUser) {
         const rawCur: UserProfile | null = JSON.parse(savedCurrentUser);
         const parsedCur = rawCur && rawCur.artistId
@@ -131,6 +137,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : rawCur;
         const keptIds = new Set(loadedUsers.map((u) => u.id));
         if (parsedCur && keptIds.has(parsedCur.id)) {
+          restoredUser = parsedCur;
           setUser(parsedCur);
           setIsGuest(false);
         } else {
@@ -148,48 +155,43 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         soundEnabledRef.current = enabled;
       }
 
-      // Hydrate latest profiles from Supabase DB
-      fetchProfilesFromSupabase().then((remoteProfiles) => {
-        if (!active || !remoteProfiles || remoteProfiles.length === 0) return;
-        setUsers((prev) => {
-          const byId = new Map<string, UserProfile>();
-          prev.forEach((u) => byId.set(u.id, u));
-          remoteProfiles.forEach((u) => {
-            const existing = byId.get(u.id);
-            byId.set(
-              u.id,
-              existing
-                ? {
-                    ...existing,
-                    ...u,
-                    artistField: u.artistField ?? existing.artistField,
-                    snsLinks: u.snsLinks ?? existing.snsLinks,
-                  }
-                : u
-            );
+      // 로그인된 본인 1명의 프로필만 Supabase에서 최신화 (전체 회원 개인정보 다운로드 차단)
+      if (restoredUser?.id) {
+        fetchSingleProfileFromSupabase(restoredUser.id, Boolean(restoredUser.isArtist)).then((remoteMatch) => {
+          if (!active || !remoteMatch) return;
+          setUsers((prev) => {
+            const next = prev.some((u) => u.id === remoteMatch.id)
+              ? prev.map((u) =>
+                  u.id === remoteMatch.id
+                    ? {
+                        ...u,
+                        ...remoteMatch,
+                        artistField: remoteMatch.artistField ?? u.artistField,
+                        snsLinks: remoteMatch.snsLinks ?? u.snsLinks,
+                      }
+                    : u
+                )
+              : [...prev, remoteMatch];
+            try {
+              localStorage.setItem(USERS_DB_KEY, JSON.stringify(next));
+            } catch {}
+            return next;
           });
-          const merged = Array.from(byId.values());
-          try {
-            localStorage.setItem(USERS_DB_KEY, JSON.stringify(merged));
-          } catch {}
-          return merged;
+          setUser((prevCur) => {
+            if (!prevCur || prevCur.id !== remoteMatch.id) return prevCur;
+            const synced = {
+              ...prevCur,
+              ...remoteMatch,
+              artistField: remoteMatch.artistField ?? prevCur.artistField,
+              snsLinks: remoteMatch.snsLinks ?? prevCur.snsLinks,
+            };
+            try {
+              localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
+            } catch {}
+            return synced;
+          });
         });
-        setUser((prevCur) => {
-          if (!prevCur) return null;
-          const remoteMatch = remoteProfiles.find((u) => u.id === prevCur.id);
-          if (!remoteMatch) return prevCur;
-          const synced = {
-            ...prevCur,
-            ...remoteMatch,
-            artistField: remoteMatch.artistField ?? prevCur.artistField,
-            snsLinks: remoteMatch.snsLinks ?? prevCur.snsLinks,
-          };
-          try {
-            localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
-          } catch {}
-          return synced;
-        });
-      });
+      }
     } catch (e) {
       console.warn('Failed to load storage data', e);
     }
@@ -225,7 +227,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       Boolean(user.isArtist)
     );
     return unsubscribe;
-  }, [user?.id, user?.isArtist, user?.pw]);
+  }, [user?.id, user?.isArtist]);
 
   const login = useCallback(
     async (id: string, pw: string): Promise<boolean> => {
@@ -377,14 +379,14 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signup = useCallback(
     async (userData: Omit<UserProfile, 'coins' | 'createdAt'>): Promise<{ ok: boolean; error?: string }> => {
       const cleanPhone = normalizePhoneDigits(userData.phone);
-      const dupErr = await checkSignupDuplicates({
+      const localErr = checkLocalDuplicates({
         id: userData.id,
         nickname: userData.nickname,
         phone: cleanPhone,
         isArtist: Boolean(userData.isArtist),
       });
-      if (dupErr) {
-        return { ok: false, error: dupErr };
+      if (localErr) {
+        return { ok: false, error: localErr };
       }
 
       const newUser: UserProfile = {
@@ -395,7 +397,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt: new Date().toISOString(),
       };
 
-      const remoteRes = await signupProfileInSupabase(newUser);
+      // DB 트리거(trg_*_member_uniqueness)가 INSERT 시점에 원자적으로 중복 검증(23505)하므로 불필요한 사전 풀스캔 생략
+      const remoteRes = await signupProfileInSupabase(newUser, { skipPrecheck: true });
       if (remoteRes.status === 'duplicate') {
         return { ok: false, error: remoteRes.message || '이미 사용 중인 정보가 있습니다.' };
       }
@@ -420,7 +423,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
       return { ok: true };
     },
-    [checkSignupDuplicates]
+    [checkLocalDuplicates]
   );
 
   const enterGuestMode = useCallback(() => {
@@ -433,18 +436,23 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateProfile = useCallback((updated: Partial<UserProfile>) => {
-    setUser((prevUser) => {
-      if (!prevUser) return null;
-      const updatedUser = { ...prevUser, ...updated };
+    const prevUser = userRef.current;
+    if (!prevUser) return;
+    const updatedUser = { ...prevUser, ...updated };
+    userRef.current = updatedUser;
+    setUser(updatedUser);
+    try {
       localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
-      setUsers((prevUsers) => {
-        const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? updatedUser : u));
+    } catch {}
+    setUsers((prevUsers) => {
+      const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? updatedUser : u));
+      try {
         localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
-        return updatedUsers;
-      });
-      updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist), prevUser.pw);
-      return updatedUser;
+      } catch {}
+      return updatedUsers;
     });
+    // 상태 업데이터 외부에서 1회만 호출 (React StrictMode 이중 DB 쓰기 방지)
+    updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist), prevUser.pw);
   }, []);
 
   const logout = useCallback(() => {
@@ -458,11 +466,31 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const deleteAccount = useCallback(async () => {
-    const targetId = user?.id;
-    const targetIsArtist = Boolean(user?.isArtist);
-    const targetPw = user?.pw;
+    const cur = userRef.current;
+    const targetId = cur?.id;
+    const targetIsArtist = Boolean(cur?.isArtist);
+    const targetPw = cur?.pw;
+    const targetCubeId = cur?.artistId ? normalizeArtistUuid(cur.artistId) : undefined;
     if (!targetId) return;
-    await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw);
+    await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
+    if (
+      targetCubeId &&
+      !USER_ROOM_UUIDS.has(targetCubeId) &&
+      targetCubeId !== VILLAGE_CAFE_UUID &&
+      targetCubeId !== VILLAGE_PLAZA_UUID
+    ) {
+      try {
+        const rawArtists = localStorage.getItem(ARTISTS_STORAGE_KEY);
+        if (rawArtists) {
+          const parsed = JSON.parse(rawArtists);
+          if (Array.isArray(parsed)) {
+            const pruned = parsed.filter((a: { id?: string }) => a?.id !== targetCubeId);
+            localStorage.setItem(ARTISTS_STORAGE_KEY, JSON.stringify(pruned));
+            window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+          }
+        }
+      } catch {}
+    }
     setUsers((prevUsers) => {
       const remaining = prevUsers.filter((u) => u.id !== targetId);
       try {
@@ -477,7 +505,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
     } catch {}
-  }, [user?.id, user?.isArtist, user?.pw]);
+  }, []);
 
   const deductCoins = useCallback(
     (amount: number): boolean => {
