@@ -324,7 +324,7 @@ function artistRowToProfile(row: Record<string, any>): UserProfile {
     coins: typeof row.coins === 'number' ? row.coins : 2000,
     diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
     isArtist: true,
-    artistId: String(row.cube_id || row.id || ''),
+    artistId: String(row.id || ''),
     buildingName: String(row.building_name || ''),
     bio: String(row.bio || ''),
     statement: String(row.statement || ''),
@@ -434,7 +434,6 @@ function artistMemberToRow(u: UserProfile) {
     phone: u.phone || '',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    cube_id: u.artistId || resolvedId,
     character_custom: u.characterCustom || null,
     bio: u.bio || '',
     statement: u.statement || '',
@@ -900,7 +899,6 @@ export async function updateProfileInSupabase(
     if (partial.statement !== undefined) patch.statement = partial.statement;
 
     if (isArtist) {
-      if (partial.artistId !== undefined) patch.cube_id = partial.artistId || null;
       if (partial.artistField !== undefined) patch.artist_field = partial.artistField;
       if (partial.attachmentName !== undefined) patch.attachment_name = partial.attachmentName;
       if (partial.attachmentSize !== undefined) patch.attachment_size = partial.attachmentSize;

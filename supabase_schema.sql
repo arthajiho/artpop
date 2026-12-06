@@ -145,7 +145,6 @@ CREATE TABLE IF NOT EXISTS public.artists (
   phone TEXT NOT NULL DEFAULT '',
   coins INTEGER NOT NULL DEFAULT 2000,
   diamonds INTEGER NOT NULL DEFAULT 100,
-  cube_id TEXT,
   character_custom JSONB,
   bio TEXT NOT NULL DEFAULT '',
   statement TEXT NOT NULL DEFAULT '',
@@ -288,6 +287,7 @@ ALTER TABLE public.artists DROP COLUMN IF EXISTS is_grand;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_user_room;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_cafe;
 ALTER TABLE public.artists DROP COLUMN IF EXISTS is_plaza;
+ALTER TABLE public.artists DROP COLUMN IF EXISTS cube_id;
 
 -- 기존 artists 테이블에 profiles 동일 회원정보 컬럼 + 작가 등록 정보 컬럼 전체 추가
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS user_id TEXT;
@@ -295,7 +295,6 @@ ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT 
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 2000;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 100;
-ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS cube_id TEXT;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS character_custom JSONB;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS statement TEXT NOT NULL DEFAULT '';
