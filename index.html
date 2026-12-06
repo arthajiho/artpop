@@ -2218,81 +2218,95 @@
 
     function sbRowToUser(row) {
       return {
-        id: String(row.username || row.id),
+        id: String(row.user_id || row.username || row.id),
         name: String(row.name || row.nickname || ''),
-        nickname: String(row.nickname || row.username || '관람객'),
+        nickname: String(row.nickname || row.user_id || row.username || '관람객'),
         email: String(row.email || ''),
         phone: String(row.phone || ''),
         coins: typeof row.coins === 'number' ? row.coins : 2000,
         diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
         isArtist: false,
         artistId: row.cube_id || row.artist_id || undefined,
+        buildingName: String(row.building_name || ''),
+        bio: String(row.bio || ''),
+        statement: String(row.statement || ''),
         characterCustom: row.character_custom || undefined
       };
     }
 
     function sbArtistMemberRowToUser(row) {
       return {
-        id: String(row.username || row.id),
+        id: String(row.user_id || row.username || row.id),
         name: String(row.name || row.nickname || ''),
-        nickname: String(row.nickname || row.username || '작가'),
+        nickname: String(row.nickname || row.user_id || row.username || '작가'),
         email: String(row.email || ''),
         phone: String(row.phone || ''),
         coins: typeof row.coins === 'number' ? row.coins : 2000,
         diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
         isArtist: true,
-        artistId: String(row.id || ''),
+        artistId: String(row.cube_id || row.id || ''),
+        buildingName: String(row.building_name || ''),
+        bio: String(row.bio || ''),
+        statement: String(row.statement || ''),
         artistField: row.artist_field || undefined,
         snsLinks: {
           instagram: String(row.instagram || ''),
           youtube: String(row.youtube || ''),
           homepage: String(row.homepage || '')
         },
+        attachmentName: String(row.attachment_name || ''),
+        attachmentSize: String(row.attachment_size || ''),
         characterCustom: row.character_custom || undefined
       };
     }
 
-    // 일반 유저 전용 profiles 행 (pw, avatar, is_artist, is_guest 컬럼 없음)
+    // 일반 유저 전용 profiles 행 (user_id + building_name 포함 · pw, avatar, is_artist, is_guest 컬럼 없음)
     function sbUserToRow(u) {
+      const displayNick = u.nickname || u.name || u.id;
       return {
-        username: u.id,
+        user_id: u.id,
         name: u.name || '',
-        nickname: u.nickname || u.name || u.id,
+        nickname: displayNick,
         email: u.email || '',
         phone: u.phone || '',
         coins: typeof u.coins === 'number' ? u.coins : 2000,
         diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
         cube_id: u.artistId || null,
+        building_name: u.buildingName || `${displayNick}의 큐브`,
         character_custom: u.characterCustom || null,
+        bio: u.bio || '',
+        statement: u.statement || '',
         updated_at: new Date().toISOString()
       };
     }
 
-    // 작가 회원 전용 artists 행 (일반 유저 회원정보 컬럼 + 작가 정보)
+    // 작가 회원 전용 artists 행 (profiles 동일 회원정보 + 작가 등록 정보 전체 · avatar 컬럼 없음)
     function sbArtistMemberToRow(u) {
       const resolvedId = u.artistId || ('artist-member-' + u.id);
       const displayNick = u.nickname || u.name || u.id;
       return {
         id: resolvedId,
-        username: u.id,
+        user_id: u.id,
         name: u.name || displayNick,
         nickname: displayNick,
         email: u.email || '',
         phone: u.phone || '',
         coins: typeof u.coins === 'number' ? u.coins : 2000,
         diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-        is_artist: true,
+        cube_id: u.artistId || resolvedId,
         character_custom: u.characterCustom || null,
+        bio: u.bio || '',
+        statement: u.statement || '',
         artist_field: u.artistField || '',
         instagram: u.snsLinks?.instagram || '',
         youtube: u.snsLinks?.youtube || '',
         homepage: u.snsLinks?.homepage || '',
-        avatar: '🎨',
-        bio: '',
-        statement: '',
+        attachment_name: u.attachmentName || '',
+        attachment_size: u.attachmentSize || '',
+        is_artist: true,
         theme_color: '#2b3c53',
         building_type: 'wooden_atelier',
-        building_name: `${displayNick}의 갤러리`,
+        building_name: u.buildingName || `${displayNick}의 갤러리`,
         is_grand: false,
         is_user_room: false,
         hide_from_world_map: !u.artistId,
@@ -2310,7 +2324,6 @@
         id: a.id,
         name: a.name,
         nickname: a.nickname || a.name,
-        avatar: a.avatar || (a.isUserRoom ? '🏠' : '🎨'),
         bio: a.bio || '',
         statement: a.statement || '',
         theme_color: a.roofColor || '#2b3c53',
@@ -2378,7 +2391,7 @@
         id: String(row.id),
         name: String(row.name || ''),
         nickname: String(row.nickname || row.name || ''),
-        avatar: String(row.avatar || '🎨'),
+        avatar: String(row.avatar || (row.is_user_room ? '🏠' : row.is_cafe ? '☕' : '🎨')),
         buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
         roofColor: String(row.theme_color || '#2b3c53'),
         isGrand: Boolean(row.is_grand),
@@ -2405,17 +2418,19 @@
         const byId = new Map();
         users.forEach(u => byId.set(u.id, u));
         if (!profRes.error && Array.isArray(profRes.data)) {
-          profRes.data.filter(r => r.username).forEach(r => {
-            const existing = byId.get(String(r.username));
+          profRes.data.filter(r => r.user_id || r.username).forEach(r => {
+            const uid = String(r.user_id || r.username);
+            const existing = byId.get(uid);
             const mapped = sbRowToUser(r);
-            byId.set(String(r.username), existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
+            byId.set(uid, existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
           });
         }
         if (!artRes.error && Array.isArray(artRes.data)) {
-          artRes.data.filter(r => r.username).forEach(r => {
-            const existing = byId.get(String(r.username));
+          artRes.data.filter(r => r.user_id || r.username).forEach(r => {
+            const uid = String(r.user_id || r.username);
+            const existing = byId.get(uid);
             const mapped = sbArtistMemberRowToUser(r);
-            byId.set(String(r.username), existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
+            byId.set(uid, existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
           });
         }
         users = Array.from(byId.values());
@@ -2444,8 +2459,8 @@
           // 작가 회원 정보 -> artists 테이블에만 저장 (profiles에는 저장하지 않음)
           await sbClient.from('artists').upsert([sbArtistMemberToRow(u)], { onConflict: 'id' });
         } else {
-          // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (pw, avatar 컬럼 제외)
-          await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'username' });
+          // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (user_id + building_name 포함)
+          await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'user_id' });
         }
       } catch (e) {}
     }
@@ -2654,7 +2669,7 @@
         sbClient
           .channel('artpop-html-live')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
-            if (payload.new && payload.new.username) {
+            if (payload.new && (payload.new.user_id || payload.new.username)) {
               const synced = sbRowToUser(payload.new);
               const idx = users.findIndex(u => u.id === synced.id);
               if (idx >= 0) users[idx] = { ...users[idx], ...synced };
@@ -3559,8 +3574,8 @@
       if (sbClient) {
         try {
           const [profRes, artRes] = await Promise.all([
-            sbClient.from('profiles').select('username, nickname, phone'),
-            sbClient.from('artists').select('username, nickname, phone, is_plaza, is_cafe')
+            sbClient.from('profiles').select('user_id, nickname, phone'),
+            sbClient.from('artists').select('user_id, nickname, phone, is_plaza, is_cafe')
           ]);
           const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
           const artRows = (!artRes.error && Array.isArray(artRes.data)) ? artRes.data : [];
@@ -3568,7 +3583,7 @@
           for (let i = 0; i < profRows.length; i++) {
             const row = profRows[i];
             if (!row) continue;
-            if (targetId && String(row.username || '').trim().toLowerCase() === targetId) {
+            if (targetId && String(row.user_id || row.username || '').trim().toLowerCase() === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
             }
             if (targetNick && String(row.nickname || '').trim().toLowerCase() === targetNick) {
@@ -3585,7 +3600,7 @@
           for (let i = 0; i < artRows.length; i++) {
             const row = artRows[i];
             if (!row || row.is_plaza || row.is_cafe) continue;
-            const rowId = String(row.username || '').trim().toLowerCase();
+            const rowId = String(row.user_id || row.username || '').trim().toLowerCase();
             if (targetId && rowId && rowId === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
             }
@@ -3944,6 +3959,8 @@
         id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, isArtist: true,
         artistField,
         snsLinks: { instagram, youtube, homepage },
+        attachmentName: artSuApplyFileName,
+        attachmentSize: artSuApplyFileSizeText,
         characterCustom: { ...signupCharCustom }
       };
       users.push(newUser);
@@ -4054,22 +4071,22 @@
 
           if (!authErr && authRow && String(authRow.password_hash || '') === expectedHash) {
             if (authRow.account_type === 'artist') {
-              const { data: artRow } = await sbClient.from('artists').select('*').eq('username', id).limit(1).maybeSingle();
+              const { data: artRow } = await sbClient.from('artists').select('*').eq('user_id', id).limit(1).maybeSingle();
               if (artRow) found = sbArtistMemberRowToUser(artRow);
             }
             if (!found) {
-              const { data: profRow } = await sbClient.from('profiles').select('*').eq('username', id).limit(1).maybeSingle();
+              const { data: profRow } = await sbClient.from('profiles').select('*').eq('user_id', id).limit(1).maybeSingle();
               if (profRow) found = sbRowToUser(profRow);
             }
             if (!found) {
-              const { data: artFallback } = await sbClient.from('artists').select('*').eq('username', id).limit(1).maybeSingle();
+              const { data: artFallback } = await sbClient.from('artists').select('*').eq('user_id', id).limit(1).maybeSingle();
               if (artFallback) found = sbArtistMemberRowToUser(artFallback);
             }
           } else if (authErr || !authRow) {
             const { data, error } = await sbClient
               .from('profiles')
               .select('*')
-              .eq('username', id)
+              .eq('user_id', id)
               .limit(1)
               .maybeSingle();
             if (!error && data && data.pw !== undefined && String(data.pw) === pw) {
@@ -4408,9 +4425,9 @@
       try {
         if (sbClient && targetId) {
           if (targetIsArtist) {
-            await sbClient.from('artists').delete().eq('username', targetId);
+            await sbClient.from('artists').delete().eq('user_id', targetId);
           } else {
-            await sbClient.from('profiles').delete().eq('username', targetId);
+            await sbClient.from('profiles').delete().eq('user_id', targetId);
           }
           await sbClient.from('account_auth').delete().eq('username', targetId);
         }
@@ -13005,10 +13022,10 @@
         openCharProfileModal({
           id: '__SELF__',
           name: currentUser.nickname || currentUser.name,
-          buildingName: `${currentUser.nickname || currentUser.name}의 큐브`,
+          buildingName: currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 큐브`,
           isUserRoom: !currentUser.isArtist,
-          bio: '아직 등록된 프로필 소개가 없습니다.',
-          statement: '방문을 환영합니다!',
+          bio: currentUser.bio || '아직 등록된 프로필 소개가 없습니다.',
+          statement: currentUser.statement || '방문을 환영합니다!',
           _isSelf: true
         });
       }
@@ -13125,6 +13142,11 @@
       const newBldg = document.getElementById('cpEditBuildingName').value.trim();
       const newBio = document.getElementById('cpEditBio').value.trim();
       const newStmt = document.getElementById('cpEditStatement').value.trim();
+
+      currentUser.buildingName = newBldg || currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`;
+      currentUser.bio = newBio;
+      currentUser.statement = newStmt;
+      saveCurrentUserData();
 
       let myArt = getMyOwnedArtist();
       if (!myArt) {

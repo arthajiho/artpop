@@ -39,8 +39,13 @@ export interface UserProfile {
   diamonds?: number;
   isArtist?: boolean;
   artistId?: string;
+  buildingName?: string;
+  bio?: string;
+  statement?: string;
   artistField?: string;
   snsLinks?: ArtistSnsLinks;
+  attachmentName?: string;
+  attachmentSize?: string;
   characterCustom?: CharacterCustom;
   createdAt: string;
 }

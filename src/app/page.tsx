@@ -303,6 +303,8 @@ export default function LoginPage() {
           youtube: cleanYoutube,
           homepage: cleanHomepage,
         },
+        attachmentName: artApplyFileName,
+        attachmentSize: artApplyFileSizeText,
         characterCustom: charCustom,
       });
 

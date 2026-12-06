@@ -276,6 +276,7 @@ interface SearchPanelProps {
 
 const MemoizedSearchPanel = React.memo<SearchPanelProps>(
   ({ artists, isLoggedIn = false, onEnterGallery, onEnterRandomUserRoom, onEnterRandomArtistRoom }) => {
+    const { updateProfile } = useUser();
     const [searchTerm, setSearchTerm] = useState('');
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
     const [friendsTab, setFriendsTab] = useState<'followers' | 'following'>('followers');
@@ -629,6 +630,13 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
           }}
           onUpdateOwnPoster={(updated) => {
             if (!selectedCharProfile) return;
+            if (selectedCharProfile.isSelf) {
+              updateProfile({
+                buildingName: updated.buildingName,
+                bio: updated.bio,
+                statement: updated.statement,
+              });
+            }
             const allArtists = getStoredArtists();
             const targetId = selectedCharProfile.id;
             if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {

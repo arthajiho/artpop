@@ -75,15 +75,19 @@ export const Navbar: React.FC = React.memo(() => {
     setMyProfileTarget({
       id: myArt?.id || user.artistId || '__SELF__',
       name: user.nickname || user.name,
-      buildingName: myArt?.buildingName || `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
+      buildingName:
+        myArt?.buildingName ||
+        user.buildingName ||
+        `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
       isUserRoom: myArt ? Boolean(myArt.isUserRoom) : !user.isArtist,
       isSelf: true,
       bio:
         myArt?.bio ||
+        user.bio ||
         (user.isArtist
           ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
           : '아직 등록된 프로필 소개가 없습니다.'),
-      statement: myArt?.statement || '방문을 환영합니다!',
+      statement: myArt?.statement || user.statement || '방문을 환영합니다!',
       characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
     });
     setIsMyProfileOpen(true);
@@ -531,6 +535,11 @@ export const Navbar: React.FC = React.memo(() => {
             })
           }
           onUpdateOwnPoster={(updated) => {
+            updateProfile({
+              buildingName: updated.buildingName,
+              bio: updated.bio,
+              statement: updated.statement,
+            });
             const allArtists = getStoredArtists();
             const targetId = myProfileTarget?.id || user.artistId;
             if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
