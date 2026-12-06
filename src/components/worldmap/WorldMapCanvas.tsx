@@ -251,16 +251,11 @@ interface FriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
+const ONLINE_FRIEND_IDS = new Set<string>();
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
-  followers: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-  ],
-  following: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-  ],
+  followers: [],
+  following: [],
 };
 
 interface SearchPanelProps {
@@ -984,10 +979,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const handleEnterRandomUserRoom = useCallback(() => {
     const userRooms = artists.filter((a) => a.isUserRoom);
-    const pool = userRooms.length > 0 ? userRooms : artists;
-    if (pool.length === 0) return;
+    if (userRooms.length === 0) {
+      alert('현재 등록된 유저 큐브가 없습니다.');
+      return;
+    }
     saveWorldMapReturnState();
-    const picked = pool[Math.floor(Math.random() * pool.length)];
+    const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [artists, playSfx, router, saveWorldMapReturnState]);
@@ -2999,10 +2996,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     }
 
-    const otherCharConfigs = [
-      { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45 },
-      { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5 },
-    ];
+    const otherCharConfigs: Array<{ id: string; name: string; x: number; z: number; angle: number }> = [];
     const npcCharRigs: Array<{ rig: ReturnType<typeof build3DCharacterRig>; angle: number }> = [];
     otherCharConfigs.forEach((cfg) => {
       if (user && (user.artistId === cfg.id || user.nickname === cfg.name)) return;

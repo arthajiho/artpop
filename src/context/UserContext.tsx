@@ -54,7 +54,7 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 const USERS_DB_KEY = 'art_users_v4';
 const CURRENT_USER_KEY = 'art_current_user_v4';
 const SOUND_STORAGE_KEY = 'art_sound_enabled_v4';
-const ACCOUNTS_RESET_KEY = 'art_accounts_artists_reset_2026_v2';
+const ACCOUNTS_RESET_KEY = 'art_all_users_artists_reset_2026_v3';
 const ARTISTS_STORAGE_KEY = 'oag_artists_v7';
 
 const DEFAULT_USERS: UserProfile[] = [];
@@ -388,8 +388,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // DB 트리거(trg_*_member_uniqueness)가 INSERT 시점에 원자적으로 중복 검증(23505)하므로 불필요한 사전 풀스캔 생략
       const remoteRes = await signupProfileInSupabase(newUser, { skipPrecheck: true });
-      if (remoteRes.status === 'duplicate') {
-        return { ok: false, error: remoteRes.message || '이미 사용 중인 정보가 있습니다.' };
+      if (remoteRes.status === 'duplicate' || remoteRes.status === 'error') {
+        return { ok: false, error: remoteRes.message || '회원가입 저장 중 오류가 발생했습니다.' };
       }
 
       const finalUser: UserProfile =

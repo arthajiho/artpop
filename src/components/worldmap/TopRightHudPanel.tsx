@@ -15,16 +15,11 @@ export interface FriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
+const ONLINE_FRIEND_IDS = new Set<string>();
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
-  followers: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-  ],
-  following: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-  ],
+  followers: [],
+  following: [],
 };
 
 export interface TopRightHudPanelProps {

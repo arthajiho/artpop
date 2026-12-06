@@ -1297,7 +1297,7 @@
             </div>
             <div>
               <div class="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
-              <div id="cpNickname" class="text-base font-bold text-[#4a3525] truncate">단풍잎콜렉터</div>
+              <div id="cpNickname" class="text-base font-bold text-[#4a3525] truncate">관람객</div>
             </div>
             <div>
               <div id="cpSpaceLabel" class="text-[10px] text-[#8c735e] font-semibold">내 큐브 이름</div>
@@ -1441,56 +1441,8 @@
     // DEFAULT USERS DB (초기 테스트 계정 없음)
     const DEFAULT_USERS = [];
 
-    // INITIAL ARTISTS DATA (기본 데모 작가 없음: 기본 유저 큐브 4개 + 카페 · 광장만 유지)
+    // INITIAL ARTISTS DATA (기본 데모 유저/작가 없음: 마을 공용 시설 카페 · 광장만 유지)
     const INITIAL_ARTISTS = [
-      {
-        id: '00000000-0000-4000-8001-000000000001',
-        name: '단풍잎콜렉터',
-        buildingName: '단풍잎 다락방 큐브',
-        roofColor: '#cc9666',
-        isUserRoom: true,
-        x: 56.5, y: 32.5,
-        visitors: 64,
-        bio: '가을 햇살을 좋아하고 예쁜 전시 구경을 즐기는 관람객의 아늑한 다락방입니다.',
-        statement: '놀러 오신 분들 모두 편히 쉬다 가시고 포스트잇도 한 장 남겨주세요!',
-        artworks: []
-      },
-      {
-        id: '00000000-0000-4000-8001-000000000002',
-        name: '달빛산책자',
-        buildingName: '달빛 취향의 방',
-        roofColor: '#7596b8',
-        isUserRoom: true,
-        x: 32.5, y: 56.5,
-        visitors: 51,
-        bio: '밤 산책과 따뜻한 라떼 한 잔을 사랑하는 감성 유저방입니다.',
-        statement: '오늘 어떤 작품이 가장 인상 깊으셨나요? 방명록에 이야기 나눠요!',
-        artworks: []
-      },
-      {
-        id: '00000000-0000-4000-8001-000000000003',
-        name: '구름소풍',
-        buildingName: '포근한 구름 큐브',
-        roofColor: '#6e998b',
-        isUserRoom: true,
-        x: 80.5, y: 56.5,
-        visitors: 48,
-        bio: '폭신한 소파와 책 읽기를 좋아하는 포근한 마이룸 큐브입니다.',
-        statement: '작가님들 마을 산책하다 잠시 들러 쉬어가세요 ☕',
-        artworks: []
-      },
-      {
-        id: '00000000-0000-4000-8001-000000000004',
-        name: '별사탕',
-        buildingName: '별빛 아지트 큐브',
-        roofColor: '#5c6bc0',
-        isUserRoom: true,
-        x: 56.5, y: 80.5,
-        visitors: 73,
-        bio: '아기자기한 소품과 따뜻한 조명으로 꾸며본 작은 내 방입니다.',
-        statement: '방문 환영합니다! 벽면에 응원 포스트잇 붙여주고 가세요 📝',
-        artworks: []
-      },
       {
         id: '00000000-0000-4000-8002-000000000001',
         name: '모네의 정원 카페',
@@ -1525,9 +1477,9 @@
     const DEFAULT_PROPS = {};
 
     // STATE
-    // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원/데모 작가 캐시 초기화
+    // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원/데모 유저/데모 작가 캐시 초기화
     try { localStorage.removeItem('art_current_user_v5'); } catch (e) {}
-    if (localStorage.getItem('art_accounts_artists_reset_2026_v2') !== 'done') {
+    if (localStorage.getItem('art_all_users_artists_reset_2026_v3') !== 'done') {
       try {
         localStorage.removeItem('art_users_v5');
         localStorage.removeItem('art_friends_v1');
@@ -1544,7 +1496,7 @@
             localStorage.setItem('art_artists_v9', JSON.stringify(nextBuiltins));
           }
         }
-        localStorage.setItem('art_accounts_artists_reset_2026_v2', 'done');
+        localStorage.setItem('art_all_users_artists_reset_2026_v3', 'done');
       } catch (e) {}
     }
     let users = JSON.parse(localStorage.getItem('art_users_v5') || JSON.stringify(DEFAULT_USERS));
@@ -1552,7 +1504,7 @@
     // 로그인 세션은 sessionStorage에만 유지 -> 인터넷 창/탭을 닫고 다시 열면 자동으로 로그인 화면 표시
     let currentUser = JSON.parse(sessionStorage.getItem('art_current_user_v5') || 'null');
     let artists = JSON.parse(localStorage.getItem('art_artists_v10') || JSON.stringify(INITIAL_ARTISTS));
-    if (!Array.isArray(artists) || !artists.some(a => a.isUserRoom) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza)) {
+    if (!Array.isArray(artists) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza)) {
       const base = Array.isArray(artists) ? artists : [];
       const existingIds = new Set(base.map(a => a && a.id).filter(Boolean));
       const missingDefaults = JSON.parse(JSON.stringify(INITIAL_ARTISTS)).filter(a => !existingIds.has(a.id));
@@ -2065,7 +2017,7 @@
                   : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.'
               };
             }
-            return { status: 'unavailable' };
+            return { status: 'error', message: `작가 정보 저장 실패: ${error.message}` };
           }
           const { data: authOk, error: authErr } = await sbClient.rpc('artpop_register_auth', {
             p_username: u.id,
@@ -2077,7 +2029,7 @@
             if (authOk === false) {
               return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
             }
-            return { status: 'unavailable' };
+            return { status: 'error', message: '작가 로그인 인증 저장 중 오류가 발생했습니다. 다시 시도해주세요.' };
           }
           return { status: 'ok', profile: data ? sbArtistMemberRowToUser(data) : u };
         }
@@ -2100,7 +2052,7 @@
                 : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.'
             };
           }
-          return { status: 'unavailable' };
+          return { status: 'error', message: `회원 정보 저장 실패: ${error.message}` };
         }
         const { data: authOk, error: authErr } = await sbClient.rpc('artpop_register_auth', {
           p_username: u.id,
@@ -2112,11 +2064,11 @@
           if (authOk === false) {
             return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
           }
-          return { status: 'unavailable' };
+          return { status: 'error', message: '회원 로그인 인증 저장 중 오류가 발생했습니다. 다시 시도해주세요.' };
         }
         return { status: 'ok', profile: data ? sbRowToUser(data) : u };
       } catch (e) {
-        return { status: 'unavailable' };
+        return { status: 'error', message: '회원가입 저장 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.' };
       }
     }
 
@@ -3940,8 +3892,8 @@
         characterCustom: { ...signupCharCustom }
       };
       const signupRes = await sbSignupProfile(newUser);
-      if (signupRes.status === 'duplicate') {
-        errBox.innerText = signupRes.message || '이미 사용 중인 정보가 있습니다.';
+      if (signupRes.status === 'duplicate' || signupRes.status === 'error') {
+        errBox.innerText = signupRes.message || '작가 정보 저장 중 오류가 발생했습니다.';
         errBox.classList.remove('hidden');
         await switchArtistSignupStep('info');
         return;
@@ -4103,8 +4055,8 @@
 
       const newUser = { id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, characterCustom: { ...signupCharCustom } };
       const signupRes = await sbSignupProfile(newUser);
-      if (signupRes.status === 'duplicate') {
-        errBox.innerText = signupRes.message || '이미 사용 중인 정보가 있습니다.';
+      if (signupRes.status === 'duplicate' || signupRes.status === 'error') {
+        errBox.innerText = signupRes.message || '회원 정보 저장 중 오류가 발생했습니다.';
         errBox.classList.remove('hidden');
         await switchVisitorSignupStep('info');
         return;
@@ -6550,10 +6502,7 @@
       // Spawn Clickable Other Characters (유저 및 작가 캐릭터) around the Village Plaza & Roads
       wmClickableCharMeshes = [];
       wmMeshToCharProfileMap = new WeakMap();
-      const wmOtherCharConfigs = [
-        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', x: -3.1, z: 2.5, angle: 0.45, custom: { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' } },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', x: 3.2, z: 2.3, angle: -0.5, custom: { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' } }
-      ];
+      const wmOtherCharConfigs = [];
       const wmOtherCharRigs = [];
       const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
       const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -7027,9 +6976,11 @@
 
     function enterRandomUserRoom() {
       const userRooms = artists.filter(a => a.isUserRoom);
-      const pool = userRooms.length > 0 ? userRooms : artists;
-      if (pool.length === 0) return;
-      const picked = pool[Math.floor(Math.random() * pool.length)];
+      if (userRooms.length === 0) {
+        alert('현재 등록된 유저 큐브가 없습니다.');
+        return;
+      }
+      const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
       enterGallery(picked.id);
     }
 
@@ -9618,13 +9569,12 @@
       // Spawn Clickable Host / Visitor Character inside Gallery / Cube / Plaza / Cafe
       let galleryHostRig = null;
       const isMyOwnSpace = currentUser && (currentUser.artistId === artist.id || currentUser.nickname === artist.name);
-      if (!isMyOwnSpace) {
-        const hostTargetId = (isPlaza || isCafe) ? '00000000-0000-4000-8001-000000000001' : artist.id;
-        const hostTargetArt = artists.find(a => a.id === hostTargetId) || artist;
+      if (!isMyOwnSpace && !isPlaza && !isCafe) {
+        const hostTargetArt = artist;
         const hostCustom = getCharCustomForArtistId(hostTargetArt.id);
         galleryHostRig = build3DMapleCharacterAndCatRig(1.0, hostCustom, false, hostTargetArt.name);
-        const hx = isPlaza ? -2.2 : isCafe ? 0.85 : -1.35;
-        const hz = isPlaza ? 2.4 : isCafe ? 1.15 : 0.85;
+        const hx = -1.35;
+        const hz = 0.85;
         galleryHostRig.characterGroup.position.set(hx, 0, hz);
         galleryHostRig.characterGroup.rotation.y = 0.35;
         const hostHitBox = new THREE.Mesh(
@@ -12664,20 +12614,15 @@
     }
 
     // ================= FRIENDS LIST MODAL (팔로워 / 팔로잉) =================
-    const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
+    const ONLINE_FRIEND_IDS = new Set();
 
     function isFriendOnline(friendId) {
       return ONLINE_FRIEND_IDS.has(friendId);
     }
 
     const DEFAULT_FRIENDS_DATA = {
-      followers: [
-        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false }
-      ],
-      following: [
-        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true }
-      ]
+      followers: [],
+      following: []
     };
 
     let friendsData = JSON.parse(localStorage.getItem('art_friends_v1') || JSON.stringify(DEFAULT_FRIENDS_DATA));
@@ -12809,10 +12754,7 @@
     }
 
     // ================= CHARACTER PROFILE INTRODUCTION MODAL (캐릭터 기본 정보 & 프로필 소개 창) =================
-    const PRESET_CHAR_CUSTOM_BY_ID = {
-      '00000000-0000-4000-8001-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' },
-      '00000000-0000-4000-8001-000000000002': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' }
-    };
+    const PRESET_CHAR_CUSTOM_BY_ID = {};
 
     function getCharCustomForArtistId(targetId) {
       if (PRESET_CHAR_CUSTOM_BY_ID[targetId]) {
@@ -12847,13 +12789,8 @@
           following: friendsData.following || []
         };
       }
-      const candidates = [
-        { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
-        { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true }
-      ].filter(c => c.id !== targetId);
-
-      const followers = candidates.slice();
-      const following = candidates.slice().reverse();
+      const followers = [];
+      const following = [];
       if (currentUser && isFollowingFriend(targetId)) {
         const mySpace = getMyOwnedArtist();
         followers.unshift({

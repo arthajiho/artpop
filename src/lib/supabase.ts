@@ -1033,6 +1033,7 @@ export async function signupProfileInSupabase(
 ): Promise<
   | { status: 'ok'; profile: UserProfile }
   | { status: 'duplicate'; message?: string }
+  | { status: 'error'; message: string }
   | { status: 'unavailable' }
 > {
   if (!supabase) return { status: 'unavailable' };
@@ -1048,7 +1049,7 @@ export async function signupProfileInSupabase(
         return { status: 'duplicate', message: dupCheck.message };
       }
       if (dupCheck.status === 'unavailable') {
-        return { status: 'unavailable' };
+        return { status: 'error', message: '서버 연결 상태를 확인한 뒤 다시 시도해주세요.' };
       }
     }
 
@@ -1080,7 +1081,7 @@ export async function signupProfileInSupabase(
           };
         }
         console.warn('Supabase artist member insert error:', error.message);
-        return { status: 'unavailable' };
+        return { status: 'error', message: `작가 정보 저장 실패: ${error.message}` };
       }
       const { data: authOk, error: authErr } = await supabase.rpc('artpop_register_auth', {
         p_username: profile.id,
@@ -1095,7 +1096,7 @@ export async function signupProfileInSupabase(
           return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
         }
         console.warn('Supabase artist auth register error:', authErr?.message);
-        return { status: 'unavailable' };
+        return { status: 'error', message: '작가 로그인 인증 저장 중 오류가 발생했습니다. 다시 시도해주세요.' };
       }
       return { status: 'ok', profile: data ? artistRowToProfile(data) : profile };
     }
@@ -1124,7 +1125,7 @@ export async function signupProfileInSupabase(
         };
       }
       console.warn('Supabase profile insert error:', error.message);
-      return { status: 'unavailable' };
+      return { status: 'error', message: `회원 정보 저장 실패: ${error.message}` };
     }
     const { data: authOk, error: authErr } = await supabase.rpc('artpop_register_auth', {
       p_username: profile.id,
@@ -1139,11 +1140,14 @@ export async function signupProfileInSupabase(
         return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
       }
       console.warn('Supabase profile auth register error:', authErr?.message);
-      return { status: 'unavailable' };
+      return { status: 'error', message: '회원 로그인 인증 저장 중 오류가 발생했습니다. 다시 시도해주세요.' };
     }
     return { status: 'ok', profile: data ? rowToProfile(data) : profile };
-  } catch {
-    return { status: 'unavailable' };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err instanceof Error ? `회원가입 저장 오류: ${err.message}` : '회원가입 저장 중 오류가 발생했습니다.',
+    };
   }
 }
 
@@ -1350,7 +1354,6 @@ export const getStoredArtists = (): Artist[] => {
         });
         const normalized = Array.from(dedupMap.values());
         if (
-          normalized.some((a: Artist) => a.isUserRoom) &&
           normalized.some((a: Artist) => a.isCafe) &&
           normalized.some((a: Artist) => a.isPlaza)
         ) {

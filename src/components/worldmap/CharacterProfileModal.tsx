@@ -19,7 +19,7 @@ export interface ProfileFriendEntry {
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set(['00000000-0000-4000-8001-000000000001']);
+const ONLINE_FRIEND_IDS = new Set<string>();
 
 export function isFriendOnline(friendId: string): boolean {
   return ONLINE_FRIEND_IDS.has(friendId);
@@ -29,13 +29,8 @@ export const DEFAULT_PROFILE_FRIENDS_DATA: {
   followers: ProfileFriendEntry[];
   following: ProfileFriendEntry[];
 } = {
-  followers: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true, isOnline: false },
-  ],
-  following: [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true, isOnline: true },
-  ],
+  followers: [],
+  following: [],
 };
 
 export function getSocialListsForTarget(
@@ -57,21 +52,13 @@ export function getSocialListsForTarget(
   if (isSelf) {
     return baseData;
   }
-  const pool: ProfileFriendEntry[] = [
-    { id: '00000000-0000-4000-8001-000000000001', name: '단풍잎콜렉터', buildingName: '단풍잎 다락방 큐브', isUserRoom: true },
-    { id: '00000000-0000-4000-8001-000000000002', name: '달빛산책자', buildingName: '달빛 취향의 방', isUserRoom: true },
-  ].filter((p) => p.id !== targetId);
-
   return {
-    followers: pool,
-    following: pool.slice().reverse(),
+    followers: [],
+    following: [],
   };
 }
 
-export const PRESET_CHAR_CUSTOM_BY_ID: Record<string, CharacterCustom> = {
-  '00000000-0000-4000-8001-000000000001': { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'sparkle' },
-  '00000000-0000-4000-8001-000000000002': { gender: 'male', hairStyle: 'sport', skinColor: 'warm', eyeShape: 'lucid' },
-};
+export const PRESET_CHAR_CUSTOM_BY_ID: Record<string, CharacterCustom> = {};
 
 export function getCharCustomForArtistId(targetId: string, overrideCustom?: CharacterCustom): CharacterCustom {
   if (overrideCustom) return overrideCustom;
