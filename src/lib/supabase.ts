@@ -780,7 +780,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
   try {
     const [profRes, artRes] = await Promise.all([
       supabase.from('profiles').select('user_id, nickname, phone'),
-      supabase.from('artists').select('user_id, nickname, phone, building_type'),
+      supabase.from('artists').select('user_id, name, nickname, phone, building_type'),
     ]);
     if (profRes.error && artRes.error) return { status: 'unavailable' };
 
@@ -814,7 +814,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
           return {
             status: 'duplicate_phone_user',
             message:
-              '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)',
+              '이미 일반 회원으로 가입된 핸드폰번호입니다.',
           };
         }
       }
@@ -830,7 +830,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
           message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.',
         };
       }
-      const rowNick = String(row.nickname || '').trim().toLowerCase();
+      const rowNick = String(row.nickname || row.name || '').trim().toLowerCase();
       if (targetNick && rowNick === targetNick) {
         return {
           status: 'duplicate_nickname',
@@ -843,7 +843,7 @@ export async function checkSignupDuplicatesInSupabase(params: {
           return {
             status: 'duplicate_phone_artist',
             message:
-              '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)',
+              '이미 작가 회원으로 가입된 핸드폰번호입니다.',
           };
         }
       }
@@ -852,6 +852,81 @@ export async function checkSignupDuplicatesInSupabase(params: {
     return { status: 'ok' };
   } catch {
     return { status: 'unavailable' };
+  }
+}
+
+export async function checkNicknameDuplicateInSupabase(
+  nickname: string,
+  excludeUserId?: string
+): Promise<string | null> {
+  if (!supabase) return null;
+  const targetNick = nickname.trim().toLowerCase();
+  if (!targetNick) return null;
+  const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+  try {
+    const [profRes, artRes] = await Promise.all([
+      supabase.from('profiles').select('user_id, nickname'),
+      supabase.from('artists').select('user_id, name, nickname, building_type'),
+    ]);
+    const profRows = (!profRes.error && Array.isArray(profRes.data) ? profRes.data : []) as Array<Record<string, any>>;
+    for (const row of profRows) {
+      const rowUid = String(row.user_id || '').trim().toLowerCase();
+      if (excludeLower && rowUid === excludeLower) continue;
+      if (String(row.nickname || '').trim().toLowerCase() === targetNick) {
+        return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+      }
+    }
+    const artRows = (!artRes.error && Array.isArray(artRes.data) ? artRes.data : []) as Array<Record<string, any>>;
+    for (const row of artRows) {
+      if (row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+      const rowUid = String(row.user_id || '').trim().toLowerCase();
+      if (excludeLower && rowUid && rowUid === excludeLower) continue;
+      if (String(row.nickname || row.name || '').trim().toLowerCase() === targetNick) {
+        return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function checkPhoneDuplicateInSupabase(
+  phone: string,
+  isArtist: boolean,
+  excludeUserId?: string
+): Promise<string | null> {
+  if (!supabase) return null;
+  const targetPhone = normalizePhoneDigits(phone);
+  if (!targetPhone) return null;
+  const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+  try {
+    if (isArtist) {
+      const { data, error } = await supabase.from('artists').select('user_id, phone, building_type');
+      if (error || !Array.isArray(data)) return null;
+      for (const row of data as Array<Record<string, any>>) {
+        if (row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+        const rowUid = String(row.user_id || '').trim().toLowerCase();
+        if (excludeLower && rowUid && rowUid === excludeLower) continue;
+        if (normalizePhoneDigits(String(row.phone || '')) === targetPhone) {
+          return '이미 작가 회원으로 가입된 핸드폰번호입니다.';
+        }
+      }
+      return null;
+    }
+
+    const { data, error } = await supabase.from('profiles').select('user_id, phone');
+    if (error || !Array.isArray(data)) return null;
+    for (const row of data as Array<Record<string, any>>) {
+      const rowUid = String(row.user_id || '').trim().toLowerCase();
+      if (excludeLower && rowUid === excludeLower) continue;
+      if (normalizePhoneDigits(String(row.phone || '')) === targetPhone) {
+        return '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+      }
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -889,7 +964,20 @@ export async function signupProfileInSupabase(
         .single();
       if (error) {
         if (error.code === '23505') {
-          return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+          const msg = error.message || '';
+          if (/핸드폰|phone/i.test(msg)) {
+            return {
+              status: 'duplicate',
+              message: '이미 작가 회원으로 가입된 핸드폰번호입니다.',
+            };
+          }
+          const isNickDup = /닉네임|nickname/i.test(msg);
+          return {
+            status: 'duplicate',
+            message: isNickDup
+              ? '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'
+              : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.',
+          };
         }
         console.warn('Supabase artist member insert error:', error.message);
         return { status: 'unavailable' };
@@ -910,7 +998,20 @@ export async function signupProfileInSupabase(
       .single();
     if (error) {
       if (error.code === '23505') {
-        return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+        const msg = error.message || '';
+        if (/핸드폰|phone/i.test(msg)) {
+          return {
+            status: 'duplicate',
+            message: '이미 일반 회원으로 가입된 핸드폰번호입니다.',
+          };
+        }
+        const isNickDup = /닉네임|nickname/i.test(msg);
+        return {
+          status: 'duplicate',
+          message: isNickDup
+            ? '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'
+            : '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.',
+        };
       }
       console.warn('Supabase profile insert error:', error.message);
       return { status: 'unavailable' };

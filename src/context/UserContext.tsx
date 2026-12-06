@@ -8,6 +8,9 @@ import {
   loginProfileInSupabase,
   signupProfileInSupabase,
   checkSignupDuplicatesInSupabase,
+  checkNicknameDuplicateInSupabase,
+  checkPhoneDuplicateInSupabase,
+  getStoredArtists,
   normalizePhoneDigits,
   normalizeArtistUuid,
   upsertProfileInSupabase,
@@ -26,6 +29,8 @@ interface UserContextType {
     phone: string;
     isArtist?: boolean;
   }) => Promise<string | null>;
+  checkNicknameDuplicate: (nickname: string, excludeUserId?: string) => Promise<string | null>;
+  checkPhoneDuplicate: (phone: string, isArtist: boolean, excludeUserId?: string) => Promise<string | null>;
   signup: (userData: Omit<UserProfile, 'coins' | 'createdAt'>) => Promise<{ ok: boolean; error?: string }>;
   enterGuestMode: () => void;
   updateProfile: (updated: Partial<UserProfile>) => void;
@@ -286,11 +291,72 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const uIsArtist = Boolean(u.isArtist);
         if (targetPhone && uPhone === targetPhone && uIsArtist === targetIsArtist) {
           return targetIsArtist
-            ? '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)'
-            : '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+        }
+      }
+      if (targetNick) {
+        const localArtists = getStoredArtists();
+        for (const a of localArtists) {
+          if (!a || a.isPlaza || a.isCafe) continue;
+          const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
+          if (aNick && aNick === targetNick) {
+            return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+          }
         }
       }
       return null;
+    },
+    [users]
+  );
+
+  const checkNicknameDuplicate = useCallback(
+    async (nickname: string, excludeUserId?: string): Promise<string | null> => {
+      const targetNick = nickname.trim().toLowerCase();
+      if (!targetNick) return null;
+      const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+      const ownArtistId =
+        excludeLower && user && String(user.id || '').trim().toLowerCase() === excludeLower
+          ? user.artistId
+          : undefined;
+
+      for (const u of users) {
+        if (!u) continue;
+        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+        if (String(u.nickname || '').trim().toLowerCase() === targetNick) {
+          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+        }
+      }
+      const localArtists = getStoredArtists();
+      for (const a of localArtists) {
+        if (!a || a.isPlaza || a.isCafe) continue;
+        if (ownArtistId && a.id === ownArtistId) continue;
+        const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
+        if (aNick && aNick === targetNick) {
+          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+        }
+      }
+      return checkNicknameDuplicateInSupabase(nickname, excludeUserId);
+    },
+    [users, user]
+  );
+
+  const checkPhoneDuplicate = useCallback(
+    async (phone: string, isArtist: boolean, excludeUserId?: string): Promise<string | null> => {
+      const targetPhone = normalizePhoneDigits(phone);
+      if (!targetPhone) return null;
+      const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+      for (const u of users) {
+        if (!u) continue;
+        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+        if (Boolean(u.isArtist) !== Boolean(isArtist)) continue;
+        if (normalizePhoneDigits(u.phone || '') === targetPhone) {
+          return isArtist
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+        }
+      }
+      return checkPhoneDuplicateInSupabase(phone, isArtist, excludeUserId);
     },
     [users]
   );
@@ -513,6 +579,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isGuest,
       login,
       checkSignupDuplicates,
+      checkNicknameDuplicate,
+      checkPhoneDuplicate,
       signup,
       enterGuestMode,
       updateProfile,
@@ -526,7 +594,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toggleSound,
       playSfx,
     }),
-    [user, isGuest, login, checkSignupDuplicates, signup, enterGuestMode, updateProfile, logout, deleteAccount, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
+    [user, isGuest, login, checkSignupDuplicates, checkNicknameDuplicate, checkPhoneDuplicate, signup, enterGuestMode, updateProfile, logout, deleteAccount, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
   );
 
   return <UserContext.Provider value={contextValue}>{children}</UserContext.Provider>;

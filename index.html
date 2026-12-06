@@ -3729,8 +3729,19 @@
         const uIsArtist = Boolean(u.isArtist);
         if (targetPhone && uPhone === targetPhone && uIsArtist === targetIsArtist) {
           return targetIsArtist
-            ? '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)'
-            : '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+        }
+      }
+
+      if (targetNick && Array.isArray(artists)) {
+        for (let i = 0; i < artists.length; i++) {
+          const a = artists[i];
+          if (!a || a.isPlaza || a.isCafe) continue;
+          const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
+          if (aNick && aNick === targetNick) {
+            return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+          }
         }
       }
 
@@ -3738,7 +3749,7 @@
         try {
           const [profRes, artRes] = await Promise.all([
             sbClient.from('profiles').select('user_id, nickname, phone'),
-            sbClient.from('artists').select('user_id, nickname, phone, building_type')
+            sbClient.from('artists').select('user_id, name, nickname, phone, building_type')
           ]);
           const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
           const artRows = (!artRes.error && Array.isArray(artRes.data)) ? artRes.data : [];
@@ -3755,7 +3766,7 @@
             if (!targetIsArtist) {
               const rowPhone = normalizePhoneDigits(row.phone || '');
               if (targetPhone && rowPhone === targetPhone) {
-                return '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+                return '이미 일반 회원으로 가입된 핸드폰번호입니다.';
               }
             }
           }
@@ -3767,19 +3778,122 @@
             if (targetId && rowId && rowId === targetId) {
               return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
             }
-            if (targetNick && String(row.nickname || '').trim().toLowerCase() === targetNick) {
+            if (targetNick && String(row.nickname || row.name || '').trim().toLowerCase() === targetNick) {
               return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
             }
             if (targetIsArtist) {
               const rowPhone = normalizePhoneDigits(row.phone || '');
               if (targetPhone && rowPhone === targetPhone) {
-                return '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+                return '이미 작가 회원으로 가입된 핸드폰번호입니다.';
               }
             }
           }
         } catch (err) {}
       }
 
+      return null;
+    }
+
+    async function checkNicknameDuplicate(nickname, excludeUserId) {
+      const targetNick = String(nickname || '').trim().toLowerCase();
+      if (!targetNick) return null;
+      const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+      const ownArtistId = (excludeLower && currentUser && String(currentUser.id || '').trim().toLowerCase() === excludeLower)
+        ? currentUser.artistId
+        : undefined;
+
+      for (let i = 0; i < users.length; i++) {
+        const u = users[i];
+        if (!u) continue;
+        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+        if (String(u.nickname || '').trim().toLowerCase() === targetNick) {
+          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+        }
+      }
+      if (Array.isArray(artists)) {
+        for (let i = 0; i < artists.length; i++) {
+          const a = artists[i];
+          if (!a || a.isPlaza || a.isCafe) continue;
+          if (ownArtistId && a.id === ownArtistId) continue;
+          const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
+          if (aNick && aNick === targetNick) {
+            return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+          }
+        }
+      }
+      if (sbClient) {
+        try {
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select('user_id, nickname'),
+            sbClient.from('artists').select('user_id, name, nickname, building_type')
+          ]);
+          const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
+          for (let i = 0; i < profRows.length; i++) {
+            const row = profRows[i];
+            if (!row) continue;
+            if (excludeLower && String(row.user_id || '').trim().toLowerCase() === excludeLower) continue;
+            if (String(row.nickname || '').trim().toLowerCase() === targetNick) {
+              return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+            }
+          }
+          const artRows = (!artRes.error && Array.isArray(artRes.data)) ? artRes.data : [];
+          for (let i = 0; i < artRows.length; i++) {
+            const row = artRows[i];
+            if (!row || row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+            const rowUid = String(row.user_id || '').trim().toLowerCase();
+            if (excludeLower && rowUid && rowUid === excludeLower) continue;
+            if (String(row.nickname || row.name || '').trim().toLowerCase() === targetNick) {
+              return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+            }
+          }
+        } catch (err) {}
+      }
+      return null;
+    }
+
+    async function checkPhoneDuplicate(phone, isArtist, excludeUserId) {
+      const targetPhone = normalizePhoneDigits(phone);
+      if (!targetPhone) return null;
+      const excludeLower = String(excludeUserId || '').trim().toLowerCase();
+      for (let i = 0; i < users.length; i++) {
+        const u = users[i];
+        if (!u) continue;
+        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+        if (Boolean(u.isArtist) !== Boolean(isArtist)) continue;
+        if (normalizePhoneDigits(u.phone || '') === targetPhone) {
+          return isArtist
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+        }
+      }
+      if (sbClient) {
+        try {
+          if (isArtist) {
+            const { data, error } = await sbClient.from('artists').select('user_id, phone, building_type');
+            const rows = (!error && Array.isArray(data)) ? data : [];
+            for (let i = 0; i < rows.length; i++) {
+              const row = rows[i];
+              if (!row || row.building_type === 'plaza_city' || row.building_type === 'cafe') continue;
+              const rowUid = String(row.user_id || '').trim().toLowerCase();
+              if (excludeLower && rowUid && rowUid === excludeLower) continue;
+              if (normalizePhoneDigits(row.phone || '') === targetPhone) {
+                return '이미 작가 회원으로 가입된 핸드폰번호입니다.';
+              }
+            }
+          } else {
+            const { data, error } = await sbClient.from('profiles').select('user_id, phone');
+            const rows = (!error && Array.isArray(data)) ? data : [];
+            for (let i = 0; i < rows.length; i++) {
+              const row = rows[i];
+              if (!row) continue;
+              if (excludeLower && String(row.user_id || '').trim().toLowerCase() === excludeLower) continue;
+              if (normalizePhoneDigits(row.phone || '') === targetPhone) {
+                return '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+              }
+            }
+          }
+        } catch (err) {}
+      }
       return null;
     }
 
@@ -4583,9 +4697,45 @@
       alert('회원탈퇴가 완료되었습니다.');
     }
 
-    function handleUpdateProfile(e) {
+    async function handleUpdateProfile(e) {
       e.preventDefault();
       const notice = document.getElementById('myPageNotice');
+      const nextNickname = document.getElementById('myNickname').value.trim();
+      if (!nextNickname) {
+        notice.className = 'p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs';
+        notice.innerText = '활동 닉네임을 입력해주세요.';
+        notice.classList.remove('hidden');
+        return;
+      }
+      if (nextNickname.toLowerCase() !== String(currentUser.nickname || '').trim().toLowerCase()) {
+        const nickDupErr = await checkNicknameDuplicate(nextNickname, currentUser.id);
+        if (nickDupErr) {
+          notice.className = 'p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs';
+          notice.innerText = nickDupErr;
+          notice.classList.remove('hidden');
+          return;
+        }
+      }
+
+      const rawPhoneVal = document.getElementById('myPhone').value.trim();
+      const nextPhone = normalizePhoneDigits(rawPhoneVal);
+      const prevPhone = normalizePhoneDigits(currentUser.phone || '');
+      if (nextPhone && nextPhone !== prevPhone) {
+        if (!PHONE_010_REGEX.test(nextPhone)) {
+          notice.className = 'p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs';
+          notice.innerText = '핸드폰번호는 010으로 시작하는 숫자 11자리로 입력해주세요.';
+          notice.classList.remove('hidden');
+          return;
+        }
+        const phoneDupErr = await checkPhoneDuplicate(nextPhone, Boolean(currentUser.isArtist), currentUser.id);
+        if (phoneDupErr) {
+          notice.className = 'p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs';
+          notice.innerText = phoneDupErr;
+          notice.classList.remove('hidden');
+          return;
+        }
+      }
+
       const curPw = document.getElementById('myCurPw')?.value.trim() || '';
       const newPw = document.getElementById('myNewPw')?.value.trim() || '';
       const newPwConfirm = document.getElementById('myNewPwConfirm')?.value.trim() || '';
@@ -4614,9 +4764,9 @@
       }
 
       currentUser.name = document.getElementById('myName').value.trim();
-      currentUser.nickname = document.getElementById('myNickname').value.trim();
+      currentUser.nickname = nextNickname;
       currentUser.email = document.getElementById('myEmail').value.trim();
-      currentUser.phone = document.getElementById('myPhone').value.trim();
+      currentUser.phone = nextPhone || rawPhoneVal;
 
       if (newPw && prevPw && prevPw !== newPw) {
         sbUpsertProfile(currentUser, prevPw);

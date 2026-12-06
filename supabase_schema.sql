@@ -930,6 +930,148 @@ BEGIN
 END;
 $$;
 
+-- 5-C. 아이디(전체 통합) · 활동 닉네임(전체 통합) · 핸드폰번호(일반 유저 내 / 작가 내 각각) 중복 방지 트리거
+CREATE INDEX IF NOT EXISTS idx_profiles_user_id_norm
+  ON public.profiles (lower(btrim(user_id)))
+  WHERE btrim(user_id) <> '';
+CREATE INDEX IF NOT EXISTS idx_artists_user_id_norm
+  ON public.artists (lower(btrim(user_id)))
+  WHERE user_id IS NOT NULL AND btrim(user_id) <> '';
+CREATE INDEX IF NOT EXISTS idx_profiles_nickname_norm
+  ON public.profiles (lower(btrim(nickname)))
+  WHERE btrim(nickname) <> '';
+CREATE INDEX IF NOT EXISTS idx_artists_nickname_norm
+  ON public.artists (lower(btrim(nickname)))
+  WHERE btrim(nickname) <> '' AND building_type NOT IN ('cafe', 'plaza_city');
+CREATE INDEX IF NOT EXISTS idx_profiles_phone_digits
+  ON public.profiles (regexp_replace(phone, '[^0-9]', '', 'g'))
+  WHERE regexp_replace(phone, '[^0-9]', '', 'g') <> '';
+CREATE INDEX IF NOT EXISTS idx_artists_phone_digits
+  ON public.artists (regexp_replace(phone, '[^0-9]', '', 'g'))
+  WHERE regexp_replace(phone, '[^0-9]', '', 'g') <> '' AND building_type NOT IN ('cafe', 'plaza_city');
+
+DROP TRIGGER IF EXISTS trg_profiles_unique_nickname ON public.profiles;
+DROP TRIGGER IF EXISTS trg_artists_unique_nickname ON public.artists;
+DROP FUNCTION IF EXISTS public.artpop_enforce_unique_nickname();
+
+CREATE OR REPLACE FUNCTION public.artpop_enforce_member_uniqueness()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  norm_uid TEXT;
+  old_uid TEXT;
+  norm_nick TEXT;
+  old_nick TEXT;
+  norm_phone TEXT;
+  old_phone TEXT;
+BEGIN
+  IF TG_TABLE_NAME = 'artists' AND NEW.building_type IN ('cafe', 'plaza_city') THEN
+    RETURN NEW;
+  END IF;
+
+  norm_uid := lower(btrim(COALESCE(NEW.user_id, '')));
+  old_uid := CASE WHEN TG_OP = 'UPDATE' THEN lower(btrim(COALESCE(OLD.user_id, ''))) ELSE '' END;
+
+  norm_nick := lower(btrim(COALESCE(NEW.nickname, '')));
+  old_nick := CASE WHEN TG_OP = 'UPDATE' THEN lower(btrim(COALESCE(OLD.nickname, ''))) ELSE '' END;
+
+  norm_phone := regexp_replace(COALESCE(NEW.phone, ''), '[^0-9]', '', 'g');
+  old_phone := CASE WHEN TG_OP = 'UPDATE' THEN regexp_replace(COALESCE(OLD.phone, ''), '[^0-9]', '', 'g') ELSE '' END;
+
+  -- 1) 가입 아이디(user_id): 일반 유저(profiles) + 작가(artists) 전체 중복 불가
+  IF norm_uid <> '' AND (TG_OP = 'INSERT' OR norm_uid <> old_uid) THEN
+    IF TG_TABLE_NAME = 'profiles' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE lower(btrim(COALESCE(p.user_id, ''))) = norm_uid AND p.id IS DISTINCT FROM NEW.id
+      ) OR EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.user_id IS NOT NULL AND lower(btrim(a.user_id)) = norm_uid
+      ) THEN
+        RAISE EXCEPTION '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' USING ERRCODE = '23505';
+      END IF;
+    ELSIF TG_TABLE_NAME = 'artists' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.user_id IS NOT NULL AND lower(btrim(a.user_id)) = norm_uid AND a.id IS DISTINCT FROM NEW.id
+      ) OR EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE lower(btrim(COALESCE(p.user_id, ''))) = norm_uid
+      ) THEN
+        RAISE EXCEPTION '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' USING ERRCODE = '23505';
+      END IF;
+    END IF;
+  END IF;
+
+  -- 2) 활동 닉네임(nickname): 일반 유저(profiles) + 작가(artists) 전체 중복 불가
+  IF norm_nick <> '' AND (TG_OP = 'INSERT' OR norm_nick <> old_nick) THEN
+    IF TG_TABLE_NAME = 'profiles' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE lower(btrim(p.nickname)) = norm_nick AND p.id IS DISTINCT FROM NEW.id
+      ) OR EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+          AND lower(btrim(a.nickname)) = norm_nick
+      ) THEN
+        RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
+      END IF;
+    ELSIF TG_TABLE_NAME = 'artists' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+          AND lower(btrim(a.nickname)) = norm_nick
+          AND a.id IS DISTINCT FROM NEW.id
+      ) OR EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE lower(btrim(p.nickname)) = norm_nick
+      ) THEN
+        RAISE EXCEPTION '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.' USING ERRCODE = '23505';
+      END IF;
+    END IF;
+  END IF;
+
+  -- 3) 핸드폰 번호(phone): 일반 유저는 profiles 내에서만, 작가는 artists 내에서만 중복 불가
+  IF norm_phone <> '' AND (TG_OP = 'INSERT' OR norm_phone <> old_phone) THEN
+    IF TG_TABLE_NAME = 'profiles' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g') = norm_phone
+          AND p.id IS DISTINCT FROM NEW.id
+      ) THEN
+        RAISE EXCEPTION '이미 일반 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
+      END IF;
+    ELSIF TG_TABLE_NAME = 'artists' THEN
+      IF EXISTS (
+        SELECT 1 FROM public.artists a
+        WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+          AND regexp_replace(COALESCE(a.phone, ''), '[^0-9]', '', 'g') = norm_phone
+          AND a.id IS DISTINCT FROM NEW.id
+      ) THEN
+        RAISE EXCEPTION '이미 작가 회원으로 가입된 핸드폰번호입니다.' USING ERRCODE = '23505';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_profiles_member_uniqueness ON public.profiles;
+CREATE TRIGGER trg_profiles_member_uniqueness
+  BEFORE INSERT OR UPDATE OF user_id, nickname, phone ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.artpop_enforce_member_uniqueness();
+
+DROP TRIGGER IF EXISTS trg_artists_member_uniqueness ON public.artists;
+CREATE TRIGGER trg_artists_member_uniqueness
+  BEFORE INSERT OR UPDATE OF user_id, nickname, phone ON public.artists
+  FOR EACH ROW
+  EXECUTE FUNCTION public.artpop_enforce_member_uniqueness();
+
 -- 6. Data API 권한 명시적 부여 (보안 강화: account_auth 직접 접근 차단, artist_applications는 INSERT 전용)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;

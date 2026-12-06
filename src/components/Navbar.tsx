@@ -13,7 +13,7 @@ import {
 } from '@/components/worldmap/CharacterProfileModal';
 
 export const Navbar: React.FC = React.memo(() => {
-  const { user, updateProfile, logout, deleteAccount, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
+  const { user, updateProfile, checkNicknameDuplicate, checkPhoneDuplicate, logout, deleteAccount, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -161,9 +161,41 @@ export const Navbar: React.FC = React.memo(() => {
     };
   }, [openMyPage, handleOpenMySpaceOrStudio]);
 
-  const handleUpdate = (e: React.FormEvent) => {
+  const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+
+    const cleanNickname = editNickname.trim();
+    if (!cleanNickname) {
+      setIsNoticeError(true);
+      setUpdateNotice('활동 닉네임을 입력해주세요.');
+      return;
+    }
+
+    if (cleanNickname.toLowerCase() !== String(user.nickname || '').trim().toLowerCase()) {
+      const nickDupErr = await checkNicknameDuplicate(cleanNickname, user.id);
+      if (nickDupErr) {
+        setIsNoticeError(true);
+        setUpdateNotice(nickDupErr);
+        return;
+      }
+    }
+
+    const cleanPhone = editPhone.replace(/\D/g, '');
+    const prevPhone = String(user.phone || '').replace(/\D/g, '');
+    if (cleanPhone && cleanPhone !== prevPhone) {
+      if (!/^010\d{8}$/.test(cleanPhone)) {
+        setIsNoticeError(true);
+        setUpdateNotice('핸드폰번호는 010으로 시작하는 숫자 11자리로 입력해주세요.');
+        return;
+      }
+      const phoneDupErr = await checkPhoneDuplicate(cleanPhone, Boolean(user.isArtist), user.id);
+      if (phoneDupErr) {
+        setIsNoticeError(true);
+        setUpdateNotice(phoneDupErr);
+        return;
+      }
+    }
 
     const curPw = editCurPw.trim();
     const newPw = editNewPw.trim();
@@ -189,9 +221,9 @@ export const Navbar: React.FC = React.memo(() => {
 
     const payload: any = {
       name: editName.trim(),
-      nickname: editNickname.trim(),
+      nickname: cleanNickname,
       email: editEmail.trim(),
-      phone: editPhone.trim(),
+      phone: cleanPhone || editPhone.trim(),
     };
     if (newPw) {
       payload.pw = newPw;
