@@ -3,16 +3,16 @@
 -- =========================================================
 -- 실행 방법: Supabase Dashboard -> SQL Editor -> 전체 복사 후 Run
 
--- 1. 회원 프로필 테이블 (로그인, 회원가입, 게스트, 작가 계정)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. 일반 유저 회원 프로필 테이블 (pw, avatar 컬럼 없음 · 일반 유저 전용)
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   username TEXT UNIQUE NOT NULL,
-  pw TEXT DEFAULT '',
   name TEXT NOT NULL DEFAULT '',
   nickname TEXT NOT NULL,
-  email TEXT DEFAULT '',
-  phone TEXT DEFAULT '',
-  avatar TEXT DEFAULT '🎨',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
   coins INTEGER NOT NULL DEFAULT 2000,
   diamonds INTEGER NOT NULL DEFAULT 100,
   is_artist BOOLEAN NOT NULL DEFAULT false,
@@ -23,12 +23,11 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 기존 profiles 테이블이 이미 존재하는 경우 누락된 컬럼 안전 추가
+-- 기존 profiles 테이블 누락 컬럼 보완
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS username TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pw TEXT DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 100;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_artist BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT false;
@@ -37,12 +36,33 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS character_custom JSONB;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username ON public.profiles(username);
+CREATE INDEX IF NOT EXISTS idx_profiles_phone ON public.profiles(phone) WHERE phone <> '';
 
--- 2. 작가 갤러리 / 유저 큐브 / 카페 / 광장 테이블
+-- 1-B. 로그인 비밀번호 해시 전용 테이블 (profiles / artists에 비밀번호 컬럼을 두지 않음)
+CREATE TABLE IF NOT EXISTS public.account_auth (
+  username TEXT PRIMARY KEY,
+  password_hash TEXT NOT NULL,
+  account_type TEXT NOT NULL DEFAULT 'user' CHECK (account_type IN ('user', 'artist')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 2. 작가 회원 정보 + 작가 갤러리 / 유저 큐브 / 카페 / 광장 테이블
 CREATE TABLE IF NOT EXISTS public.artists (
   id TEXT PRIMARY KEY,
+  username TEXT,
   name TEXT NOT NULL,
   nickname TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  coins INTEGER NOT NULL DEFAULT 2000,
+  diamonds INTEGER NOT NULL DEFAULT 100,
+  is_artist BOOLEAN NOT NULL DEFAULT true,
+  character_custom JSONB,
+  artist_field TEXT NOT NULL DEFAULT '',
+  instagram TEXT NOT NULL DEFAULT '',
+  youtube TEXT NOT NULL DEFAULT '',
+  homepage TEXT NOT NULL DEFAULT '',
   avatar TEXT NOT NULL DEFAULT '🎨',
   bio TEXT DEFAULT '',
   statement TEXT DEFAULT '',
@@ -57,14 +77,91 @@ CREATE TABLE IF NOT EXISTS public.artists (
   pos_x DOUBLE PRECISION NOT NULL DEFAULT 50,
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 50,
   visitor_count INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 기존 artists 테이블에 작가 회원 정보 컬럼 추가 (일반 유저 profiles와 동일한 회원정보 포함)
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS username TEXT;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 2000;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 100;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_artist BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS character_custom JSONB;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS artist_field TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS instagram TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS youtube TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_grand BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_user_room BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS hide_from_world_map BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_cafe BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS is_plaza BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_artists_username
+  ON public.artists(username)
+  WHERE username IS NOT NULL AND username <> '';
+CREATE INDEX IF NOT EXISTS idx_artists_phone
+  ON public.artists(phone)
+  WHERE phone <> '';
+
+-- 기존 profiles 데이터 안전 마이그레이션:
+-- (1) 기존 pw 컬럼이 있으면 SHA-256 해시로 account_auth에 이관
+-- (2) 기존 profiles에 있던 작가 회원(is_artist = true)은 artists 테이블로 이동 후 profiles에서 제거
+-- (3) profiles에서 pw, avatar 컬럼 삭제
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'pw'
+  ) THEN
+    INSERT INTO public.account_auth (username, password_hash, account_type)
+    SELECT
+      p.username,
+      encode(digest('artpop_v1:' || p.username || ':' || COALESCE(p.pw, ''), 'sha256'), 'hex'),
+      CASE WHEN p.is_artist THEN 'artist' ELSE 'user' END
+    FROM public.profiles p
+    WHERE p.username IS NOT NULL AND p.username <> ''
+    ON CONFLICT (username) DO NOTHING;
+  END IF;
+
+  INSERT INTO public.artists (
+    id, username, name, nickname, email, phone, coins, diamonds, is_artist,
+    character_custom, building_name, hide_from_world_map, updated_at
+  )
+  SELECT
+    COALESCE(NULLIF(p.artist_id, ''), 'artist-member-' || p.username),
+    p.username,
+    COALESCE(NULLIF(p.name, ''), p.nickname, p.username),
+    COALESCE(NULLIF(p.nickname, ''), p.username),
+    COALESCE(p.email, ''),
+    COALESCE(p.phone, ''),
+    COALESCE(p.coins, 2000),
+    COALESCE(p.diamonds, 100),
+    true,
+    p.character_custom,
+    COALESCE(NULLIF(p.nickname, ''), p.username) || '의 갤러리',
+    CASE WHEN p.artist_id IS NOT NULL AND p.artist_id <> '' THEN false ELSE true END,
+    now()
+  FROM public.profiles p
+  WHERE p.is_artist = true AND p.username IS NOT NULL AND p.username <> ''
+  ON CONFLICT (id) DO UPDATE SET
+    username = EXCLUDED.username,
+    email = EXCLUDED.email,
+    phone = EXCLUDED.phone,
+    coins = EXCLUDED.coins,
+    diamonds = EXCLUDED.diamonds,
+    is_artist = true,
+    character_custom = COALESCE(EXCLUDED.character_custom, public.artists.character_custom),
+    updated_at = now();
+
+  DELETE FROM public.profiles WHERE is_artist = true;
+END $$;
+
+ALTER TABLE public.profiles DROP COLUMN IF EXISTS pw;
+ALTER TABLE public.profiles DROP COLUMN IF EXISTS avatar;
 
 -- 3. 작품 테이블 (화이트큐브 4방향 벽면 전시)
 CREATE TABLE IF NOT EXISTS public.artworks (
@@ -87,7 +184,7 @@ CREATE TABLE IF NOT EXISTS public.artworks (
 ALTER TABLE public.artworks ADD COLUMN IF NOT EXISTS sponsorship_count JSONB NOT NULL DEFAULT '{"bouquet":0,"pot":0,"coffee":0,"paint":0}'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_artworks_artist_id ON public.artworks(artist_id);
 
--- 4. 후원 및 방명록 테이블 (포스트잇, 커피, 꽃다발, 화분, 물감, 화환, 방명록)
+-- 4. 후원 및 방명록 테이블 (포스트잇, 커피, 꽃다발, 화분, 물감, 화환, 곰인형, 몬스테라, 방명록)
 CREATE TABLE IF NOT EXISTS public.sponsorships (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   artist_id TEXT NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
@@ -102,7 +199,6 @@ CREATE TABLE IF NOT EXISTS public.sponsorships (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 기존 sponsorships 테이블에 신규 후원 아이템(teddy, monstera) CHECK 제약 안전 갱신
 ALTER TABLE public.sponsorships DROP CONSTRAINT IF EXISTS sponsorships_item_type_check;
 ALTER TABLE public.sponsorships
   ADD CONSTRAINT sponsorships_item_type_check
@@ -113,11 +209,21 @@ ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall_pos REAL DEFAULT 0
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artist_id ON public.sponsorships(artist_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artwork_id ON public.sponsorships(artwork_id);
 
--- 5. 신규 작가 입점 신청 테이블 (관리자 검토 후 갤러리 건물 배정)
+-- 5. 신규 작가 입점 신청 테이블 (1. 기본정보 + 2. 캐릭터 + 3. 작가 등록 정보 전체 저장)
 CREATE TABLE IF NOT EXISTS public.artist_applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id TEXT NOT NULL DEFAULT '',
+  real_name TEXT NOT NULL DEFAULT '',
   artist_name TEXT NOT NULL,
   contact_email TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  artist_field TEXT NOT NULL DEFAULT '',
+  instagram TEXT NOT NULL DEFAULT '',
+  youtube TEXT NOT NULL DEFAULT '',
+  homepage TEXT NOT NULL DEFAULT '',
+  attachment_name TEXT NOT NULL DEFAULT '',
+  attachment_size TEXT NOT NULL DEFAULT '',
+  character_custom JSONB,
   portfolio_url TEXT NOT NULL DEFAULT '',
   bio TEXT NOT NULL DEFAULT '',
   preferred_building TEXT NOT NULL DEFAULT '',
@@ -125,6 +231,17 @@ CREATE TABLE IF NOT EXISTS public.artist_applications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 기존 artist_applications 테이블에 작가 등록 상세 컬럼 전체 추가
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS real_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS artist_field TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS instagram TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS youtube TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS attachment_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS attachment_size TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS character_custom JSONB;
 ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS portfolio_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS preferred_building TEXT NOT NULL DEFAULT '';
@@ -132,14 +249,18 @@ ALTER TABLE public.artist_applications ADD COLUMN IF NOT EXISTS status TEXT NOT 
 
 CREATE INDEX IF NOT EXISTS idx_artist_applications_status_created
   ON public.artist_applications(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artist_applications_user_id
+  ON public.artist_applications(user_id)
+  WHERE user_id <> '';
 
 -- 6. Data API 권한 명시적 부여 (anon, authenticated)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.account_auth, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.artist_applications TO anon, authenticated;
 
 -- 7. Row Level Security (RLS) 활성화 및 정책 설정
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_auth ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artists ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artworks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sponsorships ENABLE ROW LEVEL SECURITY;
@@ -149,9 +270,21 @@ ALTER TABLE public.artist_applications ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public read on profiles" ON public.profiles;
 DROP POLICY IF EXISTS "Allow public insert on profiles" ON public.profiles;
 DROP POLICY IF EXISTS "Allow public update on profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Allow public delete on profiles" ON public.profiles;
 CREATE POLICY "Allow public read on profiles" ON public.profiles FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Allow public insert on profiles" ON public.profiles FOR INSERT TO anon, authenticated WITH CHECK (true);
 CREATE POLICY "Allow public update on profiles" ON public.profiles FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public delete on profiles" ON public.profiles FOR DELETE TO anon, authenticated USING (true);
+
+-- account_auth 정책
+DROP POLICY IF EXISTS "Allow public read on account_auth" ON public.account_auth;
+DROP POLICY IF EXISTS "Allow public insert on account_auth" ON public.account_auth;
+DROP POLICY IF EXISTS "Allow public update on account_auth" ON public.account_auth;
+DROP POLICY IF EXISTS "Allow public delete on account_auth" ON public.account_auth;
+CREATE POLICY "Allow public read on account_auth" ON public.account_auth FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "Allow public insert on account_auth" ON public.account_auth FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "Allow public update on account_auth" ON public.account_auth FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public delete on account_auth" ON public.account_auth FOR DELETE TO anon, authenticated USING (true);
 
 -- artists 정책
 DROP POLICY IF EXISTS "Allow public read on artists" ON public.artists;
@@ -212,7 +345,14 @@ BEGIN
   END IF;
 END $$;
 
--- 9. 기본 관리자 테스트 계정 시드 (admin / 1234)
-INSERT INTO public.profiles (username, pw, name, nickname, email, phone, coins, diamonds, is_artist)
-VALUES ('admin', '1234', '홍길동', '아트마스터', 'admin@gallery.art', '010-1234-5678', 2500, 100, false)
+-- 9. 기본 관리자 테스트 계정 시드 (admin / 1234 -> profiles에는 pw/avatar 없이 저장, 해시는 account_auth에 저장)
+INSERT INTO public.profiles (username, name, nickname, email, phone, coins, diamonds, is_artist)
+VALUES ('admin', '홍길동', '아트마스터', 'admin@gallery.art', '01012345678', 2500, 100, false)
 ON CONFLICT (username) DO NOTHING;
+
+INSERT INTO public.account_auth (username, password_hash, account_type)
+VALUES ('admin', '14a30ec9d4442ac204dc4f593f4e5876f559a131a8d021ffa64bc16145c5d5fd', 'user')
+ON CONFLICT (username) DO NOTHING;
+
+-- PostgREST 스키마 캐시 즉시 갱신
+NOTIFY pgrst, 'reload schema';

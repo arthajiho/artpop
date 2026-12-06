@@ -11,6 +11,8 @@ interface GuestbookDrawerProps {
   artistId: string;
   artistName: string;
   isUserRoom?: boolean;
+  isPlaza?: boolean;
+  isCafe?: boolean;
   isOwner?: boolean;
   sponsorships: SponsorshipRecord[];
   onRecordAdded?: () => void;
@@ -19,6 +21,62 @@ interface GuestbookDrawerProps {
 
 const ITEMS_PER_PAGE = 10;
 const GUESTBOOK_DAILY_KEY = 'oag_guestbook_daily_v1';
+const GUESTBOOK_REWARD_KEY = 'oag_guestbook_reward_v1';
+const GUESTBOOK_REWARD_PER_WRITE = 100;
+const GUESTBOOK_REWARD_MAX_USER_CUBE = 1000;
+const GUESTBOOK_REWARD_MAX_ARTIST_CUBE = 1000;
+
+interface GuestbookRewardStats {
+  userCube: number;
+  artistCube: number;
+}
+
+function getGuestbookRewardStats(writerKey: string): GuestbookRewardStats {
+  if (typeof window === 'undefined') return { userCube: 0, artistCube: 0 };
+  try {
+    const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
+    if (!saved) return { userCube: 0, artistCube: 0 };
+    const parsed = JSON.parse(saved);
+    const entry = parsed?.[writerKey];
+    if (!entry || entry.date !== getTodayDateString()) {
+      return { userCube: 0, artistCube: 0 };
+    }
+    return {
+      userCube: Number(entry.userCube || 0),
+      artistCube: Number(entry.artistCube || 0),
+    };
+  } catch {
+    return { userCube: 0, artistCube: 0 };
+  }
+}
+
+function awardGuestbookReward(
+  writerKey: string,
+  category: 'userCube' | 'artistCube'
+): { awarded: number; total: number; max: number } {
+  const max =
+    category === 'userCube' ? GUESTBOOK_REWARD_MAX_USER_CUBE : GUESTBOOK_REWARD_MAX_ARTIST_CUBE;
+  const stats = getGuestbookRewardStats(writerKey);
+  const current = stats[category];
+  if (current >= max) {
+    return { awarded: 0, total: current, max };
+  }
+  const awarded = Math.min(GUESTBOOK_REWARD_PER_WRITE, max - current);
+  const total = current + awarded;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
+      const parsed = saved ? JSON.parse(saved) : {};
+      parsed[writerKey] = {
+        date: getTodayDateString(),
+        userCube: category === 'userCube' ? total : stats.userCube,
+        artistCube: category === 'artistCube' ? total : stats.artistCube,
+      };
+      localStorage.setItem(GUESTBOOK_REWARD_KEY, JSON.stringify(parsed));
+    } catch {}
+  }
+  return { awarded, total, max };
+}
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -69,12 +127,14 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
   artistId,
   artistName,
   isUserRoom = false,
+  isPlaza = false,
+  isCafe = false,
   isOwner = false,
   sponsorships,
   onRecordAdded,
   onSelectRecord,
 }) => {
-  const { user, playSfx } = useUser();
+  const { user, addCoins, playSfx } = useUser();
   const [currentPage, setCurrentPage] = useState(1);
   const [noteInput, setNoteInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -85,6 +145,16 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
     isOwner || (user && (user.artistId === artistId || user.nickname === artistName || user.name === artistName))
   );
   const writerKey = user?.id || user?.nickname || 'guest';
+  const rewardCategory: 'userCube' | 'artistCube' | null = isUserRoom
+    ? 'userCube'
+    : !isPlaza && !isCafe
+    ? 'artistCube'
+    : null;
+  const rewardStats = user ? getGuestbookRewardStats(writerKey) : { userCube: 0, artistCube: 0 };
+  const currentCategoryEarned = rewardCategory ? rewardStats[rewardCategory] : 0;
+  const currentCategoryMax =
+    rewardCategory === 'userCube' ? GUESTBOOK_REWARD_MAX_USER_CUBE : GUESTBOOK_REWARD_MAX_ARTIST_CUBE;
+  const currentCategoryLabel = rewardCategory === 'userCube' ? '유저 큐브' : '작가 큐브';
 
   useEffect(() => {
     if (isOpen) {
@@ -141,9 +211,19 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
         trimmed
       );
       markGuestbookWrittenToday(writerKey, artistId);
+      let noticeText = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';
+      if (rewardCategory) {
+        const res = awardGuestbookReward(writerKey, rewardCategory);
+        if (res.awarded > 0) {
+          addCoins(res.awarded);
+          noticeText = `방명록이 등록되었습니다! ✨ +${res.awarded}P 지급 (${currentCategoryLabel} 오늘 ${res.total.toLocaleString()}P / 1일 최대 ${res.max.toLocaleString()}P)`;
+        } else {
+          noticeText = `방명록이 등록되었습니다! (${currentCategoryLabel} 오늘 포인트 한도 ${res.max.toLocaleString()}P 달성 · 내일 리셋)`;
+        }
+      }
       playSfx('gift');
       setNoteInput('');
-      setDailyNotice('오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)');
+      setDailyNotice(noticeText);
       setCurrentPage(1);
       onRecordAdded?.();
     } finally {
@@ -217,6 +297,11 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                 방명록 남기기
               </button>
             </form>
+            {user && rewardCategory && (
+              <p className="text-[11px] text-[#8c735e] px-1">
+                ✨ {currentCategoryLabel} 방명록 작성 시 +100P 지급 (오늘 {currentCategoryEarned.toLocaleString()}P / 1일 최대 {currentCategoryMax.toLocaleString()}P · 매일 리셋)
+              </p>
+            )}
             {dailyNotice && (
               <p className="text-[11px] font-medium text-[#7c4f24] px-1">{dailyNotice}</p>
             )}

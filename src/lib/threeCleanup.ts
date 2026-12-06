@@ -28,7 +28,8 @@ export function disposeObject3D(root: THREE.Object3D): void {
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+    const isSprite = Boolean((obj as THREE.Sprite).isSprite);
+    if (!isSprite && mesh.geometry && !disposedGeos.has(mesh.geometry)) {
       disposedGeos.add(mesh.geometry);
       mesh.geometry.dispose();
     }

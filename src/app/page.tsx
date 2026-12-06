@@ -8,7 +8,7 @@ import { CharacterCustomizerCard, DEFAULT_CHAR_CUSTOM } from '@/components/auth/
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, login, signup, enterGuestMode, playSfx } = useUser();
+  const { user, login, checkSignupDuplicates, signup, enterGuestMode, playSfx } = useUser();
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'artist_signup'>('login');
@@ -80,9 +80,10 @@ export default function LoginPage() {
   };
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const PHONE_REGEX = /^[0-9-]+$/;
+  const PHONE_010_REGEX = /^010\d{8}$/;
 
-  const validateBasicSignupInfo = (): boolean => {
+  const validateBasicSignupInfo = async (): Promise<boolean> => {
+    const cleanPhone = suPhone.replace(/\D/g, '');
     if (
       !suId.trim() ||
       !suPw.trim() ||
@@ -90,7 +91,7 @@ export default function LoginPage() {
       !suName.trim() ||
       !suNickname.trim() ||
       !suEmail.trim() ||
-      !suPhone.trim()
+      !cleanPhone
     ) {
       setSignupError('기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.');
       return false;
@@ -99,8 +100,8 @@ export default function LoginPage() {
       setSignupError('이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.');
       return false;
     }
-    if (!PHONE_REGEX.test(suPhone.trim())) {
-      setSignupError('핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.');
+    if (!PHONE_010_REGEX.test(cleanPhone)) {
+      setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
       return false;
     }
     if (suPw.trim() !== suPwConfirm.trim()) {
@@ -109,6 +110,16 @@ export default function LoginPage() {
     }
     if (!suPrivacyAgreed) {
       setSignupError('개인정보 수집 및 이용 약관에 동의해주세요.');
+      return false;
+    }
+    const dupErr = await checkSignupDuplicates({
+      id: suId.trim(),
+      nickname: suNickname.trim(),
+      phone: cleanPhone,
+      isArtist: false,
+    });
+    if (dupErr) {
+      setSignupError(dupErr);
       return false;
     }
     setSignupError(null);
@@ -120,7 +131,7 @@ export default function LoginPage() {
     if (isSubmittingAuth) return;
     setSignupError(null);
     if (signupStep === 'info') {
-      if (validateBasicSignupInfo()) {
+      if (await validateBasicSignupInfo()) {
         playSfx('click');
         setSignupStep('character');
       }
@@ -128,22 +139,28 @@ export default function LoginPage() {
     }
     setIsSubmittingAuth(true);
     try {
-      const success = await signup({
+      const cleanPhone = suPhone.replace(/\D/g, '');
+      if (!PHONE_010_REGEX.test(cleanPhone)) {
+        setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+        setSignupStep('info');
+        return;
+      }
+      const res = await signup({
         id: suId.trim(),
         pw: suPw.trim(),
         name: suName.trim(),
         nickname: suNickname.trim(),
         email: suEmail.trim(),
-        phone: suPhone.trim(),
+        phone: cleanPhone,
         characterCustom: charCustom,
       });
 
-      if (success) {
+      if (res.ok) {
         playSfx('gift');
         alert(`회원가입이 완료되었습니다!\n환영합니다, ${suNickname}님! (후원금 2,000P 지급)`);
         router.push('/worldmap');
       } else {
-        setSignupError('이미 존재하는 아이디입니다.');
+        setSignupError(res.error || '이미 사용 중인 정보가 있습니다.');
         setSignupStep('info');
       }
     } finally {
@@ -151,7 +168,8 @@ export default function LoginPage() {
     }
   };
 
-  const validateBasicArtistInfo = (): boolean => {
+  const validateBasicArtistInfo = async (): Promise<boolean> => {
+    const cleanPhone = artPhone.replace(/\D/g, '');
     if (
       !artId.trim() ||
       !artPw.trim() ||
@@ -159,7 +177,7 @@ export default function LoginPage() {
       !artName.trim() ||
       !artNickname.trim() ||
       !artEmail.trim() ||
-      !artPhone.trim()
+      !cleanPhone
     ) {
       setArtistError('기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.');
       return false;
@@ -168,8 +186,8 @@ export default function LoginPage() {
       setArtistError('이메일 주소에 @와 .을 포함하여 올바른 이메일 양식으로 입력해주세요.');
       return false;
     }
-    if (!PHONE_REGEX.test(artPhone.trim())) {
-      setArtistError('핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.');
+    if (!PHONE_010_REGEX.test(cleanPhone)) {
+      setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
       return false;
     }
     if (artPw.trim() !== artPwConfirm.trim()) {
@@ -178,6 +196,16 @@ export default function LoginPage() {
     }
     if (!artPrivacyAgreed) {
       setArtistError('개인정보 수집 및 이용 약관에 동의해주세요.');
+      return false;
+    }
+    const dupErr = await checkSignupDuplicates({
+      id: artId.trim(),
+      nickname: artNickname.trim(),
+      phone: cleanPhone,
+      isArtist: true,
+    });
+    if (dupErr) {
+      setArtistError(dupErr);
       return false;
     }
     setArtistError(null);
@@ -223,7 +251,7 @@ export default function LoginPage() {
     setArtistError(null);
 
     if (artistSignupStep === 'info') {
-      if (validateBasicArtistInfo()) {
+      if (await validateBasicArtistInfo()) {
         playSfx('click');
         setArtistSignupStep('character');
       }
@@ -231,7 +259,7 @@ export default function LoginPage() {
     }
 
     if (artistSignupStep === 'character') {
-      if (validateBasicArtistInfo()) {
+      if (await validateBasicArtistInfo()) {
         playSfx('click');
         setArtistSignupStep('apply');
       }
@@ -250,12 +278,18 @@ export default function LoginPage() {
       const cleanName = artName.trim();
       const cleanNickname = artNickname.trim();
       const cleanEmail = artEmail.trim();
-      const cleanPhone = artPhone.trim();
+      const cleanPhone = artPhone.replace(/\D/g, '');
       const cleanInsta = artInsta.trim();
       const cleanYoutube = artYoutube.trim();
       const cleanHomepage = artHomepage.trim();
 
-      const success = await signup({
+      if (!PHONE_010_REGEX.test(cleanPhone)) {
+        setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+        setArtistSignupStep('info');
+        return;
+      }
+
+      const res = await signup({
         id: cleanId,
         pw: cleanPw,
         name: cleanName,
@@ -272,9 +306,10 @@ export default function LoginPage() {
         characterCustom: charCustom,
       });
 
-      if (!success) {
+      if (!res.ok) {
         redirectTargetRef.current = null;
-        setArtistError('이미 존재하는 아이디입니다.');
+        setArtistError(res.error || '이미 사용 중인 정보가 있습니다.');
+        setArtistSignupStep('info');
         return;
       }
 
@@ -299,6 +334,7 @@ export default function LoginPage() {
             attachment_size: artApplyFileSizeText,
             attachment_base64: attachmentBase64,
             attachment_mime: selectedFile?.type || '',
+            character_custom: charCustom,
           }),
         });
       } catch (mailErr) {
@@ -306,7 +342,7 @@ export default function LoginPage() {
       }
 
       playSfx('gift');
-      alert('작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.');
+      alert('작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n관리자 확인 후 갤러리 건물이 배정됩니다.');
       router.push('/worldmap');
     } finally {
       setIsSubmittingAuth(false);
@@ -468,8 +504,8 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (validateBasicSignupInfo()) {
+                onClick={async () => {
+                  if (await validateBasicSignupInfo()) {
                     playSfx('click');
                     setSignupStep('character');
                   }
@@ -565,10 +601,12 @@ export default function LoginPage() {
                   <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={11}
                     required
                     value={suPhone}
-                    onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9-]/g, ''))}
-                    placeholder="010-1234-5678"
+                    onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
+                    placeholder="01012345678 (010 포함 11자리)"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -677,8 +715,8 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (validateBasicArtistInfo()) {
+                onClick={async () => {
+                  if (await validateBasicArtistInfo()) {
                     playSfx('click');
                     setArtistSignupStep('character');
                   }
@@ -693,8 +731,8 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (validateBasicArtistInfo()) {
+                onClick={async () => {
+                  if (await validateBasicArtistInfo()) {
                     playSfx('click');
                     setArtistSignupStep('apply');
                   }
@@ -790,10 +828,12 @@ export default function LoginPage() {
                   <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={11}
                     required
                     value={artPhone}
-                    onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9-]/g, ''))}
-                    placeholder="010-1234-5678"
+                    onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
+                    placeholder="01012345678 (010 포함 11자리)"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -871,8 +911,8 @@ export default function LoginPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (validateBasicArtistInfo()) {
+                    onClick={async () => {
+                      if (await validateBasicArtistInfo()) {
                         playSfx('click');
                         setArtistSignupStep('apply');
                       }

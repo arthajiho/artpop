@@ -7,8 +7,11 @@ import {
   fetchProfilesFromSupabase,
   loginProfileInSupabase,
   signupProfileInSupabase,
+  checkSignupDuplicatesInSupabase,
+  normalizePhoneDigits,
   upsertProfileInSupabase,
   updateProfileInSupabase,
+  deleteProfileFromSupabase,
   subscribeProfileRealtime,
 } from '@/lib/supabase';
 
@@ -16,10 +19,17 @@ interface UserContextType {
   user: UserProfile | null;
   isGuest: boolean;
   login: (id: string, pw: string) => Promise<boolean>;
-  signup: (userData: Omit<UserProfile, 'coins' | 'createdAt'>) => Promise<boolean>;
+  checkSignupDuplicates: (params: {
+    id: string;
+    nickname: string;
+    phone: string;
+    isArtist?: boolean;
+  }) => Promise<string | null>;
+  signup: (userData: Omit<UserProfile, 'coins' | 'createdAt'>) => Promise<{ ok: boolean; error?: string }>;
   enterGuestMode: () => void;
   updateProfile: (updated: Partial<UserProfile>) => void;
   logout: () => void;
+  deleteAccount: () => Promise<void>;
   deductCoins: (amount: number) => boolean;
   addCoins: (amount: number) => void;
   deductDiamonds: (amount: number) => boolean;
@@ -176,30 +186,34 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Subscribe to real-time Supabase profile updates for the logged-in user
+  // Subscribe to real-time Supabase profile/artist updates for the logged-in user
   useEffect(() => {
     if (!user?.id) return;
-    const unsubscribe = subscribeProfileRealtime(user.id, (remoteProfile) => {
-      setUser((prev) => {
-        if (!prev || prev.id !== remoteProfile.id) return prev;
-        const next = { ...prev, ...remoteProfile };
-        try {
-          localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-      setUsers((prevUsers) => {
-        const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
-          ? prevUsers.map((u) => (u.id === remoteProfile.id ? { ...u, ...remoteProfile } : u))
-          : [...prevUsers, remoteProfile];
-        try {
-          localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
-        } catch {}
-        return nextUsers;
-      });
-    });
+    const unsubscribe = subscribeProfileRealtime(
+      user.id,
+      (remoteProfile) => {
+        setUser((prev) => {
+          if (!prev || prev.id !== remoteProfile.id) return prev;
+          const next = { ...prev, ...remoteProfile };
+          try {
+            localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        setUsers((prevUsers) => {
+          const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
+            ? prevUsers.map((u) => (u.id === remoteProfile.id ? { ...u, ...remoteProfile } : u))
+            : [...prevUsers, remoteProfile];
+          try {
+            localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
+          } catch {}
+          return nextUsers;
+        });
+      },
+      Boolean(user.isArtist)
+    );
     return unsubscribe;
-  }, [user?.id]);
+  }, [user?.id, user?.isArtist]);
 
   const login = useCallback(
     async (id: string, pw: string): Promise<boolean> => {
@@ -245,10 +259,63 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [users]
   );
 
+  const checkLocalDuplicates = useCallback(
+    (params: { id: string; nickname: string; phone: string; isArtist?: boolean }): string | null => {
+      const targetId = params.id.trim().toLowerCase();
+      const targetNick = params.nickname.trim().toLowerCase();
+      const targetPhone = normalizePhoneDigits(params.phone);
+      const targetIsArtist = Boolean(params.isArtist);
+
+      for (const u of users) {
+        if (!u) continue;
+        if (targetId && String(u.id || '').trim().toLowerCase() === targetId) {
+          return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
+        }
+        if (targetNick && String(u.nickname || '').trim().toLowerCase() === targetNick) {
+          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+        }
+        const uPhone = normalizePhoneDigits(u.phone || '');
+        const uIsArtist = Boolean(u.isArtist);
+        if (targetPhone && uPhone === targetPhone && uIsArtist === targetIsArtist) {
+          return targetIsArtist
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+        }
+      }
+      return null;
+    },
+    [users]
+  );
+
+  const checkSignupDuplicates = useCallback(
+    async (params: { id: string; nickname: string; phone: string; isArtist?: boolean }): Promise<string | null> => {
+      const localErr = checkLocalDuplicates(params);
+      if (localErr) return localErr;
+      const remoteRes = await checkSignupDuplicatesInSupabase(params);
+      if (remoteRes.status !== 'ok' && remoteRes.status !== 'unavailable') {
+        return remoteRes.message;
+      }
+      return null;
+    },
+    [checkLocalDuplicates]
+  );
+
   const signup = useCallback(
-    async (userData: Omit<UserProfile, 'coins' | 'createdAt'>): Promise<boolean> => {
+    async (userData: Omit<UserProfile, 'coins' | 'createdAt'>): Promise<{ ok: boolean; error?: string }> => {
+      const cleanPhone = normalizePhoneDigits(userData.phone);
+      const dupErr = await checkSignupDuplicates({
+        id: userData.id,
+        nickname: userData.nickname,
+        phone: cleanPhone,
+        isArtist: Boolean(userData.isArtist),
+      });
+      if (dupErr) {
+        return { ok: false, error: dupErr };
+      }
+
       const newUser: UserProfile = {
         ...userData,
+        phone: cleanPhone,
         coins: 2000,
         diamonds: 100,
         createdAt: new Date().toISOString(),
@@ -256,10 +323,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const remoteRes = await signupProfileInSupabase(newUser);
       if (remoteRes.status === 'duplicate') {
-        return false;
-      }
-      if (remoteRes.status === 'unavailable' && users.find((u) => u.id === userData.id)) {
-        return false;
+        return { ok: false, error: remoteRes.message || '이미 사용 중인 정보가 있습니다.' };
       }
 
       const finalUser: UserProfile =
@@ -280,9 +344,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsGuest(false);
       sessionStorage.removeItem('art_guest_mode_v1');
       localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
-      return true;
+      return { ok: true };
     },
-    [users]
+    [checkSignupDuplicates]
   );
 
   const enterGuestMode = useCallback(() => {
@@ -304,7 +368,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
         return updatedUsers;
       });
-      updateProfileInSupabase(prevUser.id, updated);
+      updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist));
       return updatedUser;
     });
   }, []);
@@ -317,6 +381,26 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
     } catch {}
   }, []);
+
+  const deleteAccount = useCallback(async () => {
+    const targetId = user?.id;
+    const targetIsArtist = Boolean(user?.isArtist);
+    if (!targetId) return;
+    await deleteProfileFromSupabase(targetId, targetIsArtist);
+    setUsers((prevUsers) => {
+      const remaining = prevUsers.filter((u) => u.id !== targetId);
+      try {
+        localStorage.setItem(USERS_DB_KEY, JSON.stringify(remaining));
+      } catch {}
+      return remaining;
+    });
+    setUser(null);
+    setIsGuest(false);
+    localStorage.removeItem(CURRENT_USER_KEY);
+    try {
+      sessionStorage.removeItem('art_guest_mode_v1');
+    } catch {}
+  }, [user?.id, user?.isArtist]);
 
   const deductCoins = useCallback(
     (amount: number): boolean => {
@@ -417,10 +501,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user,
       isGuest,
       login,
+      checkSignupDuplicates,
       signup,
       enterGuestMode,
       updateProfile,
       logout,
+      deleteAccount,
       deductCoins,
       addCoins,
       deductDiamonds,
@@ -429,7 +515,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toggleSound,
       playSfx,
     }),
-    [user, isGuest, login, signup, enterGuestMode, updateProfile, logout, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
+    [user, isGuest, login, checkSignupDuplicates, signup, enterGuestMode, updateProfile, logout, deleteAccount, deductCoins, addCoins, deductDiamonds, addDiamonds, isSoundEnabled, toggleSound, playSfx]
   );
 
   return <UserContext.Provider value={contextValue}>{children}</UserContext.Provider>;

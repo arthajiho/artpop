@@ -863,7 +863,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
   return (
     <div className="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5 text-xs">
       <div className="flex items-center justify-between">
-        <span className="font-bold text-[#4a3525]">🍁 내 캐릭터 커스텀</span>
+        <span className="font-bold text-[#4a3525]">내 캐릭터</span>
         <span className="text-[10px] text-[#8c735e]">가입 즉시 3D 캐릭터 반영</span>
       </div>
 
@@ -875,7 +875,6 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
             height={444}
             className="w-[116px] h-[148px] rounded-xl border border-[#d8c7b3] shadow-sm bg-white"
           />
-          <span className="text-[10px] font-semibold text-[#7c4f24]">실시간 미리보기</span>
         </div>
 
         <div className="flex-1 space-y-2 min-w-0">

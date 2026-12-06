@@ -2916,7 +2916,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
       const isAirborne = jumpY > 0.02;
 
-      const moveSpeed = 1.92 * dt;
+      // 로그인 캐릭터 · 비로그인 마네킹 이동 속도 100% 동일
+      const GALLERY_CHAR_MOVE_SPEED = 1.92;
+      const moveSpeed = GALLERY_CHAR_MOVE_SPEED * dt;
       let inputFwd = 0;
       let inputRight = 0;
       const keys = keysPressedRef.current;

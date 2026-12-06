@@ -679,6 +679,8 @@ export default function GalleryPage() {
         artistId={artist.id}
         artistName={artist.name}
         isUserRoom={Boolean(artist.isUserRoom)}
+        isPlaza={Boolean(artist.isPlaza)}
+        isCafe={Boolean(artist.isCafe)}
         isOwner={Boolean(user && (user.artistId === artist.id || user.nickname === artist.name))}
         sponsorships={sponsorships}
         onRecordAdded={() => handleSponsorshipSuccess()}

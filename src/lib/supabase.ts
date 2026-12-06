@@ -231,11 +231,73 @@ const STORAGE_KEYS = {
   USER_PROFILE: 'oag_user_profile_v1',
 };
 
+// ================= PASSWORD HASHING (SHA-256 with pure-JS fallback for non-secure contexts) =================
+function sha256FallbackHex(ascii: string): string {
+  const bytes = new TextEncoder().encode(ascii);
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const W = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) W[i] = view.getUint32(offset + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((W[i - 15] >>> 7) | (W[i - 15] << 25)) ^ ((W[i - 15] >>> 18) | (W[i - 15] << 14)) ^ (W[i - 15] >>> 3);
+      const s1 = ((W[i - 2] >>> 17) | (W[i - 2] << 15)) ^ ((W[i - 2] >>> 19) | (W[i - 2] << 13)) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return Array.from(H).map((v) => v.toString(16).padStart(8, '0')).join('');
+}
+
+export async function hashAccountPassword(username: string, pw: string): Promise<string> {
+  const payload = `artpop_v1:${username}:${pw}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {}
+  return sha256FallbackHex(payload);
+}
+
 // ================= SUPABASE ROW MAPPERS (matching supabase_schema.sql) =================
 function rowToProfile(row: Record<string, any>): UserProfile {
   return {
     id: String(row.username || row.id),
-    pw: row.pw !== undefined ? String(row.pw) : undefined,
     name: String(row.name || row.nickname || ''),
     nickname: String(row.nickname || row.username || '관람객'),
     email: String(row.email || ''),
@@ -249,21 +311,79 @@ function rowToProfile(row: Record<string, any>): UserProfile {
   };
 }
 
+function artistRowToProfile(row: Record<string, any>): UserProfile {
+  return {
+    id: String(row.username || row.id),
+    name: String(row.name || row.nickname || ''),
+    nickname: String(row.nickname || row.username || '작가'),
+    email: String(row.email || ''),
+    phone: String(row.phone || ''),
+    coins: typeof row.coins === 'number' ? row.coins : 2000,
+    diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
+    isArtist: true,
+    artistId: String(row.id || ''),
+    artistField: (row.artist_field || undefined) as UserProfile['artistField'],
+    snsLinks: {
+      instagram: String(row.instagram || ''),
+      youtube: String(row.youtube || ''),
+      homepage: String(row.homepage || ''),
+    },
+    characterCustom: row.character_custom || undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+// 일반 유저 전용 profiles 행 (pw, avatar 컬럼 없음)
 function profileToRow(u: UserProfile) {
   return {
     username: u.id,
-    pw: u.pw ?? '',
     name: u.name || '',
     nickname: u.nickname || u.name || u.id,
     email: u.email || '',
     phone: u.phone || '',
-    avatar: u.isArtist ? '🎨' : '🏠',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    is_artist: Boolean(u.isArtist),
+    is_artist: false,
     is_guest: false,
     artist_id: u.artistId || null,
     character_custom: u.characterCustom || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+// 작가 회원 전용 artists 행 (일반 유저 회원정보 컬럼 + 작가 정보)
+function artistMemberToRow(u: UserProfile) {
+  const resolvedId = u.artistId || `artist-member-${u.id}`;
+  const displayNick = u.nickname || u.name || u.id;
+  return {
+    id: resolvedId,
+    username: u.id,
+    name: u.name || displayNick,
+    nickname: displayNick,
+    email: u.email || '',
+    phone: u.phone || '',
+    coins: typeof u.coins === 'number' ? u.coins : 2000,
+    diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
+    is_artist: true,
+    character_custom: u.characterCustom || null,
+    artist_field: u.artistField || '',
+    instagram: u.snsLinks?.instagram || '',
+    youtube: u.snsLinks?.youtube || '',
+    homepage: u.snsLinks?.homepage || '',
+    avatar: '🎨',
+    bio: '',
+    statement: '',
+    theme_color: '#2b3c53',
+    building_type: 'wooden_atelier',
+    building_name: `${displayNick}의 갤러리`,
+    is_grand: false,
+    is_user_room: false,
+    hide_from_world_map: !u.artistId,
+    is_cafe: false,
+    is_plaza: false,
+    pos_x: 50,
+    pos_y: 50,
+    visitor_count: 0,
     updated_at: new Date().toISOString(),
   };
 }
@@ -401,16 +521,23 @@ function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
   };
 }
 
-// ================= PROFILES (AUTH / SIGNUP / REALTIME) =================
+// ================= PROFILES (일반 유저) & ARTISTS (작가 회원) SEPARATED AUTH/SYNC =================
 export async function fetchProfilesFromSupabase(): Promise<UserProfile[] | null> {
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: true });
-    if (error || !data) return null;
-    return data.filter((r: any) => r.username).map(rowToProfile);
+    const [profRes, artRes] = await Promise.all([
+      supabase.from('profiles').select('*').order('created_at', { ascending: true }),
+      supabase.from('artists').select('*').order('created_at', { ascending: true }),
+    ]);
+    if (profRes.error && artRes.error) return null;
+    const list: UserProfile[] = [];
+    if (!profRes.error && Array.isArray(profRes.data)) {
+      profRes.data.filter((r: any) => r.username).forEach((r: any) => list.push(rowToProfile(r)));
+    }
+    if (!artRes.error && Array.isArray(artRes.data)) {
+      artRes.data.filter((r: any) => r.username).forEach((r: any) => list.push(artistRowToProfile(r)));
+    }
+    return list;
   } catch {
     return null;
   }
@@ -422,16 +549,156 @@ export async function loginProfileInSupabase(
 ): Promise<{ status: 'ok'; profile: UserProfile } | { status: 'invalid' } | { status: 'unavailable' }> {
   if (!supabase) return { status: 'unavailable' };
   try {
-    const { data, error } = await supabase
+    const expectedHash = await hashAccountPassword(username, pw);
+
+    // 1. account_auth 테이블에서 비밀번호 해시 검증
+    const { data: authRow, error: authErr } = await supabase
+      .from('account_auth')
+      .select('username, password_hash, account_type')
+      .eq('username', username)
+      .limit(1)
+      .maybeSingle();
+
+    if (!authErr && authRow) {
+      if (String(authRow.password_hash || '') !== expectedHash) {
+        return { status: 'invalid' };
+      }
+      if (authRow.account_type === 'artist') {
+        const { data: artRow } = await supabase
+          .from('artists')
+          .select('*')
+          .eq('username', username)
+          .limit(1)
+          .maybeSingle();
+        if (artRow) return { status: 'ok', profile: artistRowToProfile(artRow) };
+      }
+      const { data: profRow } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('username', username)
+        .limit(1)
+        .maybeSingle();
+      if (profRow) return { status: 'ok', profile: rowToProfile(profRow) };
+
+      const { data: artFallback } = await supabase
+        .from('artists')
+        .select('*')
+        .eq('username', username)
+        .limit(1)
+        .maybeSingle();
+      if (artFallback) return { status: 'ok', profile: artistRowToProfile(artFallback) };
+      return { status: 'invalid' };
+    }
+
+    // 2. 레거시 호환(마이그레이션 SQL 실행 전 기존 profiles.pw가 남아있는 경우)
+    const { data: legacyRow, error: legacyErr } = await supabase
       .from('profiles')
       .select('*')
       .eq('username', username)
       .limit(1)
       .maybeSingle();
-    if (error) return { status: 'unavailable' };
-    if (!data) return { status: 'invalid' };
-    if (String(data.pw ?? '') !== pw) return { status: 'invalid' };
-    return { status: 'ok', profile: rowToProfile(data) };
+    if (legacyErr) return { status: 'unavailable' };
+    if (legacyRow && legacyRow.pw !== undefined && String(legacyRow.pw) === pw) {
+      return { status: 'ok', profile: rowToProfile(legacyRow) };
+    }
+    return { status: 'invalid' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
+export function normalizePhoneDigits(raw: string): string {
+  return String(raw || '').replace(/\D/g, '');
+}
+
+export type SignupDuplicateCheckResult =
+  | { status: 'ok' }
+  | {
+      status: 'duplicate_id' | 'duplicate_nickname' | 'duplicate_phone_user' | 'duplicate_phone_artist';
+      message: string;
+    }
+  | { status: 'unavailable' };
+
+export async function checkSignupDuplicatesInSupabase(params: {
+  id: string;
+  nickname: string;
+  phone: string;
+  isArtist?: boolean;
+}): Promise<SignupDuplicateCheckResult> {
+  if (!supabase) return { status: 'unavailable' };
+  try {
+    const [profRes, artRes] = await Promise.all([
+      supabase.from('profiles').select('username, nickname, phone'),
+      supabase.from('artists').select('username, nickname, phone, is_plaza, is_cafe'),
+    ]);
+    if (profRes.error && artRes.error) return { status: 'unavailable' };
+
+    const targetId = params.id.trim().toLowerCase();
+    const targetNick = params.nickname.trim().toLowerCase();
+    const targetPhone = normalizePhoneDigits(params.phone);
+    const targetIsArtist = Boolean(params.isArtist);
+
+    const profileRows = (!profRes.error && Array.isArray(profRes.data) ? profRes.data : []) as Array<Record<string, any>>;
+    const artistRows = (!artRes.error && Array.isArray(artRes.data) ? artRes.data : []) as Array<Record<string, any>>;
+
+    // 1. 일반 유저(profiles) 검사: 아이디·닉네임 전체 중복 검사 + 일반 유저 가입 시 핸드폰 중복 검사
+    for (const row of profileRows) {
+      const rowId = String(row.username || '').trim().toLowerCase();
+      if (targetId && rowId === targetId) {
+        return {
+          status: 'duplicate_id',
+          message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.',
+        };
+      }
+      const rowNick = String(row.nickname || '').trim().toLowerCase();
+      if (targetNick && rowNick === targetNick) {
+        return {
+          status: 'duplicate_nickname',
+          message: '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.',
+        };
+      }
+      if (!targetIsArtist) {
+        const rowPhone = normalizePhoneDigits(String(row.phone || ''));
+        if (targetPhone && rowPhone === targetPhone) {
+          return {
+            status: 'duplicate_phone_user',
+            message:
+              '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)',
+          };
+        }
+      }
+    }
+
+    // 2. 작가 회원(artists) 검사: 아이디·닉네임 전체 중복 검사 + 작가 가입 시 핸드폰 중복 검사
+    for (const row of artistRows) {
+      if (row.is_plaza || row.is_cafe) continue;
+      const rowId = String(row.username || '').trim().toLowerCase();
+      if (targetId && rowId && rowId === targetId) {
+        return {
+          status: 'duplicate_id',
+          message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.',
+        };
+      }
+      const rowNick = String(row.nickname || '').trim().toLowerCase();
+      if (targetNick && rowNick === targetNick) {
+        return {
+          status: 'duplicate_nickname',
+          message: '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.',
+        };
+      }
+      if (targetIsArtist) {
+        const rowPhone = normalizePhoneDigits(String(row.phone || ''));
+        if (targetPhone && rowPhone === targetPhone) {
+          return {
+            status: 'duplicate_phone_artist',
+            message:
+              '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)',
+          };
+        }
+      }
+    }
+
+    return { status: 'ok' };
   } catch {
     return { status: 'unavailable' };
   }
@@ -439,28 +706,65 @@ export async function loginProfileInSupabase(
 
 export async function signupProfileInSupabase(
   profile: UserProfile
-): Promise<{ status: 'ok'; profile: UserProfile } | { status: 'duplicate' } | { status: 'unavailable' }> {
+): Promise<
+  | { status: 'ok'; profile: UserProfile }
+  | { status: 'duplicate'; message?: string }
+  | { status: 'unavailable' }
+> {
   if (!supabase) return { status: 'unavailable' };
   try {
-    const { data: existing, error: checkErr } = await supabase
-      .from('profiles')
-      .select('username')
-      .eq('username', profile.id)
-      .limit(1)
-      .maybeSingle();
-    if (checkErr) return { status: 'unavailable' };
-    if (existing) return { status: 'duplicate' };
+    const dupCheck = await checkSignupDuplicatesInSupabase({
+      id: profile.id,
+      nickname: profile.nickname,
+      phone: profile.phone,
+      isArtist: Boolean(profile.isArtist),
+    });
+    if (dupCheck.status !== 'ok' && dupCheck.status !== 'unavailable') {
+      return { status: 'duplicate', message: dupCheck.message };
+    }
+    if (dupCheck.status === 'unavailable') {
+      return { status: 'unavailable' };
+    }
 
+    const passwordHash = await hashAccountPassword(profile.id, profile.pw || '');
+    const accountType = profile.isArtist ? 'artist' : 'user';
+
+    if (profile.isArtist) {
+      // 작가 회원가입 -> artists 테이블에만 저장 (profiles에는 저장하지 않음)
+      const { data, error } = await supabase
+        .from('artists')
+        .insert([artistMemberToRow(profile)])
+        .select('*')
+        .single();
+      if (error) {
+        if (error.code === '23505') {
+          return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+        }
+        console.warn('Supabase artist member insert error:', error.message);
+        return { status: 'unavailable' };
+      }
+      await supabase
+        .from('account_auth')
+        .upsert([{ username: profile.id, password_hash: passwordHash, account_type: accountType, updated_at: new Date().toISOString() }], { onConflict: 'username' });
+      return { status: 'ok', profile: data ? artistRowToProfile(data) : profile };
+    }
+
+    // 일반 유저 회원가입 -> profiles 테이블에만 저장 (pw, avatar 컬럼 제외)
     const { data, error } = await supabase
       .from('profiles')
       .insert([profileToRow(profile)])
       .select('*')
       .single();
     if (error) {
-      if (error.code === '23505') return { status: 'duplicate' };
+      if (error.code === '23505') {
+        return { status: 'duplicate', message: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.' };
+      }
       console.warn('Supabase profile insert error:', error.message);
       return { status: 'unavailable' };
     }
+    await supabase
+      .from('account_auth')
+      .upsert([{ username: profile.id, password_hash: passwordHash, account_type: accountType, updated_at: new Date().toISOString() }], { onConflict: 'username' });
     return { status: 'ok', profile: data ? rowToProfile(data) : profile };
   } catch {
     return { status: 'unavailable' };
@@ -470,6 +774,19 @@ export async function signupProfileInSupabase(
 export async function upsertProfileInSupabase(profile: UserProfile): Promise<void> {
   if (!supabase) return;
   try {
+    if (profile.pw) {
+      const passwordHash = await hashAccountPassword(profile.id, profile.pw);
+      await supabase
+        .from('account_auth')
+        .upsert([{ username: profile.id, password_hash: passwordHash, account_type: profile.isArtist ? 'artist' : 'user', updated_at: new Date().toISOString() }], { onConflict: 'username' });
+    }
+    if (profile.isArtist) {
+      const { error } = await supabase
+        .from('artists')
+        .upsert([artistMemberToRow(profile)], { onConflict: 'id' });
+      if (error) console.warn('Supabase artist member upsert error:', error.message);
+      return;
+    }
     const { error } = await supabase
       .from('profiles')
       .upsert([profileToRow(profile)], { onConflict: 'username' });
@@ -479,44 +796,76 @@ export async function upsertProfileInSupabase(profile: UserProfile): Promise<voi
 
 export async function updateProfileInSupabase(
   username: string,
-  partial: Partial<UserProfile>
+  partial: Partial<UserProfile>,
+  isArtist = false
 ): Promise<void> {
   if (!supabase || !username) return;
   try {
+    if (partial.pw !== undefined && partial.pw !== '') {
+      const passwordHash = await hashAccountPassword(username, partial.pw);
+      await supabase
+        .from('account_auth')
+        .upsert([{ username, password_hash: passwordHash, account_type: isArtist ? 'artist' : 'user', updated_at: new Date().toISOString() }], { onConflict: 'username' });
+    }
+
     const patch: Record<string, any> = { updated_at: new Date().toISOString() };
-    if (partial.pw !== undefined) patch.pw = partial.pw;
     if (partial.name !== undefined) patch.name = partial.name;
     if (partial.nickname !== undefined) patch.nickname = partial.nickname;
     if (partial.email !== undefined) patch.email = partial.email;
     if (partial.phone !== undefined) patch.phone = partial.phone;
     if (partial.coins !== undefined) patch.coins = partial.coins;
     if (partial.diamonds !== undefined) patch.diamonds = partial.diamonds;
-    if (partial.isArtist !== undefined) {
-      patch.is_artist = partial.isArtist;
-      patch.avatar = partial.isArtist ? '🎨' : '🏠';
-    }
-    if (partial.artistId !== undefined) patch.artist_id = partial.artistId || null;
     if (partial.characterCustom !== undefined) patch.character_custom = partial.characterCustom;
 
+    if (isArtist) {
+      if (partial.artistField !== undefined) patch.artist_field = partial.artistField;
+      if (partial.snsLinks) {
+        if (partial.snsLinks.instagram !== undefined) patch.instagram = partial.snsLinks.instagram;
+        if (partial.snsLinks.youtube !== undefined) patch.youtube = partial.snsLinks.youtube;
+        if (partial.snsLinks.homepage !== undefined) patch.homepage = partial.snsLinks.homepage;
+      }
+      const { error } = await supabase.from('artists').update(patch).eq('username', username);
+      if (error) console.warn('Supabase artist member update error:', error.message);
+      return;
+    }
+
+    if (partial.artistId !== undefined) patch.artist_id = partial.artistId || null;
     const { error } = await supabase.from('profiles').update(patch).eq('username', username);
     if (error) console.warn('Supabase profile update error:', error.message);
   } catch {}
 }
 
+export async function deleteProfileFromSupabase(username: string, isArtist = false): Promise<void> {
+  if (!supabase || !username) return;
+  try {
+    if (isArtist) {
+      const { error } = await supabase.from('artists').delete().eq('username', username);
+      if (error) console.warn('Supabase artist member delete error:', error.message);
+    } else {
+      const { error } = await supabase.from('profiles').delete().eq('username', username);
+      if (error) console.warn('Supabase profile delete error:', error.message);
+    }
+    await supabase.from('account_auth').delete().eq('username', username);
+  } catch {}
+}
+
 export function subscribeProfileRealtime(
   username: string,
-  onProfileChange: (profile: UserProfile) => void
+  onProfileChange: (profile: UserProfile) => void,
+  isArtist = false
 ): () => void {
   if (!supabase || !username || typeof window === 'undefined') return () => {};
   try {
+    const tableName = isArtist ? 'artists' : 'profiles';
     const channel = supabase
-      .channel(`artpop-profile-${username}`)
+      .channel(`artpop-account-${tableName}-${username}`)
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `username=eq.${username}` },
+        { event: 'UPDATE', schema: 'public', table: tableName, filter: `username=eq.${username}` },
         (payload) => {
           if (payload.new && typeof payload.new === 'object') {
-            onProfileChange(rowToProfile(payload.new as Record<string, any>));
+            const row = payload.new as Record<string, any>;
+            onProfileChange(isArtist ? artistRowToProfile(row) : rowToProfile(row));
           }
         }
       )

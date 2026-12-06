@@ -20,6 +20,7 @@ interface ArtistApplyPayload {
   attachment_size?: string;
   attachment_base64?: string;
   attachment_mime?: string;
+  character_custom?: Record<string, unknown> | null;
   // 호환 필드
   portfolio_url?: string;
   bio?: string;
@@ -335,20 +336,49 @@ export async function POST(request: NextRequest) {
 
     const serverSupabase = getServerSupabaseClient();
     if (serverSupabase) {
-      const { data, error } = await serverSupabase
+      const fullInsertPayload = {
+        user_id: userId,
+        real_name: realName,
+        artist_name: artistName,
+        contact_email: contactEmail,
+        phone,
+        artist_field: artistField,
+        instagram,
+        youtube,
+        homepage,
+        attachment_name: attachmentName,
+        attachment_size: attachmentSize,
+        character_custom: body.character_custom || null,
+        portfolio_url: combinedPortfolio,
+        bio: dbBio,
+        preferred_building: preferredBuilding,
+        status: 'pending',
+      };
+      let { data, error } = await serverSupabase
         .from('artist_applications')
-        .insert([
-          {
-            artist_name: artistName,
-            contact_email: phone ? `${contactEmail} (${phone})` : contactEmail,
-            portfolio_url: combinedPortfolio,
-            bio: dbBio,
-            preferred_building: preferredBuilding,
-            status: 'pending',
-          },
-        ])
+        .insert([fullInsertPayload])
         .select('id')
         .single();
+
+      // 마이그레이션 SQL 적용 전 레거시 스키마 호환 폴백
+      if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+        const legacyRes = await serverSupabase
+          .from('artist_applications')
+          .insert([
+            {
+              artist_name: artistName,
+              contact_email: phone ? `${contactEmail} (${phone})` : contactEmail,
+              portfolio_url: combinedPortfolio,
+              bio: dbBio,
+              preferred_building: preferredBuilding,
+              status: 'pending',
+            },
+          ])
+          .select('id')
+          .single();
+        data = legacyRes.data;
+        error = legacyRes.error;
+      }
 
       if (error) {
         dbError = error.message;

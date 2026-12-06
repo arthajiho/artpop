@@ -13,11 +13,13 @@ import {
 } from '@/components/worldmap/CharacterProfileModal';
 
 export const Navbar: React.FC = React.memo(() => {
-  const { user, updateProfile, logout, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
+  const { user, updateProfile, logout, deleteAccount, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
   const router = useRouter();
   const pathname = usePathname();
 
   const [isMyPageOpen, setIsMyPageOpen] = useState(false);
+  const [isWithdrawConfirmOpen, setIsWithdrawConfirmOpen] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
   const [myProfileTarget, setMyProfileTarget] = useState<CharacterProfileTarget | null>(null);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
@@ -434,6 +436,19 @@ export const Navbar: React.FC = React.memo(() => {
                 </div>
               </div>
 
+              <div className="flex justify-end pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setIsWithdrawConfirmOpen(true);
+                  }}
+                  className="text-[11px] font-medium text-stone-400 hover:text-rose-600 underline underline-offset-2 transition-colors"
+                >
+                  회원탈퇴
+                </button>
+              </div>
+
               {updateNotice && (
                 <div
                   className={`p-2.5 rounded-xl border text-xs animate-fadeIn ${
@@ -453,6 +468,51 @@ export const Navbar: React.FC = React.memo(() => {
                 정보 수정 완료
               </button>
             </form>
+
+            {isWithdrawConfirmOpen && (
+              <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/55 animate-fadeIn">
+                <div className="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center">
+                  <h4 className="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
+                  <p className="text-[11px] text-[#7c6552] leading-relaxed mb-5">
+                    탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
+                  </p>
+                  <div className="flex gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isWithdrawing}
+                      onClick={async () => {
+                        if (isWithdrawing) return;
+                        setIsWithdrawing(true);
+                        try {
+                          playSfx('click');
+                          await deleteAccount();
+                          setIsWithdrawConfirmOpen(false);
+                          setIsMyPageOpen(false);
+                          alert('회원탈퇴가 완료되었습니다.');
+                          router.push('/');
+                        } finally {
+                          setIsWithdrawing(false);
+                        }
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold"
+                    >
+                      {isWithdrawing ? '처리 중...' : '예, 탈퇴하기'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isWithdrawing}
+                      onClick={() => {
+                        playSfx('click');
+                        setIsWithdrawConfirmOpen(false);
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold"
+                    >
+                      취소
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

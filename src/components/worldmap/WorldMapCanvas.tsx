@@ -1586,6 +1586,81 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     };
 
+    const artistRoofTagMatCache = new Map<string, THREE.SpriteMaterial>();
+    const roofNameTagEntries: { sprite: THREE.Sprite; wx: number; wz: number; artistId: string }[] = [];
+
+    const getArtistRoofTagMaterial = (label: string): THREE.SpriteMaterial | null => {
+      const cached = artistRoofTagMatCache.get(label);
+      if (cached) return cached;
+
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 128;
+      const ctx = cv.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      const displayText = label.length > 9 ? `${label.slice(0, 8)}…` : label;
+      const pillW = Math.min(488, Math.max(210, displayText.length * 54 + 88));
+      const pillX = (cv.width - pillW) / 2;
+      const pillY = 22;
+      const pillH = 84;
+      const radius = 42;
+
+      ctx.fillStyle = 'rgba(64, 39, 18, 0.90)';
+      ctx.beginPath();
+      ctx.moveTo(pillX + radius, pillY);
+      ctx.lineTo(pillX + pillW - radius, pillY);
+      ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + radius);
+      ctx.lineTo(pillX + pillW, pillY + pillH - radius);
+      ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - radius, pillY + pillH);
+      ctx.lineTo(pillX + radius, pillY + pillH);
+      ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - radius);
+      ctx.lineTo(pillX, pillY + radius);
+      ctx.quadraticCurveTo(pillX, pillY, pillX + radius, pillY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#ecd09c';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fffdf7';
+      ctx.font = 'bold 52px Pretendard, -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayText, cv.width / 2, 66);
+
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        fog: false,
+      });
+      artistRoofTagMatCache.set(label, mat);
+      return mat;
+    };
+
+    const addArtistRoofNameTag = (artistName: string, wx: number, wz: number, yPos = 1.48, artistId = '') => {
+      const label = (artistName || '').trim();
+      if (!label) return;
+      const mat = getArtistRoofTagMaterial(label);
+      if (!mat) return;
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(wx, yPos, wz);
+      sprite.scale.set(1.26, 0.315, 1);
+      sprite.renderOrder = 20;
+      sprite.visible = true;
+      scene.add(sprite);
+      sprite.updateMatrix();
+      sprite.updateMatrixWorld(true);
+      roofNameTagEntries.push({ sprite, wx, wz, artistId });
+    };
+
     let artistCottageSeed = 0;
     const build3DCottage = (artist: Artist) => {
       // The Central Plaza (artist.isPlaza) is represented by the merged central square & fountain at (0,0)
@@ -1781,7 +1856,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       scene.add(cottage);
       cottageEntries.push({ group: cottage, artist });
 
-      const roofH = 1.4;
+      const roofH = artist.isGrand ? 1.26 : 1.18;
+      if (!artist.isPlaza && !artist.isCafe && !artist.isUserRoom) {
+        addArtistRoofNameTag(artist.name, wx, wz, artist.isGrand ? 1.54 : 1.48, artist.id);
+      }
       // Register main bounding meshes for fast raycasting & freeze static matrices
       cottage.updateMatrixWorld(true);
       cottage.traverse((child) => {
@@ -1800,7 +1878,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         verditerGroup.position.set(vWx, 0.1, vWz);
         scene.add(verditerGroup);
         customGlbBuildings.push({ wx: vWx, wz: vWz });
-        attachVerditerBlueBuilding(verditerGroup, artist, vWx, vWz, roofH);
+        addArtistRoofNameTag(artist.name, vWx, vWz, 1.54, artist.id);
+        attachVerditerBlueBuilding(verditerGroup, artist, vWx, vWz, 1.26);
       }
     };
 
@@ -2202,7 +2281,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
       if (fallbackArtistPool.length > 0) {
         const linkedArtist = fallbackArtistPool[seedIdx % fallbackArtistPool.length];
-        registerClickableMesh(mainMesh, linkedArtist, wx, wz, roofH);
+        registerClickableMesh(mainMesh, linkedArtist, wx, wz, 1.18);
+        if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
+          addArtistRoofNameTag(linkedArtist.name, wx, wz, 1.48, linkedArtist.id);
+        }
       }
     };
 
@@ -2213,7 +2295,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       scene.add(verbleGroup);
       customGlbBuildings.push({ wx, wz });
 
-      const roofH = 1.85;
+      const roofH = 1.78;
+      if (linkedArtist) {
+        addArtistRoofNameTag(linkedArtist.name, wx, wz, 2.04, linkedArtist.id);
+      }
       const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
       const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
       const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
@@ -2773,7 +2858,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     // Freeze matrixAutoUpdate on all remaining static containers
     scene.traverse((obj) => {
-      if (!isInsideDynamicRoot(obj) && obj !== scene) {
+      if (!isInsideDynamicRoot(obj) && obj !== scene && !(obj as THREE.Sprite).isSprite) {
         obj.matrixAutoUpdate = false;
       }
     });
@@ -3282,6 +3367,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     let cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
     let cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
     let lastMiniMapCoordText = '';
+    let lastSelectedTagKey = '';
     const handleResize = () => {
       viewW = container.clientWidth || 1200;
       viewH = container.clientHeight || 800;
@@ -3322,8 +3408,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       const isAirborne = jumpY > supportY + 0.02;
 
-      // 60fps Set-based WASD / Arrow movement OR Click-to-Move via useRef + requestAnimationFrame
-      const moveSpeed = 3.04 * dt;
+      // 60fps Set-based WASD / Arrow movement (로그인 캐릭터 · 비로그인 마네킹 이동 속도 100% 동일)
+      const WORLDMAP_CHAR_MOVE_SPEED = 3.04;
+      const moveSpeed = WORLDMAP_CHAR_MOVE_SPEED * dt;
       let inputFwd = 0;
       let inputRight = 0;
       const keys = keysPressedRef.current;
@@ -3525,6 +3612,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
       }
 
+      // Keep all rooftop artist names always visible; hide only on the clicked building so the clicked card sits cleanly right above its roof
+      const selTagKey = sel ? `${sel.artistId}:${sel.x.toFixed(2)}:${sel.z.toFixed(2)}` : '';
+      if (selTagKey !== lastSelectedTagKey) {
+        lastSelectedTagKey = selTagKey;
+        for (let i = 0; i < roofNameTagEntries.length; i++) {
+          const item = roofNameTagEntries[i];
+          const isClickedSpot =
+            Boolean(sel) &&
+            sel!.artistId === item.artistId &&
+            Math.abs(sel!.x - item.wx) < 0.3 &&
+            Math.abs(sel!.z - item.wz) < 0.3;
+          item.sprite.visible = !isClickedSpot;
+        }
+      }
+
       // Update small green LIVE badge directly above the roof of any artist currently inside their own cube
       for (let i = 0; i < cottageEntries.length; i++) {
         const entry = cottageEntries[i];
@@ -3533,7 +3635,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           if (sel && sel.artistId === entry.artist.id) {
             liveEl.style.display = 'none';
           } else {
-            projVec.set(entry.group.position.x, 1.38, entry.group.position.z);
+            projVec.set(entry.group.position.x, 1.82, entry.group.position.z);
             projVec.project(camera);
             if (projVec.z > 1.0 || projVec.z < -1.0) {
               liveEl.style.display = 'none';

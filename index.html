@@ -230,8 +230,8 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" id="suPhone" required placeholder="010-1234-5678"
-                oninput="this.value = this.value.replace(/[^0-9-]/g, '')"
+              <input type="tel" inputmode="numeric" maxlength="11" id="suPhone" required placeholder="01012345678 (010 포함 11자리)"
+                oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
 
@@ -335,8 +335,8 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" id="artSuPhone" required placeholder="010-1234-5678"
-                oninput="this.value = this.value.replace(/[^0-9-]/g, '')"
+              <input type="tel" inputmode="numeric" maxlength="11" id="artSuPhone" required placeholder="01012345678 (010 포함 11자리)"
+                oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
 
@@ -744,12 +744,36 @@
           </div>
         </div>
 
+        <div class="flex justify-end pt-0.5">
+          <button type="button" onclick="openWithdrawConfirmModal()" class="text-[11px] font-medium text-stone-400 hover:text-rose-600 underline underline-offset-2 transition-colors">
+            회원탈퇴
+          </button>
+        </div>
+
         <div id="myPageNotice" class="hidden p-2.5 rounded-xl text-xs"></div>
 
         <button type="submit" class="w-full py-3 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold shadow-md transition-all mt-2">
           정보 수정 완료
         </button>
       </form>
+
+      <!-- 회원탈퇴 확인 모달 -->
+      <div id="modalWithdrawConfirm" class="hidden fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/55 animate-fadeIn">
+        <div class="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center">
+          <h4 class="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
+          <p class="text-[11px] text-[#7c6552] leading-relaxed mb-5">
+            탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
+          </p>
+          <div class="flex gap-2.5">
+            <button type="button" id="btnConfirmWithdraw" onclick="confirmWithdrawAccount()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">
+              예, 탈퇴하기
+            </button>
+            <button type="button" onclick="closeWithdrawConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">
+              취소
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -946,6 +970,7 @@
             방명록 남기기
           </button>
         </form>
+        <p id="guestbookRewardHint" class="hidden text-[11px] text-[#8c735e] px-1"></p>
         <p id="guestbookDailyNotice" class="hidden text-[11px] font-medium text-[#7c4f24] px-1"></p>
       </div>
       <div id="guestbookOwnRoomNotice" class="hidden"></div>
@@ -2131,10 +2156,69 @@
       return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     }
 
+    function sbSha256FallbackHex(ascii) {
+      const bytes = new TextEncoder().encode(ascii);
+      const K = new Uint32Array([
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+      ]);
+      const H = new Uint32Array([
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+      ]);
+      const bitLen = bytes.length * 8;
+      const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+      const padded = new Uint8Array(paddedLen);
+      padded.set(bytes);
+      padded[bytes.length] = 0x80;
+      const view = new DataView(padded.buffer);
+      view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+      const W = new Uint32Array(64);
+      for (let offset = 0; offset < paddedLen; offset += 64) {
+        for (let i = 0; i < 16; i++) W[i] = view.getUint32(offset + i * 4, false);
+        for (let i = 16; i < 64; i++) {
+          const s0 = ((W[i - 15] >>> 7) | (W[i - 15] << 25)) ^ ((W[i - 15] >>> 18) | (W[i - 15] << 14)) ^ (W[i - 15] >>> 3);
+          const s1 = ((W[i - 2] >>> 17) | (W[i - 2] << 15)) ^ ((W[i - 2] >>> 19) | (W[i - 2] << 13)) ^ (W[i - 2] >>> 10);
+          W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+        }
+        let [a, b, c, d, e, f, g, h] = H;
+        for (let i = 0; i < 64; i++) {
+          const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+          const ch = (e & f) ^ (~e & g);
+          const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+          const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const temp2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + temp1) >>> 0;
+          d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+      }
+      return Array.from(H).map(v => v.toString(16).padStart(8, '0')).join('');
+    }
+
+    async function sbHashPassword(username, pw) {
+      const payload = `artpop_v1:${username}:${pw}`;
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (e) {}
+      return sbSha256FallbackHex(payload);
+    }
+
     function sbRowToUser(row) {
       return {
         id: String(row.username || row.id),
-        pw: row.pw !== undefined ? String(row.pw) : '',
         name: String(row.name || row.nickname || ''),
         nickname: String(row.nickname || row.username || '관람객'),
         email: String(row.email || ''),
@@ -2147,21 +2231,78 @@
       };
     }
 
+    function sbArtistMemberRowToUser(row) {
+      return {
+        id: String(row.username || row.id),
+        name: String(row.name || row.nickname || ''),
+        nickname: String(row.nickname || row.username || '작가'),
+        email: String(row.email || ''),
+        phone: String(row.phone || ''),
+        coins: typeof row.coins === 'number' ? row.coins : 2000,
+        diamonds: typeof row.diamonds === 'number' ? row.diamonds : 100,
+        isArtist: true,
+        artistId: String(row.id || ''),
+        artistField: row.artist_field || undefined,
+        snsLinks: {
+          instagram: String(row.instagram || ''),
+          youtube: String(row.youtube || ''),
+          homepage: String(row.homepage || '')
+        },
+        characterCustom: row.character_custom || undefined
+      };
+    }
+
+    // 일반 유저 전용 profiles 행 (pw, avatar 컬럼 없음)
     function sbUserToRow(u) {
       return {
         username: u.id,
-        pw: u.pw || '',
         name: u.name || '',
         nickname: u.nickname || u.name || u.id,
         email: u.email || '',
         phone: u.phone || '',
-        avatar: u.isArtist ? '🎨' : '🏠',
         coins: typeof u.coins === 'number' ? u.coins : 2000,
         diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-        is_artist: Boolean(u.isArtist),
+        is_artist: false,
         is_guest: false,
         artist_id: u.artistId || null,
         character_custom: u.characterCustom || null,
+        updated_at: new Date().toISOString()
+      };
+    }
+
+    // 작가 회원 전용 artists 행 (일반 유저 회원정보 컬럼 + 작가 정보)
+    function sbArtistMemberToRow(u) {
+      const resolvedId = u.artistId || ('artist-member-' + u.id);
+      const displayNick = u.nickname || u.name || u.id;
+      return {
+        id: resolvedId,
+        username: u.id,
+        name: u.name || displayNick,
+        nickname: displayNick,
+        email: u.email || '',
+        phone: u.phone || '',
+        coins: typeof u.coins === 'number' ? u.coins : 2000,
+        diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
+        is_artist: true,
+        character_custom: u.characterCustom || null,
+        artist_field: u.artistField || '',
+        instagram: u.snsLinks?.instagram || '',
+        youtube: u.snsLinks?.youtube || '',
+        homepage: u.snsLinks?.homepage || '',
+        avatar: '🎨',
+        bio: '',
+        statement: '',
+        theme_color: '#2b3c53',
+        building_type: 'wooden_atelier',
+        building_name: `${displayNick}의 갤러리`,
+        is_grand: false,
+        is_user_room: false,
+        hide_from_world_map: !u.artistId,
+        is_cafe: false,
+        is_plaza: false,
+        pos_x: 50,
+        pos_y: 50,
+        visitor_count: 0,
         updated_at: new Date().toISOString()
       };
     }
@@ -2259,11 +2400,26 @@
     async function sbHydrateProfiles() {
       if (!sbClient) return;
       try {
-        const { data, error } = await sbClient.from('profiles').select('*').order('created_at', { ascending: true });
-        if (error || !data || data.length === 0) return;
+        const [profRes, artRes] = await Promise.all([
+          sbClient.from('profiles').select('*').order('created_at', { ascending: true }),
+          sbClient.from('artists').select('*').order('created_at', { ascending: true })
+        ]);
         const byId = new Map();
         users.forEach(u => byId.set(u.id, u));
-        data.filter(r => r.username).forEach(r => byId.set(String(r.username), sbRowToUser(r)));
+        if (!profRes.error && Array.isArray(profRes.data)) {
+          profRes.data.filter(r => r.username).forEach(r => {
+            const existing = byId.get(String(r.username));
+            const mapped = sbRowToUser(r);
+            byId.set(String(r.username), existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
+          });
+        }
+        if (!artRes.error && Array.isArray(artRes.data)) {
+          artRes.data.filter(r => r.username).forEach(r => {
+            const existing = byId.get(String(r.username));
+            const mapped = sbArtistMemberRowToUser(r);
+            byId.set(String(r.username), existing ? { ...existing, ...mapped, pw: existing.pw } : mapped);
+          });
+        }
         users = Array.from(byId.values());
         localStorage.setItem('art_users_v5', JSON.stringify(users));
         if (currentUser && byId.has(currentUser.id)) {
@@ -2277,7 +2433,22 @@
     async function sbUpsertProfile(u) {
       if (!sbClient || !u?.id) return;
       try {
-        await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'username' });
+        if (u.pw) {
+          const passwordHash = await sbHashPassword(u.id, u.pw);
+          await sbClient.from('account_auth').upsert([{
+            username: u.id,
+            password_hash: passwordHash,
+            account_type: u.isArtist ? 'artist' : 'user',
+            updated_at: new Date().toISOString()
+          }], { onConflict: 'username' });
+        }
+        if (u.isArtist) {
+          // 작가 회원 정보 -> artists 테이블에만 저장 (profiles에는 저장하지 않음)
+          await sbClient.from('artists').upsert([sbArtistMemberToRow(u)], { onConflict: 'id' });
+        } else {
+          // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (pw, avatar 컬럼 제외)
+          await sbClient.from('profiles').upsert([sbUserToRow(u)], { onConflict: 'username' });
+        }
       } catch (e) {}
     }
 
@@ -2294,7 +2465,7 @@
       const textures = new Set();
       try {
         root.traverse((obj) => {
-          if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+          if (!obj.isSprite && obj.geometry && typeof obj.geometry.dispose === 'function') {
             geometries.add(obj.geometry);
           }
           if (obj.material) {
@@ -3313,13 +3484,12 @@
       host.innerHTML = `
         <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5 text-xs">
           <div class="flex items-center justify-between">
-            <span class="font-bold text-[#4a3525]">🍁 내 캐릭터 커스텀</span>
+            <span class="font-bold text-[#4a3525]">내 캐릭터</span>
             <span class="text-[10px] text-[#8c735e]">가입 즉시 3D 캐릭터 반영</span>
           </div>
           <div class="flex gap-3 items-start">
             <div class="flex flex-col items-center gap-1 flex-shrink-0">
               <canvas id="suCharPreviewCanvas" width="348" height="444" class="w-[116px] h-[148px] rounded-xl border border-[#d8c7b3] shadow-sm bg-white"></canvas>
-              <span class="text-[10px] font-semibold text-[#7c4f24]">실시간 미리보기</span>
             </div>
             <div class="flex-1 space-y-2 min-w-0">
               <div>
@@ -3358,6 +3528,84 @@
     // ================= AUTH =================
     let visitorSignupStep = 'info';
     let artistSignupStep = 'info';
+    const PHONE_010_REGEX = /^010\d{8}$/;
+
+    function normalizePhoneDigits(raw) {
+      return String(raw || '').replace(/\D/g, '');
+    }
+
+    async function checkSignupDuplicates({ id, nickname, phone, isArtist }) {
+      const targetId = String(id || '').trim().toLowerCase();
+      const targetNick = String(nickname || '').trim().toLowerCase();
+      const targetPhone = normalizePhoneDigits(phone);
+      const targetIsArtist = Boolean(isArtist);
+
+      for (let i = 0; i < users.length; i++) {
+        const u = users[i];
+        if (!u) continue;
+        if (targetId && String(u.id || '').trim().toLowerCase() === targetId) {
+          return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
+        }
+        if (targetNick && String(u.nickname || '').trim().toLowerCase() === targetNick) {
+          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+        }
+        const uPhone = normalizePhoneDigits(u.phone || '');
+        const uIsArtist = Boolean(u.isArtist);
+        if (targetPhone && uPhone === targetPhone && uIsArtist === targetIsArtist) {
+          return targetIsArtist
+            ? '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)'
+            : '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+        }
+      }
+
+      if (sbClient) {
+        try {
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select('username, nickname, phone'),
+            sbClient.from('artists').select('username, nickname, phone, is_plaza, is_cafe')
+          ]);
+          const profRows = (!profRes.error && Array.isArray(profRes.data)) ? profRes.data : [];
+          const artRows = (!artRes.error && Array.isArray(artRes.data)) ? artRes.data : [];
+
+          for (let i = 0; i < profRows.length; i++) {
+            const row = profRows[i];
+            if (!row) continue;
+            if (targetId && String(row.username || '').trim().toLowerCase() === targetId) {
+              return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
+            }
+            if (targetNick && String(row.nickname || '').trim().toLowerCase() === targetNick) {
+              return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+            }
+            if (!targetIsArtist) {
+              const rowPhone = normalizePhoneDigits(row.phone || '');
+              if (targetPhone && rowPhone === targetPhone) {
+                return '이미 일반 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+              }
+            }
+          }
+
+          for (let i = 0; i < artRows.length; i++) {
+            const row = artRows[i];
+            if (!row || row.is_plaza || row.is_cafe) continue;
+            const rowId = String(row.username || '').trim().toLowerCase();
+            if (targetId && rowId && rowId === targetId) {
+              return '이미 사용 중인 아이디입니다. 다른 아이디를 입력해주세요.';
+            }
+            if (targetNick && String(row.nickname || '').trim().toLowerCase() === targetNick) {
+              return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+            }
+            if (targetIsArtist) {
+              const rowPhone = normalizePhoneDigits(row.phone || '');
+              if (targetPhone && rowPhone === targetPhone) {
+                return '이미 작가 회원으로 가입된 핸드폰번호입니다. (일반 회원 1회, 작가 회원 1회씩만 가입 가능합니다.)';
+              }
+            }
+          }
+        } catch (err) {}
+      }
+
+      return null;
+    }
 
     function togglePrivacyTermBox(boxId, arrowId) {
       playTone('click');
@@ -3368,7 +3616,7 @@
       if (arrow) arrow.innerText = isHidden ? '▼' : '▲';
     }
 
-    function switchVisitorSignupStep(step) {
+    async function switchVisitorSignupStep(step) {
       const errBox = document.getElementById('signupError');
       if (step === 'character') {
         const id = document.getElementById('suId')?.value.trim();
@@ -3377,10 +3625,9 @@
         const name = document.getElementById('suName')?.value.trim();
         const nickname = document.getElementById('suNickname')?.value.trim();
         const email = document.getElementById('suEmail')?.value.trim();
-        const phone = document.getElementById('suPhone')?.value.trim();
+        const phone = normalizePhoneDigits(document.getElementById('suPhone')?.value);
         const privacyChecked = document.getElementById('suPrivacyCheck')?.checked;
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        const phoneRegex = /^[0-9-]+$/;
         if (!id || !pw || !pwConfirm || !name || !nickname || !email || !phone) {
           if (errBox) {
             errBox.innerText = '기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.';
@@ -3395,9 +3642,9 @@
           }
           return false;
         }
-        if (!phoneRegex.test(phone)) {
+        if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -3412,6 +3659,14 @@
         if (!privacyChecked) {
           if (errBox) {
             errBox.innerText = '개인정보 수집 및 이용 약관에 동의해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false });
+        if (dupErr) {
+          if (errBox) {
+            errBox.innerText = dupErr;
             errBox.classList.remove('hidden');
           }
           return false;
@@ -3441,7 +3696,7 @@
       return true;
     }
 
-    function switchArtistSignupStep(step) {
+    async function switchArtistSignupStep(step) {
       const errBox = document.getElementById('artistSignupError');
       if (step === 'character' || step === 'apply') {
         const id = document.getElementById('artSuId')?.value.trim();
@@ -3450,9 +3705,8 @@
         const name = document.getElementById('artSuName')?.value.trim();
         const nickname = document.getElementById('artSuNickname')?.value.trim();
         const email = document.getElementById('artSuEmail')?.value.trim();
-        const phone = document.getElementById('artSuPhone')?.value.trim();
+        const phone = normalizePhoneDigits(document.getElementById('artSuPhone')?.value);
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        const phoneRegex = /^[0-9-]+$/;
         if (!id || !pw || !pwConfirm || !name || !nickname || !email || !phone) {
           if (errBox) {
             errBox.innerText = '기본 정보를 모두 입력한 뒤 캐릭터 선택 탭으로 넘어갈 수 있습니다.';
@@ -3467,9 +3721,9 @@
           }
           return false;
         }
-        if (!phoneRegex.test(phone)) {
+        if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 숫자와 하이픈(-)만 입력 가능합니다.';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -3485,6 +3739,14 @@
         if (!artPrivacyChecked) {
           if (errBox) {
             errBox.innerText = '개인정보 수집 및 이용 약관에 동의해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return false;
+        }
+        const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true });
+        if (dupErr) {
+          if (errBox) {
+            errBox.innerText = dupErr;
             errBox.classList.remove('hidden');
           }
           return false;
@@ -3630,11 +3892,11 @@
     async function handleArtistSignupSubmit(e) {
       e.preventDefault();
       if (artistSignupStep === 'info') {
-        switchArtistSignupStep('character');
+        await switchArtistSignupStep('character');
         return;
       }
       if (artistSignupStep === 'character') {
-        switchArtistSignupStep('apply');
+        await switchArtistSignupStep('apply');
         return;
       }
       const id = document.getElementById('artSuId').value.trim();
@@ -3643,17 +3905,24 @@
       const name = document.getElementById('artSuName').value.trim();
       const nickname = document.getElementById('artSuNickname').value.trim();
       const email = document.getElementById('artSuEmail').value.trim();
-      const phone = document.getElementById('artSuPhone').value.trim();
+      const phone = normalizePhoneDigits(document.getElementById('artSuPhone').value);
       const artistField = (document.getElementById('artSuField')?.value || '회화').trim();
       const instagram = (document.getElementById('artSuInsta')?.value || '').trim();
       const youtube = (document.getElementById('artSuYoutube')?.value || '').trim();
       const homepage = (document.getElementById('artSuHomepage')?.value || '').trim();
       const errBox = document.getElementById('artistSignupError');
 
+      if (!PHONE_010_REGEX.test(phone)) {
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+        errBox.classList.remove('hidden');
+        await switchArtistSignupStep('info');
+        return;
+      }
+
       if (pw !== pwConfirm) {
         errBox.innerText = '비밀번호와 비밀번호 확인이 일치하지 않습니다.';
         errBox.classList.remove('hidden');
-        switchArtistSignupStep('info');
+        await switchArtistSignupStep('info');
         return;
       }
 
@@ -3664,9 +3933,11 @@
         return;
       }
 
-      if (users.find(u => u.id === id)) {
-        errBox.innerText = '이미 존재하는 아이디입니다.';
+      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true });
+      if (dupErr) {
+        errBox.innerText = dupErr;
         errBox.classList.remove('hidden');
+        await switchArtistSignupStep('info');
         return;
       }
       errBox.classList.add('hidden');
@@ -3699,7 +3970,8 @@
         attachment_name: artSuApplyFileName,
         attachment_size: artSuApplyFileSizeText,
         attachment_base64: attachmentBase64,
-        attachment_mime: artSuApplySelectedFile?.type || ''
+        attachment_mime: artSuApplySelectedFile?.type || '',
+        character_custom: { ...signupCharCustom }
       };
       try {
         if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
@@ -3721,19 +3993,40 @@
             `활동분야: ${artistField}`,
             artSuApplyFileName ? `첨부파일: ${artSuApplyFileName} (${artSuApplyFileSizeText})` : ''
           ].filter(Boolean).join(' / ');
-          await sbClient.from('artist_applications').insert([{
+          const fullRow = {
+            user_id: id,
+            real_name: name,
             artist_name: nickname || name,
-            contact_email: phone ? `${email} (${phone})` : email,
+            contact_email: email,
+            phone,
+            artist_field: artistField,
+            instagram,
+            youtube,
+            homepage,
+            attachment_name: artSuApplyFileName,
+            attachment_size: artSuApplyFileSizeText,
+            character_custom: { ...signupCharCustom },
             portfolio_url: combinedPortfolio,
             bio: summaryBio,
             preferred_building: artistField,
             status: 'pending'
-          }]);
+          };
+          const { error: appErr } = await sbClient.from('artist_applications').insert([fullRow]);
+          if (appErr && (appErr.code === '42703' || appErr.code === 'PGRST204')) {
+            await sbClient.from('artist_applications').insert([{
+              artist_name: nickname || name,
+              contact_email: phone ? `${email} (${phone})` : email,
+              portfolio_url: combinedPortfolio,
+              bio: summaryBio,
+              preferred_building: artistField,
+              status: 'pending'
+            }]);
+          }
         }
       } catch (err) {}
 
       playTone('gift');
-      alert('작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.');
+      alert('작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n관리자 확인 후 갤러리 건물이 배정됩니다.');
       updateUserUI();
       goToWorldMap();
     }
@@ -3753,14 +4046,41 @@
       let found = null;
       if (sbClient) {
         try {
-          const { data, error } = await sbClient
-            .from('profiles')
-            .select('*')
+          const expectedHash = await sbHashPassword(id, pw);
+          const { data: authRow, error: authErr } = await sbClient
+            .from('account_auth')
+            .select('username, password_hash, account_type')
             .eq('username', id)
             .limit(1)
             .maybeSingle();
-          if (!error && data && String(data.pw ?? '') === pw) {
-            found = sbRowToUser(data);
+
+          if (!authErr && authRow && String(authRow.password_hash || '') === expectedHash) {
+            if (authRow.account_type === 'artist') {
+              const { data: artRow } = await sbClient.from('artists').select('*').eq('username', id).limit(1).maybeSingle();
+              if (artRow) found = sbArtistMemberRowToUser(artRow);
+            }
+            if (!found) {
+              const { data: profRow } = await sbClient.from('profiles').select('*').eq('username', id).limit(1).maybeSingle();
+              if (profRow) found = sbRowToUser(profRow);
+            }
+            if (!found) {
+              const { data: artFallback } = await sbClient.from('artists').select('*').eq('username', id).limit(1).maybeSingle();
+              if (artFallback) found = sbArtistMemberRowToUser(artFallback);
+            }
+          } else if (authErr || !authRow) {
+            const { data, error } = await sbClient
+              .from('profiles')
+              .select('*')
+              .eq('username', id)
+              .limit(1)
+              .maybeSingle();
+            if (!error && data && data.pw !== undefined && String(data.pw) === pw) {
+              found = sbRowToUser(data);
+            }
+          }
+
+          if (found) {
+            found.pw = pw;
             const idx = users.findIndex(u => u.id === found.id);
             if (idx >= 0) users[idx] = found;
             else users.push(found);
@@ -3788,7 +4108,7 @@
     async function handleSignupSubmit(e) {
       e.preventDefault();
       if (visitorSignupStep === 'info') {
-        switchVisitorSignupStep('character');
+        await switchVisitorSignupStep('character');
         return;
       }
       const id = document.getElementById('suId').value.trim();
@@ -3797,38 +4117,31 @@
       const name = document.getElementById('suName').value.trim();
       const nickname = document.getElementById('suNickname').value.trim();
       const email = document.getElementById('suEmail').value.trim();
-      const phone = document.getElementById('suPhone').value.trim();
+      const phone = normalizePhoneDigits(document.getElementById('suPhone').value);
       const errBox = document.getElementById('signupError');
+
+      if (!PHONE_010_REGEX.test(phone)) {
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+        errBox.classList.remove('hidden');
+        await switchVisitorSignupStep('info');
+        return;
+      }
 
       if (pw !== pwConfirm) {
         errBox.innerText = '비밀번호와 비밀번호 확인이 일치하지 않습니다.';
         errBox.classList.remove('hidden');
-        switchVisitorSignupStep('info');
+        await switchVisitorSignupStep('info');
         return;
       }
 
-      if (sbClient) {
-        try {
-          const { data: dupRow, error: dupErr } = await sbClient
-            .from('profiles')
-            .select('username')
-            .eq('username', id)
-            .limit(1)
-            .maybeSingle();
-          if (!dupErr && dupRow) {
-            errBox.innerText = '이미 존재하는 아이디입니다.';
-            errBox.classList.remove('hidden');
-            switchVisitorSignupStep('info');
-            return;
-          }
-        } catch (err) {}
-      }
-
-      if (users.find(u => u.id === id)) {
-        errBox.innerText = '이미 존재하는 아이디입니다.';
+      const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false });
+      if (dupErr) {
+        errBox.innerText = dupErr;
         errBox.classList.remove('hidden');
+        await switchVisitorSignupStep('info');
         return;
       }
+      errBox.classList.add('hidden');
 
       const newUser = { id, pw, name, nickname, email, phone, coins: 2000, diamonds: 100, characterCustom: { ...signupCharCustom } };
       users.push(newUser);
@@ -3875,6 +4188,15 @@
 
     function handleGuestLogin() {
       playTone('enter');
+      if (wmAnimFrameId) {
+        cancelAnimationFrame(wmAnimFrameId);
+        wmAnimFrameId = null;
+      }
+      if (gAnimFrameId) {
+        cancelAnimationFrame(gAnimFrameId);
+        gAnimFrameId = null;
+      }
+      clearAllPressedKeys();
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       document.getElementById('userBadge').classList.add('hidden');
@@ -4006,6 +4328,15 @@
 
     function logout() {
       playTone('click');
+      if (wmAnimFrameId) {
+        cancelAnimationFrame(wmAnimFrameId);
+        wmAnimFrameId = null;
+      }
+      if (gAnimFrameId) {
+        cancelAnimationFrame(gAnimFrameId);
+        gAnimFrameId = null;
+      }
+      clearAllPressedKeys();
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
       const guestBtn = document.getElementById('guestLoginBtn');
@@ -4053,7 +4384,49 @@
 
     function closeMyPageModal() {
       playTone('click');
+      document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
       document.getElementById('modalMyPage').classList.add('hidden');
+    }
+
+    function openWithdrawConfirmModal() {
+      playTone('click');
+      document.getElementById('modalWithdrawConfirm')?.classList.remove('hidden');
+    }
+
+    function closeWithdrawConfirmModal() {
+      playTone('click');
+      document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
+    }
+
+    async function confirmWithdrawAccount() {
+      if (!currentUser) return;
+      const btn = document.getElementById('btnConfirmWithdraw');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '처리 중...';
+      }
+      const targetId = currentUser.id;
+      const targetIsArtist = Boolean(currentUser.isArtist);
+      try {
+        if (sbClient && targetId) {
+          if (targetIsArtist) {
+            await sbClient.from('artists').delete().eq('username', targetId);
+          } else {
+            await sbClient.from('profiles').delete().eq('username', targetId);
+          }
+          await sbClient.from('account_auth').delete().eq('username', targetId);
+        }
+      } catch (e) {}
+      users = users.filter(u => u.id !== targetId);
+      localStorage.setItem('art_users_v5', JSON.stringify(users));
+      document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
+      document.getElementById('modalMyPage')?.classList.add('hidden');
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '예, 탈퇴하기';
+      }
+      logout();
+      alert('회원탈퇴가 완료되었습니다.');
     }
 
     function handleUpdateProfile(e) {
@@ -4773,6 +5146,80 @@
         return roofPaletteMats[idx];
       };
 
+      const wmArtistRoofTagMatCache = new Map();
+      const wmRoofNameTagEntries = [];
+
+      const getWmArtistRoofTagMaterial = (label) => {
+        const cached = wmArtistRoofTagMatCache.get(label);
+        if (cached) return cached;
+
+        const cv = document.createElement('canvas');
+        cv.width = 512;
+        cv.height = 128;
+        const ctx = cv.getContext('2d');
+        if (!ctx) return null;
+
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        const displayText = label.length > 9 ? label.slice(0, 8) + '…' : label;
+        const pillW = Math.min(488, Math.max(210, displayText.length * 54 + 88));
+        const pillX = (cv.width - pillW) / 2;
+        const pillY = 22;
+        const pillH = 84;
+        const radius = 42;
+
+        ctx.fillStyle = 'rgba(64, 39, 18, 0.90)';
+        ctx.beginPath();
+        ctx.moveTo(pillX + radius, pillY);
+        ctx.lineTo(pillX + pillW - radius, pillY);
+        ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + radius);
+        ctx.lineTo(pillX + pillW, pillY + pillH - radius);
+        ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - radius, pillY + pillH);
+        ctx.lineTo(pillX + radius, pillY + pillH);
+        ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - radius);
+        ctx.lineTo(pillX, pillY + radius);
+        ctx.quadraticCurveTo(pillX, pillY, pillX + radius, pillY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#ecd09c';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#fffdf7';
+        ctx.font = 'bold 52px Pretendard, -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(displayText, cv.width / 2, 66);
+
+        const tex = new THREE.CanvasTexture(cv);
+        tex.needsUpdate = true;
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          depthTest: true,
+          depthWrite: false,
+          fog: false
+        });
+        wmArtistRoofTagMatCache.set(label, mat);
+        return mat;
+      };
+
+      const addWmArtistRoofNameTag = (artistName, wx, wz, yPos = 1.48, artistId = '') => {
+        const label = String(artistName || '').trim();
+        if (!label) return;
+        const mat = getWmArtistRoofTagMaterial(label);
+        if (!mat) return;
+        const sprite = new THREE.Sprite(mat);
+        sprite.position.set(wx, yPos, wz);
+        sprite.scale.set(1.26, 0.315, 1);
+        sprite.renderOrder = 20;
+        sprite.visible = true;
+        scene.add(sprite);
+        sprite.updateMatrix();
+        sprite.updateMatrixWorld(true);
+        wmRoofNameTagEntries.push({ sprite, wx, wz, artistId });
+      };
+
       let artistCottageSeed = 0;
       const cottageEntries = [];
       const pendingVerditerLoads = [];
@@ -4974,6 +5421,9 @@
         cottage.position.set(wx, 0.10, wz);
         scene.add(cottage);
         cottageEntries.push({ group: cottage, art });
+        if (!art.isPlaza && !art.isCafe && !art.isUserRoom) {
+          addWmArtistRoofNameTag(art.name, wx, wz, art.isGrand ? 1.54 : 1.48, art.id);
+        }
 
         // 이은우 작가 갤러리(artist-1)에서 오른쪽으로 2칸 이동한 위치에 VerditerBlue.glb 갤러리 추가 배치
         if (art.id === 'artist-1') {
@@ -4988,6 +5438,7 @@
           verditerGroup.position.set(vWx, 0.10, vWz);
           scene.add(verditerGroup);
           customWmGlbBuildings.push({ wx: vWx, wz: vWz });
+          addWmArtistRoofNameTag(art.name, vWx, vWz, 1.54, art.id);
           pendingVerditerLoads.push({ cottage: verditerGroup, art, wx: vWx, wz: vWz, hitboxMesh, hitboxGeo, hitboxMat });
         }
       });
@@ -5004,7 +5455,7 @@
       };
 
       cottageEntries.forEach(({ group, art }) => {
-        const roofH = 1.40;
+        const roofH = art.isGrand ? 1.26 : 1.18;
         group.traverse(child => {
           if (child.isMesh) {
             registerWmClickableMesh(child, art.id, group.position.x, group.position.z, roofH);
@@ -5068,7 +5519,7 @@
 
         pendingVerditerLoads.forEach(({ cottage, art, wx, wz, hitboxMesh, hitboxGeo, hitboxMat }) => {
           if (wmClickableMeshesOnly.indexOf(hitboxMesh) < 0) {
-            registerWmClickableMesh(hitboxMesh, art.id, wx, wz, 1.40);
+            registerWmClickableMesh(hitboxMesh, art.id, wx, wz, 1.26);
           }
           verditerTemplatePromise.then((template) => {
             if (!template || wmScene !== scene) return;
@@ -5077,7 +5528,7 @@
             cottage.updateMatrixWorld(true);
             modelClone.traverse((child) => {
               if (child.isMesh) {
-                registerWmClickableMesh(child, art.id, wx, wz, 1.40);
+                registerWmClickableMesh(child, art.id, wx, wz, 1.26);
               }
             });
             const mIdx = wmClickableMeshesOnly.indexOf(hitboxMesh);
@@ -5445,18 +5896,24 @@
 
         if (clickableArtistPool.length > 0 && mainMesh) {
           const linkedArtist = clickableArtistPool[seedIdx % clickableArtistPool.length];
-          registerWmClickableMesh(mainMesh, linkedArtist.id, wx, wz, roofH);
+          registerWmClickableMesh(mainMesh, linkedArtist.id, wx, wz, 1.18);
+          if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
+            addWmArtistRoofNameTag(linkedArtist.name, wx, wz, 1.48, linkedArtist.id);
+          }
         }
       };
 
       // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
-      const attachWmVerbleStudioBuilding = (wx, wz, linkedArtistId) => {
+      const attachWmVerbleStudioBuilding = (wx, wz, linkedArtistId, linkedArtistName) => {
         const verbleGroup = new THREE.Group();
         verbleGroup.position.set(wx, 0.10, wz);
         scene.add(verbleGroup);
         customWmGlbBuildings.push({ wx, wz });
 
-        const roofH = 1.85;
+        const roofH = 1.78;
+        if (linkedArtistName) {
+          addWmArtistRoofNameTag(linkedArtistName, wx, wz, 2.04, linkedArtistId || '');
+        }
         const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
         const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
         const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
@@ -5547,7 +6004,7 @@
             const chaArt =
               filteredList.find(a => a.id === 'artist-19') ||
               (clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null);
-            attachWmVerbleStudioBuilding(slot.wx, slot.wz, chaArt ? chaArt.id : 'artist-19');
+            attachWmVerbleStudioBuilding(slot.wx, slot.wz, chaArt ? chaArt.id : 'artist-19', chaArt ? chaArt.name : '차은결');
             return;
           }
           buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
@@ -5984,7 +6441,7 @@
       });
 
       scene.traverse((obj) => {
-        if (!isInsideDynamicRoot(obj) && obj !== scene) {
+        if (!isInsideDynamicRoot(obj) && obj !== scene && !obj.isSprite) {
           obj.matrixAutoUpdate = false;
         }
       });
@@ -6207,6 +6664,7 @@
       let cachedMiniMapW = miniBoardEl ? miniBoardEl.clientWidth : 150;
       let cachedMiniMapH = miniBoardEl ? miniBoardEl.clientHeight : 131;
       let lastMiniCoordText = '';
+      let lastWmSelectedTagKey = '';
       wmResizeHandler = () => {
         viewW = container.clientWidth || window.innerWidth || 1200;
         viewH = container.clientHeight || (window.innerHeight - 64) || 800;
@@ -6395,6 +6853,24 @@
             }
           }
 
+          // Keep all rooftop artist names always visible; hide only on the clicked building so the clicked card sits cleanly right above its roof
+          const wmSelTagKey =
+            selectedMapBuildingId && selectedMapBuildingPos
+              ? `${selectedMapBuildingId}:${Number(selectedMapBuildingPos.x || 0).toFixed(2)}:${Number(selectedMapBuildingPos.z || 0).toFixed(2)}`
+              : '';
+          if (wmSelTagKey !== lastWmSelectedTagKey) {
+            lastWmSelectedTagKey = wmSelTagKey;
+            for (let i = 0; i < wmRoofNameTagEntries.length; i++) {
+              const item = wmRoofNameTagEntries[i];
+              const isClickedSpot =
+                Boolean(selectedMapBuildingId && selectedMapBuildingPos) &&
+                selectedMapBuildingId === item.artistId &&
+                Math.abs(selectedMapBuildingPos.x - item.wx) < 0.3 &&
+                Math.abs(selectedMapBuildingPos.z - item.wz) < 0.3;
+              item.sprite.visible = !isClickedSpot;
+            }
+          }
+
           // Update small green LIVE badge directly above the roof of any artist currently inside their own cube
           for (let i = 0; i < cottageEntries.length; i++) {
             const entry = cottageEntries[i];
@@ -6403,7 +6879,7 @@
               if (selectedMapBuildingId === entry.art.id) {
                 liveEl.style.display = 'none';
               } else {
-                projVec.set(entry.group.position.x, 1.38, entry.group.position.z);
+                projVec.set(entry.group.position.x, 1.82, entry.group.position.z);
                 projVec.project(camera);
                 if (projVec.z > 1.0 || projVec.z < -1.0) {
                   liveEl.style.display = 'none';
@@ -11006,6 +11482,57 @@
     }
 
     const GUESTBOOK_DAILY_KEY = 'oag_guestbook_daily_v1';
+    const GUESTBOOK_REWARD_KEY = 'oag_guestbook_reward_v1';
+    const GUESTBOOK_REWARD_PER_WRITE = 100;
+    const GUESTBOOK_REWARD_MAX_USER_CUBE = 1000;
+    const GUESTBOOK_REWARD_MAX_ARTIST_CUBE = 1000;
+
+    function getGuestbookRewardStats(writerKey) {
+      try {
+        const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
+        if (!saved) return { userCube: 0, artistCube: 0 };
+        const parsed = JSON.parse(saved);
+        const entry = parsed?.[writerKey];
+        if (!entry || entry.date !== getTodayDateString()) {
+          return { userCube: 0, artistCube: 0 };
+        }
+        return {
+          userCube: Number(entry.userCube || 0),
+          artistCube: Number(entry.artistCube || 0)
+        };
+      } catch (e) {
+        return { userCube: 0, artistCube: 0 };
+      }
+    }
+
+    function awardGuestbookReward(writerKey, category) {
+      const max = category === 'userCube' ? GUESTBOOK_REWARD_MAX_USER_CUBE : GUESTBOOK_REWARD_MAX_ARTIST_CUBE;
+      const stats = getGuestbookRewardStats(writerKey);
+      const current = stats[category];
+      if (current >= max) {
+        return { awarded: 0, total: current, max };
+      }
+      const awarded = Math.min(GUESTBOOK_REWARD_PER_WRITE, max - current);
+      const total = current + awarded;
+      try {
+        const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
+        const parsed = saved ? JSON.parse(saved) : {};
+        parsed[writerKey] = {
+          date: getTodayDateString(),
+          userCube: category === 'userCube' ? total : stats.userCube,
+          artistCube: category === 'artistCube' ? total : stats.artistCube
+        };
+        localStorage.setItem(GUESTBOOK_REWARD_KEY, JSON.stringify(parsed));
+      } catch (e) {}
+      return { awarded, total, max };
+    }
+
+    function getCurrentGuestbookRewardCategory() {
+      if (!currentArtist) return null;
+      if (currentArtist.isUserRoom) return 'userCube';
+      if (!currentArtist.isPlaza && !currentArtist.isCafe) return 'artistCube';
+      return null;
+    }
 
     function getTodayDateString() {
       const now = new Date();
@@ -11076,6 +11603,20 @@
           ? 'px-3.5 py-2.5 rounded-xl bg-stone-200 text-stone-400 text-xs font-bold flex-shrink-0 cursor-not-allowed'
           : 'px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-xs flex-shrink-0 transition-all active:scale-95';
       }
+      const rewardHintEl = document.getElementById('guestbookRewardHint');
+      const rewardCat = getCurrentGuestbookRewardCategory();
+      if (rewardHintEl) {
+        if (!isGuest && rewardCat) {
+          const stats = getGuestbookRewardStats(writerKey);
+          const earned = stats[rewardCat];
+          const max = rewardCat === 'userCube' ? GUESTBOOK_REWARD_MAX_USER_CUBE : GUESTBOOK_REWARD_MAX_ARTIST_CUBE;
+          const label = rewardCat === 'userCube' ? '유저 큐브' : '작가 큐브';
+          rewardHintEl.innerText = `✨ ${label} 방명록 작성 시 +100P 지급 (오늘 ${earned.toLocaleString()}P / 1일 최대 ${max.toLocaleString()}P · 매일 리셋)`;
+          rewardHintEl.classList.remove('hidden');
+        } else {
+          rewardHintEl.classList.add('hidden');
+        }
+      }
     }
 
     function submitFreeGuestbookNote(e) {
@@ -11122,6 +11663,20 @@
       localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
       sbInsertSponsorship(currentArtist.id, newNote, null);
       markGuestbookWrittenToday(writerKey, currentArtist.id);
+      let noticeMsg = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';
+      const rewardCat = getCurrentGuestbookRewardCategory();
+      if (rewardCat) {
+        const res = awardGuestbookReward(writerKey, rewardCat);
+        const label = rewardCat === 'userCube' ? '유저 큐브' : '작가 큐브';
+        if (res.awarded > 0) {
+          currentUser.coins = (currentUser.coins || 0) + res.awarded;
+          saveCurrentUserData();
+          updateUserUI();
+          noticeMsg = `방명록이 등록되었습니다! ✨ +${res.awarded}P 지급 (${label} 오늘 ${res.total.toLocaleString()}P / 1일 최대 ${res.max.toLocaleString()}P)`;
+        } else {
+          noticeMsg = `방명록이 등록되었습니다! (${label} 오늘 포인트 한도 ${res.max.toLocaleString()}P 달성 · 내일 리셋)`;
+        }
+      }
       const countEl = document.getElementById('guestbookCount');
       if (countEl) countEl.innerText = sponsorships[currentArtist.id].length;
 
@@ -11129,7 +11684,7 @@
       playTone('gift');
       syncGuestbookFormState();
       if (dailyNotice) {
-        dailyNotice.innerText = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';
+        dailyNotice.innerText = noticeMsg;
         dailyNotice.classList.remove('hidden');
       }
       renderGuestbookPage(1);
