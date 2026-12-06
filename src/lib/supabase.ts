@@ -1506,12 +1506,17 @@ export async function upsertArtistToSupabase(
     if (!metaRes.ok) return metaRes;
 
     if (Array.isArray(artist.artworks) && artist.artworks.length > 0) {
-      const { error: awErr } = await supabase
-        .from('artworks')
-        .upsert(artist.artworks.map(artworkToRow), { onConflict: 'id' });
-      if (awErr) {
-        console.warn('Supabase artworks upsert error:', awErr.message);
-        return { ok: false, error: awErr.message };
+      const safeArtworks = artist.artworks.filter(
+        (aw) => !String(aw.imageUrl || '').trim().toLowerCase().startsWith('blob:')
+      );
+      if (safeArtworks.length > 0) {
+        const { error: awErr } = await supabase
+          .from('artworks')
+          .upsert(safeArtworks.map(artworkToRow), { onConflict: 'id' });
+        if (awErr) {
+          console.warn('Supabase artworks upsert error:', awErr.message);
+          return { ok: false, error: awErr.message };
+        }
       }
     }
     return { ok: true };
@@ -1525,6 +1530,9 @@ export async function upsertArtworkToSupabase(
   artwork: Artwork
 ): Promise<{ ok: boolean; error?: string }> {
   if (!supabase) return { ok: false, error: 'Supabase not configured' };
+  if (String(artwork.imageUrl || '').trim().toLowerCase().startsWith('blob:')) {
+    return { ok: false, error: '임시 브라우저 blob URL은 DB에 저장할 수 없습니다.' };
+  }
   try {
     const { error } = await supabase
       .from('artworks')
@@ -1541,10 +1549,40 @@ export async function upsertArtworkToSupabase(
 }
 
 export async function deleteArtworkFromSupabase(artworkId: string): Promise<void> {
-  if (!supabase || !artworkId) return;
+  if (!artworkId) return;
+  // 로컬 스토리지 sponsorships에서도 삭제된 작품의 고아 후원 기록 즉시 정리
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          let changed = false;
+          Object.keys(parsed).forEach((aid) => {
+            if (Array.isArray(parsed[aid])) {
+              const filtered = parsed[aid].filter((rec: SponsorshipRecord) => rec?.artworkId !== artworkId);
+              if (filtered.length !== parsed[aid].length) {
+                parsed[aid] = filtered;
+                changed = true;
+              }
+            }
+          });
+          if (changed) {
+            localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(parsed));
+          }
+        }
+      }
+    } catch {}
+  }
+  if (!supabase) return;
   try {
-    const { error } = await supabase.from('artworks').delete().eq('id', artworkId);
-    if (error) console.warn('Supabase artwork delete error:', error.message);
+    // 작품 삭제 시 해당 작품에 연결된 sponsorships 고아 행도 함께 삭제
+    const [spRes, awRes] = await Promise.all([
+      supabase.from('sponsorships').delete().eq('artwork_id', artworkId),
+      supabase.from('artworks').delete().eq('id', artworkId),
+    ]);
+    if (spRes.error) console.warn('Supabase artwork sponsorships delete error:', spRes.error.message);
+    if (awRes.error) console.warn('Supabase artwork delete error:', awRes.error.message);
   } catch {}
 }
 

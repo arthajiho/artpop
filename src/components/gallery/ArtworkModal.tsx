@@ -119,6 +119,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
   };
 
   const handleSponsor = async () => {
+    if (isSubmitting) return;
     if (!user) {
       setErrorMessage('로그인이 필요합니다.');
       return;
@@ -138,51 +139,53 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    const deducted = deductDiamonds(currentSponsorItem.cost);
-    if (!deducted) {
-      setErrorMessage('다이아 차감에 실패했습니다.');
+    try {
+      const deducted = deductDiamonds(currentSponsorItem.cost);
+      if (!deducted) {
+        setErrorMessage('다이아 차감에 실패했습니다.');
+        return;
+      }
+
+      playSfx('gift');
+      triggerConfetti();
+
+      // Save record to Supabase & LocalStorage
+      await addSponsorshipRecord(
+        artist.id,
+        artwork?.id || `${artist.id}-room`,
+        artwork?.title || artist.buildingName,
+        user.nickname,
+        selectedItem,
+        currentSponsorItem.emoji,
+        message,
+        artwork?.wall || 'north',
+        artwork?.wallPosition || 0
+      );
+
+      const updatedArtwork: Artwork | undefined = artwork
+        ? {
+            ...artwork,
+            sponsorshipCount: {
+              ...artwork.sponsorshipCount,
+              [selectedItem]: (artwork.sponsorshipCount[selectedItem] || 0) + 1,
+            },
+          }
+        : undefined;
+
+      setSuccessNotice(
+        selectedItem === 'postit'
+          ? `${currentSponsorItem.emoji} '${artist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다!`
+          : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다!`
+      );
+      setMessage('');
+      onSponsorshipSuccess(updatedArtwork);
+
+      setTimeout(() => {
+        setSuccessNotice(null);
+      }, 4000);
+    } finally {
       setIsSubmitting(false);
-      return;
     }
-
-    playSfx('gift');
-    triggerConfetti();
-
-    // Save record to Supabase & LocalStorage
-    await addSponsorshipRecord(
-      artist.id,
-      artwork?.id || `${artist.id}-room`,
-      artwork?.title || artist.buildingName,
-      user.nickname,
-      selectedItem,
-      currentSponsorItem.emoji,
-      message,
-      artwork?.wall || 'north',
-      artwork?.wallPosition || 0
-    );
-
-    const updatedArtwork: Artwork | undefined = artwork
-      ? {
-          ...artwork,
-          sponsorshipCount: {
-            ...artwork.sponsorshipCount,
-            [selectedItem]: (artwork.sponsorshipCount[selectedItem] || 0) + 1,
-          },
-        }
-      : undefined;
-
-    setSuccessNotice(
-      selectedItem === 'postit'
-        ? `${currentSponsorItem.emoji} '${artist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다!`
-        : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다!`
-    );
-    setMessage('');
-    setIsSubmitting(false);
-    onSponsorshipSuccess(updatedArtwork);
-
-    setTimeout(() => {
-      setSuccessNotice(null);
-    }, 4000);
   };
 
   const displayImgUrl =

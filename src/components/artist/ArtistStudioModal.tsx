@@ -302,7 +302,64 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     return { ok: true, u: candidates[0] };
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const compressArtworkImageFile = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const readRawDataUrl = () => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('이미지 파일을 읽지 못했습니다.'));
+        };
+        reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+        reader.readAsDataURL(file);
+      };
+
+      // 350KB 이하 소용량 파일은 원본 유지
+      if (file.size <= 350 * 1024) {
+        readRawDataUrl();
+        return;
+      }
+
+      const tmpUrl = URL.createObjectURL(file);
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const encodeResized = (maxDim: number, quality: number): string => {
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+            const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('Canvas not supported');
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            const webp = canvas.toDataURL('image/webp', quality);
+            if (webp.startsWith('data:image/webp')) return webp;
+            return canvas.toDataURL('image/jpeg', quality);
+          };
+
+          let dataUrl = encodeResized(1600, 0.84);
+          if (dataUrl.length > 900_000) {
+            dataUrl = encodeResized(1280, 0.76);
+          }
+          resolve(dataUrl);
+        } catch (err) {
+          if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
+          else reject(err);
+        } finally {
+          URL.revokeObjectURL(tmpUrl);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(tmpUrl);
+        if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
+        else reject(new Error('이미지를 변환할 수 없는 형식입니다. JPG, PNG, WebP 이미지를 선택해주세요.'));
+      };
+      img.src = tmpUrl;
+    });
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -312,20 +369,21 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       return;
     }
     setErrorNotice(null);
-    setArtFileName(file.name);
+    setArtFileName(`${file.name} (최적화 중...)`);
     revokePendingBlobUrl();
-    if (file.size <= 2 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setArtImgUrl(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const blobUrl = URL.createObjectURL(file);
-      pendingBlobUrlRef.current = blobUrl;
-      setArtImgUrl(blobUrl);
+    try {
+      const optimizedDataUrl = await compressArtworkImageFile(file);
+      setArtImgUrl(optimizedDataUrl);
+      setArtFileName(file.name);
+    } catch (err) {
+      setArtImgUrl('');
+      setArtFileName('');
+      setErrorNotice(
+        err instanceof Error
+          ? err.message
+          : '이미지 파일 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.'
+      );
+      e.target.value = '';
     }
   };
 
@@ -433,6 +491,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!cleanImg) {
       setNotice(null);
       setErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
+      return;
+    }
+    if (cleanImg.toLowerCase().startsWith('blob:')) {
+      setNotice(null);
+      setErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
       return;
     }
 

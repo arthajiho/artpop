@@ -2838,15 +2838,46 @@
       try {
         await sbClient.from('artists').upsert([sbArtistToRow(artObj)], { onConflict: 'id' });
         if (Array.isArray(artObj.artworks) && artObj.artworks.length > 0) {
-          await sbClient.from('artworks').upsert(artObj.artworks.map(aw => sbArtworkToRow(artObj.id, aw)), { onConflict: 'id' });
+          const safeAws = artObj.artworks.filter(aw => !String(aw.imageUrl || '').trim().toLowerCase().startsWith('blob:'));
+          if (safeAws.length > 0) {
+            await sbClient.from('artworks').upsert(safeAws.map(aw => sbArtworkToRow(artObj.id, aw)), { onConflict: 'id' });
+          }
         }
       } catch (e) {}
     }
 
     async function sbDeleteArtwork(artworkId) {
-      if (!sbClient || !artworkId) return;
+      if (!artworkId) return;
+      // 로컬 sponsorships에서도 삭제된 작품의 고아 후원 기록 즉시 정리
       try {
-        await sbClient.from('artworks').delete().eq('id', artworkId);
+        let localChanged = false;
+        Object.keys(sponsorships || {}).forEach(aid => {
+          if (Array.isArray(sponsorships[aid])) {
+            const filtered = sponsorships[aid].filter(rec => rec?.artworkId !== artworkId);
+            if (filtered.length !== sponsorships[aid].length) {
+              sponsorships[aid] = filtered;
+              localChanged = true;
+            }
+          }
+        });
+        if (localChanged) {
+          localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+          if (currentArtist && sponsorships[currentArtist.id]) {
+            const cntEl = document.getElementById('guestbookCount');
+            if (cntEl) cntEl.innerText = sponsorships[currentArtist.id].length;
+            if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+              renderGallerySponsoredProps();
+            }
+          }
+        }
+      } catch (e) {}
+      if (!sbClient) return;
+      try {
+        // 작품 삭제 시 해당 작품에 연결된 sponsorships 고아 행도 함께 삭제
+        await Promise.all([
+          sbClient.from('sponsorships').delete().eq('artwork_id', artworkId),
+          sbClient.from('artworks').delete().eq('id', artworkId)
+        ]);
       } catch (e) {}
     }
 
@@ -11863,9 +11894,12 @@
       document.getElementById('modalArtwork').classList.add('hidden');
     }
 
-    function submitSponsorship() {
+    let isSubmittingSponsorship = false;
+
+    async function submitSponsorship() {
+      if (isSubmittingSponsorship) return;
       const item = SPONSOR_ITEMS.find(i => i.id === selectedSponsorItemId);
-      if (!currentUser || isOwnArtworkArtist()) return;
+      if (!item || !currentUser || isOwnArtworkArtist()) return;
 
       const curDiamonds = currentUser.diamonds ?? 100;
       if (curDiamonds < item.cost) {
@@ -11876,52 +11910,60 @@
         return;
       }
 
-      currentUser.diamonds = curDiamonds - item.cost;
-      saveCurrentUserData();
-      updateUserUI();
-      document.getElementById('modalUserCoins').innerText = '💎 ' + currentUser.diamonds.toLocaleString() + ' D';
-
-      playTone('gift');
+      isSubmittingSponsorship = true;
+      const submitBtn = document.getElementById('btnSubmitSponsor');
+      if (submitBtn) submitBtn.disabled = true;
       try {
-        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-      } catch(e) {}
+        currentUser.diamonds = curDiamonds - item.cost;
+        saveCurrentUserData();
+        updateUserUI();
+        document.getElementById('modalUserCoins').innerText = '💎 ' + currentUser.diamonds.toLocaleString() + ' D';
 
-      if (currentSelectedArtwork) {
-        currentSelectedArtwork.sponsorships[selectedSponsorItemId] = (currentSelectedArtwork.sponsorships[selectedSponsorItemId] || 0) + 1;
-        saveArtistsData();
-        updateModalCounts();
+        playTone('gift');
+        try {
+          confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+        } catch(e) {}
+
+        if (currentSelectedArtwork) {
+          currentSelectedArtwork.sponsorships[selectedSponsorItemId] = (currentSelectedArtwork.sponsorships[selectedSponsorItemId] || 0) + 1;
+          saveArtistsData();
+          updateModalCounts();
+        }
+
+        const targetWall = currentSelectedArtwork?._resolvedWall || currentSelectedArtwork?.wall || 'north';
+        const targetWallPos = currentSelectedArtwork?._resolvedU !== undefined ? currentSelectedArtwork._resolvedU : (currentSelectedArtwork?.wallPos || 0);
+        const msg = document.getElementById('sponsorMessageInput').value.trim() || '마음을 담아 따뜻한 응원을 전합니다!';
+        if (!sponsorships[currentArtist.id]) sponsorships[currentArtist.id] = [];
+        const newProp = {
+          id: 'prop_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: selectedSponsorItemId,
+          sender: currentUser.nickname,
+          artworkId: currentSelectedArtwork?.id,
+          artworkTitle: currentSelectedArtwork?.title || currentArtist.buildingName,
+          message: msg,
+          wall: targetWall,
+          wallPos: targetWallPos,
+          time: '방금 전'
+        };
+
+        sponsorships[currentArtist.id].unshift(newProp);
+        localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+        await sbInsertSponsorship(currentArtist.id, newProp, currentSelectedArtwork);
+        document.getElementById('guestbookCount').innerText = sponsorships[currentArtist.id].length;
+
+        renderGallerySponsoredProps();
+
+        const notice = document.getElementById('sponsorNotice');
+        notice.className = 'p-3 rounded-xl text-xs mb-3 bg-emerald-50 text-emerald-800 border border-emerald-200';
+        notice.innerText = selectedSponsorItemId === 'postit'
+          ? `${item.emoji} '${currentArtist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다! 클릭해서 내용을 확인해보세요.`
+          : `${item.emoji} '${currentArtist.buildingName}' 바닥에 '${item.name}'이(가) 놓였습니다! 클릭하여 응원 메시지를 확인할 수 있습니다.`;
+        notice.classList.remove('hidden');
+        document.getElementById('sponsorMessageInput').value = '';
+      } finally {
+        isSubmittingSponsorship = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
-
-      const targetWall = currentSelectedArtwork?._resolvedWall || currentSelectedArtwork?.wall || 'north';
-      const targetWallPos = currentSelectedArtwork?._resolvedU !== undefined ? currentSelectedArtwork._resolvedU : (currentSelectedArtwork?.wallPos || 0);
-      const msg = document.getElementById('sponsorMessageInput').value.trim() || '마음을 담아 따뜻한 응원을 전합니다!';
-      if (!sponsorships[currentArtist.id]) sponsorships[currentArtist.id] = [];
-      const newProp = {
-        id: 'prop_' + Date.now(),
-        type: selectedSponsorItemId,
-        sender: currentUser.nickname,
-        artworkId: currentSelectedArtwork?.id,
-        artworkTitle: currentSelectedArtwork?.title || currentArtist.buildingName,
-        message: msg,
-        wall: targetWall,
-        wallPos: targetWallPos,
-        time: '방금 전'
-      };
-
-      sponsorships[currentArtist.id].unshift(newProp);
-      localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
-      sbInsertSponsorship(currentArtist.id, newProp, currentSelectedArtwork);
-      document.getElementById('guestbookCount').innerText = sponsorships[currentArtist.id].length;
-
-      renderGallerySponsoredProps();
-
-      const notice = document.getElementById('sponsorNotice');
-      notice.className = 'p-3 rounded-xl text-xs mb-3 bg-emerald-50 text-emerald-800 border border-emerald-200';
-      notice.innerText = selectedSponsorItemId === 'postit'
-        ? `${item.emoji} '${currentArtist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다! 클릭해서 내용을 확인해보세요.`
-        : `${item.emoji} '${currentArtist.buildingName}' 바닥에 '${item.name}'이(가) 놓였습니다! 클릭하여 응원 메시지를 확인할 수 있습니다.`;
-      notice.classList.remove('hidden');
-      document.getElementById('sponsorMessageInput').value = '';
     }
 
     // ================= GUESTBOOK & STATEMENT =================
@@ -12887,7 +12929,61 @@
       renderStudio4WallElevation();
     }
 
-    function handleStudioArtFile(e) {
+    function compressStudioArtworkImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const readRawDataUrl = () => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') resolve(reader.result);
+            else reject(new Error('이미지 파일을 읽지 못했습니다.'));
+          };
+          reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+          reader.readAsDataURL(file);
+        };
+        if (file.size <= 350 * 1024) {
+          readRawDataUrl();
+          return;
+        }
+        const tmpUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const encodeResized = (maxDim, quality) => {
+              const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+              const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+              const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = targetW;
+              canvas.height = targetH;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) throw new Error('Canvas not supported');
+              ctx.drawImage(img, 0, 0, targetW, targetH);
+              const webp = canvas.toDataURL('image/webp', quality);
+              if (webp.startsWith('data:image/webp')) return webp;
+              return canvas.toDataURL('image/jpeg', quality);
+            };
+            let dataUrl = encodeResized(1600, 0.84);
+            if (dataUrl.length > 900000) {
+              dataUrl = encodeResized(1280, 0.76);
+            }
+            resolve(dataUrl);
+          } catch (err) {
+            if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
+            else reject(err);
+          } finally {
+            URL.revokeObjectURL(tmpUrl);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(tmpUrl);
+          if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
+          else reject(new Error('이미지를 변환할 수 없는 형식입니다. JPG, PNG, WebP 이미지를 선택해주세요.'));
+        };
+        img.src = tmpUrl;
+      });
+    }
+
+    async function handleStudioArtFile(e) {
       const file = e.target.files?.[0];
       if (!file) return;
       if (file.size > STUDIO_MAX_UPLOAD_BYTES) {
@@ -12898,21 +12994,19 @@
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
       studioArtFileName = file.name;
       revokeStudioPendingBlobUrl();
-      if (file.size <= 2 * 1024 * 1024) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            studioArtUploadedImgUrl = reader.result;
-            document.getElementById('stArtImgUrl').value = file.name;
-            renderStudio4WallElevation();
-          }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        studioPendingBlobUrl = URL.createObjectURL(file);
-        studioArtUploadedImgUrl = studioPendingBlobUrl;
-        document.getElementById('stArtImgUrl').value = file.name;
+      const urlInput = document.getElementById('stArtImgUrl');
+      if (urlInput) urlInput.value = `${file.name} (최적화 중...)`;
+      try {
+        const optimizedDataUrl = await compressStudioArtworkImageFile(file);
+        studioArtUploadedImgUrl = optimizedDataUrl;
+        if (urlInput) urlInput.value = file.name;
         renderStudio4WallElevation();
+      } catch (err) {
+        studioArtUploadedImgUrl = '';
+        studioArtFileName = '';
+        if (urlInput) urlInput.value = '';
+        showStudioErrorNotice(err?.message || '이미지 파일 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.');
+        e.target.value = '';
       }
     }
 
@@ -12934,6 +13028,10 @@
       const nextImg = getStudioCurrentImgUrl();
       if (!nextImg) {
         showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
+        return;
+      }
+      if (nextImg.toLowerCase().startsWith('blob:')) {
+        showStudioErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
         return;
       }
 
