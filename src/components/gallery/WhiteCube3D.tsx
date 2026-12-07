@@ -6,7 +6,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
-import { createRealtimePositionSync, RealtimePeerPositionPayload } from '@/lib/supabase';
+import {
+  createPeerMotionState,
+  createRealtimePositionSync,
+  PeerMotionState,
+  pushPeerMotionSnapshot,
+  RealtimePeerPositionPayload,
+  stepPeerMotionState,
+} from '@/lib/supabase';
 import { disposeObject3D } from '@/lib/threeCleanup';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
@@ -1370,20 +1377,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
-    // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (120ms Throttled transmit + 60fps Lerp)
+    // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (60ms ~16Hz + 60fps Snapshot Interpolation)
     // 로그아웃/오프라인 상태인 방 주인 NPC는 생성하지 않고 실제 접속 중인 캐릭터만 실시간 동기화로 표시
     interface RemotePeerRigEntry {
       userId?: string;
       rig: ReturnType<typeof build3DCharacterRig>;
+      motion: PeerMotionState;
       curX: number;
-      curY: number;
       curZ: number;
-      curAngle: number;
-      targetX: number;
-      targetY: number;
-      targetZ: number;
-      targetAngle: number;
-      isMoving: boolean;
       walkTime: number;
       lastSeen: number;
     }
@@ -1410,6 +1411,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
       if (user?.id && payload.userId && payload.userId === user.id) return;
 
+      const nowPerf = performance.now();
+      let peer = remotePeers.get(payload.peerId);
+      // Presence sync snapshots ONLY spawn missing peers; never rewind an active live-moving peer!
+      if (payload.fromPresence && peer) {
+        peer.lastSeen = nowPerf;
+        return;
+      }
+
       if (payload.userId) {
         Array.from(remotePeers.entries()).forEach(([existingKey, existingPeer]) => {
           if (existingKey !== payload.peerId && existingPeer.userId === payload.userId) {
@@ -1418,7 +1427,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         });
       }
 
-      let peer = remotePeers.get(payload.peerId);
       if (!peer) {
         const fakeProfile = {
           id: payload.userId || payload.peerId,
@@ -1444,30 +1452,32 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           statement: '반가워요!',
           characterCustom: payload.characterCustom,
         });
+        const motion = createPeerMotionState(
+          payload.x,
+          peerY,
+          payload.z,
+          payload.angle,
+          Boolean(payload.isMoving),
+          nowPerf,
+          payload.sentAt,
+          payload.seq,
+          payload.vx,
+          payload.vz
+        );
         peer = {
           userId: payload.userId,
           rig,
+          motion,
           curX: payload.x,
-          curY: peerY,
           curZ: payload.z,
-          curAngle: payload.angle,
-          targetX: payload.x,
-          targetY: peerY,
-          targetZ: payload.z,
-          targetAngle: payload.angle,
-          isMoving: payload.isMoving,
           walkTime: 0,
-          lastSeen: performance.now(),
+          lastSeen: nowPerf,
         };
         remotePeers.set(payload.peerId, peer);
       } else {
         peer.userId = payload.userId || peer.userId;
-        peer.targetX = payload.x;
-        peer.targetY = Number.isFinite(payload.y) ? payload.y : 0;
-        peer.targetZ = payload.z;
-        peer.targetAngle = payload.angle;
-        peer.isMoving = payload.isMoving;
-        peer.lastSeen = performance.now();
+        pushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
+        peer.lastSeen = nowPerf;
       }
     };
 
@@ -2955,6 +2965,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       const moveLen = Math.hypot(moveDirX, moveDirZ);
       let isMovingNow = false;
+      const prevCharX = charPosRef.current.x;
+      const prevCharZ = charPosRef.current.z;
 
       if (moveLen > 0) {
         isMovingNow = true;
@@ -3011,37 +3023,36 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
       guestbookLabelMesh.rotation.y = cameraOrbitRef.current.yaw;
 
-      // Throttled (120ms) real-time position sync + 60fps smooth Lerp interpolation of remote peers
+      // 60ms (~16Hz) real-time position+velocity sync + 60fps Snapshot Interpolation of remote peers
+      const safeDt = Math.max(dt, 0.001);
+      const charVx = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.x - prevCharX) / safeDt)) : 0;
+      const charVz = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.z - prevCharZ) / safeDt)) : 0;
       realtimeSync.sendPositionThrottled({
         x: charPosRef.current.x,
         y: charFloorY + jumpY,
         z: charPosRef.current.z,
+        vx: charVx,
+        vz: charVz,
         angle: charPosRef.current.angle,
         isMoving: isMovingNow,
       });
 
-      const lerpFactor = Math.min(1, dt * 11.5);
       const nowPerf = performance.now();
       remotePeers.forEach((peer, peerId) => {
         if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
           removePeerFromScene(peerId, peer);
           return;
         }
-        peer.curX += (peer.targetX - peer.curX) * lerpFactor;
-        peer.curY += (peer.targetY - peer.curY) * lerpFactor;
-        peer.curZ += (peer.targetZ - peer.curZ) * lerpFactor;
-        let aDiff = peer.targetAngle - peer.curAngle;
-        while (aDiff > Math.PI) aDiff -= Math.PI * 2;
-        while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-        peer.curAngle += aDiff * Math.min(1, dt * 14);
+        stepPeerMotionState(peer.motion, nowPerf, dt);
+        peer.curX = peer.motion.curX;
+        peer.curZ = peer.motion.curZ;
 
-        peer.rig.characterGroup.position.set(peer.curX, peer.curY, peer.curZ);
-        peer.rig.characterGroup.rotation.y = peer.curAngle;
-        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.curAngle;
-        peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.curAngle;
+        peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
+        peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
+        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
 
-        const distToTarget = Math.hypot(peer.targetX - peer.curX, peer.targetZ - peer.curZ);
-        if (peer.isMoving || distToTarget > 0.03) {
+        if (peer.motion.isMoving) {
           peer.walkTime += dt * 11;
           const sw = Math.sin(peer.walkTime);
           peer.rig.leftArmGroup.rotation.x = sw * 0.52;

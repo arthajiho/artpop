@@ -1092,7 +1092,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
       if (speechTimer) clearTimeout(speechTimer);
       speechTimer = setTimeout(() => {
         charSpeechBubbleMesh.visible = false;
-      }, 2500);
+      }, 2000);
     };
 
   characterGroup.scale.setScalar(scaleFactor);

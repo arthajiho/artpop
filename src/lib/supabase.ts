@@ -16,7 +16,7 @@ export const supabase = (rawSupabaseUrl && rawSupabaseAnonKey)
   ? createClient(rawSupabaseUrl, rawSupabaseAnonKey, {
       realtime: {
         params: {
-          eventsPerSecond: 15,
+          eventsPerSecond: 25,
         },
       },
     })
@@ -24,7 +24,7 @@ export const supabase = (rawSupabaseUrl && rawSupabaseAnonKey)
 
 export const isSupabaseConfigured = Boolean(supabase);
 
-// ================= REALTIME POSITION SYNC (100~150ms Throttled Broadcast + Presence + 60fps Lerp) =================
+// ================= REALTIME POSITION SYNC (60ms ~16Hz Broadcast + Presence + 60fps Snapshot Interpolation) =================
 export interface RealtimePeerPositionPayload {
   peerId: string;
   userId?: string;
@@ -33,18 +33,239 @@ export interface RealtimePeerPositionPayload {
   x: number;
   y: number;
   z: number;
+  vx?: number;
+  vz?: number;
   angle: number;
   isMoving: boolean;
+  seq?: number;
+  sentAt?: number;
+  fromPresence?: boolean;
   characterCustom?: CharacterCustom;
   updatedAt: number;
 }
 
+export interface PeerMotionSnapshot {
+  t: number; // Receiver performance.now() timeline (ms)
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  angle: number;
+  isMoving: boolean;
+}
+
+export interface PeerMotionState {
+  snapshots: PeerMotionSnapshot[];
+  clockOffset: number;
+  hasClockOffset: boolean;
+  lastSeq: number;
+  curX: number;
+  curY: number;
+  curZ: number;
+  curAngle: number;
+  isMoving: boolean;
+  visualSpeed: number;
+}
+
+const PEER_INTERP_DELAY_MS = 105; // ~1.75 packets jitter buffer at 60ms cadence
+const PEER_MAX_EXTRAP_MS = 160;   // Smooth coasting during brief Wi-Fi/LTE jitter
+const PEER_MAX_SNAPSHOTS = 12;
+
+export function createPeerMotionState(
+  x: number,
+  y: number,
+  z: number,
+  angle: number,
+  isMoving: boolean,
+  nowPerf: number,
+  sentAt?: number,
+  seq?: number,
+  vx = 0,
+  vz = 0
+): PeerMotionState {
+  const hasClockOffset = typeof sentAt === 'number' && Number.isFinite(sentAt);
+  const clockOffset = hasClockOffset ? nowPerf - (sentAt as number) : 0;
+  return {
+    snapshots: [
+      {
+        t: nowPerf,
+        x,
+        y,
+        z,
+        vx: Number.isFinite(vx) ? vx : 0,
+        vz: Number.isFinite(vz) ? vz : 0,
+        angle,
+        isMoving,
+      },
+    ],
+    clockOffset,
+    hasClockOffset,
+    lastSeq: typeof seq === 'number' ? seq : 0,
+    curX: x,
+    curY: y,
+    curZ: z,
+    curAngle: angle,
+    isMoving,
+    visualSpeed: 0,
+  };
+}
+
+export function pushPeerMotionSnapshot(
+  state: PeerMotionState,
+  payload: RealtimePeerPositionPayload,
+  defaultY: number,
+  nowPerf: number
+): void {
+  // Drop out-of-order packets
+  if (typeof payload.seq === 'number' && state.lastSeq > 0 && payload.seq <= state.lastSeq) {
+    return;
+  }
+  if (typeof payload.seq === 'number') {
+    state.lastSeq = payload.seq;
+  }
+
+  const px = payload.x;
+  const py = Number.isFinite(payload.y) ? payload.y : defaultY;
+  const pz = payload.z;
+  const pAngle = Number.isFinite(payload.angle) ? payload.angle : state.curAngle;
+
+  let snapTime = nowPerf;
+  if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
+    const rawOffset = nowPerf - payload.sentAt;
+    if (!state.hasClockOffset || Math.abs(rawOffset - state.clockOffset) > 600) {
+      state.clockOffset = rawOffset;
+      state.hasClockOffset = true;
+    } else {
+      // Track minimum latency quickly and drift upward slowly to absorb network jitter
+      const alpha = rawOffset < state.clockOffset ? 0.14 : 0.02;
+      state.clockOffset += (rawOffset - state.clockOffset) * alpha;
+    }
+    snapTime = payload.sentAt + state.clockOffset;
+  }
+
+  const prevSnap = state.snapshots.length > 0 ? state.snapshots[state.snapshots.length - 1] : null;
+  if (prevSnap && snapTime <= prevSnap.t) {
+    snapTime = Math.max(prevSnap.t + 1, nowPerf);
+  }
+
+  let vx = typeof payload.vx === 'number' && Number.isFinite(payload.vx) ? payload.vx : 0;
+  let vz = typeof payload.vz === 'number' && Number.isFinite(payload.vz) ? payload.vz : 0;
+  if ((typeof payload.vx !== 'number' || typeof payload.vz !== 'number') && prevSnap) {
+    const dtSec = Math.max(0.016, (snapTime - prevSnap.t) / 1000);
+    vx = Math.max(-4.5, Math.min(4.5, (px - prevSnap.x) / dtSec));
+    vz = Math.max(-4.5, Math.min(4.5, (pz - prevSnap.z) / dtSec));
+  }
+
+  const snap: PeerMotionSnapshot = {
+    t: snapTime,
+    x: px,
+    y: py,
+    z: pz,
+    vx,
+    vz,
+    angle: pAngle,
+    isMoving: Boolean(payload.isMoving),
+  };
+
+  // Teleport guard (e.g. spawn/reset jump > 8m)
+  if (Math.hypot(px - state.curX, pz - state.curZ) > 8.0) {
+    state.curX = px;
+    state.curY = py;
+    state.curZ = pz;
+    state.curAngle = pAngle;
+    state.snapshots = [snap];
+    state.isMoving = snap.isMoving;
+    return;
+  }
+
+  state.snapshots.push(snap);
+  if (state.snapshots.length > PEER_MAX_SNAPSHOTS) {
+    state.snapshots.splice(0, state.snapshots.length - PEER_MAX_SNAPSHOTS);
+  }
+}
+
+export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt: number): void {
+  const snaps = state.snapshots;
+  if (snaps.length === 0) return;
+
+  const renderTime = nowPerf - PEER_INTERP_DELAY_MS;
+  while (snaps.length > 2 && snaps[1].t <= renderTime) {
+    snaps.shift();
+  }
+
+  let tx = state.curX;
+  let ty = state.curY;
+  let tz = state.curZ;
+  let tAngle = state.curAngle;
+  let movingFlag = false;
+
+  if (snaps.length >= 2 && renderTime >= snaps[0].t && renderTime <= snaps[1].t) {
+    const s0 = snaps[0];
+    const s1 = snaps[1];
+    const span = Math.max(1, s1.t - s0.t);
+    const u = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
+    tx = s0.x + (s1.x - s0.x) * u;
+    ty = s0.y + (s1.y - s0.y) * u;
+    tz = s0.z + (s1.z - s0.z) * u;
+    let aDiff = s1.angle - s0.angle;
+    while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+    while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+    tAngle = s0.angle + aDiff * u;
+    const segSpeed = Math.hypot(s1.x - s0.x, s1.z - s0.z) / (span / 1000);
+    movingFlag = s1.isMoving || segSpeed > 0.15;
+  } else {
+    const last = snaps[snaps.length - 1];
+    if (renderTime > last.t) {
+      const extrapMs = Math.min(PEER_MAX_EXTRAP_MS, renderTime - last.t);
+      if (last.isMoving && (last.vx !== 0 || last.vz !== 0)) {
+        const effSec =
+          extrapMs <= 100 ? extrapMs / 1000 : (100 + (extrapMs - 100) * 0.45) / 1000;
+        tx = last.x + last.vx * effSec;
+        tz = last.z + last.vz * effSec;
+      } else {
+        tx = last.x;
+        tz = last.z;
+      }
+      ty = last.y;
+      tAngle = last.angle;
+      movingFlag = last.isMoving && renderTime - last.t < PEER_MAX_EXTRAP_MS;
+    } else {
+      const first = snaps[0];
+      tx = first.x;
+      ty = first.y;
+      tz = first.z;
+      tAngle = first.angle;
+      movingFlag = first.isMoving;
+    }
+  }
+
+  const prevX = state.curX;
+  const prevZ = state.curZ;
+  // Frame-rate-independent micro-smoothing filter (blends tiny jitter seamlessly without stop-and-go lag)
+  const posAlpha = 1 - Math.exp(-dt * 26);
+  state.curX += (tx - state.curX) * posAlpha;
+  state.curY += (ty - state.curY) * posAlpha;
+  state.curZ += (tz - state.curZ) * posAlpha;
+
+  let curADiff = tAngle - state.curAngle;
+  while (curADiff > Math.PI) curADiff -= Math.PI * 2;
+  while (curADiff < -Math.PI) curADiff += Math.PI * 2;
+  state.curAngle += curADiff * (1 - Math.exp(-dt * 18));
+
+  const instSpeed = dt > 0.0001 ? Math.hypot(state.curX - prevX, state.curZ - prevZ) / dt : 0;
+  state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 16);
+  state.isMoving = movingFlag || state.visualSpeed > 0.14;
+}
+
 export interface RealtimePositionController {
-  /** Throttled at 120ms (within 100~150ms window) — safe to call every requestAnimationFrame */
+  /** Throttled at 60ms (~16Hz) with immediate flush on start/stop — safe to call every requestAnimationFrame */
   sendPositionThrottled: (pos: {
     x: number;
     y: number;
     z: number;
+    vx?: number;
+    vz?: number;
     angle: number;
     isMoving: boolean;
   }) => void;
@@ -58,9 +279,9 @@ export interface RealtimePositionController {
   dispose: () => void;
 }
 
-const POSITION_THROTTLE_MS = 120; // 100~150ms interval throttle
+const POSITION_THROTTLE_MS = 60; // ~16.6Hz silky-smooth real-time sync
 const POSITION_HEARTBEAT_MS = 5000;
-const PRESENCE_MOVE_TRACK_INTERVAL_MS = 3000;
+const PRESENCE_IDLE_TRACK_INTERVAL_MS = 10000;
 const LEAVE_FLUSH_TIMEOUT_MS = 300;
 const RECONNECT_RETRY_MS = 2500;
 const AUTH_SYNC_CHANNEL_NAME = 'artpop-auth-sync';
@@ -84,17 +305,20 @@ export function createRealtimePositionSync(options: {
   let disposed = false;
   let leaveSent = false;
   let isSubscribed = false;
+  let seqCounter = 0;
   let lastSentTime = 0;
   let lastPresenceTrackAt = 0;
   let lastSentX = initialPos && Number.isFinite(initialPos.x) ? initialPos.x : Number.NaN;
   let lastSentY = initialPos && Number.isFinite(initialPos.y) ? initialPos.y : Number.NaN;
   let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : Number.NaN;
+  let lastSentVx = 0;
+  let lastSentVz = 0;
   let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? initialPos.angle : Number.NaN;
   let lastSentMoving = Boolean(initialPos?.isMoving);
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let latestPendingPos: { x: number; y: number; z: number; angle: number; isMoving: boolean } | null = null;
+  let latestPendingPos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean } | null = null;
 
   let sbChannel: RealtimeChannel | null = null;
   let bcChannel: BroadcastChannel | null = null;
@@ -105,21 +329,30 @@ export function createRealtimePositionSync(options: {
     x: number;
     y: number;
     z: number;
+    vx?: number;
+    vz?: number;
     angle: number;
     isMoving: boolean;
-  }): RealtimePeerPositionPayload => ({
-    peerId,
-    userId: userId || undefined,
-    nickname,
-    roomId,
-    x: Number(pos.x.toFixed(3)),
-    y: Number(pos.y.toFixed(3)),
-    z: Number(pos.z.toFixed(3)),
-    angle: Number(pos.angle.toFixed(3)),
-    isMoving: pos.isMoving,
-    characterCustom,
-    updatedAt: Date.now(),
-  });
+  }): RealtimePeerPositionPayload => {
+    seqCounter += 1;
+    return {
+      peerId,
+      userId: userId || undefined,
+      nickname,
+      roomId,
+      x: Number(pos.x.toFixed(3)),
+      y: Number(pos.y.toFixed(3)),
+      z: Number(pos.z.toFixed(3)),
+      vx: Number((pos.vx ?? 0).toFixed(2)),
+      vz: Number((pos.vz ?? 0).toFixed(2)),
+      angle: Number(pos.angle.toFixed(3)),
+      isMoving: pos.isMoving,
+      seq: seqCounter,
+      sentAt: Math.round(performance.now()),
+      characterCustom,
+      updatedAt: Date.now(),
+    };
+  };
 
   const buildCurrentPresenceState = () => ({
     peerId,
@@ -130,7 +363,7 @@ export function createRealtimePositionSync(options: {
     y: Number((Number.isFinite(lastSentY) ? lastSentY : 0).toFixed(3)),
     z: Number((Number.isFinite(lastSentZ) ? lastSentZ : 0).toFixed(3)),
     angle: Number((Number.isFinite(lastSentAngle) ? lastSentAngle : 0).toFixed(3)),
-    isMoving: lastSentMoving,
+    isMoving: false,
     characterCustom: characterCustom || null,
     updatedAt: Date.now(),
   });
@@ -159,8 +392,11 @@ export function createRealtimePositionSync(options: {
         x: px,
         y: Number.isFinite(py) ? py : 0,
         z: pz,
+        vx: 0,
+        vz: 0,
         angle: Number.isFinite(pAngle) ? pAngle : 0,
-        isMoving: Boolean(rec?.isMoving),
+        isMoving: false,
+        fromPresence: true,
         characterCustom: (rec?.characterCustom as CharacterCustom | undefined) || undefined,
         updatedAt: Number(rec?.updatedAt) || Date.now(),
       });
@@ -180,7 +416,6 @@ export function createRealtimePositionSync(options: {
         const pId = applyPresenceRecord(key, latest);
         if (pId) nextPresent.add(pId);
       });
-      // Notify leave for any peer that vanished between sync snapshots
       activePresencePeers.forEach((prevPeerId) => {
         if (!nextPresent.has(prevPeerId) && onPeerLeave) {
           onPeerLeave(prevPeerId);
@@ -191,7 +426,7 @@ export function createRealtimePositionSync(options: {
     } catch {}
   };
 
-  const transmitNow = (pos: { x: number; y: number; z: number; angle: number; isMoving: boolean }) => {
+  const transmitNow = (pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean }) => {
     if (disposed || leaveSent) return;
     const wasMoving = lastSentMoving;
     const nowPerf = performance.now();
@@ -199,6 +434,8 @@ export function createRealtimePositionSync(options: {
     lastSentX = pos.x;
     lastSentY = pos.y;
     lastSentZ = pos.z;
+    lastSentVx = pos.vx ?? 0;
+    lastSentVz = pos.vz ?? 0;
     lastSentAngle = pos.angle;
     lastSentMoving = pos.isMoving;
 
@@ -206,8 +443,8 @@ export function createRealtimePositionSync(options: {
 
     if (sbChannel && isSubscribed) {
       sbChannel.send({ type: 'broadcast', event: 'pos', payload }).catch(() => {});
-      // Keep Presence coordinates fresh on stop or every 3s while moving so new global joiners spawn us accurately
-      if ((wasMoving && !pos.isMoving) || nowPerf - lastPresenceTrackAt >= PRESENCE_MOVE_TRACK_INTERVAL_MS) {
+      // Update Presence ONLY when stopping movement (never mid-walk!) or lazily when idle so late joiners get fresh coords without causing sync storms
+      if ((wasMoving && !pos.isMoving) || (!pos.isMoving && nowPerf - lastPresenceTrackAt >= PRESENCE_IDLE_TRACK_INTERVAL_MS)) {
         trackCurrentPresence(sbChannel);
       }
     }
@@ -374,22 +611,24 @@ export function createRealtimePositionSync(options: {
     }
   }
 
-  const sendPositionThrottled = (pos: { x: number; y: number; z: number; angle: number; isMoving: boolean }) => {
+  const sendPositionThrottled = (pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean }) => {
     if (disposed || leaveSent) return;
+    const movingChanged = pos.isMoving !== lastSentMoving;
     const hasChanged =
       !Number.isFinite(lastSentX) ||
+      movingChanged ||
       Math.abs(pos.x - lastSentX) > 0.004 ||
       Math.abs(pos.y - lastSentY) > 0.004 ||
       Math.abs(pos.z - lastSentZ) > 0.004 ||
-      Math.abs(pos.angle - lastSentAngle) > 0.015 ||
-      pos.isMoving !== lastSentMoving;
+      Math.abs(pos.angle - lastSentAngle) > 0.015;
 
     if (!hasChanged) return;
 
     const now = performance.now();
     const elapsed = now - lastSentTime;
 
-    if (elapsed >= POSITION_THROTTLE_MS) {
+    // Immediately flush start/stop transitions without waiting for throttle window
+    if (movingChanged || elapsed >= POSITION_THROTTLE_MS) {
       if (pendingTimer) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
@@ -481,6 +720,8 @@ export function createRealtimePositionSync(options: {
           x: lastSentX,
           y: Number.isFinite(lastSentY) ? lastSentY : 0,
           z: lastSentZ,
+          vx: lastSentMoving ? lastSentVx : 0,
+          vz: lastSentMoving ? lastSentVz : 0,
           angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
           isMoving: lastSentMoving,
         });
