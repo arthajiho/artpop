@@ -7,6 +7,7 @@ import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
   createRealtimePositionSync,
+  fetchSingleArtistFromSupabase,
   getStoredArtists,
   PeerMotionState,
   pushPeerMotionSnapshot,
@@ -314,11 +315,13 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
         if (matchedArtist) {
           setSelectedCharProfile({
             id: matchedArtist.id,
-            name: matchedArtist.name,
+            userId: matchedArtist.userId,
+            name: matchedArtist.nickname || matchedArtist.name,
             buildingName: matchedArtist.buildingName,
             isUserRoom: Boolean(matchedArtist.isUserRoom),
             bio: matchedArtist.bio,
             statement: matchedArtist.statement,
+            characterCustom: matchedArtist.characterCustom,
           });
         } else {
           setSelectedCharProfile({
@@ -326,10 +329,8 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
             name: friend.name,
             buildingName: friend.buildingName,
             isUserRoom: friend.isUserRoom,
-            bio: friend.isUserRoom
-              ? '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.'
-              : '나만의 3D 갤러리에서 작품을 선보이는 작가입니다.',
-            statement: '방문을 환영합니다! 편하게 놀러 오세요.',
+            bio: '',
+            statement: '방문을 환영합니다!',
           });
         }
       },
@@ -350,11 +351,16 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
       });
     };
 
-    const handleVisitFriend = (friendId: string) => {
+    const handleVisitFriend = async (friendId: string) => {
       const target = artists.find((a) => a.id === friendId);
       setIsFriendsOpen(false);
       if (target) {
         onEnterGallery(target);
+        return;
+      }
+      const hydrated = await fetchSingleArtistFromSupabase(friendId);
+      if (hydrated) {
+        onEnterGallery(hydrated);
       }
     };
 
@@ -618,11 +624,13 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
             if (matchedArtist) {
               setSelectedCharProfile({
                 id: matchedArtist.id,
-                name: matchedArtist.name,
+                userId: matchedArtist.userId,
+                name: matchedArtist.nickname || matchedArtist.name,
                 buildingName: matchedArtist.buildingName,
                 isUserRoom: Boolean(matchedArtist.isUserRoom),
                 bio: matchedArtist.bio,
                 statement: matchedArtist.statement,
+                characterCustom: matchedArtist.characterCustom,
               });
             } else {
               setSelectedCharProfile(person);
@@ -652,7 +660,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
               );
               saveArtistsToStorage(nextArtists);
               const updatedTarget = nextArtists.find((a) => a.id === targetId);
-              if (updatedTarget) upsertArtistToSupabase(updatedTarget);
+              if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
               window.dispatchEvent(new CustomEvent('oag-artists-updated'));
             }
             setSelectedCharProfile({
@@ -3016,16 +3024,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     if (user) {
       registerCharacterRigForClick(charRig.characterGroup, {
         id: myOwnArt?.id || user.artistId || '__SELF__',
+        userId: user.id,
         name: user.nickname || user.name || '관람객',
-        buildingName: myOwnArt?.buildingName || `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
+        buildingName:
+          myOwnArt?.buildingName ||
+          user.buildingName ||
+          `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
         isUserRoom: myOwnArt ? Boolean(myOwnArt.isUserRoom) : !user.isArtist,
         isSelf: true,
         bio:
           myOwnArt?.bio ||
+          user.bio ||
           (user.isArtist
             ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
             : '아직 등록된 프로필 소개가 없습니다.'),
-        statement: myOwnArt?.statement || '방문을 환영합니다!',
+        statement: myOwnArt?.statement || user.statement || '방문을 환영합니다!',
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
@@ -3131,16 +3144,20 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
         const matchedPeerArt = artists.find(
-          (a) => a.name === payload.nickname || a.nickname === payload.nickname
+          (a) =>
+            (payload.userId && a.userId === payload.userId) ||
+            a.nickname === payload.nickname ||
+            a.name === payload.nickname
         );
         registerCharacterRigForClick(rig.characterGroup, {
           id: matchedPeerArt?.id || payload.userId || payload.peerId,
-          name: payload.nickname,
+          userId: payload.userId || matchedPeerArt?.userId,
+          name: matchedPeerArt?.nickname || matchedPeerArt?.name || payload.nickname,
           buildingName: matchedPeerArt?.buildingName || `${payload.nickname}의 큐브`,
           isUserRoom: matchedPeerArt ? Boolean(matchedPeerArt.isUserRoom) : true,
-          bio: matchedPeerArt?.bio || '마을을 산책 중인 관람객입니다.',
-          statement: matchedPeerArt?.statement || '반가워요! 함께 전시를 감상해요.',
-          characterCustom: payload.characterCustom,
+          bio: matchedPeerArt?.bio || '',
+          statement: matchedPeerArt?.statement || '방문을 환영합니다!',
+          characterCustom: payload.characterCustom || matchedPeerArt?.characterCustom,
         });
         const motion = createPeerMotionState(
           payload.x,

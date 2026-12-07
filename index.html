@@ -2500,11 +2500,13 @@
         row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
       return {
         id: rowId,
+        userId: row.user_id ? String(row.user_id) : undefined,
         name: String(row.name || ''),
         nickname: String(row.nickname || row.name || ''),
         avatar: isUserRoom ? '🏠' : isCafe ? '☕' : '🎨',
+        characterCustom: row.character_custom || undefined,
         buildingType,
-        buildingName: String(row.building_name || `${row.name || ''}의 갤러리`),
+        buildingName: String(row.building_name || `${row.nickname || row.name || ''}의 갤러리`),
         roofColor: sbNormalizeArtistRoofColor(row.theme_color),
         isGrand,
         isUserRoom,
@@ -2520,8 +2522,38 @@
       };
     }
 
+    function sbProfileRowToUserRoom(row) {
+      const roomId = sbNormalizeArtistUuid(row.cube_id || row.id);
+      const displayNick = String(row.nickname || row.name || row.user_id || '관람객');
+      return {
+        id: roomId,
+        userId: row.user_id ? String(row.user_id) : undefined,
+        name: displayNick,
+        nickname: displayNick,
+        avatar: '🏠',
+        characterCustom: row.character_custom || undefined,
+        buildingType: 'atelier1',
+        buildingName: String(row.building_name || `${displayNick}의 큐브`),
+        roofColor: 'auto',
+        isGrand: false,
+        isUserRoom: true,
+        hideFromWorldMap: true,
+        isCafe: false,
+        isPlaza: false,
+        x: 52,
+        y: 62,
+        visitors: 0,
+        bio: String(row.bio ?? ''),
+        statement: String(row.statement || '방문을 환영합니다!'),
+        artworks: []
+      };
+    }
+
     const SB_PUBLIC_ARTIST_SELECT_COLUMNS =
-      'id, user_id, name, nickname, bio, statement, artist_field, instagram, youtube, homepage, theme_color, building_type, building_name, hide_from_world_map, pos_x, pos_y, visitor_count, created_at';
+      'id, user_id, name, nickname, bio, statement, artist_field, instagram, youtube, homepage, theme_color, building_type, building_name, hide_from_world_map, pos_x, pos_y, visitor_count, character_custom, created_at';
+
+    const SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS =
+      'id, user_id, name, nickname, cube_id, building_name, character_custom, bio, statement, created_at';
 
     function sbIsMissingDupRpc(err) {
       if (!err) return false;
@@ -2744,13 +2776,17 @@
       }
       sbInFlightArtistsFetch = (async () => {
       try {
-        const [artRes, awRes] = await Promise.all([
+        const [artRes, awRes, profCubeRes] = await Promise.all([
           sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).order('created_at', { ascending: true }),
-          sbClient.from('artworks').select('*').order('created_at', { ascending: true })
+          sbClient.from('artworks').select('*').order('created_at', { ascending: true }),
+          sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).not('cube_id', 'is', null).order('created_at', { ascending: true })
         ]);
         if (artRes.error) return;
         const dbArtists = artRes.data || [];
         const dbArtworks = (!awRes.error && awRes.data) ? awRes.data : [];
+        const dbProfCubes = (!profCubeRes.error && profCubeRes.data) ? profCubeRes.data : [];
+        const mappedProfileRooms = dbProfCubes.map(sbProfileRowToUserRoom);
+        const profileRoomIds = new Set(mappedProfileRooms.map(r => r.id));
 
         if (dbArtists.length === 0 && !sbSeededArtistsOnce) {
           sbSeededArtistsOnce = true;
@@ -2759,24 +2795,28 @@
           if (seedAws.length > 0) {
             await sbClient.from('artworks').upsert(seedAws, { onConflict: 'id' });
           }
+          artists = [...INITIAL_ARTISTS, ...mappedProfileRooms];
+          saveArtistsData();
           return;
         }
 
-        if (dbArtists.length > 0) {
+        if (dbArtists.length > 0 || mappedProfileRooms.length > 0) {
           const awMap = new Map();
           dbArtworks.forEach(row => {
             const aid = sbNormalizeArtistUuid(row.artist_id);
             if (!awMap.has(aid)) awMap.set(aid, []);
             awMap.get(aid).push(sbRowToArtwork(row));
           });
-          const mapped = dbArtists.map(row => sbRowToArtist(row, awMap.get(sbNormalizeArtistUuid(row.id)) || []));
-          const existingIds = new Set(mapped.map(a => a.id));
-          const hasPlaza = mapped.some(a => a.isPlaza);
-          const hasCafe = mapped.some(a => a.isCafe);
+          const mappedArtists = dbArtists
+            .map(row => sbRowToArtist(row, awMap.get(sbNormalizeArtistUuid(row.id)) || []))
+            .filter(a => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza));
+          const existingIds = new Set([...mappedArtists.map(a => a.id), ...mappedProfileRooms.map(r => r.id)]);
+          const hasPlaza = mappedArtists.some(a => a.isPlaza);
+          const hasCafe = mappedArtists.some(a => a.isCafe);
           const missingEssentials = INITIAL_ARTISTS.filter(
             a => (a.isPlaza && !hasPlaza && !existingIds.has(a.id)) || (a.isCafe && !hasCafe && !existingIds.has(a.id))
           );
-          artists = [...mapped, ...missingEssentials];
+          artists = [...mappedArtists, ...mappedProfileRooms, ...missingEssentials];
           saveArtistsData();
           if (!document.getElementById('viewWorldMap')?.classList.contains('hidden')) {
             renderCottageBuildings();
@@ -2799,7 +2839,8 @@
     }
 
     async function sbUpsertArtist(artObj) {
-      if (!sbClient || !artObj?.id) return;
+      // 일반 유저 큐브는 profiles 시트에만 저장 (artists 시트 중복 쓰기 원천 차단)
+      if (!sbClient || !artObj?.id || artObj.isUserRoom) return;
       try {
         await sbClient.from('artists').upsert([sbArtistToRow(artObj)], { onConflict: 'id' });
         if (Array.isArray(artObj.artworks) && artObj.artworks.length > 0) {
@@ -2904,25 +2945,120 @@
     }
 
     async function sbHydrateSingleArtist(artistId) {
-      if (!sbClient || !artistId) return;
+      if (!sbClient || !artistId) return null;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
       try {
-        const [artRes, awRes] = await Promise.all([
+        const [artRes, awRes, profRes] = await Promise.all([
           sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedAid).limit(1).maybeSingle(),
-          sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true })
+          sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true }),
+          sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).or(`cube_id.eq.${resolvedAid},id.eq.${resolvedAid}`).limit(1).maybeSingle()
         ]);
-        if (artRes.error || !artRes.data) return;
-        const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
-        const updated = sbRowToArtist(artRes.data, awList);
-        const idx = artists.findIndex(a => a.id === resolvedAid);
+        let updated = null;
+        if (!profRes.error && profRes.data) {
+          updated = sbProfileRowToUserRoom(profRes.data);
+        } else if (!artRes.error && artRes.data) {
+          const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
+          updated = sbRowToArtist(artRes.data, awList);
+        }
+        if (!updated) return null;
+        const idx = artists.findIndex(a => a.id === updated.id);
         if (idx >= 0) artists[idx] = updated;
         else artists.push(updated);
         saveArtistsData();
-        if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+        if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
           currentArtist = updated;
           refreshGalleryHeaderAndStrip(currentArtist);
         }
-      } catch (e) {}
+        return updated;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // 공개 프로필 정보 + 캐릭터 커스텀 단건 조회 (이메일·전화번호 등 개인정보 제외)
+    async function sbFetchPublicMemberProfile(query) {
+      if (!sbClient || !query) return null;
+      const rawId = String(query.id || '').trim();
+      const rawUserId = String(query.userId || '').trim();
+      const rawName = String(query.nickname || query.name || '').trim();
+
+      const mapProfile = (row) => {
+        const nick = String(row.nickname || row.name || row.user_id || rawName || '관람객');
+        return {
+          id: sbNormalizeArtistUuid(row.cube_id || row.id),
+          userId: row.user_id ? String(row.user_id) : undefined,
+          name: nick,
+          nickname: nick,
+          buildingName: String(row.building_name || `${nick}의 큐브`),
+          isUserRoom: true,
+          bio: String(row.bio ?? ''),
+          statement: String(row.statement || '방문을 환영합니다!'),
+          characterCustom: row.character_custom || undefined
+        };
+      };
+
+      const mapArtist = (row) => {
+        const nick = String(row.nickname || row.name || row.user_id || rawName || '작가');
+        return {
+          id: sbNormalizeArtistUuid(row.id),
+          userId: row.user_id ? String(row.user_id) : undefined,
+          name: nick,
+          nickname: nick,
+          buildingName: String(row.building_name || `${nick}의 갤러리`),
+          isUserRoom: false,
+          bio: String(row.bio ?? ''),
+          statement: String(row.statement ?? ''),
+          characterCustom: row.character_custom || undefined
+        };
+      };
+
+      try {
+        if (rawId && sbIsUuid(rawId)) {
+          const uuid = rawId.toLowerCase();
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).or(`cube_id.eq.${uuid},id.eq.${uuid}`).limit(1).maybeSingle(),
+            sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', uuid).limit(1).maybeSingle()
+          ]);
+          if (!profRes.error && profRes.data) return mapProfile(profRes.data);
+          if (!artRes.error && artRes.data && artRes.data.building_type !== 'cafe' && artRes.data.building_type !== 'plaza_city') {
+            return mapArtist(artRes.data);
+          }
+        }
+
+        const candidateUserId =
+          rawUserId ||
+          (rawId && !sbIsUuid(rawId) && rawId !== '__SELF__' && !rawId.startsWith('user-') && !rawId.startsWith('guest-') ? rawId : '');
+        if (candidateUserId) {
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).eq('user_id', candidateUserId).limit(1).maybeSingle(),
+            sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('user_id', candidateUserId).limit(1).maybeSingle()
+          ]);
+          if (query.isUserRoom === false && !artRes.error && artRes.data) return mapArtist(artRes.data);
+          if (!profRes.error && profRes.data) return mapProfile(profRes.data);
+          if (!artRes.error && artRes.data) return mapArtist(artRes.data);
+        }
+
+        if (rawName) {
+          const [profNickRes, artNickRes] = await Promise.all([
+            sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).eq('nickname', rawName).limit(1).maybeSingle(),
+            sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('nickname', rawName).not('building_type', 'in', '("cafe","plaza_city")').limit(1).maybeSingle()
+          ]);
+          if (query.isUserRoom === false && !artNickRes.error && artNickRes.data) return mapArtist(artNickRes.data);
+          if (!profNickRes.error && profNickRes.data) return mapProfile(profNickRes.data);
+          if (!artNickRes.error && artNickRes.data) return mapArtist(artNickRes.data);
+
+          const [profNameRes, artNameRes] = await Promise.all([
+            sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).eq('name', rawName).limit(1).maybeSingle(),
+            sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('name', rawName).not('building_type', 'in', '("cafe","plaza_city")').limit(1).maybeSingle()
+          ]);
+          if (query.isUserRoom === false && !artNameRes.error && artNameRes.data) return mapArtist(artNameRes.data);
+          if (!profNameRes.error && profNameRes.data) return mapProfile(profNameRes.data);
+          if (!artNameRes.error && artNameRes.data) return mapArtist(artNameRes.data);
+        }
+        return null;
+      } catch (e) {
+        return null;
+      }
     }
 
     function sbHasArtistVisualChanged(cached, row) {
@@ -2939,7 +3075,8 @@
         Number(row.pos_x ?? 50) !== Number(cached.x ?? 50) ||
         Number(row.pos_y ?? 50) !== Number(cached.y ?? 50) ||
         String(row.bio ?? '') !== String(cached.bio ?? '') ||
-        String(row.statement ?? '') !== String(cached.statement ?? '')
+        String(row.statement ?? '') !== String(cached.statement ?? '') ||
+        JSON.stringify(row.character_custom || null) !== JSON.stringify(cached.characterCustom || null)
       );
     }
 
@@ -2994,6 +3131,13 @@
               localStorage.setItem('art_users_v5', JSON.stringify(users));
               sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
               updateUserUI();
+            }
+            // 현재 방문 중인 일반 유저 큐브의 공개 정보(이름/소개/캐릭터)가 수정되면 단건 갱신
+            if (payload.new && payload.new.cube_id && currentArtist && currentArtist.isUserRoom) {
+              const changedCubeId = sbNormalizeArtistUuid(payload.new.cube_id);
+              if (changedCubeId === sbNormalizeArtistUuid(currentArtist.id)) {
+                scheduleSingleArtistSync(changedCubeId);
+              }
             }
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, (payload) => {
@@ -4840,16 +4984,19 @@
         if (!ownedRoom) {
           ownedRoom = {
             id: currentUser.artistId,
+            userId: currentUser.id,
             isUserRoom: isRoom,
             hideFromWorldMap: true,
             name: currentUser.nickname || currentUser.name,
-            buildingName: `${currentUser.nickname || currentUser.name}의 ${isRoom ? '큐브' : '갤러리'}`,
-            roofColor: isRoom ? '#b45309' : '#2b3c53',
+            nickname: currentUser.nickname || currentUser.name,
+            buildingName: currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${isRoom ? '큐브' : '갤러리'}`,
+            characterCustom: currentUser.characterCustom,
+            roofColor: isRoom ? 'auto' : 'auto',
             x: 52,
             y: 62,
             visitors: 1,
-            bio: '',
-            statement: '방문을 환영합니다!',
+            bio: currentUser.bio || '',
+            statement: currentUser.statement || '방문을 환영합니다!',
             artworks: []
           };
           artists.push(ownedRoom);
@@ -5029,7 +5176,10 @@
               cubeToDelete !== SB_VILLAGE_CAFE_UUID &&
               cubeToDelete !== SB_VILLAGE_PLAZA_UUID
             ) {
-              await sbClient.from('artists').delete().eq('id', cubeToDelete).is('user_id', null);
+              await Promise.all([
+                sbClient.from('sponsorships').delete().eq('artist_id', cubeToDelete),
+                sbClient.from('artists').delete().eq('id', cubeToDelete).is('user_id', null)
+              ]);
             }
           }
           if (targetPw) {
@@ -7290,14 +7440,25 @@
           hitBox.position.set(0, 0.45, 0);
           rig.characterGroup.add(hitBox);
           scene.add(rig.characterGroup);
-          const matchedArt = artists.find(a => a.nickname === payload.nickname || a.name === payload.nickname);
-          const peerProfileObj = matchedArt ? matchedArt.id : {
+          const matchedArt = artists.find(
+            a =>
+              (payload.userId && a.userId === payload.userId) ||
+              a.nickname === payload.nickname ||
+              a.name === payload.nickname
+          );
+          const peerProfileObj = matchedArt ? {
+            ...matchedArt,
+            name: matchedArt.nickname || matchedArt.name,
+            userId: payload.userId || matchedArt.userId,
+            characterCustom: payload.characterCustom || matchedArt.characterCustom
+          } : {
             id: payload.userId || payload.peerId,
+            userId: payload.userId,
             name: payload.nickname || '관람객',
             buildingName: (payload.nickname || '관람객') + '의 큐브',
             isUserRoom: true,
-            bio: '마을을 산책 중인 관람객입니다.',
-            statement: '반가워요! 함께 전시를 감상해요.',
+            bio: '',
+            statement: '방문을 환영합니다!',
             characterCustom: payload.characterCustom || DEFAULT_PEER_CUSTOM
           };
           rig.characterGroup.traverse(ch => {
@@ -8301,14 +8462,15 @@
       const isRoom = Boolean(artist.isUserRoom);
       const isCafe = Boolean(artist.isCafe);
       const isPlaza = Boolean(artist.isPlaza);
-      document.getElementById('locationText').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${artist.name} 님의 큐브` : `${artist.name} 작가 갤러리`;
+      const displayName = artist.nickname || artist.name;
+      document.getElementById('locationText').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${displayName} 님의 큐브` : `${displayName} 작가 갤러리`;
       const initialBox = document.getElementById('galleryArtistInitial');
       if (initialBox) {
-        initialBox.innerText = isPlaza ? '' : isCafe ? '☕' : isRoom ? '🏠' : artist.name.charAt(0);
+        initialBox.innerText = isPlaza ? '' : isCafe ? '☕' : isRoom ? '🏠' : displayName.charAt(0);
         initialBox.classList.toggle('hidden', isPlaza);
         initialBox.classList.toggle('flex', !isPlaza);
       }
-      document.getElementById('galleryArtistName').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${artist.name} 님의 큐브` : artist.name + ' 작가';
+      document.getElementById('galleryArtistName').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${displayName} 님의 큐브` : displayName + ' 작가';
       document.getElementById('galleryBuildingName').innerText = artist.buildingName;
 
       const spaceBadge = document.getElementById('gallerySpaceBadge');
@@ -8379,7 +8541,7 @@
         sbVisitedGalleriesInSession.add(currentArtist.id);
         currentArtist.visitors++;
         saveArtistsData();
-        if (sbClient) {
+        if (sbClient && !currentArtist.isUserRoom) {
           sbClient.from('artists').update({ visitor_count: currentArtist.visitors }).eq('id', sbNormalizeArtistUuid(currentArtist.id)).then(() => {});
         }
       }
@@ -10320,6 +10482,7 @@
       pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
       pCtx.fillRect(0, 0, 720, 184);
 
+      const posterOwnerName = artist.nickname || artist.name;
       if (isUserRoom) {
         pCtx.strokeStyle = '#e5ddd0';
         pCtx.lineWidth = 2;
@@ -10330,7 +10493,7 @@
 
         pCtx.fillStyle = '#292524';
         pCtx.font = 'bold 46px sans-serif';
-        pCtx.fillText(`${artist.name}의 방`, 58, 102);
+        pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
 
         pCtx.fillStyle = '#78716c';
         pCtx.font = '600 24px sans-serif';
@@ -10345,7 +10508,7 @@
 
         pCtx.fillStyle = '#ffffff';
         pCtx.font = 'bold 46px sans-serif';
-        pCtx.fillText(isPlaza || isCafe ? `${artist.name}` : `${artist.name} 작가전`, 58, 128);
+        pCtx.fillText(isPlaza || isCafe ? `${artist.name}` : `${posterOwnerName} 작가전`, 58, 128);
 
         pCtx.fillStyle = 'rgba(255,255,255,0.92)';
         pCtx.font = '600 22px sans-serif';
@@ -10526,14 +10689,25 @@
           hitBox.position.set(0, 0.45, 0);
           rig.characterGroup.add(hitBox);
           activeGallerySceneRef.add(rig.characterGroup);
-          const matchedArt = artists.find(a => a.nickname === payload.nickname || a.name === payload.nickname);
-          const peerProfileObj = matchedArt ? matchedArt.id : {
+          const matchedArt = artists.find(
+            a =>
+              (payload.userId && a.userId === payload.userId) ||
+              a.nickname === payload.nickname ||
+              a.name === payload.nickname
+          );
+          const peerProfileObj = matchedArt ? {
+            ...matchedArt,
+            name: matchedArt.nickname || matchedArt.name,
+            userId: payload.userId || matchedArt.userId,
+            characterCustom: payload.characterCustom || matchedArt.characterCustom
+          } : {
             id: payload.userId || payload.peerId,
+            userId: payload.userId,
             name: payload.nickname || '관람객',
             buildingName: (payload.nickname || '관람객') + '의 큐브',
             isUserRoom: true,
-            bio: '전시를 함께 감상 중인 관람객입니다.',
-            statement: '반가워요!',
+            bio: '',
+            statement: '방문을 환영합니다!',
             characterCustom: payload.characterCustom || DEFAULT_G_PEER_CUSTOM
           };
           rig.characterGroup.traverse(ch => {
@@ -12050,11 +12224,13 @@
       if (matchedUser) {
         openCharProfileModal({
           id: matchedUser.artistId || matchedUser.id,
+          userId: matchedUser.id,
           name: matchedUser.nickname || matchedUser.name,
-          buildingName: `${matchedUser.nickname || matchedUser.name}의 큐브`,
+          buildingName: matchedUser.buildingName || `${matchedUser.nickname || matchedUser.name}의 ${matchedUser.isArtist ? '갤러리' : '큐브'}`,
           isUserRoom: !matchedUser.isArtist,
-          bio: '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.',
-          statement: '방문을 환영합니다!'
+          bio: matchedUser.bio || '',
+          statement: matchedUser.statement || '방문을 환영합니다!',
+          characterCustom: matchedUser.characterCustom
         });
         return;
       }
@@ -12063,7 +12239,7 @@
         name: senderName,
         buildingName: `${senderName}의 큐브`,
         isUserRoom: true,
-        bio: '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.',
+        bio: '',
         statement: '방문을 환영합니다!'
       });
     }
@@ -13023,10 +13199,13 @@
       const newArtistId = sbGenerateUuid();
       const newArtist = {
         id: newArtistId,
+        userId: currentUser.id,
         isUserRoom: isRoom,
         hideFromWorldMap: true,
         name: currentUser.nickname || currentUser.name,
+        nickname: currentUser.nickname || currentUser.name,
         buildingName: document.getElementById('stConvBuilding').value.trim() || (isRoom ? `${currentUser.nickname}의 큐브` : `${currentUser.nickname}의 갤러리`),
+        characterCustom: currentUser.characterCustom,
         roofColor: 'auto',
         x: Number(document.getElementById('stConvMapX').value || 52),
         y: Number(document.getElementById('stConvMapY').value || 62),
@@ -13038,9 +13217,14 @@
 
       artists.push(newArtist);
       saveArtistsData();
-      sbUpsertArtist(newArtist);
+      if (!isRoom) {
+        sbUpsertArtist(newArtist);
+      }
       currentUser.isArtist = isArtistAccount;
       currentUser.artistId = newArtistId;
+      currentUser.buildingName = newArtist.buildingName;
+      currentUser.bio = newArtist.bio;
+      currentUser.statement = newArtist.statement;
       saveCurrentUserData();
       updateUserUI();
       if (!document.getElementById('viewWorldMap').classList.contains('hidden')) {
@@ -13053,7 +13237,15 @@
 
     function syncStudioChanges(myArt) {
       saveArtistsData();
-      sbUpsertArtist(myArt);
+      if (!myArt.isUserRoom) {
+        sbUpsertArtist(myArt);
+      }
+      if (currentUser && currentUser.artistId === myArt.id) {
+        currentUser.buildingName = myArt.buildingName;
+        currentUser.bio = myArt.bio;
+        currentUser.statement = myArt.statement;
+        saveCurrentUserData();
+      }
       if (!document.getElementById('viewWorldMap').classList.contains('hidden')) {
         renderCottageBuildings();
       }
@@ -13653,7 +13845,7 @@
         ? `${myArt.buildingName} — 내 큐브 설정`
         : `${myArt.buildingName} — 내 갤러리 설정`;
       playTone('gift');
-      showStudioNotice('갤러리 정보가 저장되었습니다!');
+      showStudioNotice(myArt.isUserRoom ? '내 큐브 정보가 저장되었습니다!' : '갤러리 정보가 저장되었습니다!');
     }
 
     function startMapRelocateMode() {
@@ -13979,15 +14171,28 @@
         }
       }
       if (myArt) {
-        openCharProfileModal({ ...myArt, _isSelf: true });
+        openCharProfileModal({
+          ...myArt,
+          userId: currentUser.id,
+          name: currentUser.nickname || currentUser.name,
+          nickname: currentUser.nickname || currentUser.name,
+          buildingName: myArt.buildingName || currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`,
+          bio: myArt.bio || currentUser.bio || '',
+          statement: myArt.statement || currentUser.statement || '방문을 환영합니다!',
+          characterCustom: currentUser.characterCustom || myArt.characterCustom,
+          _isSelf: true
+        });
       } else {
         openCharProfileModal({
-          id: '__SELF__',
+          id: currentUser.artistId || '__SELF__',
+          userId: currentUser.id,
           name: currentUser.nickname || currentUser.name,
-          buildingName: currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 큐브`,
+          nickname: currentUser.nickname || currentUser.name,
+          buildingName: currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`,
           isUserRoom: !currentUser.isArtist,
           bio: currentUser.bio || '아직 등록된 프로필 소개가 없습니다.',
           statement: currentUser.statement || '방문을 환영합니다!',
+          characterCustom: currentUser.characterCustom,
           _isSelf: true
         });
       }
@@ -13998,6 +14203,8 @@
       openMyPageModal();
     }
 
+    let charProfileLoadSeq = 0;
+
     function openCharProfileById(targetId) {
       if (targetId && typeof targetId === 'object') {
         openCharProfileModal(targetId);
@@ -14007,7 +14214,7 @@
         openMyOwnCharProfileModal();
         return;
       }
-      const foundArt = artists.find(a => a.id === targetId);
+      const foundArt = artists.find(a => a.id === targetId || a.userId === targetId);
       const foundFriend =
         (friendsData.followers || []).find(f => f.id === targetId) ||
         (friendsData.following || []).find(f => f.id === targetId);
@@ -14016,25 +14223,15 @@
         name: foundFriend.name,
         buildingName: foundFriend.buildingName,
         isUserRoom: !!foundFriend.isUserRoom,
-        bio: foundFriend.isUserRoom ? '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.' : '나만의 3D 갤러리에서 작품을 선보이는 작가입니다.',
-        statement: '방문을 환영합니다! 편하게 놀러 오세요.'
+        bio: '',
+        statement: '방문을 환영합니다!'
       } : null);
       if (!artObj) return;
       openCharProfileModal(artObj);
     }
 
-    function openCharProfileModal(artObj) {
-      if (!artObj) return;
-      playTone('click');
-      const isSelf = Boolean(
-        artObj._isSelf ||
-        artObj.id === '__SELF__' ||
-        (currentUser && (currentUser.artistId === artObj.id || currentUser.nickname === artObj.name))
-      );
-      currentCharProfileTarget = { ...artObj, _isSelf: isSelf };
-      activeCharProfileSocialTab = null;
-      toggleCharProfileEditMode(false);
-
+    function applyCharProfileModalUI(profileObj, isSelf, renderCharacterNow) {
+      currentCharProfileTarget = { ...profileObj, _isSelf: isSelf };
       const headerTitle = document.getElementById('cpHeaderTitle');
       if (headerTitle) headerTitle.innerText = isSelf ? '내 프로필 창' : '프로필 소개';
 
@@ -14048,7 +14245,8 @@
         editPosterBtn.classList.toggle('hidden', !(isSelf && currentUser));
       }
 
-      const isRoom = Boolean(artObj.isUserRoom);
+      const isRoom = Boolean(profileObj.isUserRoom);
+      const displayName = profileObj.nickname || profileObj.name || '관람객';
       const roleBadge = document.getElementById('cpRoleBadge');
       if (roleBadge) {
         roleBadge.innerText = isRoom ? '유저' : '작가';
@@ -14056,12 +14254,14 @@
           ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800'
           : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
       }
-      document.getElementById('cpNickname').innerText = artObj.name;
+      document.getElementById('cpNickname').innerText = displayName;
       document.getElementById('cpSpaceLabel').innerText = isRoom ? '내 큐브 이름' : '갤러리 명칭';
-      document.getElementById('cpBuildingName').innerText = artObj.buildingName;
-      document.getElementById('cpBio').innerText = artObj.bio || (isRoom ? '등록된 프로필 소개가 없습니다.' : '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.');
+      document.getElementById('cpBuildingName').innerText =
+        profileObj.buildingName || `${displayName}의 ${isRoom ? '큐브' : '갤러리'}`;
+      document.getElementById('cpBio').innerText =
+        profileObj.bio || (isRoom ? '등록된 프로필 소개가 없습니다.' : '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.');
       document.getElementById('cpStatementLabel').innerText = isRoom ? '인사말' : '인사말 · 전시 소개';
-      document.getElementById('cpStatement').innerText = artObj.statement || '방문을 환영합니다!';
+      document.getElementById('cpStatement').innerText = profileObj.statement || '방문을 환영합니다!';
 
       const visitBtn = document.getElementById('cpVisitBtn');
       if (visitBtn) {
@@ -14070,20 +14270,113 @@
           : (isRoom ? '큐브 방문하기 ➔' : '갤러리 방문하기 ➔');
       }
 
-      const social = getSocialListsForTarget(artObj.id, isSelf);
+      const social = getSocialListsForTarget(profileObj.id, isSelf);
       const followersCountEl = document.getElementById('cpFollowersCount');
       const followingCountEl = document.getElementById('cpFollowingCount');
       if (followersCountEl) followersCountEl.innerText = `${social.followers.length}명`;
       if (followingCountEl) followingCountEl.innerText = `${social.following.length}명`;
       document.getElementById('cpSocialListWrap')?.classList.add('hidden');
       syncCharProfileSocialTabStyles();
-
       syncCharProfileFollowButton();
-      const customCfg = isSelf
-        ? ((currentUser && currentUser.characterCustom) || signupCharCustom)
-        : (artObj.characterCustom || getCharCustomForArtistId(artObj.id));
+
+      if (renderCharacterNow) {
+        const customCfg = isSelf
+          ? ((currentUser && currentUser.characterCustom) || profileObj.characterCustom || signupCharCustom)
+          : (profileObj.characterCustom || getCharCustomForArtistId(profileObj.id));
+        renderCharProfilePreview(customCfg);
+      }
+    }
+
+    function openCharProfileModal(artObj) {
+      if (!artObj) return;
+      playTone('click');
+      const loadSeq = ++charProfileLoadSeq;
+
+      const localHit = artists.find(
+        a =>
+          (artObj.id && a.id === artObj.id) ||
+          (artObj.userId && a.userId && a.userId === artObj.userId) ||
+          ((artObj.nickname || artObj.name) && (a.nickname === (artObj.nickname || artObj.name) || a.name === (artObj.nickname || artObj.name)))
+      );
+      const baseTarget = localHit
+        ? {
+            ...artObj,
+            id: localHit.id,
+            userId: localHit.userId || artObj.userId,
+            name: localHit.nickname || localHit.name || artObj.nickname || artObj.name,
+            nickname: localHit.nickname || localHit.name || artObj.nickname || artObj.name,
+            buildingName: localHit.buildingName || artObj.buildingName,
+            isUserRoom: Boolean(localHit.isUserRoom),
+            bio: localHit.bio ?? artObj.bio,
+            statement: localHit.statement ?? artObj.statement,
+            characterCustom: artObj.characterCustom || localHit.characterCustom
+          }
+        : {
+            ...artObj,
+            name: artObj.nickname || artObj.name,
+            nickname: artObj.nickname || artObj.name
+          };
+
+      const isSelf = Boolean(
+        baseTarget._isSelf ||
+        baseTarget.id === '__SELF__' ||
+        (currentUser && (
+          currentUser.artistId === baseTarget.id ||
+          currentUser.id === baseTarget.id ||
+          (baseTarget.userId && currentUser.id === baseTarget.userId) ||
+          currentUser.nickname === baseTarget.name ||
+          currentUser.nickname === baseTarget.nickname
+        ))
+      );
+
+      activeCharProfileSocialTab = null;
+      toggleCharProfileEditMode(false);
       document.getElementById('modalCharProfile').classList.remove('hidden');
-      renderCharProfilePreview(customCfg);
+
+      if (isSelf && currentUser) {
+        const selfObj = {
+          ...baseTarget,
+          id: baseTarget.id !== '__SELF__' ? baseTarget.id : (currentUser.artistId || '__SELF__'),
+          userId: currentUser.id,
+          name: currentUser.nickname || currentUser.name,
+          nickname: currentUser.nickname || currentUser.name,
+          buildingName: baseTarget.buildingName || currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`,
+          isUserRoom: !currentUser.isArtist,
+          bio: baseTarget.bio ?? currentUser.bio ?? '',
+          statement: baseTarget.statement ?? currentUser.statement ?? '방문을 환영합니다!',
+          characterCustom: currentUser.characterCustom || baseTarget.characterCustom || signupCharCustom
+        };
+        applyCharProfileModalUI(selfObj, true, true);
+        return;
+      }
+
+      // characterCustom이 이미 있으면 즉시 표시하고, 없으면 DB에서 실제 캐릭터를 받아온 뒤 그려 잘못된 캐릭터 깜빡임 방지
+      const hasImmediateCustom = Boolean(baseTarget.characterCustom);
+      applyCharProfileModalUI(baseTarget, false, hasImmediateCustom || !sbClient);
+
+      if (sbClient) {
+        sbFetchPublicMemberProfile(baseTarget).then((dbProfile) => {
+          if (loadSeq !== charProfileLoadSeq) return;
+          if (document.getElementById('modalCharProfile')?.classList.contains('hidden')) return;
+          if (dbProfile) {
+            const merged = {
+              ...baseTarget,
+              id: dbProfile.id || baseTarget.id,
+              userId: dbProfile.userId || baseTarget.userId,
+              name: dbProfile.name || baseTarget.name,
+              nickname: dbProfile.nickname || dbProfile.name || baseTarget.name,
+              buildingName: dbProfile.buildingName || baseTarget.buildingName,
+              isUserRoom: dbProfile.isUserRoom,
+              bio: dbProfile.bio,
+              statement: dbProfile.statement,
+              characterCustom: dbProfile.characterCustom || baseTarget.characterCustom
+            };
+            applyCharProfileModalUI(merged, false, true);
+          } else if (!hasImmediateCustom) {
+            applyCharProfileModalUI(baseTarget, false, true);
+          }
+        });
+      }
     }
 
     function toggleCharProfileEditMode(isEdit) {
@@ -14120,10 +14413,14 @@
         const newId = sbGenerateUuid();
         myArt = {
           id: newId,
+          userId: currentUser.id,
           isUserRoom: isRoom,
+          hideFromWorldMap: true,
           name: currentUser.nickname || currentUser.name,
-          buildingName: newBldg || `${currentUser.nickname}의 큐브`,
-          roofColor: '#b45309',
+          nickname: currentUser.nickname || currentUser.name,
+          buildingName: newBldg || `${currentUser.nickname}의 ${isRoom ? '큐브' : '갤러리'}`,
+          characterCustom: currentUser.characterCustom,
+          roofColor: 'auto',
           x: 52,
           y: 62,
           visitors: 1,
@@ -14239,7 +14536,7 @@
       }
     }
 
-    function handleCharProfileVisit() {
+    async function handleCharProfileVisit() {
       if (!currentCharProfileTarget) return;
       if (currentCharProfileTarget._isSelf) {
         closeCharProfileModal();
@@ -14247,9 +14544,38 @@
         handleTopNavStudioClick();
         return;
       }
-      const targetId = currentCharProfileTarget.id;
+      const snapshot = { ...currentCharProfileTarget };
+      const targetId = snapshot.id;
       closeCharProfileModal();
       closeFriendsModal();
+      if (!artists.some(a => a.id === targetId)) {
+        const hydrated = sbClient ? await sbHydrateSingleArtist(targetId) : null;
+        if (!hydrated && snapshot.isUserRoom) {
+          artists.push({
+            id: targetId,
+            userId: snapshot.userId,
+            name: snapshot.nickname || snapshot.name,
+            nickname: snapshot.nickname || snapshot.name,
+            avatar: '🏠',
+            characterCustom: snapshot.characterCustom,
+            buildingType: 'atelier1',
+            buildingName: snapshot.buildingName || `${snapshot.name}의 큐브`,
+            roofColor: 'auto',
+            isGrand: false,
+            isUserRoom: true,
+            hideFromWorldMap: true,
+            isCafe: false,
+            isPlaza: false,
+            x: 52,
+            y: 62,
+            visitors: 0,
+            bio: snapshot.bio || '',
+            statement: snapshot.statement || '방문을 환영합니다!',
+            artworks: []
+          });
+          saveArtistsData();
+        }
+      }
       enterGallery(targetId);
     }
 

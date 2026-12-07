@@ -74,6 +74,7 @@ export const Navbar: React.FC = React.memo(() => {
     );
     setMyProfileTarget({
       id: myArt?.id || user.artistId || '__SELF__',
+      userId: user.id,
       name: user.nickname || user.name,
       buildingName:
         myArt?.buildingName ||
@@ -113,14 +114,16 @@ export const Navbar: React.FC = React.memo(() => {
         const isReg = !user.isArtist;
         const createdRoom = {
           id: targetCubeId,
+          userId: user.id,
           name: user.nickname || user.name,
           nickname: user.nickname,
           avatar: isReg ? '🏠' : '🎨',
-          bio: '',
-          statement: '방문을 환영합니다!',
+          bio: user.bio || '',
+          statement: user.statement || '방문을 환영합니다!',
+          characterCustom: user.characterCustom,
           themeColor: 'auto',
           buildingType: 'atelier1',
-          buildingName: `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
+          buildingName: user.buildingName || `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
           isUserRoom: isReg,
           hideFromWorldMap: true,
           coordinates: { x: 52, y: 62 },
@@ -128,7 +131,9 @@ export const Navbar: React.FC = React.memo(() => {
           artworks: [],
         };
         saveArtistsToStorage([...allArtists, createdRoom]);
-        upsertArtistToSupabase(createdRoom);
+        if (!isReg) {
+          upsertArtistToSupabase(createdRoom);
+        }
       }
       setIsStudioOpen(false);
       setIsMyPageOpen(false);
@@ -587,7 +592,7 @@ export const Navbar: React.FC = React.memo(() => {
               );
               saveArtistsToStorage(nextArtists);
               const updatedTarget = nextArtists.find((a) => a.id === targetId);
-              if (updatedTarget) upsertArtistToSupabase(updatedTarget);
+              if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
               window.dispatchEvent(new CustomEvent('oag-artists-updated'));
             }
             if (myProfileTarget) {

@@ -50,6 +50,7 @@ interface GalleryHeaderBadgeProps {
 const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
   ({ artist, isOwner, isArtistUser, onOpenStudio }) => {
     const isRegularOwner = artist.isUserRoom || !isArtistUser;
+    const displayName = artist.nickname || artist.name;
     return (
       <div className="absolute top-20 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
@@ -57,8 +58,8 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
             {artist.isPlaza || artist.isCafe
               ? artist.name
               : artist.isUserRoom
-              ? `${artist.name} 님의 큐브`
-              : `${artist.name} 작가`}
+              ? `${displayName} 님의 큐브`
+              : `${displayName} 작가`}
           </h1>
           <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
         </div>
@@ -224,7 +225,7 @@ MemoizedGalleryChatBar.displayName = 'MemoizedGalleryChatBar';
 export default function GalleryPage() {
   const params = useParams();
   const router = useRouter();
-  const { user, isGuest, isAuthReady, playSfx } = useUser();
+  const { user, isGuest, isAuthReady, updateProfile, playSfx } = useUser();
 
   // 인터넷 창을 닫고 다시 열었을 때(세션 만료) 로그인 창으로 이동
   useEffect(() => {
@@ -371,7 +372,11 @@ export default function GalleryPage() {
       ]);
       if (!active) return;
       setAllArtistsList(liveArtists);
-      const liveFound = liveArtists.find((a) => a.id === artistId);
+      let liveFound = liveArtists.find((a) => a.id === artistId) || null;
+      if (!liveFound) {
+        liveFound = await fetchSingleArtistFromSupabase(artistId);
+        if (!active) return;
+      }
       if (liveFound) {
         setArtist(liveFound);
         setSponsorships(liveSponsorships);
@@ -478,18 +483,24 @@ export default function GalleryPage() {
       setIsInfoOpen(true);
       return;
     }
+    const displayName = artist.nickname || artist.name;
     const isSelfOwner = Boolean(
-      user && (user.artistId === artist.id || user.nickname === artist.name)
+      user &&
+        (user.artistId === artist.id ||
+          (artist.userId && user.id === artist.userId) ||
+          user.nickname === displayName ||
+          user.nickname === artist.name)
     );
     setSelectedCharProfile({
       id: artist.id,
-      name: artist.name,
+      userId: artist.userId,
+      name: displayName,
       buildingName: artist.buildingName,
       isUserRoom: Boolean(artist.isUserRoom),
       isSelf: isSelfOwner,
       bio: artist.bio,
       statement: artist.statement,
-      characterCustom: isSelfOwner ? user?.characterCustom : undefined,
+      characterCustom: isSelfOwner ? user?.characterCustom : artist.characterCustom,
     });
   }, [artist, user]);
 
@@ -506,12 +517,20 @@ export default function GalleryPage() {
       const allArtists = getStoredArtists();
       const nextArtists = allArtists.map((a) => (a.id === updated.id ? updated : a));
       saveArtistsToStorage(nextArtists);
-      upsertArtistToSupabase(updated);
+      if (updated.isUserRoom) {
+        updateProfile({
+          buildingName: updated.buildingName,
+          bio: updated.bio,
+          statement: updated.statement,
+        });
+      } else {
+        upsertArtistToSupabase(updated);
+      }
       setArtist(updated);
       playSfx('gift');
       setIsInfoOpen(false);
     },
-    [artist, posterEditRoomName, posterEditBio, posterEditStatement, playSfx]
+    [artist, posterEditRoomName, posterEditBio, posterEditStatement, updateProfile, playSfx]
   );
 
   const handleOpenRoomGiftBtn = useCallback(() => {
@@ -632,23 +651,25 @@ export default function GalleryPage() {
             if (matchedArt) {
               setSelectedCharProfile({
                 id: matchedArt.id,
-                name: matchedArt.name,
+                userId: matchedArt.userId,
+                name: matchedArt.nickname || matchedArt.name,
                 buildingName: matchedArt.buildingName,
                 isUserRoom: Boolean(matchedArt.isUserRoom),
                 isSelf: isSelfSender,
                 bio: matchedArt.bio,
                 statement: matchedArt.statement,
-                characterCustom: isSelfSender ? user?.characterCustom : undefined,
+                characterCustom: isSelfSender ? user?.characterCustom : matchedArt.characterCustom,
               });
             } else {
               setSelectedCharProfile({
                 id: isSelfSender ? user?.artistId || user?.id || '00000000-0000-4000-8001-000000000001' : `user-${senderName}`,
+                userId: isSelfSender ? user?.id : undefined,
                 name: senderName,
                 buildingName: `${senderName}의 큐브`,
                 isUserRoom: isSelfSender ? !user?.isArtist : true,
                 isSelf: isSelfSender,
-                bio: '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.',
-                statement: '방문을 환영합니다!',
+                bio: isSelfSender ? user?.bio || '' : '',
+                statement: isSelfSender ? user?.statement || '방문을 환영합니다!' : '방문을 환영합니다!',
                 characterCustom: isSelfSender ? user?.characterCustom : undefined,
               });
             }
@@ -904,13 +925,14 @@ export default function GalleryPage() {
           if (matched) {
             setSelectedCharProfile({
               id: matched.id,
-              name: matched.name,
+              userId: matched.userId,
+              name: matched.nickname || matched.name,
               buildingName: matched.buildingName,
               isUserRoom: Boolean(matched.isUserRoom),
               isSelf: isSelfPerson,
               bio: matched.bio,
               statement: matched.statement,
-              characterCustom: isSelfPerson ? user?.characterCustom : undefined,
+              characterCustom: isSelfPerson ? user?.characterCustom : matched.characterCustom,
             });
           } else {
             setSelectedCharProfile({
@@ -921,6 +943,13 @@ export default function GalleryPage() {
         }}
         onUpdateOwnPoster={(updated) => {
           if (!selectedCharProfile) return;
+          if (selectedCharProfile.isSelf) {
+            updateProfile({
+              buildingName: updated.buildingName,
+              bio: updated.bio,
+              statement: updated.statement,
+            });
+          }
           const allArtists = getStoredArtists();
           const targetId = selectedCharProfile.id;
           if (allArtists.some((a) => a.id === targetId)) {
@@ -936,7 +965,7 @@ export default function GalleryPage() {
             );
             saveArtistsToStorage(nextArtists);
             const updatedTarget = nextArtists.find((a) => a.id === targetId);
-            if (updatedTarget) upsertArtistToSupabase(updatedTarget);
+            if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
             if (artist && artist.id === targetId) {
               setArtist({
                 ...artist,
@@ -945,6 +974,7 @@ export default function GalleryPage() {
                 statement: updated.statement,
               });
             }
+            window.dispatchEvent(new CustomEvent('oag-artists-updated'));
           }
           setSelectedCharProfile({
             ...selectedCharProfile,

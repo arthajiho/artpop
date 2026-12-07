@@ -78,6 +78,7 @@ export interface Artwork {
 
 export interface Artist {
   id: string;
+  userId?: string;
   name: string;
   nickname: string;
   avatar: string;
@@ -86,6 +87,7 @@ export interface Artist {
   artistField?: string;
   snsLinks?: ArtistSnsLinks;
   portfolioUrl?: string;
+  characterCustom?: CharacterCustom;
   themeColor: string;
   buildingType: string;
   buildingName: string;

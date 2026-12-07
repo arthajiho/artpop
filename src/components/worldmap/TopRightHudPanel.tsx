@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Artist } from '@/types';
+import { fetchSingleArtistFromSupabase } from '@/lib/supabase';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
@@ -80,11 +81,13 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         if (matchedArtist) {
           setSelectedCharProfile({
             id: matchedArtist.id,
-            name: matchedArtist.name,
+            userId: matchedArtist.userId,
+            name: matchedArtist.nickname || matchedArtist.name,
             buildingName: matchedArtist.buildingName,
             isUserRoom: Boolean(matchedArtist.isUserRoom),
             bio: matchedArtist.bio,
             statement: matchedArtist.statement,
+            characterCustom: matchedArtist.characterCustom,
           });
         } else {
           setSelectedCharProfile({
@@ -92,10 +95,8 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
             name: friend.name,
             buildingName: friend.buildingName,
             isUserRoom: friend.isUserRoom,
-            bio: friend.isUserRoom
-              ? '가을 햇살과 전시 감상을 좋아하는 일반 유저입니다.'
-              : '나만의 3D 갤러리에서 작품을 선보이는 작가입니다.',
-            statement: '방문을 환영합니다! 편하게 놀러 오세요.',
+            bio: '',
+            statement: '방문을 환영합니다!',
           });
         }
       },
@@ -116,11 +117,16 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
       });
     };
 
-    const handleVisitFriend = (friendId: string) => {
+    const handleVisitFriend = async (friendId: string) => {
       const target = artists.find((a) => a.id === friendId);
       setIsFriendsOpen(false);
       if (target) {
         onEnterGallery(target);
+        return;
+      }
+      const hydrated = await fetchSingleArtistFromSupabase(friendId);
+      if (hydrated) {
+        onEnterGallery(hydrated);
       }
     };
 
@@ -383,11 +389,13 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
             if (matchedArtist) {
               setSelectedCharProfile({
                 id: matchedArtist.id,
-                name: matchedArtist.name,
+                userId: matchedArtist.userId,
+                name: matchedArtist.nickname || matchedArtist.name,
                 buildingName: matchedArtist.buildingName,
                 isUserRoom: Boolean(matchedArtist.isUserRoom),
                 bio: matchedArtist.bio,
                 statement: matchedArtist.statement,
+                characterCustom: matchedArtist.characterCustom,
               });
             } else {
               setSelectedCharProfile(person);

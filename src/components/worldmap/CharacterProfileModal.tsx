@@ -6,6 +6,7 @@ import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types'
 import { useUser } from '@/context/UserContext';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { disposeObject3D } from '@/lib/threeCleanup';
+import { fetchPublicMemberProfileFromSupabase, getStoredArtists } from '@/lib/supabase';
 import {
   DEFAULT_CHAR_CUSTOM,
   drawCharacterIllustration,
@@ -83,6 +84,7 @@ export function getCharCustomForArtistId(targetId: string, overrideCustom?: Char
 
 export interface CharacterProfileTarget {
   id: string;
+  userId?: string;
   name: string;
   buildingName: string;
   isUserRoom?: boolean;
@@ -117,6 +119,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 }) => {
   const { user } = useUser();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [resolvedTarget, setResolvedTarget] = useState<CharacterProfileTarget | null>(target);
+  const [isHydratingProfile, setIsHydratingProfile] = useState(false);
   const [socialTab, setSocialTab] = useState<'followers' | 'following' | null>(null);
   const [isEditPosterOpen, setIsEditPosterOpen] = useState(false);
   const [editRoomName, setEditRoomName] = useState('');
@@ -126,30 +130,131 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   useEffect(() => {
     setSocialTab(null);
     setIsEditPosterOpen(false);
-    if (target) {
-      setEditRoomName(target.buildingName || '');
-      setEditBio(target.bio || '');
-      setEditStatement(target.statement || '');
+    if (!target) {
+      setResolvedTarget(null);
+      setIsHydratingProfile(false);
+      return;
     }
-  }, [target]);
 
-  useEffect(() => {
-    if (!target) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const resolvedIsSelf = Boolean(
+    const initialIsSelf = Boolean(
       isSelfProp ??
         target.isSelf ??
         (target.id === '__SELF__' ||
           (user &&
             (target.id === user.artistId ||
               target.id === user.id ||
+              (target.userId && target.userId === user.id) ||
               target.name === user.nickname)))
     );
+
+    if (initialIsSelf && user) {
+      const syncedSelf: CharacterProfileTarget = {
+        ...target,
+        id: target.id !== '__SELF__' ? target.id : user.artistId || '__SELF__',
+        userId: user.id,
+        name: user.nickname || user.name || target.name,
+        buildingName:
+          target.buildingName ||
+          user.buildingName ||
+          `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
+        isUserRoom: !user.isArtist,
+        isSelf: true,
+        bio: target.bio ?? user.bio ?? '',
+        statement: target.statement ?? user.statement ?? '방문을 환영합니다!',
+        characterCustom: user.characterCustom || target.characterCustom || DEFAULT_CHAR_CUSTOM,
+      };
+      setResolvedTarget(syncedSelf);
+      setEditRoomName(syncedSelf.buildingName || '');
+      setEditBio(syncedSelf.bio || '');
+      setEditStatement(syncedSelf.statement || '');
+      setIsHydratingProfile(false);
+      return;
+    }
+
+    // 로컬 캐시(artists / user rooms)에서 우선 일치하는 실제 정보 & 캐릭터 커스텀 보강
+    let initialMerged: CharacterProfileTarget = target;
+    try {
+      const localPool = getStoredArtists();
+      const localHit = localPool.find(
+        (a) =>
+          (target.id && a.id === target.id) ||
+          (target.userId && a.userId && a.userId === target.userId) ||
+          (target.name && (a.nickname === target.name || a.name === target.name))
+      );
+      if (localHit) {
+        initialMerged = {
+          ...target,
+          id: localHit.id,
+          userId: localHit.userId || target.userId,
+          name: localHit.nickname || localHit.name || target.name,
+          buildingName: localHit.buildingName || target.buildingName,
+          isUserRoom: Boolean(localHit.isUserRoom),
+          bio: localHit.bio ?? target.bio,
+          statement: localHit.statement ?? target.statement,
+          characterCustom: target.characterCustom || localHit.characterCustom,
+        };
+      }
+    } catch {}
+
+    setResolvedTarget(initialMerged);
+    setEditRoomName(initialMerged.buildingName || '');
+    setEditBio(initialMerged.bio || '');
+    setEditStatement(initialMerged.statement || '');
+
+    let cancelled = false;
+    setIsHydratingProfile(!initialMerged.characterCustom);
+    fetchPublicMemberProfileFromSupabase({
+      id: initialMerged.id,
+      userId: initialMerged.userId,
+      name: initialMerged.name,
+      isUserRoom: initialMerged.isUserRoom,
+    })
+      .then((dbProfile) => {
+        if (cancelled || !dbProfile) return;
+        setResolvedTarget((prev) => {
+          const base = prev || initialMerged;
+          return {
+            ...base,
+            id: dbProfile.id || base.id,
+            userId: dbProfile.userId || base.userId,
+            name: dbProfile.name || base.name,
+            buildingName: dbProfile.buildingName || base.buildingName,
+            isUserRoom: dbProfile.isUserRoom,
+            bio: dbProfile.bio,
+            statement: dbProfile.statement,
+            characterCustom: dbProfile.characterCustom || base.characterCustom,
+          };
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydratingProfile(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.name, user?.isArtist, user?.buildingName, user?.bio, user?.statement, user?.characterCustom]);
+
+  useEffect(() => {
+    const activeTarget = resolvedTarget || target;
+    if (!activeTarget) return;
+    if (isHydratingProfile && !activeTarget.characterCustom) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const resolvedIsSelf = Boolean(
+      isSelfProp ??
+        activeTarget.isSelf ??
+        (activeTarget.id === '__SELF__' ||
+          (user &&
+            (activeTarget.id === user.artistId ||
+              activeTarget.id === user.id ||
+              (activeTarget.userId && activeTarget.userId === user.id) ||
+              activeTarget.name === user.nickname)))
+    );
     const customCfg = resolvedIsSelf
-      ? target.characterCustom || user?.characterCustom || DEFAULT_CHAR_CUSTOM
-      : getCharCustomForArtistId(target.id, target.characterCustom);
+      ? user?.characterCustom || activeTarget.characterCustom || DEFAULT_CHAR_CUSTOM
+      : activeTarget.characterCustom || getCharCustomForArtistId(activeTarget.id);
     let renderer: THREE.WebGLRenderer | null = null;
     let scene: THREE.Scene | null = null;
     let rig: ReturnType<typeof build3DCharacterRig> | null = null;
@@ -175,9 +280,9 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
       rig = build3DCharacterRig(
         {
-          id: target.id,
-          name: target.name,
-          nickname: target.name,
+          id: activeTarget.id,
+          name: activeTarget.name,
+          nickname: activeTarget.name,
           email: '',
           phone: '',
           coins: 0,
@@ -219,21 +324,23 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       if (scene) disposeObject3D(scene);
       renderer?.dispose();
     };
-  }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.characterCustom]);
+  }, [resolvedTarget, target, isHydratingProfile, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.characterCustom]);
 
-  if (!target) return null;
+  const displayTarget = resolvedTarget || target;
+  if (!displayTarget) return null;
 
-  const isRoom = Boolean(target.isUserRoom);
+  const isRoom = Boolean(displayTarget.isUserRoom);
   const isSelf = Boolean(
     isSelfProp ??
-      target.isSelf ??
-      (target.id === '__SELF__' ||
+      displayTarget.isSelf ??
+      (displayTarget.id === '__SELF__' ||
         (user &&
-          (target.id === user.artistId ||
-            target.id === user.id ||
-            target.name === user.nickname)))
+          (displayTarget.id === user.artistId ||
+            displayTarget.id === user.id ||
+            (displayTarget.userId && displayTarget.userId === user.id) ||
+            displayTarget.name === user.nickname)))
   );
-  const socialData = getSocialListsForTarget(target.id, isSelf);
+  const socialData = getSocialListsForTarget(displayTarget.id, isSelf);
   const activeSocialList =
     socialTab === 'followers'
       ? socialData.followers
@@ -325,13 +432,13 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
               </div>
               <div>
                 <div className="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
-                <div className="text-base font-bold text-[#4a3525] truncate">{target.name}</div>
+                <div className="text-base font-bold text-[#4a3525] truncate">{displayTarget.name}</div>
               </div>
               <div>
                 <div className="text-[10px] text-[#8c735e] font-semibold">
                   {isRoom ? '내 큐브 이름' : '갤러리 명칭'}
                 </div>
-                <div className="text-xs font-bold text-stone-800 truncate">{target.buildingName}</div>
+                <div className="text-xs font-bold text-stone-800 truncate">{displayTarget.buildingName}</div>
               </div>
             </div>
           </div>
@@ -339,7 +446,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           <div className="p-3.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1">
             <div className="text-[11px] font-bold text-[#7c4f24]">프로필</div>
             <p className="text-xs text-stone-700 leading-relaxed">
-              {target.bio ||
+              {displayTarget.bio ||
                 (isRoom
                   ? '등록된 프로필 소개가 없습니다.'
                   : '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.')}
@@ -351,7 +458,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
               {isRoom ? '인사말' : '인사말 · 전시 소개'}
             </div>
             <p className="text-xs text-stone-700 leading-relaxed">
-              {target.statement || '방문을 환영합니다!'}
+              {displayTarget.statement || '방문을 환영합니다!'}
             </p>
           </div>
 
@@ -370,7 +477,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                   onSubmit={(e) => {
                     e.preventDefault();
                     onUpdateOwnPoster({
-                      buildingName: editRoomName.trim() || target.buildingName,
+                      buildingName: editRoomName.trim() || displayTarget.buildingName,
                       bio: editBio.trim(),
                       statement: editStatement.trim(),
                     });
@@ -510,7 +617,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             {Boolean(user) && onToggleFollow && !isSelf && (
               <button
                 type="button"
-                onClick={() => onToggleFollow(target)}
+                onClick={() => onToggleFollow(displayTarget)}
                 className={`flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs ${
                   isFollowing
                     ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
@@ -523,7 +630,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             {onVisitSpace && (
               <button
                 type="button"
-                onClick={() => onVisitSpace(target.id)}
+                onClick={() => onVisitSpace(displayTarget.id)}
                 className="flex-1 py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs"
               >
                 {isRoom ? '큐브 방문하기 ➔' : '갤러리 방문하기 ➔'}

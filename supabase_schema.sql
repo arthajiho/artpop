@@ -454,15 +454,10 @@ BEGIN
     END IF;
     ALTER TABLE public.artists ALTER COLUMN id SET DEFAULT gen_random_uuid();
 
-    -- 6) 외래키 재연결
+    -- 6) 외래키 재연결 (sponsorships는 작가 artists 및 일반 유저 profiles 큐브 모두 참조 가능하므로 FK 제거 + 삭제 트리거로 정리)
     IF artworks_aid_type IS NOT NULL THEN
       ALTER TABLE public.artworks
         ADD CONSTRAINT artworks_artist_id_fkey
-        FOREIGN KEY (artist_id) REFERENCES public.artists(id) ON DELETE CASCADE;
-    END IF;
-    IF sponsorships_aid_type IS NOT NULL THEN
-      ALTER TABLE public.sponsorships
-        ADD CONSTRAINT sponsorships_artist_id_fkey
         FOREIGN KEY (artist_id) REFERENCES public.artists(id) ON DELETE CASCADE;
     END IF;
   END IF;
@@ -575,9 +570,10 @@ ALTER TABLE public.artworks ALTER COLUMN sponsorship_count SET DEFAULT '{"postit
 CREATE INDEX IF NOT EXISTS idx_artworks_artist_id ON public.artworks(artist_id);
 
 -- 4. 후원 및 방명록 테이블 (포스트잇, 커피, 꽃다발, 화분, 물감, 화환, 곰인형, 몬스테라, 방명록)
+-- 일반 유저 큐브(profiles.cube_id)와 작가 갤러리(artists.id) 모두 후원/방명록을 받을 수 있도록 artists FK를 두지 않고 삭제 트리거로 연쇄 정리
 CREATE TABLE IF NOT EXISTS public.sponsorships (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  artist_id UUID NOT NULL REFERENCES public.artists(id) ON DELETE CASCADE,
+  artist_id UUID NOT NULL,
   artwork_id TEXT,
   artwork_title TEXT NOT NULL DEFAULT '',
   sender_nickname TEXT NOT NULL,
@@ -589,6 +585,7 @@ CREATE TABLE IF NOT EXISTS public.sponsorships (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.sponsorships DROP CONSTRAINT IF EXISTS sponsorships_artist_id_fkey;
 ALTER TABLE public.sponsorships DROP CONSTRAINT IF EXISTS sponsorships_item_type_check;
 ALTER TABLE public.sponsorships
   ADD CONSTRAINT sponsorships_item_type_check
@@ -598,6 +595,43 @@ ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall TEXT DEFAULT 'nort
 ALTER TABLE public.sponsorships ADD COLUMN IF NOT EXISTS wall_pos REAL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artist_id ON public.sponsorships(artist_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sponsorships_artwork_id ON public.sponsorships(artwork_id);
+
+-- 작가 또는 일반 유저 삭제 시 해당 갤러리/큐브의 sponsorships 자동 정리 트리거
+CREATE OR REPLACE FUNCTION public.artpop_cleanup_sponsorships_on_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  old_json JSONB;
+  old_id UUID;
+  old_cube_id UUID;
+BEGIN
+  old_json := to_jsonb(OLD);
+  old_id := NULLIF(COALESCE(old_json->>'id', ''), '')::uuid;
+  old_cube_id := NULLIF(COALESCE(old_json->>'cube_id', ''), '')::uuid;
+  IF old_id IS NOT NULL THEN
+    DELETE FROM public.sponsorships WHERE artist_id = old_id;
+  END IF;
+  IF old_cube_id IS NOT NULL AND old_cube_id IS DISTINCT FROM old_id THEN
+    DELETE FROM public.sponsorships WHERE artist_id = old_cube_id;
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_artists_cleanup_sponsorships ON public.artists;
+CREATE TRIGGER trg_artists_cleanup_sponsorships
+  AFTER DELETE ON public.artists
+  FOR EACH ROW
+  EXECUTE FUNCTION public.artpop_cleanup_sponsorships_on_delete();
+
+DROP TRIGGER IF EXISTS trg_profiles_cleanup_sponsorships ON public.profiles;
+CREATE TRIGGER trg_profiles_cleanup_sponsorships
+  AFTER DELETE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.artpop_cleanup_sponsorships_on_delete();
 
 -- 5. 신규 작가 입점 신청 테이블 (작가 신청 핵심 정보 + status)
 CREATE TABLE IF NOT EXISTS public.artist_applications (
@@ -829,6 +863,35 @@ BEGIN
       USING NULLIF(btrim(cube_id::text), '')::uuid;
   END IF;
 END $$;
+
+CREATE INDEX IF NOT EXISTS idx_profiles_cube_id
+  ON public.profiles(cube_id)
+  WHERE cube_id IS NOT NULL;
+
+-- 기존에 artists 시트에 중복 저장되어 있던 일반 유저 큐브 정보를 profiles로 이관 후 artists에서 제거
+UPDATE public.profiles p
+SET
+  building_name = COALESCE(NULLIF(p.building_name, ''), a.building_name),
+  bio = COALESCE(NULLIF(p.bio, ''), a.bio),
+  statement = COALESCE(NULLIF(p.statement, ''), a.statement),
+  updated_at = now()
+FROM public.artists a
+WHERE p.cube_id IS NOT NULL
+  AND a.id = p.cube_id
+  AND (a.user_id IS NULL OR btrim(a.user_id) = '')
+  AND a.building_type NOT IN ('cafe', 'plaza_city');
+
+DELETE FROM public.artists a
+WHERE a.building_type NOT IN ('cafe', 'plaza_city')
+  AND (
+    ((a.user_id IS NULL OR btrim(a.user_id) = '') AND (
+      EXISTS (SELECT 1 FROM public.profiles p WHERE p.cube_id = a.id)
+      OR (a.hide_from_world_map = false AND (a.building_name LIKE '%큐브%' OR a.building_name LIKE '%취향의 방%'))
+    ))
+    OR (a.user_id IS NOT NULL AND btrim(a.user_id) <> '' AND EXISTS (
+      SELECT 1 FROM public.profiles p WHERE lower(btrim(p.user_id)) = lower(btrim(a.user_id))
+    ))
+  );
 
 -- 5-B. 보안 로그인/인증 전용 RPC 함수 (SECURITY DEFINER · 브라우저의 account_auth 직접 접근 차단)
 CREATE OR REPLACE FUNCTION public.artpop_verify_login(p_username TEXT, p_password_hash TEXT)
@@ -1100,10 +1163,19 @@ BEGIN
     old_phone := '';
   END IF;
 
-  -- 카페/광장 시설 및 일반 유저 개인 큐브(user_id 없음 + 로드맵 비노출)는 작가 회원 중복 검사 대상에서 제외
+  -- 카페/광장 시설은 작가 회원 중복 검사 대상에서 제외하되, 일반 유저(profiles)가 artists 시트에 중복 저장되는 것은 원천 차단
   IF TG_TABLE_NAME = 'artists' THEN
-    IF row_building_type IN ('cafe', 'plaza_city')
-       OR (norm_uid = '' AND row_hide_map = false) THEN
+    IF row_building_type IN ('cafe', 'plaza_city') THEN
+      RETURN NEW;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE (row_id IS NOT NULL AND p.cube_id = row_id)
+         OR (norm_uid <> '' AND btrim(p.user_id) <> '' AND lower(btrim(p.user_id)) = norm_uid)
+    ) THEN
+      RAISE EXCEPTION '일반 유저 정보는 profiles 테이블에만 저장할 수 있습니다.' USING ERRCODE = '23514';
+    END IF;
+    IF norm_uid = '' AND row_hide_map = false THEN
       RETURN NEW;
     END IF;
   END IF;

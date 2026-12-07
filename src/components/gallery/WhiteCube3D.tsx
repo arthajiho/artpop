@@ -1127,6 +1127,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
     pCtx.fillRect(0, 0, 720, 184);
 
+    const posterOwnerName = artist.nickname || artist.name;
     if (isUserRoom) {
       pCtx.strokeStyle = '#e5ddd0';
       pCtx.lineWidth = 2;
@@ -1137,7 +1138,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       pCtx.fillStyle = '#292524';
       pCtx.font = 'bold 46px sans-serif';
-      pCtx.fillText(`${artist.name}의 방`, 58, 102);
+      pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
 
       pCtx.fillStyle = '#78716c';
       pCtx.font = '600 24px sans-serif';
@@ -1158,7 +1159,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       pCtx.fillStyle = '#ffffff';
       pCtx.font = 'bold 46px sans-serif';
       pCtx.fillText(
-        isPlaza || isCafe ? `${artist.name}` : `${artist.name} 작가전`,
+        isPlaza || isCafe ? `${artist.name}` : `${posterOwnerName} 작가전`,
         58,
         128
       );
@@ -1358,22 +1359,28 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const isMyOwnSpace =
-      user && (user.artistId === artist.id || user.nickname === artist.name);
+      user &&
+      (user.artistId === artist.id ||
+        (artist.userId && user.id === artist.userId) ||
+        user.nickname === (artist.nickname || artist.name) ||
+        user.nickname === artist.name);
     if (user) {
       registerGalleryCharacterClick(characterGroup, {
         id: isMyOwnSpace ? artist.id : user.artistId || '__SELF__',
+        userId: user.id,
         name: user.nickname || user.name || '관람객',
         buildingName: isMyOwnSpace
           ? artist.buildingName
-          : `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
+          : user.buildingName || `${user.nickname || user.name || '관람객'}의 ${user.isArtist ? '갤러리' : '큐브'}`,
         isUserRoom: isMyOwnSpace ? Boolean(artist.isUserRoom) : !user.isArtist,
         isSelf: true,
         bio: isMyOwnSpace
           ? artist.bio
-          : user.isArtist
-          ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
-          : '아직 등록된 프로필 소개가 없습니다.',
-        statement: isMyOwnSpace ? artist.statement : '방문을 환영합니다!',
+          : user.bio ||
+            (user.isArtist
+              ? '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.'
+              : '아직 등록된 프로필 소개가 없습니다.'),
+        statement: isMyOwnSpace ? artist.statement : user.statement || '방문을 환영합니다!',
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
@@ -1443,14 +1450,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         rig.characterGroup.position.set(payload.x, peerY, payload.z);
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
+        const isPeerGalleryOwner =
+          !artist.isCafe &&
+          !artist.isPlaza &&
+          Boolean(
+            (payload.userId && artist.userId && payload.userId === artist.userId) ||
+              payload.nickname === (artist.nickname || artist.name) ||
+              payload.nickname === artist.name
+          );
         registerGalleryCharacterClick(rig.characterGroup, {
-          id: payload.userId || payload.peerId,
-          name: payload.nickname,
-          buildingName: `${payload.nickname}의 큐브`,
-          isUserRoom: true,
-          bio: '전시를 함께 감상 중인 관람객입니다.',
-          statement: '반가워요!',
-          characterCustom: payload.characterCustom,
+          id: isPeerGalleryOwner ? artist.id : payload.userId || payload.peerId,
+          userId: payload.userId || (isPeerGalleryOwner ? artist.userId : undefined),
+          name: isPeerGalleryOwner ? artist.nickname || artist.name : payload.nickname,
+          buildingName: isPeerGalleryOwner ? artist.buildingName : `${payload.nickname}의 큐브`,
+          isUserRoom: isPeerGalleryOwner ? Boolean(artist.isUserRoom) : true,
+          bio: isPeerGalleryOwner ? artist.bio : '',
+          statement: isPeerGalleryOwner ? artist.statement : '방문을 환영합니다!',
+          characterCustom: payload.characterCustom || (isPeerGalleryOwner ? artist.characterCustom : undefined),
         });
         const motion = createPeerMotionState(
           payload.x,

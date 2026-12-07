@@ -149,7 +149,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       : [...allArtists, updatedArtist];
 
     saveArtistsToStorage(nextArtists);
-    if (!options?.skipSupabase) {
+    if (!options?.skipSupabase && !updatedArtist.isUserRoom) {
       upsertArtistToSupabase(updatedArtist);
     }
     setMyArtist(updatedArtist);
@@ -394,6 +394,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     const newId = generateUuid();
     const created: Artist = {
       id: newId,
+      userId: user.id,
       name: user.nickname || user.name,
       nickname: user.nickname,
       avatar: isRegular ? '🏠' : '🎨',
@@ -402,6 +403,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       artistField: user.artistField,
       snsLinks: user.snsLinks,
       portfolioUrl: newGalPortfolio.trim() || user.snsLinks?.portfolioUrl || user.snsLinks?.homepage || '',
+      characterCustom: user.characterCustom,
       themeColor: 'auto',
       buildingType: 'atelier1',
       buildingName: newGalBuilding.trim() || (isRegular ? `${user.nickname}의 큐브` : `${user.nickname}의 갤러리`),
@@ -412,10 +414,17 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       artworks: [],
     };
 
-    updateProfile({ artistId: newId, isArtist: Boolean(user.isArtist) });
+    updateProfile({
+      artistId: newId,
+      isArtist: Boolean(user.isArtist),
+      buildingName: created.buildingName,
+      bio: created.bio,
+      statement: created.statement,
+    });
     commitArtistChanges(
       created,
-      isRegular ? '내 큐브가 개설되었습니다!' : '내 갤러리가 개설되었습니다!'
+      isRegular ? '내 큐브가 개설되었습니다!' : '내 갤러리가 개설되었습니다!',
+      { skipSupabase: isRegular }
     );
     playSfx('gift');
     onClose();
@@ -693,15 +702,30 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       },
       coordinates: myArtist.coordinates,
     };
-    if (user && !isRegularCubeOwner) {
-      updateProfile({
-        snsLinks: {
-          ...(user.snsLinks || {}),
-          portfolioUrl: cleanPortfolio,
-        },
-      });
+    if (user) {
+      if (isRegularCubeOwner) {
+        updateProfile({
+          buildingName: updated.buildingName,
+          bio: updated.bio,
+          statement: updated.statement,
+        });
+      } else {
+        updateProfile({
+          buildingName: updated.buildingName,
+          bio: updated.bio,
+          statement: updated.statement,
+          snsLinks: {
+            ...(user.snsLinks || {}),
+            portfolioUrl: cleanPortfolio,
+          },
+        });
+      }
     }
-    commitArtistChanges(updated, '갤러리 정보가 저장되었습니다!');
+    commitArtistChanges(
+      updated,
+      isRegularCubeOwner ? '내 큐브 정보가 저장되었습니다!' : '갤러리 정보가 저장되었습니다!',
+      { skipSupabase: isRegularCubeOwner }
+    );
     playSfx('gift');
   };
 
