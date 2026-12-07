@@ -1521,8 +1521,441 @@
     const SUPABASE_URL = 'https://efauvcchgmgaphrdlimg.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_HAlL9GUHuXWTPOIqUkfXxA_pel61apy';
     const sbClient = (window.supabase && typeof window.supabase.createClient === 'function')
-      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          realtime: {
+            params: {
+              eventsPerSecond: 15
+            }
+          }
+        })
       : null;
+
+    const SB_PEER_SESSION_ID = 'peer-' + Math.random().toString(36).slice(2, 10);
+    const sbPendingRoomTeardown = new Map();
+    let wmRealtimeSync = null;
+    let gRealtimeSync = null;
+
+    function createSbRealtimePositionSync(options) {
+      const {
+        roomId,
+        peerId,
+        userId,
+        nickname,
+        characterCustom,
+        initialPos,
+        onPeerPosition,
+        onPeerChat,
+        onPeerLeave
+      } = options;
+
+      const THROTTLE_MS = 120;
+      const HEARTBEAT_MS = 5000;
+      const PRESENCE_MOVE_TRACK_MS = 3000;
+      const LEAVE_FLUSH_MS = 300;
+      const RECONNECT_MS = 2500;
+
+      let disposed = false;
+      let leaveSent = false;
+      let isSubscribed = false;
+      let lastSentTime = 0;
+      let lastPresenceTrackAt = 0;
+      let lastSentX = initialPos && Number.isFinite(initialPos.x) ? initialPos.x : NaN;
+      let lastSentY = initialPos && Number.isFinite(initialPos.y) ? initialPos.y : NaN;
+      let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : NaN;
+      let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? initialPos.angle : NaN;
+      let lastSentMoving = Boolean(initialPos && initialPos.isMoving);
+      let pendingTimer = null;
+      let heartbeatTimer = null;
+      let reconnectTimer = null;
+      let latestPendingPos = null;
+
+      let sbChannel = null;
+      let bcChannel = null;
+      let authBcChannel = null;
+      const activePresencePeers = new Set();
+
+      const buildPayload = (pos) => ({
+        peerId,
+        userId: userId || undefined,
+        nickname,
+        roomId,
+        x: Number(pos.x.toFixed(3)),
+        y: Number(pos.y.toFixed(3)),
+        z: Number(pos.z.toFixed(3)),
+        angle: Number(pos.angle.toFixed(3)),
+        isMoving: Boolean(pos.isMoving),
+        characterCustom: characterCustom || undefined,
+        updatedAt: Date.now()
+      });
+
+      const buildPresenceState = () => ({
+        peerId,
+        userId: userId || '',
+        nickname,
+        roomId,
+        x: Number((Number.isFinite(lastSentX) ? lastSentX : 0).toFixed(3)),
+        y: Number((Number.isFinite(lastSentY) ? lastSentY : 0).toFixed(3)),
+        z: Number((Number.isFinite(lastSentZ) ? lastSentZ : 0).toFixed(3)),
+        angle: Number((Number.isFinite(lastSentAngle) ? lastSentAngle : 0).toFixed(3)),
+        isMoving: lastSentMoving,
+        characterCustom: characterCustom || null,
+        updatedAt: Date.now()
+      });
+
+      const trackPresence = (ch) => {
+        if (!ch || !isSubscribed || disposed || leaveSent) return;
+        lastPresenceTrackAt = performance.now();
+        ch.track(buildPresenceState()).catch(() => {});
+      };
+
+      const applyPresenceRecord = (key, rec) => {
+        const pId = String((rec && rec.peerId) || key || '');
+        if (!pId || pId === peerId) return null;
+        const uId = rec && rec.userId ? String(rec.userId) : undefined;
+        if (userId && uId && uId === userId) return null;
+        const px = Number(rec && rec.x);
+        const py = Number(rec && rec.y);
+        const pz = Number(rec && rec.z);
+        const pAngle = Number(rec && rec.angle);
+        if (Number.isFinite(px) && Number.isFinite(pz)) {
+          onPeerPosition({
+            peerId: pId,
+            userId: uId,
+            nickname: String((rec && rec.nickname) || '관람객'),
+            roomId,
+            x: px,
+            y: Number.isFinite(py) ? py : 0,
+            z: pz,
+            angle: Number.isFinite(pAngle) ? pAngle : 0,
+            isMoving: Boolean(rec && rec.isMoving),
+            characterCustom: (rec && rec.characterCustom) || undefined,
+            updatedAt: Number(rec && rec.updatedAt) || Date.now()
+          });
+        }
+        return pId;
+      };
+
+      const syncFromPresenceState = (ch) => {
+        if (!ch || disposed) return;
+        try {
+          const state = ch.presenceState() || {};
+          const nextPresent = new Set();
+          Object.entries(state).forEach(([key, metas]) => {
+            const list = Array.isArray(metas) ? metas : [];
+            const latest = list[list.length - 1];
+            if (!latest) return;
+            const pId = applyPresenceRecord(key, latest);
+            if (pId) nextPresent.add(pId);
+          });
+          activePresencePeers.forEach((prevId) => {
+            if (!nextPresent.has(prevId) && onPeerLeave) {
+              onPeerLeave(prevId);
+            }
+          });
+          activePresencePeers.clear();
+          nextPresent.forEach((id) => activePresencePeers.add(id));
+        } catch (e) {}
+      };
+
+      const transmitNow = (pos) => {
+        if (disposed || leaveSent) return;
+        const wasMoving = lastSentMoving;
+        const nowPerf = performance.now();
+        lastSentTime = nowPerf;
+        lastSentX = pos.x;
+        lastSentY = pos.y;
+        lastSentZ = pos.z;
+        lastSentAngle = pos.angle;
+        lastSentMoving = Boolean(pos.isMoving);
+
+        const payload = buildPayload(pos);
+        if (sbChannel && isSubscribed) {
+          sbChannel.send({ type: 'broadcast', event: 'pos', payload }).catch(() => {});
+          if ((wasMoving && !pos.isMoving) || nowPerf - lastPresenceTrackAt >= PRESENCE_MOVE_TRACK_MS) {
+            trackPresence(sbChannel);
+          }
+        }
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'pos', peerId, userId: userId || '', payload }); } catch (e) {}
+        }
+      };
+
+      const startSupabaseChannel = async () => {
+        if (!sbClient || disposed || leaveSent) return;
+        const prevTeardown = sbPendingRoomTeardown.get(roomId);
+        if (prevTeardown) {
+          try { await prevTeardown; } catch (e) {}
+        }
+        if (disposed || leaveSent || sbChannel) return;
+        try {
+          const ch = sbClient.channel('artpop-pos-' + roomId, {
+            config: {
+              broadcast: { self: false, ack: false },
+              presence: { key: peerId }
+            }
+          });
+          sbChannel = ch;
+          ch
+            .on('broadcast', { event: 'pos' }, ({ payload }) => {
+              if (disposed) return;
+              if (payload && payload.peerId && payload.peerId !== peerId) {
+                onPeerPosition(payload);
+              }
+            })
+            .on('broadcast', { event: 'chat' }, ({ payload }) => {
+              if (disposed) return;
+              if (payload && payload.peerId && payload.peerId !== peerId && onPeerChat) {
+                onPeerChat(payload.peerId, String(payload.text || ''));
+              }
+            })
+            .on('broadcast', { event: 'leave' }, ({ payload }) => {
+              if (disposed || !onPeerLeave) return;
+              const leftPeerId = String((payload && payload.peerId) || '');
+              const leftUserId = payload && payload.userId ? String(payload.userId) : undefined;
+              if (leftPeerId) activePresencePeers.delete(leftPeerId);
+              if ((leftPeerId && leftPeerId !== peerId) || (leftUserId && leftUserId !== userId)) {
+                onPeerLeave(leftPeerId, leftUserId);
+              }
+            })
+            .on('presence', { event: 'sync' }, () => {
+              if (disposed || sbChannel !== ch) return;
+              syncFromPresenceState(ch);
+            })
+            .on('presence', { event: 'join' }, ({ key, newPresences }) => {
+              if (disposed || leaveSent || sbChannel !== ch) return;
+              const list = Array.isArray(newPresences) ? newPresences : [];
+              let anyRemote = false;
+              for (let i = 0; i < list.length; i++) {
+                const pId = applyPresenceRecord(String(key || ''), list[i]);
+                if (pId) {
+                  activePresencePeers.add(pId);
+                  anyRemote = true;
+                }
+              }
+              if ((anyRemote || (key && key !== peerId)) && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+                transmitNow({
+                  x: lastSentX,
+                  y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                  z: lastSentZ,
+                  angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                  isMoving: lastSentMoving
+                });
+              }
+            })
+            .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+              if (disposed || !onPeerLeave) return;
+              const list = Array.isArray(leftPresences) ? leftPresences : [];
+              let handled = false;
+              for (let i = 0; i < list.length; i++) {
+                const rec = list[i] || {};
+                const pId = String(rec.peerId || key || '');
+                const uId = rec.userId ? String(rec.userId) : undefined;
+                if (pId) activePresencePeers.delete(pId);
+                if ((pId && pId !== peerId) || (uId && uId !== userId)) {
+                  onPeerLeave(pId, uId);
+                  handled = true;
+                }
+              }
+              if (!handled && key && key !== peerId) {
+                activePresencePeers.delete(String(key));
+                onPeerLeave(String(key));
+              }
+            })
+            .subscribe((status) => {
+              if (sbChannel !== ch) return;
+              if (status === 'SUBSCRIBED' && !disposed && !leaveSent) {
+                isSubscribed = true;
+                trackPresence(ch);
+                syncFromPresenceState(ch);
+                if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+                  transmitNow({
+                    x: lastSentX,
+                    y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                    z: lastSentZ,
+                    angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                    isMoving: lastSentMoving
+                  });
+                }
+              } else if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') && !disposed && !leaveSent) {
+                isSubscribed = false;
+                sbChannel = null;
+                try { sbClient.removeChannel(ch); } catch (e) {}
+                if (!reconnectTimer) {
+                  reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    startSupabaseChannel();
+                  }, RECONNECT_MS);
+                }
+              }
+            });
+        } catch (e) {
+          sbChannel = null;
+        }
+      };
+      startSupabaseChannel();
+
+      if ('BroadcastChannel' in window) {
+        try {
+          bcChannel = new BroadcastChannel('artpop-pos-' + roomId);
+          bcChannel.onmessage = (ev) => {
+            if (disposed) return;
+            const msg = ev.data;
+            if (!msg || msg.peerId === peerId) return;
+            if (msg.type === 'pos') onPeerPosition(msg.payload);
+            else if (msg.type === 'chat' && onPeerChat) onPeerChat(msg.peerId, String(msg.text || ''));
+            else if (msg.type === 'leave' && onPeerLeave) onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
+          };
+        } catch (e) { bcChannel = null; }
+
+        try {
+          authBcChannel = new BroadcastChannel('artpop-auth-sync');
+          authBcChannel.onmessage = (ev) => {
+            if (disposed || !onPeerLeave) return;
+            const msg = ev.data;
+            if (msg && msg.type === 'logout' && msg.userId) {
+              onPeerLeave('', String(msg.userId));
+            }
+          };
+        } catch (e) { authBcChannel = null; }
+      }
+
+      const sendPositionThrottled = (pos) => {
+        if (disposed || leaveSent) return;
+        const hasChanged =
+          !Number.isFinite(lastSentX) ||
+          Math.abs(pos.x - lastSentX) > 0.004 ||
+          Math.abs(pos.y - lastSentY) > 0.004 ||
+          Math.abs(pos.z - lastSentZ) > 0.004 ||
+          Math.abs(pos.angle - lastSentAngle) > 0.015 ||
+          Boolean(pos.isMoving) !== lastSentMoving;
+        if (!hasChanged) return;
+        const elapsed = performance.now() - lastSentTime;
+        if (elapsed >= THROTTLE_MS) {
+          if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+          latestPendingPos = null;
+          transmitNow(pos);
+        } else {
+          latestPendingPos = { ...pos };
+          if (!pendingTimer) {
+            pendingTimer = setTimeout(() => {
+              pendingTimer = null;
+              if (!disposed && !leaveSent && latestPendingPos) {
+                const toSend = latestPendingPos;
+                latestPendingPos = null;
+                transmitNow(toSend);
+              }
+            }, THROTTLE_MS - elapsed);
+          }
+        }
+      };
+
+      const sendChatBubble = (text) => {
+        if (disposed || leaveSent || !text) return;
+        if (sbChannel && isSubscribed) {
+          sbChannel.send({ type: 'broadcast', event: 'chat', payload: { peerId, text } }).catch(() => {});
+        }
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'chat', peerId, text }); } catch (e) {}
+        }
+      };
+
+      const leaveNow = () => {
+        if (leaveSent) return;
+        leaveSent = true;
+        isSubscribed = false;
+        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        latestPendingPos = null;
+        if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+        activePresencePeers.clear();
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'leave', peerId, userId: userId || '' }); } catch (e) {}
+        }
+        if (sbChannel && sbClient) {
+          const ch = sbChannel;
+          sbChannel = null;
+          const teardown = (async () => {
+            try {
+              await Promise.race([
+                Promise.allSettled([
+                  ch.send({ type: 'broadcast', event: 'leave', payload: { peerId, userId: userId || '' } }),
+                  ch.untrack()
+                ]),
+                new Promise((resolve) => setTimeout(resolve, LEAVE_FLUSH_MS))
+              ]);
+            } catch (e) {}
+            try { await sbClient.removeChannel(ch); } catch (e) {}
+          })();
+          sbPendingRoomTeardown.set(roomId, teardown);
+          teardown.finally(() => {
+            if (sbPendingRoomTeardown.get(roomId) === teardown) sbPendingRoomTeardown.delete(roomId);
+          });
+        }
+      };
+
+      heartbeatTimer = setInterval(() => {
+        if (disposed || leaveSent) return;
+        if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+          transmitNow({
+            x: lastSentX,
+            y: Number.isFinite(lastSentY) ? lastSentY : 0,
+            z: lastSentZ,
+            angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+            isMoving: lastSentMoving
+          });
+        }
+      }, HEARTBEAT_MS);
+
+      const handleForceLeave = (ev) => {
+        const forceUid = ev && ev.detail && ev.detail.userId ? String(ev.detail.userId) : '';
+        if (!forceUid || !userId || forceUid === userId) leaveNow();
+      };
+      const handlePageExit = () => leaveNow();
+      const handleResume = () => {
+        if (disposed || leaveSent || document.hidden) return;
+        if (sbChannel && isSubscribed) {
+          trackPresence(sbChannel);
+          syncFromPresenceState(sbChannel);
+          if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+            transmitNow({
+              x: lastSentX,
+              y: Number.isFinite(lastSentY) ? lastSentY : 0,
+              z: lastSentZ,
+              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+              isMoving: lastSentMoving
+            });
+          }
+        } else if (!sbChannel) {
+          startSupabaseChannel();
+        }
+      };
+
+      window.addEventListener('artpop-force-leave', handleForceLeave);
+      window.addEventListener('pagehide', handlePageExit);
+      window.addEventListener('beforeunload', handlePageExit);
+      window.addEventListener('online', handleResume);
+      document.addEventListener('visibilitychange', handleResume);
+
+      const dispose = () => {
+        disposed = true;
+        window.removeEventListener('artpop-force-leave', handleForceLeave);
+        window.removeEventListener('pagehide', handlePageExit);
+        window.removeEventListener('beforeunload', handlePageExit);
+        window.removeEventListener('online', handleResume);
+        document.removeEventListener('visibilitychange', handleResume);
+        leaveNow();
+        if (bcChannel) { try { bcChannel.close(); } catch (e) {} bcChannel = null; }
+        if (authBcChannel) { try { authBcChannel.close(); } catch (e) {} authBcChannel = null; }
+      };
+
+      return {
+        sendPositionThrottled,
+        sendChatBubble,
+        isPeerPresent: (id) => activePresencePeers.has(id),
+        leaveNow,
+        dispose
+      };
+    }
 
     function sbFormatTime(iso) {
       if (!iso) return '방금 전';
@@ -4114,6 +4547,17 @@
       if (prevCubeId && typeof setArtistActiveInOwnCube === 'function') {
         setArtistActiveInOwnCube(prevCubeId, false);
       }
+      try {
+        window.dispatchEvent(new CustomEvent('artpop-force-leave', { detail: { userId: prevUserId } }));
+      } catch (e) {}
+      if (wmRealtimeSync) {
+        try { wmRealtimeSync.dispose(); } catch (e) {}
+        wmRealtimeSync = null;
+      }
+      if (gRealtimeSync) {
+        try { gRealtimeSync.dispose(); } catch (e) {}
+        gRealtimeSync = null;
+      }
       if ('BroadcastChannel' in window && prevUserId) {
         try {
           const authBc = new BroadcastChannel('artpop-auth-sync');
@@ -4579,6 +5023,10 @@
 
     function goToWorldMap() {
       playTone('click');
+      if (gRealtimeSync) {
+        try { gRealtimeSync.dispose(); } catch (e) {}
+        gRealtimeSync = null;
+      }
       if (gAnimFrameId) {
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
@@ -4853,6 +5301,10 @@
       if (wmAnimFrameId) {
         cancelAnimationFrame(wmAnimFrameId);
         wmAnimFrameId = null;
+      }
+      if (wmRealtimeSync) {
+        try { wmRealtimeSync.dispose(); } catch (e) {}
+        wmRealtimeSync = null;
       }
       if (wmResizeHandler) {
         window.removeEventListener('resize', wmResizeHandler);
@@ -5191,7 +5643,8 @@
         });
       });
 
-      const WM_VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47, 38) 인근 슬롯 (47.54, 37.54)
+      const WM_VERBLE_STUDIO_LOT_SEED = 324; // 미니맵 좌표 (38, 58) 인근 VerbleStudio 슬롯
+      const WM_VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47~48, 38) 인근 슬롯 (47.54, 37.54)
 
       const claimNearestLotSlot = (targetX, targetZ) => {
         let bestIdx = -1;
@@ -5350,6 +5803,7 @@
       let artistCottageSeed = 0;
       const cottageEntries = [];
       const pendingVerditerLoads = [];
+      const pendingVerbleLoads = [];
       const customWmGlbBuildings = [];
       filteredList.forEach(art => {
         // The Central Plaza (art.isPlaza) is represented by the merged central square & fountain at (0,0)
@@ -5361,7 +5815,7 @@
         const desiredZ = toWorldZ(art.y);
         const { wx, wz, seed: claimedSeed } = claimNearestLotSlot(desiredX, desiredZ);
 
-        // 좌표 (47, 38) 위치(슬롯 396)에 작가가 배치된 경우에도 VerditerBlue.glb 건물로 표시
+        // 좌표 (47~48, 38) 위치(슬롯 396)에 작가가 배치된 경우 VerditerBlue.glb 건물로 표시
         if (!art.isCafe && !art.isPlaza && claimedSeed === WM_VERDITER_BLUE_LOT_SEED) {
           const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
           const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -5370,11 +5824,19 @@
           cottage.add(hitboxMesh);
           cottage.position.set(wx, 0.10, wz);
           scene.add(cottage);
+          cottageEntries.push({ group: cottage, art, isCustomGlb: true });
           customWmGlbBuildings.push({ wx, wz });
           if (!art.isUserRoom) {
-            addWmArtistRoofNameTag(art.name, wx, wz, 1.54, art.id);
+            addWmArtistRoofNameTag(art.nickname || art.name, wx, wz, 1.54, art.id);
           }
           pendingVerditerLoads.push({ cottage, artId: art.id, wx, wz, hitboxMesh, hitboxGeo, hitboxMat });
+          return;
+        }
+        // VerbleStudio 위치(슬롯 324)에 작가가 배치된 경우 ARTPop_VerbleStudio.glb 건물로 표시
+        if (!art.isCafe && !art.isPlaza && claimedSeed === WM_VERBLE_STUDIO_LOT_SEED) {
+          cottage.position.set(wx, 0.10, wz);
+          cottageEntries.push({ group: cottage, art, isCustomGlb: true });
+          pendingVerbleLoads.push({ wx, wz, artId: art.id, artLabel: art.nickname || art.name, isUserRoom: Boolean(art.isUserRoom) });
           return;
         }
         const explicitRoofIdx = art.roofColor
@@ -5572,7 +6034,7 @@
         scene.add(cottage);
         cottageEntries.push({ group: cottage, art });
         if (!art.isPlaza && !art.isCafe && !art.isUserRoom) {
-          addWmArtistRoofNameTag(art.name, wx, wz, art.isGrand ? 1.54 : 1.48, art.id);
+          addWmArtistRoofNameTag(art.nickname || art.name, wx, wz, art.isGrand ? 1.54 : 1.48, art.id);
         }
       });
 
@@ -5587,7 +6049,8 @@
         wmMeshToBuildingMap.set(mesh, entry);
       };
 
-      cottageEntries.forEach(({ group, art }) => {
+      cottageEntries.forEach(({ group, art, isCustomGlb }) => {
+        if (isCustomGlb) return;
         const roofH = art.isGrand ? 1.26 : 1.18;
         group.traverse(child => {
           if (child.isMesh) {
@@ -5912,49 +6375,35 @@
         createBakedFacadeMaterial(hex, idx)
       );
 
-      const clickableArtistPool = (filteredList || []).filter(a => !a.isPlaza && !a.isCafe && !a.isUserRoom);
-
+      // 미배정 장식용 건물: 작가 지정 좌표가 아닌 건물에는 작가 닉네임/갤러리 링크를 붙이지 않음
       const buildPerimeterBlockBuilding = (wx, wz, seedIdx) => {
         const lotGrp = new THREE.Group();
         lotGrp.position.set(wx, 0.10, wz);
         const styleType = Math.abs((seedIdx * 7 + Math.round(wx + wz)) % 3);
         const facadeMat = bakedFacadeMats[Math.abs(seedIdx * 11 + Math.round(wx)) % bakedFacadeMats.length];
         const roofMatPick = pickIrregularRoofMat(wx, wz, seedIdx);
-        let roofH = 1.25;
-        let mainMesh;
 
         if (styleType === 0) {
           const bw = 1.16, bh = 0.72, bd = 0.94;
-          roofH = 1.24;
-          mainMesh = addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+          addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
           addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.30, facadeMat, roofMatPick, roofMatPick, pilasterMat);
           add3DBuildingSignboard(lotGrp, 0.48, 0.62, 0.58, roofMatPick, false, bh);
           extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
         } else if (styleType === 1) {
           const bw = 1.14, bh = 0.72, bd = 0.92;
-          roofH = 1.26;
-          mainMesh = addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+          addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
           addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.34, facadeMat, roofMatPick, roofMatPick, pilasterMat);
           add3DBuildingSignboard(lotGrp, 0.47, 0.62, 0.57, roofMatPick, true, bh);
           extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
         } else {
           const bw = 1.16, bh = 0.74, bd = 0.94;
-          roofH = 1.25;
-          mainMesh = addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+          addWmOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
           addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.28, facadeMat, roofMatPick, roofMatPick, pilasterMat);
           add3DBuildingSignboard(lotGrp, 0.48, 0.64, -0.86, roofMatPick, false, bh);
           extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
         }
 
         scene.add(lotGrp);
-
-        if (clickableArtistPool.length > 0 && mainMesh) {
-          const linkedArtist = clickableArtistPool[seedIdx % clickableArtistPool.length];
-          registerWmClickableMesh(mainMesh, linkedArtist.id, wx, wz, 1.18);
-          if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
-            addWmArtistRoofNameTag(linkedArtist.name, wx, wz, 1.48, linkedArtist.id);
-          }
-        }
       };
 
       // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
@@ -6051,15 +6500,17 @@
         );
       };
 
+      pendingVerbleLoads.forEach(({ wx, wz, artId, artLabel, isUserRoom }) => {
+        attachWmVerbleStudioBuilding(wx, wz, artId, isUserRoom ? '' : artLabel);
+      });
+
       allBuildingLotSlots.forEach(slot => {
         if (!slot.occupied) {
-          if (slot.seed === 324) {
-            const verbleArt = clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null;
-            attachWmVerbleStudioBuilding(slot.wx, slot.wz, verbleArt ? verbleArt.id : '', verbleArt ? verbleArt.name : '');
+          if (slot.seed === WM_VERBLE_STUDIO_LOT_SEED) {
+            attachWmVerbleStudioBuilding(slot.wx, slot.wz, '', '');
             return;
           }
           if (slot.seed === WM_VERDITER_BLUE_LOT_SEED) {
-            const verditerArt = clickableArtistPool.length > 0 ? clickableArtistPool[slot.seed % clickableArtistPool.length] : null;
             const verditerGroup = new THREE.Group();
             const hitboxGeo = new THREE.BoxGeometry(1.44, 1.10, 1.44);
             const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -6069,12 +6520,9 @@
             verditerGroup.position.set(slot.wx, 0.10, slot.wz);
             scene.add(verditerGroup);
             customWmGlbBuildings.push({ wx: slot.wx, wz: slot.wz });
-            if (verditerArt) {
-              addWmArtistRoofNameTag(verditerArt.name, slot.wx, slot.wz, 1.54, verditerArt.id);
-            }
             pendingVerditerLoads.push({
               cottage: verditerGroup,
-              artId: verditerArt ? verditerArt.id : '',
+              artId: '',
               wx: slot.wx,
               wz: slot.wz,
               hitboxMesh,
@@ -6645,6 +7093,131 @@
         });
       });
 
+      // Global Real-Time Multi-User Position & Presence Sync on WorldMap
+      const wmRemotePeers = new Map();
+      const DEFAULT_PEER_CUSTOM = { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+      const removeWmPeerFromScene = (peerKey, peer) => {
+        if (peer.speechTimer) { clearTimeout(peer.speechTimer); peer.speechTimer = null; }
+        const peerMeshes = new Set();
+        peer.rig.characterGroup.traverse(ch => {
+          if (ch.isMesh) peerMeshes.add(ch);
+        });
+        if (peerMeshes.size > 0) {
+          wmClickableCharMeshes = wmClickableCharMeshes.filter(m => !peerMeshes.has(m));
+        }
+        scene.remove(peer.rig.characterGroup);
+        disposeThreeObject(peer.rig.characterGroup);
+        wmRemotePeers.delete(peerKey);
+      };
+
+      const handleWmPeerPosition = (payload) => {
+        if (wmScene !== scene || !payload || !payload.peerId) return;
+        if (payload.peerId.endsWith('-' + SB_PEER_SESSION_ID)) return;
+        if (currentUser && currentUser.id && payload.userId && payload.userId === currentUser.id) return;
+        if (payload.userId) {
+          Array.from(wmRemotePeers.entries()).forEach(([k, p]) => {
+            if (k !== payload.peerId && p.userId === payload.userId) removeWmPeerFromScene(k, p);
+          });
+        }
+        let peer = wmRemotePeers.get(payload.peerId);
+        const peerY = Number.isFinite(payload.y) ? payload.y : 0.112;
+        if (!peer) {
+          const rig = build3DMapleCharacterAndCatRig(
+            1.0,
+            payload.characterCustom || DEFAULT_PEER_CUSTOM,
+            false,
+            payload.nickname || '관람객'
+          );
+          rig.characterGroup.position.set(payload.x, peerY, payload.z);
+          rig.characterGroup.rotation.y = payload.angle || 0;
+          const hitBox = new THREE.Mesh(charHitGeo, charHitMat);
+          hitBox.position.set(0, 0.45, 0);
+          rig.characterGroup.add(hitBox);
+          scene.add(rig.characterGroup);
+          const matchedArt = artists.find(a => a.nickname === payload.nickname || a.name === payload.nickname);
+          const peerProfileObj = matchedArt ? matchedArt.id : {
+            id: payload.userId || payload.peerId,
+            name: payload.nickname || '관람객',
+            buildingName: (payload.nickname || '관람객') + '의 큐브',
+            isUserRoom: true,
+            bio: '마을을 산책 중인 관람객입니다.',
+            statement: '반가워요! 함께 전시를 감상해요.',
+            characterCustom: payload.characterCustom || DEFAULT_PEER_CUSTOM
+          };
+          rig.characterGroup.traverse(ch => {
+            if (ch.isMesh) {
+              wmClickableCharMeshes.push(ch);
+              wmMeshToCharProfileMap.set(ch, peerProfileObj);
+            }
+          });
+          peer = {
+            userId: payload.userId,
+            rig,
+            curX: payload.x,
+            curY: peerY,
+            curZ: payload.z,
+            curAngle: payload.angle || 0,
+            targetX: payload.x,
+            targetY: peerY,
+            targetZ: payload.z,
+            targetAngle: payload.angle || 0,
+            isMoving: Boolean(payload.isMoving),
+            walkTime: 0,
+            lastSeen: performance.now(),
+            speechTimer: null
+          };
+          wmRemotePeers.set(payload.peerId, peer);
+        } else {
+          peer.userId = payload.userId || peer.userId;
+          peer.targetX = payload.x;
+          peer.targetY = peerY;
+          peer.targetZ = payload.z;
+          peer.targetAngle = payload.angle || 0;
+          peer.isMoving = Boolean(payload.isMoving);
+          peer.lastSeen = performance.now();
+        }
+      };
+
+      const handleWmPeerChat = (pId, text) => {
+        const peer = wmRemotePeers.get(pId);
+        if (!peer || !text) return;
+        drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text);
+        if (peer.speechTimer) clearTimeout(peer.speechTimer);
+        peer.speechTimer = setTimeout(() => {
+          if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
+        }, 4500);
+      };
+
+      const handleWmPeerLeave = (leftPeerId, leftUserId) => {
+        if (leftPeerId) {
+          const direct = wmRemotePeers.get(leftPeerId);
+          if (direct) removeWmPeerFromScene(leftPeerId, direct);
+        }
+        if (leftUserId) {
+          Array.from(wmRemotePeers.entries()).forEach(([k, p]) => {
+            if (p.userId === leftUserId || k.startsWith(leftUserId + '-peer-')) {
+              removeWmPeerFromScene(k, p);
+            }
+          });
+        }
+      };
+
+      const ensureWmRealtimeSync = () => {
+        if (wmRealtimeSync || wmScene !== scene) return;
+        wmRealtimeSync = createSbRealtimePositionSync({
+          roomId: 'worldmap',
+          peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
+          userId: currentUser?.id,
+          nickname: currentUser?.nickname || '관람객',
+          characterCustom: currentUser?.characterCustom,
+          initialPos: { x: wmCharPos.x, y: 0.112, z: wmCharPos.z, angle: wmCharPos.angle, isMoving: false },
+          onPeerPosition: handleWmPeerPosition,
+          onPeerChat: handleWmPeerChat,
+          onPeerLeave: handleWmPeerLeave
+        });
+      };
+      ensureWmRealtimeSync();
+
       const wmObstacleBoxes = [];
       const wmCottageStepBoxes = [];
       const WM_GRID_COLS = 20;
@@ -6669,7 +7242,8 @@
         wmObstacleBoxes.length = 0;
         wmCottageStepBoxes.length = 0;
         for (let i = 0; i < wmSpatialGrid.length; i++) wmSpatialGrid[i].length = 0;
-        cottageEntries.forEach(({ group, art }) => {
+        cottageEntries.forEach(({ group, art, isCustomGlb }) => {
+          if (isCustomGlb) return;
           const wx = group.position.x;
           const wz = group.position.z;
           const rx = (art.isGrand || art.isCafe) ? 0.72 : 0.62;
@@ -6802,6 +7376,14 @@
           const dCur = Math.hypot(curX - p.x, curZ - p.z);
           if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
         }
+        let blockedByWmPeer = false;
+        wmRemotePeers.forEach(peer => {
+          if (blockedByWmPeer) return;
+          const dNew = Math.hypot(nx - peer.curX, nz - peer.curZ);
+          const dCur = Math.hypot(curX - peer.curX, curZ - peer.curZ);
+          if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) blockedByWmPeer = true;
+        });
+        if (blockedByWmPeer) return true;
         return false;
       };
 
@@ -6944,6 +7526,55 @@
             oEntry.rig.tagMesh.rotation.y = wmOrbit.yaw - oEntry.angle;
           }
 
+          if (wmRealtimeSync) {
+            wmRealtimeSync.sendPositionThrottled({
+              x: wmCharPos.x,
+              y: wmTerrainY + wmJumpY,
+              z: wmCharPos.z,
+              angle: wmCharPos.angle,
+              isMoving: Boolean(inputFwd !== 0 || inputRight !== 0)
+            });
+          }
+
+          const wmLerpFactor = Math.min(1, dt * 11.5);
+          const wmNowPerf = performance.now();
+          wmRemotePeers.forEach((peer, pId) => {
+            if ((!wmRealtimeSync || !wmRealtimeSync.isPeerPresent(pId)) && wmNowPerf - peer.lastSeen > 15000) {
+              removeWmPeerFromScene(pId, peer);
+              return;
+            }
+            peer.curX += (peer.targetX - peer.curX) * wmLerpFactor;
+            peer.curY += (peer.targetY - peer.curY) * wmLerpFactor;
+            peer.curZ += (peer.targetZ - peer.curZ) * wmLerpFactor;
+            let aDiff = peer.targetAngle - peer.curAngle;
+            while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+            while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+            peer.curAngle += aDiff * Math.min(1, dt * 14);
+            peer.rig.characterGroup.position.set(peer.curX, peer.curY, peer.curZ);
+            peer.rig.characterGroup.rotation.y = peer.curAngle;
+            peer.rig.tagMesh.rotation.y = wmOrbit.yaw - peer.curAngle;
+            if (peer.rig.speechBubbleMesh) {
+              peer.rig.speechBubbleMesh.rotation.y = wmOrbit.yaw - peer.curAngle;
+            }
+            const distToTarget = Math.hypot(peer.targetX - peer.curX, peer.targetZ - peer.curZ);
+            if (peer.isMoving || distToTarget > 0.03) {
+              peer.walkTime += dt * 11;
+              const sw = Math.sin(peer.walkTime);
+              peer.rig.leftArmGroup.rotation.x = sw * 0.52;
+              peer.rig.rightArmGroup.rotation.x = -sw * 0.52;
+              peer.rig.leftLegGroup.rotation.x = -sw * 0.58;
+              peer.rig.rightLegGroup.rotation.x = sw * 0.58;
+              peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016;
+            } else {
+              const st = Math.min(1, dt * 12);
+              peer.rig.leftArmGroup.rotation.x *= 1 - st;
+              peer.rig.rightArmGroup.rotation.x *= 1 - st;
+              peer.rig.leftLegGroup.rotation.x *= 1 - st;
+              peer.rig.rightLegGroup.rotation.x *= 1 - st;
+              peer.rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+            }
+          });
+
           // Update 3rd-Person Perspective Camera Following Character
           const upRatio = wmOrbit.pitch < 0 ? Math.min(1, -wmOrbit.pitch / 0.65) : 0;
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
@@ -7070,6 +7701,8 @@
         }
       }
       wmResumeLoopFn = () => {
+        Array.from(wmRemotePeers.entries()).forEach(([k, p]) => removeWmPeerFromScene(k, p));
+        ensureWmRealtimeSync();
         if (!wmAnimFrameId) {
           clock.getDelta();
           animateWorldMap();
@@ -7130,7 +7763,7 @@
                   <div class="min-w-0">
                     <div class="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
                       <span>${art.isPlaza ? '⛲' : art.isCafe ? '☕' : art.isUserRoom ? '🏠' : art.isGrand ? '🏛️' : '🎨'}</span>
-                      <span>${art.name}</span>
+                      <span>${art.isPlaza || art.isCafe ? art.name : (art.nickname || art.name)}</span>
                       <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold ${art.isPlaza ? 'bg-sky-200 text-sky-900' : art.isCafe ? 'bg-amber-200 text-amber-900' : art.isUserRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
                         ${art.isPlaza ? '광장' : art.isCafe ? '카페' : art.isUserRoom ? '유저큐브' : '갤러리'}
                       </span>
@@ -7154,7 +7787,7 @@
         list
           .map(
             a =>
-              `${a.id}:${a.name}:${a.buildingName}:${a.roofColor}:${a.x},${a.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+              `${a.id}:${a.name}:${a.nickname || ''}:${a.buildingName}:${a.roofColor}:${a.x},${a.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
           )
           .join('|') +
         '__' +
@@ -7205,7 +7838,7 @@
                 ? 'bg-emerald-700 text-white border border-emerald-300'
                 : 'ac-nametag'
             }">
-              <span class="text-white">${art.isPlaza ? '아트팝' : art.name}</span>
+              <span class="text-white">${art.isPlaza ? '아트팝' : art.isCafe ? art.name : (art.nickname || art.name)}</span>
               <span class="text-[#e0b987] text-[9px] mx-1.5">|</span>
               <span class="text-amber-100/90 text-[10px]">${art.isPlaza ? '아트팝 시티 광장' : art.buildingName}</span>
               <span class="ml-2 text-[9px] bg-amber-300 text-[#3e2613] px-2 py-0.5 rounded-full font-extrabold">입장 ➔</span>
@@ -7471,6 +8104,7 @@
       }
       playTone('click');
       showCharacterSpeechBubble(text);
+      if (gRealtimeSync) gRealtimeSync.sendChatBubble(text);
       input.value = '';
       input.blur();
       setTimeout(() => {
@@ -7493,6 +8127,7 @@
       }
       playTone('click');
       showCharacterSpeechBubble(text);
+      if (wmRealtimeSync) wmRealtimeSync.sendChatBubble(text);
       input.value = '';
       input.blur();
       setTimeout(() => {
@@ -7565,6 +8200,10 @@
 
       playTone('enter');
       saveWorldMapReturnState();
+      if (wmRealtimeSync) {
+        try { wmRealtimeSync.dispose(); } catch (e) {}
+        wmRealtimeSync = null;
+      }
       if (wmAnimFrameId) {
         cancelAnimationFrame(wmAnimFrameId);
         wmAnimFrameId = null;
@@ -8565,6 +9204,10 @@
     }
 
     function init3DGallery(artist, preserveView = false) {
+      if (gRealtimeSync) {
+        try { gRealtimeSync.dispose(); } catch (e) {}
+        gRealtimeSync = null;
+      }
       if (gAnimFrameId) {
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
@@ -9676,8 +10319,126 @@
         });
       }
 
-      // 로그아웃/오프라인 상태인 방 주인의 고정 NPC 복제 캐릭터는 생성하지 않음 (로그인 중인 본인 캐릭터만 표시)
-      let galleryHostRig = null;
+      // 로그아웃/오프라인 상태인 방 주인의 고정 NPC 복제 캐릭터는 생성하지 않고 실시간 접속 중인 캐릭터만 동기화 표시
+      const gRemotePeers = new Map();
+      const activeGallerySceneRef = gScene;
+      const DEFAULT_G_PEER_CUSTOM = { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+      const gPeerHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+      const gPeerHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      const removeGPeerFromScene = (peerKey, peer) => {
+        if (peer.speechTimer) { clearTimeout(peer.speechTimer); peer.speechTimer = null; }
+        const peerMeshes = new Set();
+        peer.rig.characterGroup.traverse(ch => { if (ch.isMesh) peerMeshes.add(ch); });
+        if (peerMeshes.size > 0) {
+          clickableMeshes = clickableMeshes.filter(o => !peerMeshes.has(o.mesh));
+        }
+        activeGallerySceneRef.remove(peer.rig.characterGroup);
+        disposeThreeObject(peer.rig.characterGroup);
+        gRemotePeers.delete(peerKey);
+      };
+
+      const handleGPeerPosition = (payload) => {
+        if (gScene !== activeGallerySceneRef || !payload || !payload.peerId) return;
+        if (payload.peerId.endsWith('-' + SB_PEER_SESSION_ID)) return;
+        if (currentUser && currentUser.id && payload.userId && payload.userId === currentUser.id) return;
+        if (payload.userId) {
+          Array.from(gRemotePeers.entries()).forEach(([k, p]) => {
+            if (k !== payload.peerId && p.userId === payload.userId) removeGPeerFromScene(k, p);
+          });
+        }
+        let peer = gRemotePeers.get(payload.peerId);
+        const peerY = Number.isFinite(payload.y) ? payload.y : 0;
+        if (!peer) {
+          const rig = build3DMapleCharacterAndCatRig(
+            1.0,
+            payload.characterCustom || DEFAULT_G_PEER_CUSTOM,
+            false,
+            payload.nickname || '관람객'
+          );
+          rig.characterGroup.position.set(payload.x, peerY, payload.z);
+          rig.characterGroup.rotation.y = payload.angle || 0;
+          const hitBox = new THREE.Mesh(gPeerHitGeo, gPeerHitMat);
+          hitBox.position.set(0, 0.45, 0);
+          rig.characterGroup.add(hitBox);
+          activeGallerySceneRef.add(rig.characterGroup);
+          const matchedArt = artists.find(a => a.nickname === payload.nickname || a.name === payload.nickname);
+          const peerProfileObj = matchedArt ? matchedArt.id : {
+            id: payload.userId || payload.peerId,
+            name: payload.nickname || '관람객',
+            buildingName: (payload.nickname || '관람객') + '의 큐브',
+            isUserRoom: true,
+            bio: '전시를 함께 감상 중인 관람객입니다.',
+            statement: '반가워요!',
+            characterCustom: payload.characterCustom || DEFAULT_G_PEER_CUSTOM
+          };
+          rig.characterGroup.traverse(ch => {
+            if (ch.isMesh) {
+              clickableMeshes.push({ mesh: ch, type: 'character', data: peerProfileObj });
+            }
+          });
+          peer = {
+            userId: payload.userId,
+            rig,
+            curX: payload.x,
+            curY: peerY,
+            curZ: payload.z,
+            curAngle: payload.angle || 0,
+            targetX: payload.x,
+            targetY: peerY,
+            targetZ: payload.z,
+            targetAngle: payload.angle || 0,
+            isMoving: Boolean(payload.isMoving),
+            walkTime: 0,
+            lastSeen: performance.now(),
+            speechTimer: null
+          };
+          gRemotePeers.set(payload.peerId, peer);
+        } else {
+          peer.userId = payload.userId || peer.userId;
+          peer.targetX = payload.x;
+          peer.targetY = peerY;
+          peer.targetZ = payload.z;
+          peer.targetAngle = payload.angle || 0;
+          peer.isMoving = Boolean(payload.isMoving);
+          peer.lastSeen = performance.now();
+        }
+      };
+
+      const handleGPeerChat = (pId, text) => {
+        const peer = gRemotePeers.get(pId);
+        if (!peer || !text) return;
+        drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text);
+        if (peer.speechTimer) clearTimeout(peer.speechTimer);
+        peer.speechTimer = setTimeout(() => {
+          if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
+        }, 4500);
+      };
+
+      const handleGPeerLeave = (leftPeerId, leftUserId) => {
+        if (leftPeerId) {
+          const direct = gRemotePeers.get(leftPeerId);
+          if (direct) removeGPeerFromScene(leftPeerId, direct);
+        }
+        if (leftUserId) {
+          Array.from(gRemotePeers.entries()).forEach(([k, p]) => {
+            if (p.userId === leftUserId || k.startsWith(leftUserId + '-peer-')) {
+              removeGPeerFromScene(k, p);
+            }
+          });
+        }
+      };
+
+      gRealtimeSync = createSbRealtimePositionSync({
+        roomId: 'gallery:' + sbNormalizeArtistUuid(artist.id),
+        peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
+        userId: currentUser?.id,
+        nickname: currentUser?.nickname || '관람객',
+        characterCustom: currentUser?.characterCustom,
+        initialPos: { x: charPos.x, y: 0, z: charPos.z, angle: charPos.angle, isMoving: false },
+        onPeerPosition: handleGPeerPosition,
+        onPeerChat: handleGPeerChat,
+        onPeerLeave: handleGPeerLeave
+      });
 
       // 7. HANG FRAMELESS PROTRUDING ARTWORKS ON WALLS (테두리가 없는 액자/캔버스처럼 벽면에서 살짝 튀어나오게 배치)
       currentGalleryWallObstacles = {
@@ -10013,12 +10774,14 @@
           if (dNew < 0.28 && dNew < dCur) return true;
         }
         // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
-        if (galleryHostRig && galleryHostRig.characterGroup) {
-          const hp = galleryHostRig.characterGroup.position;
-          const dNew = Math.hypot(nx - hp.x, nz - hp.z);
-          const dCur = Math.hypot(curX - hp.x, curZ - hp.z);
-          if (dNew < 0.15 && dNew < dCur) return true;
-        }
+        let blockedByGPeer = false;
+        gRemotePeers.forEach(peer => {
+          if (blockedByGPeer) return;
+          const dNew = Math.hypot(nx - peer.curX, nz - peer.curZ);
+          const dCur = Math.hypot(curX - peer.curX, curZ - peer.curZ);
+          if (dNew < 0.15 && dNew < dCur) blockedByGPeer = true;
+        });
+        if (blockedByGPeer) return true;
         return false;
       }
 
@@ -10130,6 +10893,55 @@
           if (guestbookLabelMesh) {
             guestbookLabelMesh.rotation.y = cameraOrbit.yaw;
           }
+
+          if (gRealtimeSync) {
+            gRealtimeSync.sendPositionThrottled({
+              x: charPos.x,
+              y: charFloorY + jumpY,
+              z: charPos.z,
+              angle: charPos.angle,
+              isMoving: Boolean(inputFwd !== 0 || inputRight !== 0)
+            });
+          }
+
+          const gLerpFactor = Math.min(1, dt * 11.5);
+          const gNowPerf = performance.now();
+          gRemotePeers.forEach((peer, pId) => {
+            if ((!gRealtimeSync || !gRealtimeSync.isPeerPresent(pId)) && gNowPerf - peer.lastSeen > 15000) {
+              removeGPeerFromScene(pId, peer);
+              return;
+            }
+            peer.curX += (peer.targetX - peer.curX) * gLerpFactor;
+            peer.curY += (peer.targetY - peer.curY) * gLerpFactor;
+            peer.curZ += (peer.targetZ - peer.curZ) * gLerpFactor;
+            let aDiff = peer.targetAngle - peer.curAngle;
+            while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+            while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+            peer.curAngle += aDiff * Math.min(1, dt * 14);
+            peer.rig.characterGroup.position.set(peer.curX, peer.curY, peer.curZ);
+            peer.rig.characterGroup.rotation.y = peer.curAngle;
+            peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.curAngle;
+            if (peer.rig.speechBubbleMesh) {
+              peer.rig.speechBubbleMesh.rotation.y = cameraOrbit.yaw - peer.curAngle;
+            }
+            const distToTarget = Math.hypot(peer.targetX - peer.curX, peer.targetZ - peer.curZ);
+            if (peer.isMoving || distToTarget > 0.03) {
+              peer.walkTime += dt * 11;
+              const sw = Math.sin(peer.walkTime);
+              peer.rig.leftArmGroup.rotation.x = sw * 0.52;
+              peer.rig.rightArmGroup.rotation.x = -sw * 0.52;
+              peer.rig.leftLegGroup.rotation.x = -sw * 0.58;
+              peer.rig.rightLegGroup.rotation.x = sw * 0.58;
+              peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016;
+            } else {
+              const st = Math.min(1, dt * 12);
+              peer.rig.leftArmGroup.rotation.x *= 1 - st;
+              peer.rig.rightArmGroup.rotation.x *= 1 - st;
+              peer.rig.leftLegGroup.rotation.x *= 1 - st;
+              peer.rig.rightLegGroup.rotation.x *= 1 - st;
+              peer.rig.girlBodyRoot.position.y = Math.sin(idleTime * 2.2) * 0.004;
+            }
+          });
 
           const rawCamX = charPos.x + Math.sin(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
           const rawCamZ = charPos.z + Math.cos(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
@@ -13018,6 +13830,10 @@
     }
 
     function openCharProfileById(targetId) {
+      if (targetId && typeof targetId === 'object') {
+        openCharProfileModal(targetId);
+        return;
+      }
       if (targetId === '__SELF__' || (currentUser && (currentUser.artistId === targetId || currentUser.id === targetId))) {
         openMyOwnCharProfileModal();
         return;
@@ -13096,7 +13912,7 @@
       syncCharProfileFollowButton();
       const customCfg = isSelf
         ? ((currentUser && currentUser.characterCustom) || signupCharCustom)
-        : getCharCustomForArtistId(artObj.id);
+        : (artObj.characterCustom || getCharCustomForArtistId(artObj.id));
       document.getElementById('modalCharProfile').classList.remove('hidden');
       renderCharProfilePreview(customCfg);
     }

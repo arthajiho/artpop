@@ -152,7 +152,9 @@ const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
                         : 'bg-[#7c4f24] text-[#fff9e6] border border-[#543110] group-hover:bg-[#925d2b]'
                     }`}
                   >
-                    <span className="text-white">{artist.isPlaza ? '아트팝' : artist.name}</span>
+                    <span className="text-white">
+                      {artist.isPlaza ? '아트팝' : artist.isCafe ? artist.name : artist.nickname || artist.name}
+                    </span>
                     <span className="text-[#e0b987] text-[9px] mx-1.5">|</span>
                     <span className="text-amber-100/90 text-[10px]">
                       {artist.isPlaza ? '아트팝 시티 광장' : artist.buildingName}
@@ -419,7 +421,9 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
                               ? '🏛️'
                               : '🎨'}
                           </span>
-                          <span>{res.name}</span>
+                          <span>
+                            {res.isPlaza || res.isCafe ? res.name : res.nickname || res.name}
+                          </span>
                           <span
                             className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
                               res.isPlaza
@@ -913,7 +917,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       villageArtists
         .map(
           (a) =>
-            `${a.id}:${a.name}:${a.buildingName}:${a.themeColor}:${a.buildingType}:${a.coordinates.x},${a.coordinates.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+            `${a.id}:${a.name}:${a.nickname || ''}:${a.buildingName}:${a.themeColor}:${a.buildingType}:${a.coordinates.x},${a.coordinates.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
         )
         .join('|'),
     [villageArtists]
@@ -1448,7 +1452,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
     };
 
-    const cottageEntries: { group: THREE.Group; artist: Artist }[] = [];
+    const cottageEntries: { group: THREE.Group; artist: Artist; isCustomGlb?: boolean }[] = [];
     clickableMeshesRef.current = [];
     meshToBuildingMapRef.current = new WeakMap();
 
@@ -1510,7 +1514,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     });
 
-    const VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47, 38) 인근 슬롯 (47.54, 37.54)
+    const VERBLE_STUDIO_LOT_SEED = 324; // 미니맵 좌표 (38, 58) 인근 VerbleStudio 슬롯
+    const VERDITER_BLUE_LOT_SEED = 396; // 미니맵 좌표 (47~48, 38) 인근 슬롯 (47.54, 37.54)
 
     const claimNearestLotSlot = (targetX: number, targetZ: number): { wx: number; wz: number; seed: number } => {
       let bestIdx = -1;
@@ -1694,6 +1699,98 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     };
 
+    const attachVerbleStudioBuilding = (wx: number, wz: number, linkedArtist: Artist | undefined) => {
+      const verbleGroup = new THREE.Group();
+      verbleGroup.position.set(wx, 0.1, wz);
+      scene.add(verbleGroup);
+      customGlbBuildings.push({ wx, wz });
+      if (linkedArtist) {
+        cottageEntries.push({ group: verbleGroup, artist: linkedArtist, isCustomGlb: true });
+      }
+
+      const roofH = 1.78;
+      if (linkedArtist && !linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
+        addArtistRoofNameTag(linkedArtist.nickname || linkedArtist.name, wx, wz, 2.04, linkedArtist.id);
+      }
+      const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
+      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
+      hitboxMesh.position.set(0, 0.81, 0);
+      verbleGroup.add(hitboxMesh);
+      verbleGroup.updateMatrixWorld(true);
+      if (linkedArtist) {
+        registerClickableMesh(hitboxMesh, linkedArtist, wx, wz, roofH);
+      }
+
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.load(
+        '/models/ARTPop_VerbleStudio.glb',
+        (gltf) => {
+          if (isSceneDisposed) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          const modelRoot = gltf.scene;
+          const nodesToRemove: THREE.Object3D[] = [];
+          modelRoot.traverse((child) => {
+            const m = child as THREE.Mesh;
+            if (m.isMesh) {
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              const isStudioFloor =
+                m.name === '평면' ||
+                mats.some((mat) => mat && mat.name === 'Studio floor');
+              if (isStudioFloor) {
+                nodesToRemove.push(m);
+                return;
+              }
+              let hasTransparentMat = false;
+              mats.forEach((mat) => {
+                if (!mat) return;
+                if (mat.transparent) hasTransparentMat = true;
+                const stdMat = mat as THREE.MeshStandardMaterial;
+                if (stdMat.map) {
+                  stdMat.map.colorSpace = THREE.NoColorSpace;
+                  stdMat.map.needsUpdate = true;
+                }
+              });
+              m.castShadow = !hasTransparentMat;
+              m.receiveShadow = true;
+            }
+          });
+          nodesToRemove.forEach((node) => {
+            node.parent?.remove(node);
+            disposeObject3D(node);
+          });
+
+          const VERBLE_SCALE = 0.218; // Raw 6.58 x 7.39 x 6.58 -> ~1.43 x 1.61 x 1.43
+          modelRoot.scale.setScalar(VERBLE_SCALE);
+          modelRoot.position.set(0, 0, 0);
+
+          verbleGroup.add(modelRoot);
+          verbleGroup.updateMatrixWorld(true);
+          modelRoot.traverse((child) => {
+            child.matrixAutoUpdate = false;
+            const m = child as THREE.Mesh;
+            if (m.isMesh && linkedArtist) {
+              registerClickableMesh(m, linkedArtist, wx, wz, roofH);
+            }
+          });
+
+          const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
+          if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
+          verbleGroup.remove(hitboxMesh);
+          hitboxGeo.dispose();
+          hitboxMat.dispose();
+
+          renderer.shadowMap.needsUpdate = true;
+        },
+        undefined,
+        (err) => {
+          console.warn('[WorldMap] Failed to load ARTPop_VerbleStudio.glb:', err);
+        }
+      );
+    };
+
     const artistRoofTagMatCache = new Map<string, THREE.SpriteMaterial>();
     const roofNameTagEntries: { sprite: THREE.Sprite; wx: number; wz: number; artistId: string }[] = [];
 
@@ -1780,15 +1877,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const desiredZ = toWorldZ(artist.coordinates.y);
       const { wx, wz, seed: claimedSeed } = claimNearestLotSlot(desiredX, desiredZ);
 
-      // 좌표 (47, 38) 위치(슬롯 396)에 작가가 배치된 경우에도 VerditerBlue.glb 건물로 표시
+      // 좌표 (47~48, 38) 위치(슬롯 396)에 작가가 배치된 경우 VerditerBlue.glb 건물로 표시
       if (!artist.isCafe && !artist.isPlaza && claimedSeed === VERDITER_BLUE_LOT_SEED) {
         cottage.position.set(wx, 0.1, wz);
         scene.add(cottage);
+        cottageEntries.push({ group: cottage, artist, isCustomGlb: true });
         customGlbBuildings.push({ wx, wz });
         if (!artist.isUserRoom) {
-          addArtistRoofNameTag(artist.name, wx, wz, 1.54, artist.id);
+          addArtistRoofNameTag(artist.nickname || artist.name, wx, wz, 1.54, artist.id);
         }
         attachVerditerBlueBuilding(cottage, artist, wx, wz, 1.26);
+        return;
+      }
+      // VerbleStudio 위치(슬롯 324)에 작가가 배치된 경우 ARTPop_VerbleStudio.glb 건물로 표시
+      if (!artist.isCafe && !artist.isPlaza && claimedSeed === VERBLE_STUDIO_LOT_SEED) {
+        attachVerbleStudioBuilding(wx, wz, artist);
         return;
       }
       const explicitRoofIdx = artist.themeColor
@@ -1984,7 +2087,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
       const roofH = artist.isGrand ? 1.26 : 1.18;
       if (!artist.isPlaza && !artist.isCafe && !artist.isUserRoom) {
-        addArtistRoofNameTag(artist.name, wx, wz, artist.isGrand ? 1.54 : 1.48, artist.id);
+        addArtistRoofNameTag(artist.nickname || artist.name, wx, wz, artist.isGrand ? 1.54 : 1.48, artist.id);
       }
       // Register main bounding meshes for fast raycasting & freeze static matrices
       cottage.updateMatrixWorld(true);
@@ -2345,27 +2448,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       createBakedFacadeMaterial(hex, idx)
     );
 
-    const clickableArtistPool = villageArtists.filter((a) => !a.isPlaza && !a.isCafe && !a.isUserRoom);
-    const fallbackArtistPool = clickableArtistPool;
-
-    // Build 1-Story Perimeter Block Building (모든 건물 1층 구조, 지붕 틈새 제거, 12색 불규칙 지붕)
+    // Build 1-Story Perimeter Block Building (미배정 장식용 건물: 작가 지정 좌표가 아닌 건물에는 작가 표시 금지)
     const buildPerimeterBlockBuilding = (wx: number, wz: number, seedIdx: number) => {
       const lotGrp = new THREE.Group();
       lotGrp.position.set(wx, 0.1, wz);
       const styleType = Math.abs((seedIdx * 7 + Math.round(wx + wz)) % 3);
       const facadeMat = bakedFacadeMats[Math.abs(seedIdx * 11 + Math.round(wx)) % bakedFacadeMats.length];
       const rMat = pickIrregularRoofMat(wx, wz, seedIdx);
-      let roofH = 1.25;
-      let mainMesh: THREE.Mesh;
 
       if (styleType === 0) {
         // 1-Story Cozy Slate-Roof Atelier + 3D Projecting Signboard
         const bw = 1.16;
         const bh = 0.72;
         const bd = 0.94;
-        roofH = 1.24;
 
-        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
         addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.30, facadeMat, rMat, rMat, pilasterMat);
         add3DBuildingSignboard(lotGrp, 0.48, 0.62, 0.58, rMat, false, bh);
         extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
@@ -2374,8 +2471,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const bw = 1.14;
         const bh = 0.72;
         const bd = 0.92;
-        roofH = 1.26;
-        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
         addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.34, facadeMat, rMat, rMat, pilasterMat);
         add3DBuildingSignboard(lotGrp, 0.47, 0.62, 0.57, rMat, true, bh);
         extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
@@ -2384,133 +2480,28 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const bw = 1.16;
         const bh = 0.74;
         const bd = 0.94;
-        roofH = 1.25;
-        mainMesh = addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
+        addCachedOutlinedBox(lotGrp, bw, bh, bd, 0, bh / 2, 0, facadeMat, true, true);
         addSeamlessGableRoof(lotGrp, bw, bh, bd, 0, 0.28, facadeMat, rMat, rMat, pilasterMat);
         add3DBuildingSignboard(lotGrp, 0.48, 0.64, -0.86, rMat, false, bh);
         extraBuildingObstacles.push({ minX: wx - 0.62, maxX: wx + 0.62, minZ: wz - 0.52, maxZ: wz + 0.52 });
       }
 
       scene.add(lotGrp);
-
-      if (fallbackArtistPool.length > 0) {
-        const linkedArtist = fallbackArtistPool[seedIdx % fallbackArtistPool.length];
-        registerClickableMesh(mainMesh, linkedArtist, wx, wz, 1.18);
-        if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
-          addArtistRoofNameTag(linkedArtist.name, wx, wz, 1.48, linkedArtist.id);
-        }
-      }
     };
 
-    // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts
-    const attachVerbleStudioBuilding = (wx: number, wz: number, linkedArtist: Artist | undefined) => {
-      const verbleGroup = new THREE.Group();
-      verbleGroup.position.set(wx, 0.1, wz);
-      scene.add(verbleGroup);
-      customGlbBuildings.push({ wx, wz });
-
-      const roofH = 1.78;
-      if (linkedArtist) {
-        addArtistRoofNameTag(linkedArtist.name, wx, wz, 2.04, linkedArtist.id);
-      }
-      const hitboxGeo = new THREE.BoxGeometry(1.44, 1.62, 1.44);
-      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
-      hitboxMesh.position.set(0, 0.81, 0);
-      verbleGroup.add(hitboxMesh);
-      verbleGroup.updateMatrixWorld(true);
-      if (linkedArtist) {
-        registerClickableMesh(hitboxMesh, linkedArtist, wx, wz, roofH);
-      }
-
-      const gltfLoader = new GLTFLoader();
-      gltfLoader.load(
-        '/models/ARTPop_VerbleStudio.glb',
-        (gltf) => {
-          if (isSceneDisposed) {
-            disposeObject3D(gltf.scene);
-            return;
-          }
-          const modelRoot = gltf.scene;
-          const nodesToRemove: THREE.Object3D[] = [];
-          modelRoot.traverse((child) => {
-            const m = child as THREE.Mesh;
-            if (m.isMesh) {
-              const mats = Array.isArray(m.material) ? m.material : [m.material];
-              const isStudioFloor =
-                m.name === '평면' ||
-                mats.some((mat) => mat && mat.name === 'Studio floor');
-              if (isStudioFloor) {
-                nodesToRemove.push(m);
-                return;
-              }
-              let hasTransparentMat = false;
-              mats.forEach((mat) => {
-                if (!mat) return;
-                if (mat.transparent) hasTransparentMat = true;
-                const stdMat = mat as THREE.MeshStandardMaterial;
-                if (stdMat.map) {
-                  stdMat.map.colorSpace = THREE.NoColorSpace;
-                  stdMat.map.needsUpdate = true;
-                }
-              });
-              m.castShadow = !hasTransparentMat;
-              m.receiveShadow = true;
-            }
-          });
-          nodesToRemove.forEach((node) => {
-            node.parent?.remove(node);
-            disposeObject3D(node);
-          });
-
-          const VERBLE_SCALE = 0.218; // Raw 6.58 x 7.39 x 6.58 -> ~1.43 x 1.61 x 1.43
-          modelRoot.scale.setScalar(VERBLE_SCALE);
-          modelRoot.position.set(0, 0, 0);
-
-          verbleGroup.add(modelRoot);
-          verbleGroup.updateMatrixWorld(true);
-          modelRoot.traverse((child) => {
-            child.matrixAutoUpdate = false;
-            const m = child as THREE.Mesh;
-            if (m.isMesh && linkedArtist) {
-              registerClickableMesh(m, linkedArtist, wx, wz, roofH);
-            }
-          });
-
-          const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
-          if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
-          verbleGroup.remove(hitboxMesh);
-          hitboxGeo.dispose();
-          hitboxMat.dispose();
-
-          renderer.shadowMap.needsUpdate = true;
-        },
-        undefined,
-        (err) => {
-          console.warn('[WorldMap] Failed to load ARTPop_VerbleStudio.glb:', err);
-        }
-      );
-    };
-
+    // Populate all remaining unoccupied 3x3 lot slots across the 96 surrounding districts (미배정 건물은 작가 연결 없이 장식용으로만 표시)
     allBuildingLotSlots.forEach((slot) => {
       if (!slot.occupied) {
-        if (slot.seed === 324) {
-          const verbleArtist =
-            fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined;
-          attachVerbleStudioBuilding(slot.wx, slot.wz, verbleArtist);
+        if (slot.seed === VERBLE_STUDIO_LOT_SEED) {
+          attachVerbleStudioBuilding(slot.wx, slot.wz, undefined);
           return;
         }
         if (slot.seed === VERDITER_BLUE_LOT_SEED) {
-          const verditerArtist =
-            fallbackArtistPool.length > 0 ? fallbackArtistPool[slot.seed % fallbackArtistPool.length] : undefined;
           const verditerGroup = new THREE.Group();
           verditerGroup.position.set(slot.wx, 0.1, slot.wz);
           scene.add(verditerGroup);
           customGlbBuildings.push({ wx: slot.wx, wz: slot.wz });
-          if (verditerArtist) {
-            addArtistRoofNameTag(verditerArtist.name, slot.wx, slot.wz, 1.54, verditerArtist.id);
-          }
-          attachVerditerBlueBuilding(verditerGroup, verditerArtist, slot.wx, slot.wz, 1.26);
+          attachVerditerBlueBuilding(verditerGroup, undefined, slot.wx, slot.wz, 1.26);
           return;
         }
         buildPerimeterBlockBuilding(slot.wx, slot.wz, slot.seed);
@@ -3130,7 +3121,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           createdAt: '',
         };
         const rig = build3DCharacterRig(fakeProfile, 1.0);
-        rig.characterGroup.position.set(payload.x, payload.y || 0.08, payload.z);
+        const peerY = Number.isFinite(payload.y) ? payload.y : 0.112;
+        rig.characterGroup.position.set(payload.x, peerY, payload.z);
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
         const matchedPeerArt = artists.find(
@@ -3149,11 +3141,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           userId: payload.userId,
           rig,
           curX: payload.x,
-          curY: payload.y || 0.08,
+          curY: peerY,
           curZ: payload.z,
           curAngle: payload.angle,
           targetX: payload.x,
-          targetY: payload.y || 0.08,
+          targetY: peerY,
           targetZ: payload.z,
           targetAngle: payload.angle,
           isMoving: payload.isMoving,
@@ -3164,7 +3156,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       } else {
         peer.userId = payload.userId || peer.userId;
         peer.targetX = payload.x;
-        peer.targetY = payload.y || 0.08;
+        peer.targetY = Number.isFinite(payload.y) ? payload.y : 0.112;
         peer.targetZ = payload.z;
         peer.targetAngle = payload.angle;
         peer.isMoving = payload.isMoving;
@@ -3201,6 +3193,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       userId: user?.id,
       nickname: user?.nickname || '관람객',
       characterCustom: user?.characterCustom,
+      initialPos: {
+        x: charPosRef.current.x,
+        y: 0.112,
+        z: charPosRef.current.z,
+        angle: charPosRef.current.angle,
+        isMoving: false,
+      },
       onPeerPosition: handlePeerPosition,
       onPeerChat: handlePeerChat,
       onPeerLeave: handlePeerLeave,
@@ -3239,7 +3238,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       for (let i = 0; i < obstacleSpatialGrid.length; i++) {
         obstacleSpatialGrid[i].length = 0;
       }
-      cottageEntries.forEach(({ group, artist }) => {
+      cottageEntries.forEach(({ group, artist, isCustomGlb }) => {
+        if (isCustomGlb) return;
         const wx = group.position.x;
         const wz = group.position.z;
         const rx = artist.isGrand || artist.isCafe ? 0.72 : 0.62;
@@ -3672,7 +3672,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const lerpFactor = Math.min(1, dt * 11.5);
       const nowPerf = performance.now();
       remotePeers.forEach((peer, peerId) => {
-        if (nowPerf - peer.lastSeen > 15000) {
+        if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
           removePeerFromScene(peerId, peer);
           return;
         }

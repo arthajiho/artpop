@@ -1431,7 +1431,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           createdAt: '',
         };
         const rig = build3DCharacterRig(fakeProfile, 1.0);
-        rig.characterGroup.position.set(payload.x, payload.y || 0, payload.z);
+        const peerY = Number.isFinite(payload.y) ? payload.y : 0;
+        rig.characterGroup.position.set(payload.x, peerY, payload.z);
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
         registerGalleryCharacterClick(rig.characterGroup, {
@@ -1447,11 +1448,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           userId: payload.userId,
           rig,
           curX: payload.x,
-          curY: payload.y || 0,
+          curY: peerY,
           curZ: payload.z,
           curAngle: payload.angle,
           targetX: payload.x,
-          targetY: payload.y || 0,
+          targetY: peerY,
           targetZ: payload.z,
           targetAngle: payload.angle,
           isMoving: payload.isMoving,
@@ -1462,7 +1463,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       } else {
         peer.userId = payload.userId || peer.userId;
         peer.targetX = payload.x;
-        peer.targetY = payload.y || 0;
+        peer.targetY = Number.isFinite(payload.y) ? payload.y : 0;
         peer.targetZ = payload.z;
         peer.targetAngle = payload.angle;
         peer.isMoving = payload.isMoving;
@@ -1499,6 +1500,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       userId: user?.id,
       nickname: user?.nickname || '관람객',
       characterCustom: user?.characterCustom,
+      initialPos: {
+        x: charPosRef.current.x,
+        y: 0,
+        z: charPosRef.current.z,
+        angle: charPosRef.current.angle,
+        isMoving: false,
+      },
       onPeerPosition: handlePeerPosition,
       onPeerChat: handlePeerChat,
       onPeerLeave: handlePeerLeave,
@@ -3015,7 +3023,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const lerpFactor = Math.min(1, dt * 11.5);
       const nowPerf = performance.now();
       remotePeers.forEach((peer, peerId) => {
-        if (nowPerf - peer.lastSeen > 15000) {
+        if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
           removePeerFromScene(peerId, peer);
           return;
         }

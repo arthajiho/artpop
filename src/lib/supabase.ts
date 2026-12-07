@@ -13,7 +13,13 @@ const rawSupabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '')
 
 // Supabase client (initialized when env vars exist)
 export const supabase = (rawSupabaseUrl && rawSupabaseAnonKey)
-  ? createClient(rawSupabaseUrl, rawSupabaseAnonKey)
+  ? createClient(rawSupabaseUrl, rawSupabaseAnonKey, {
+      realtime: {
+        params: {
+          eventsPerSecond: 15,
+        },
+      },
+    })
   : null;
 
 export const isSupabaseConfigured = Boolean(supabase);
@@ -44,6 +50,8 @@ export interface RealtimePositionController {
   }) => void;
   /** Immediate chat bubble broadcast */
   sendChatBubble: (text: string) => void;
+  /** Whether this peer is currently confirmed online in Supabase Realtime Presence */
+  isPeerPresent: (peerId: string) => boolean;
   /** Immediately broadcast leave & untrack presence (called on logout / unload) */
   leaveNow: () => void;
   /** Unsubscribe and clean up channels */
@@ -52,7 +60,9 @@ export interface RealtimePositionController {
 
 const POSITION_THROTTLE_MS = 120; // 100~150ms interval throttle
 const POSITION_HEARTBEAT_MS = 5000;
-const LEAVE_FLUSH_TIMEOUT_MS = 280;
+const PRESENCE_MOVE_TRACK_INTERVAL_MS = 3000;
+const LEAVE_FLUSH_TIMEOUT_MS = 300;
+const RECONNECT_RETRY_MS = 2500;
 const AUTH_SYNC_CHANNEL_NAME = 'artpop-auth-sync';
 
 // Prevent overlapping channel teardown/subscribe on the same roomId within a single browser tab
@@ -64,53 +74,142 @@ export function createRealtimePositionSync(options: {
   userId?: string;
   nickname: string;
   characterCustom?: CharacterCustom;
+  initialPos?: { x: number; y: number; z: number; angle: number; isMoving?: boolean };
   onPeerPosition: (payload: RealtimePeerPositionPayload) => void;
   onPeerChat?: (peerId: string, text: string) => void;
   onPeerLeave?: (peerId: string, userId?: string) => void;
 }): RealtimePositionController {
-  const { roomId, peerId, userId, nickname, characterCustom, onPeerPosition, onPeerChat, onPeerLeave } = options;
+  const { roomId, peerId, userId, nickname, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerLeave } = options;
 
   let disposed = false;
   let leaveSent = false;
+  let isSubscribed = false;
   let lastSentTime = 0;
-  let lastSentX = Number.NaN;
-  let lastSentY = Number.NaN;
-  let lastSentZ = Number.NaN;
-  let lastSentAngle = Number.NaN;
-  let lastSentMoving = false;
+  let lastPresenceTrackAt = 0;
+  let lastSentX = initialPos && Number.isFinite(initialPos.x) ? initialPos.x : Number.NaN;
+  let lastSentY = initialPos && Number.isFinite(initialPos.y) ? initialPos.y : Number.NaN;
+  let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : Number.NaN;
+  let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? initialPos.angle : Number.NaN;
+  let lastSentMoving = Boolean(initialPos?.isMoving);
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let latestPendingPos: { x: number; y: number; z: number; angle: number; isMoving: boolean } | null = null;
 
   let sbChannel: RealtimeChannel | null = null;
   let bcChannel: BroadcastChannel | null = null;
   let authBcChannel: BroadcastChannel | null = null;
+  const activePresencePeers = new Set<string>();
+
+  const buildPayloadFromCoords = (pos: {
+    x: number;
+    y: number;
+    z: number;
+    angle: number;
+    isMoving: boolean;
+  }): RealtimePeerPositionPayload => ({
+    peerId,
+    userId: userId || undefined,
+    nickname,
+    roomId,
+    x: Number(pos.x.toFixed(3)),
+    y: Number(pos.y.toFixed(3)),
+    z: Number(pos.z.toFixed(3)),
+    angle: Number(pos.angle.toFixed(3)),
+    isMoving: pos.isMoving,
+    characterCustom,
+    updatedAt: Date.now(),
+  });
+
+  const buildCurrentPresenceState = () => ({
+    peerId,
+    userId: userId || '',
+    nickname,
+    roomId,
+    x: Number((Number.isFinite(lastSentX) ? lastSentX : 0).toFixed(3)),
+    y: Number((Number.isFinite(lastSentY) ? lastSentY : 0).toFixed(3)),
+    z: Number((Number.isFinite(lastSentZ) ? lastSentZ : 0).toFixed(3)),
+    angle: Number((Number.isFinite(lastSentAngle) ? lastSentAngle : 0).toFixed(3)),
+    isMoving: lastSentMoving,
+    characterCustom: characterCustom || null,
+    updatedAt: Date.now(),
+  });
+
+  const trackCurrentPresence = (ch: RealtimeChannel | null) => {
+    if (!ch || !isSubscribed || disposed || leaveSent) return;
+    lastPresenceTrackAt = performance.now();
+    ch.track(buildCurrentPresenceState()).catch(() => {});
+  };
+
+  const applyPresenceRecord = (key: string, rec: Record<string, unknown>) => {
+    const pId = String(rec?.peerId || key || '');
+    if (!pId || pId === peerId) return null;
+    const uId = rec?.userId ? String(rec.userId) : undefined;
+    if (userId && uId && uId === userId) return null;
+    const px = Number(rec?.x);
+    const py = Number(rec?.y);
+    const pz = Number(rec?.z);
+    const pAngle = Number(rec?.angle);
+    if (Number.isFinite(px) && Number.isFinite(pz)) {
+      onPeerPosition({
+        peerId: pId,
+        userId: uId,
+        nickname: String(rec?.nickname || '관람객'),
+        roomId,
+        x: px,
+        y: Number.isFinite(py) ? py : 0,
+        z: pz,
+        angle: Number.isFinite(pAngle) ? pAngle : 0,
+        isMoving: Boolean(rec?.isMoving),
+        characterCustom: (rec?.characterCustom as CharacterCustom | undefined) || undefined,
+        updatedAt: Number(rec?.updatedAt) || Date.now(),
+      });
+    }
+    return pId;
+  };
+
+  const syncPeersFromPresenceState = (ch: RealtimeChannel | null) => {
+    if (!ch || disposed) return;
+    try {
+      const state = ch.presenceState() as Record<string, Array<Record<string, unknown>>>;
+      const nextPresent = new Set<string>();
+      Object.entries(state || {}).forEach(([key, metas]) => {
+        const list = Array.isArray(metas) ? metas : [];
+        const latest = list[list.length - 1];
+        if (!latest) return;
+        const pId = applyPresenceRecord(key, latest);
+        if (pId) nextPresent.add(pId);
+      });
+      // Notify leave for any peer that vanished between sync snapshots
+      activePresencePeers.forEach((prevPeerId) => {
+        if (!nextPresent.has(prevPeerId) && onPeerLeave) {
+          onPeerLeave(prevPeerId);
+        }
+      });
+      activePresencePeers.clear();
+      nextPresent.forEach((id) => activePresencePeers.add(id));
+    } catch {}
+  };
 
   const transmitNow = (pos: { x: number; y: number; z: number; angle: number; isMoving: boolean }) => {
     if (disposed || leaveSent) return;
-    lastSentTime = performance.now();
+    const wasMoving = lastSentMoving;
+    const nowPerf = performance.now();
+    lastSentTime = nowPerf;
     lastSentX = pos.x;
     lastSentY = pos.y;
     lastSentZ = pos.z;
     lastSentAngle = pos.angle;
     lastSentMoving = pos.isMoving;
 
-    const payload: RealtimePeerPositionPayload = {
-      peerId,
-      userId: userId || undefined,
-      nickname,
-      roomId,
-      x: Number(pos.x.toFixed(3)),
-      y: Number(pos.y.toFixed(3)),
-      z: Number(pos.z.toFixed(3)),
-      angle: Number(pos.angle.toFixed(3)),
-      isMoving: pos.isMoving,
-      characterCustom,
-      updatedAt: Date.now(),
-    };
+    const payload = buildPayloadFromCoords(pos);
 
-    if (sbChannel) {
+    if (sbChannel && isSubscribed) {
       sbChannel.send({ type: 'broadcast', event: 'pos', payload }).catch(() => {});
+      // Keep Presence coordinates fresh on stop or every 3s while moving so new global joiners spawn us accurately
+      if ((wasMoving && !pos.isMoving) || nowPerf - lastPresenceTrackAt >= PRESENCE_MOVE_TRACK_INTERVAL_MS) {
+        trackCurrentPresence(sbChannel);
+      }
     }
     if (bcChannel) {
       try {
@@ -119,64 +218,96 @@ export function createRealtimePositionSync(options: {
     }
   };
 
-  // 1. Supabase Realtime Broadcast + Presence channel (waits for any prior teardown on same roomId)
-  if (supabase && typeof window !== 'undefined') {
-    const startSupabaseChannel = async () => {
-      const prevTeardown = pendingRoomTeardown.get(roomId);
-      if (prevTeardown) {
-        try {
-          await prevTeardown;
-        } catch {}
-      }
-      if (disposed || leaveSent || !supabase) return;
+  // 1. Supabase Realtime Broadcast + Presence channel (global cross-network/device room)
+  const startSupabaseChannel = async () => {
+    if (!supabase || typeof window === 'undefined' || disposed || leaveSent) return;
+    const prevTeardown = pendingRoomTeardown.get(roomId);
+    if (prevTeardown) {
       try {
-        const ch = supabase.channel(`artpop-pos-${roomId}`, {
-          config: {
-            broadcast: { self: false, ack: true },
-            presence: { key: peerId },
-          },
-        });
-        sbChannel = ch;
-        ch
-          .on('broadcast', { event: 'pos' }, ({ payload }) => {
-            if (disposed) return;
-            if (payload && payload.peerId && payload.peerId !== peerId) {
-              onPeerPosition(payload as RealtimePeerPositionPayload);
+        await prevTeardown;
+      } catch {}
+    }
+    if (disposed || leaveSent || !supabase || sbChannel) return;
+    try {
+      const ch = supabase.channel(`artpop-pos-${roomId}`, {
+        config: {
+          broadcast: { self: false, ack: false },
+          presence: { key: peerId },
+        },
+      });
+      sbChannel = ch;
+      ch
+        .on('broadcast', { event: 'pos' }, ({ payload }) => {
+          if (disposed) return;
+          if (payload && payload.peerId && payload.peerId !== peerId) {
+            onPeerPosition(payload as RealtimePeerPositionPayload);
+          }
+        })
+        .on('broadcast', { event: 'chat' }, ({ payload }) => {
+          if (disposed) return;
+          if (payload && payload.peerId && payload.peerId !== peerId && onPeerChat) {
+            onPeerChat(payload.peerId, String(payload.text || ''));
+          }
+        })
+        .on('broadcast', { event: 'leave' }, ({ payload }) => {
+          if (disposed || !onPeerLeave) return;
+          const leftPeerId = String(payload?.peerId || '');
+          const leftUserId = payload?.userId ? String(payload.userId) : undefined;
+          if (leftPeerId) activePresencePeers.delete(leftPeerId);
+          if ((leftPeerId && leftPeerId !== peerId) || (leftUserId && leftUserId !== userId)) {
+            onPeerLeave(leftPeerId, leftUserId);
+          }
+        })
+        .on('presence', { event: 'sync' }, () => {
+          if (disposed || sbChannel !== ch) return;
+          syncPeersFromPresenceState(ch);
+        })
+        .on('presence', { event: 'join' }, ({ key, newPresences }) => {
+          if (disposed || leaveSent || sbChannel !== ch) return;
+          const joinedList = Array.isArray(newPresences) ? newPresences : [];
+          let anyRemoteJoined = false;
+          for (const item of joinedList) {
+            const pId = applyPresenceRecord(String(key || ''), item as Record<string, unknown>);
+            if (pId) {
+              activePresencePeers.add(pId);
+              anyRemoteJoined = true;
             }
-          })
-          .on('broadcast', { event: 'chat' }, ({ payload }) => {
-            if (disposed) return;
-            if (payload && payload.peerId && payload.peerId !== peerId && onPeerChat) {
-              onPeerChat(payload.peerId, String(payload.text || ''));
+          }
+          if ((anyRemoteJoined || (key && key !== peerId)) && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+            transmitNow({
+              x: lastSentX,
+              y: Number.isFinite(lastSentY) ? lastSentY : 0,
+              z: lastSentZ,
+              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+              isMoving: lastSentMoving,
+            });
+          }
+        })
+        .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+          if (disposed || !onPeerLeave) return;
+          const leftList = Array.isArray(leftPresences) ? leftPresences : [];
+          let handled = false;
+          for (const item of leftList) {
+            const rec = item as Record<string, unknown>;
+            const pId = String(rec?.peerId || key || '');
+            const uId = rec?.userId ? String(rec.userId) : undefined;
+            if (pId) activePresencePeers.delete(pId);
+            if ((pId && pId !== peerId) || (uId && uId !== userId)) {
+              onPeerLeave(pId, uId);
+              handled = true;
             }
-          })
-          .on('broadcast', { event: 'leave' }, ({ payload }) => {
-            if (disposed || !onPeerLeave) return;
-            const leftPeerId = String(payload?.peerId || '');
-            const leftUserId = payload?.userId ? String(payload.userId) : undefined;
-            if ((leftPeerId && leftPeerId !== peerId) || (leftUserId && leftUserId !== userId)) {
-              onPeerLeave(leftPeerId, leftUserId);
-            }
-          })
-          .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
-            if (disposed || !onPeerLeave) return;
-            const leftList = Array.isArray(leftPresences) ? leftPresences : [];
-            let handled = false;
-            for (const item of leftList) {
-              const rec = item as Record<string, unknown>;
-              const pId = String(rec?.peerId || key || '');
-              const uId = rec?.userId ? String(rec.userId) : undefined;
-              if ((pId && pId !== peerId) || (uId && uId !== userId)) {
-                onPeerLeave(pId, uId);
-                handled = true;
-              }
-            }
-            if (!handled && key && key !== peerId) {
-              onPeerLeave(String(key));
-            }
-          })
-          .on('presence', { event: 'join' }, ({ key }) => {
-            if (disposed || leaveSent || key === peerId) return;
+          }
+          if (!handled && key && key !== peerId) {
+            activePresencePeers.delete(String(key));
+            onPeerLeave(String(key));
+          }
+        })
+        .subscribe((status) => {
+          if (sbChannel !== ch) return;
+          if (status === 'SUBSCRIBED' && !disposed && !leaveSent) {
+            isSubscribed = true;
+            trackCurrentPresence(ch);
+            syncPeersFromPresenceState(ch);
             if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
               transmitNow({
                 x: lastSentX,
@@ -186,34 +317,27 @@ export function createRealtimePositionSync(options: {
                 isMoving: lastSentMoving,
               });
             }
-          })
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED' && !disposed && !leaveSent && sbChannel === ch) {
-              ch
-                .track({
-                  peerId,
-                  userId: userId || '',
-                  nickname,
-                  updatedAt: Date.now(),
-                })
-                .catch(() => {});
-              if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-                transmitNow({
-                  x: lastSentX,
-                  y: Number.isFinite(lastSentY) ? lastSentY : 0,
-                  z: lastSentZ,
-                  angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-                  isMoving: lastSentMoving,
-                });
-              }
+          } else if (
+            (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') &&
+            !disposed &&
+            !leaveSent
+          ) {
+            isSubscribed = false;
+            sbChannel = null;
+            supabase?.removeChannel(ch).catch(() => {});
+            if (!reconnectTimer) {
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                startSupabaseChannel();
+              }, RECONNECT_RETRY_MS);
             }
-          });
-      } catch {
-        sbChannel = null;
-      }
-    };
-    startSupabaseChannel();
-  }
+          }
+        });
+    } catch {
+      sbChannel = null;
+    }
+  };
+  startSupabaseChannel();
 
   // 2. Local BroadcastChannel for instant multi-tab real-time sync (works even without Supabase)
   if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -253,6 +377,7 @@ export function createRealtimePositionSync(options: {
   const sendPositionThrottled = (pos: { x: number; y: number; z: number; angle: number; isMoving: boolean }) => {
     if (disposed || leaveSent) return;
     const hasChanged =
+      !Number.isFinite(lastSentX) ||
       Math.abs(pos.x - lastSentX) > 0.004 ||
       Math.abs(pos.y - lastSentY) > 0.004 ||
       Math.abs(pos.z - lastSentZ) > 0.004 ||
@@ -288,7 +413,7 @@ export function createRealtimePositionSync(options: {
 
   const sendChatBubble = (text: string) => {
     if (disposed || leaveSent || !text) return;
-    if (sbChannel) {
+    if (sbChannel && isSubscribed) {
       sbChannel.send({ type: 'broadcast', event: 'chat', payload: { peerId, text } }).catch(() => {});
     }
     if (bcChannel) {
@@ -301,15 +426,21 @@ export function createRealtimePositionSync(options: {
   const leaveNow = () => {
     if (leaveSent) return;
     leaveSent = true;
+    isSubscribed = false;
     if (pendingTimer) {
       clearTimeout(pendingTimer);
       pendingTimer = null;
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
     latestPendingPos = null;
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
+    activePresencePeers.clear();
     if (bcChannel) {
       try {
         bcChannel.postMessage({ type: 'leave', peerId, userId: userId || '' });
@@ -341,7 +472,7 @@ export function createRealtimePositionSync(options: {
     }
   };
 
-  // Periodic heartbeat so active characters stay synced and disconnected peers expire promptly
+  // Periodic heartbeat so active characters stay synced across networks
   if (typeof window !== 'undefined') {
     heartbeatTimer = setInterval(() => {
       if (disposed || leaveSent) return;
@@ -367,11 +498,32 @@ export function createRealtimePositionSync(options: {
   const handlePageExit = () => {
     leaveNow();
   };
+  const handleReconnectOrResume = () => {
+    if (disposed || leaveSent) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (sbChannel && isSubscribed) {
+      trackCurrentPresence(sbChannel);
+      syncPeersFromPresenceState(sbChannel);
+      if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+        transmitNow({
+          x: lastSentX,
+          y: Number.isFinite(lastSentY) ? lastSentY : 0,
+          z: lastSentZ,
+          angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+          isMoving: lastSentMoving,
+        });
+      }
+    } else if (!sbChannel) {
+      startSupabaseChannel();
+    }
+  };
 
   if (typeof window !== 'undefined') {
     window.addEventListener('artpop-force-leave', handleForceLeave);
     window.addEventListener('pagehide', handlePageExit);
     window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('online', handleReconnectOrResume);
+    document.addEventListener('visibilitychange', handleReconnectOrResume);
   }
 
   const dispose = () => {
@@ -380,6 +532,8 @@ export function createRealtimePositionSync(options: {
       window.removeEventListener('artpop-force-leave', handleForceLeave);
       window.removeEventListener('pagehide', handlePageExit);
       window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('online', handleReconnectOrResume);
+      document.removeEventListener('visibilitychange', handleReconnectOrResume);
     }
     leaveNow();
     if (bcChannel) {
@@ -399,6 +553,7 @@ export function createRealtimePositionSync(options: {
   return {
     sendPositionThrottled,
     sendChatBubble,
+    isPeerPresent: (targetPeerId: string) => activePresencePeers.has(targetPeerId),
     leaveNow,
     dispose,
   };

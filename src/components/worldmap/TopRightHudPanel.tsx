@@ -192,7 +192,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
                               ? '🏛️'
                               : '🎨'}
                           </span>
-                          <span>{res.name}</span>
+                          <span>{res.isPlaza || res.isCafe ? res.name : res.nickname || res.name}</span>
                           <span
                             className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
                               res.isPlaza
