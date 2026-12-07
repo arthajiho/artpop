@@ -44,7 +44,7 @@ export default function LoginPage() {
   const [artPhone, setArtPhone] = useState('');
   const [artPrivacyAgreed, setArtPrivacyAgreed] = useState(false);
   const [artPrivacyOpen, setArtPrivacyOpen] = useState(false);
-  const [artField, setArtField] = useState<'회화' | '사진' | '디자인' | '그래픽'>('회화');
+  const [artField, setArtField] = useState<'회화' | '사진' | '디자인' | '그래픽' | '가수' | '랩퍼'>('회화');
   const [artInsta, setArtInsta] = useState('');
   const [artYoutube, setArtYoutube] = useState('');
   const [artHomepage, setArtHomepage] = useState('');
@@ -101,7 +101,7 @@ export default function LoginPage() {
       return false;
     }
     if (!PHONE_010_REGEX.test(cleanPhone)) {
-      setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+      setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
       return false;
     }
     if (suPw.trim() !== suPwConfirm.trim()) {
@@ -141,7 +141,7 @@ export default function LoginPage() {
     try {
       const cleanPhone = suPhone.replace(/\D/g, '');
       if (!PHONE_010_REGEX.test(cleanPhone)) {
-        setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+        setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
         setSignupStep('info');
         return;
       }
@@ -157,7 +157,7 @@ export default function LoginPage() {
 
       if (res.ok) {
         playSfx('gift');
-        alert(`회원가입이 완료되었습니다!\n환영합니다, ${suNickname}님! (후원금 2,000P 지급)`);
+        alert('회원가입이 완료되었습니다.!\n문화공간을 산책하세요. (회원가입 2,000P 지급)');
         router.push('/worldmap');
       } else {
         setSignupError(res.error || '이미 사용 중인 정보가 있습니다.');
@@ -187,7 +187,7 @@ export default function LoginPage() {
       return false;
     }
     if (!PHONE_010_REGEX.test(cleanPhone)) {
-      setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+      setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
       return false;
     }
     if (artPw.trim() !== artPwConfirm.trim()) {
@@ -215,9 +215,9 @@ export default function LoginPage() {
   const handleArtistApplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const maxBytes = 200 * 1024 * 1024; // 200MB
+    const maxBytes = 2 * 1024 * 1024; // 2MB
     if (file.size > maxBytes) {
-      setArtistError('첨부파일 용량은 200MB 이하만 가능합니다.');
+      setArtistError('첨부파일 용량은 2MB이하만 가능합니다.');
       e.target.value = '';
       artApplyFileRef.current = null;
       setArtApplyFileName('');
@@ -233,7 +233,7 @@ export default function LoginPage() {
 
   const readSmallFileAsBase64 = (file: File): Promise<string | undefined> =>
     new Promise((resolve) => {
-      if (file.size > 3 * 1024 * 1024) {
+      if (file.size > 2 * 1024 * 1024) {
         resolve(undefined);
         return;
       }
@@ -284,7 +284,7 @@ export default function LoginPage() {
       const cleanHomepage = artHomepage.trim();
 
       if (!PHONE_010_REGEX.test(cleanPhone)) {
-        setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)');
+        setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
         setArtistSignupStep('info');
         return;
       }
@@ -344,7 +344,9 @@ export default function LoginPage() {
       }
 
       playSfx('gift');
-      alert('작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n관리자 확인 후 갤러리 건물이 배정됩니다.');
+      alert(
+        '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
+      );
       router.push('/worldmap');
     } finally {
       setIsSubmittingAuth(false);
@@ -591,12 +593,12 @@ export default function LoginPage() {
                   <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
-                    inputMode="numeric"
-                    maxLength={11}
+                    inputMode="tel"
+                    maxLength={13}
                     required
                     value={suPhone}
-                    onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
-                    placeholder="01012345678 (010 포함 11자리)"
+                    onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9-]/g, '').slice(0, 13))}
+                    placeholder="010-1234-5678 또는 01012345678"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -818,12 +820,12 @@ export default function LoginPage() {
                   <label className="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
                   <input
                     type="tel"
-                    inputMode="numeric"
-                    maxLength={11}
+                    inputMode="tel"
+                    maxLength={13}
                     required
                     value={artPhone}
-                    onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
-                    placeholder="01012345678 (010 포함 11자리)"
+                    onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9-]/g, '').slice(0, 13))}
+                    placeholder="010-1234-5678 또는 01012345678"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -917,18 +919,17 @@ export default function LoginPage() {
             ) : (
               <>
                 <div className="p-4 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-3">
-                  <div className="font-bold text-[#4a3525] flex items-center gap-1.5 text-sm">
-                    <span>📋</span>
-                    <span>3. 작가 등록</span>
+                  <div className="font-bold text-[#4a3525] text-sm">
+                    3. 작가 등록
                   </div>
 
-                  {/* 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽) */}
+                  {/* 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽/가수/랩퍼) */}
                   <div>
-                    <label className="block text-[11px] font-bold text-[#5c4330] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">
                       활동분야
                     </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(['회화', '사진', '디자인', '그래픽'] as const).map((fieldItem) => (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['회화', '사진', '디자인', '그래픽', '가수', '랩퍼'] as const).map((fieldItem) => (
                         <button
                           key={fieldItem}
                           type="button"
@@ -949,9 +950,9 @@ export default function LoginPage() {
                   </div>
 
                   {/* 인스타 아이디 / 유튜브 URL / 홈페이지 */}
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                      <label className="block text-xs font-semibold text-[#5c4330] mb-1">
                         인스타 아이디
                       </label>
                       <input
@@ -959,11 +960,11 @@ export default function LoginPage() {
                         value={artInsta}
                         onChange={(e) => setArtInsta(e.target.value)}
                         placeholder="@instagram_id"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                      <label className="block text-xs font-semibold text-[#5c4330] mb-1">
                         유튜브 URL
                       </label>
                       <input
@@ -971,11 +972,11 @@ export default function LoginPage() {
                         value={artYoutube}
                         onChange={(e) => setArtYoutube(e.target.value)}
                         placeholder="https://www.youtube.com/@channel"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-[#5c4330] mb-1">
+                      <label className="block text-xs font-semibold text-[#5c4330] mb-1">
                         홈페이지
                       </label>
                       <input
@@ -983,7 +984,7 @@ export default function LoginPage() {
                         value={artHomepage}
                         onChange={(e) => setArtHomepage(e.target.value)}
                         placeholder="https://..."
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                       />
                     </div>
                   </div>
@@ -991,10 +992,10 @@ export default function LoginPage() {
                   {/* 파일첨부하기 (작가활동 인증 자료) */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[11px] font-bold text-[#5c4330]">
+                      <label className="block text-xs font-semibold text-[#5c4330]">
                         파일첨부하기 (작가활동 인증 자료)
                       </label>
-                      <span className="text-[10px] text-[#8c735e]">용량 200MB 이하</span>
+                      <span className="text-[10px] text-[#8c735e]">용량 2MB이하</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <label className="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
@@ -1008,10 +1009,15 @@ export default function LoginPage() {
                       <div className="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d8c7b3] text-xs text-stone-600 truncate">
                         {artApplyFileName
                           ? `${artApplyFileName} (${artApplyFileSizeText})`
-                          : '첨부된 파일 없음 (200MB 이하)'}
+                          : '첨부된 파일 없음 (2MB이하)'}
                       </div>
                     </div>
                   </div>
+
+                  {/* 운영팀 심사 안내 문구 */}
+                  <p className="text-[11px] font-medium text-[#7c4f24] bg-[#fef3c7]/70 border border-[#fde68a] rounded-xl px-3 py-2 leading-relaxed">
+                    작가 등록 정보를 바탕으로 운영팀에서 확인 후 갤러리가 로드맵에 노출 됩니다.
+                  </p>
 
                   {/* 작가신청 이용약관 만들고 체크 탭 */}
                   <div className="rounded-xl bg-white border border-[#d8c7b3] p-2.5 text-xs">

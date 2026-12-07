@@ -226,8 +226,8 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" inputmode="numeric" maxlength="11" id="suPhone" required placeholder="01012345678 (010 포함 11자리)"
-                oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11)"
+              <input type="tel" inputmode="tel" maxlength="13" id="suPhone" required placeholder="010-1234-5678 또는 01012345678"
+                oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
 
@@ -331,8 +331,8 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" inputmode="numeric" maxlength="11" id="artSuPhone" required placeholder="01012345678 (010 포함 11자리)"
-                oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11)"
+              <input type="tel" inputmode="tel" maxlength="13" id="artSuPhone" required placeholder="010-1234-5678 또는 01012345678"
+                oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
 
@@ -363,44 +363,45 @@
 
           <div id="artSuStepPanelApply" class="hidden space-y-3">
             <div class="p-4 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-3">
-              <div class="font-bold text-[#4a3525] flex items-center gap-1.5 text-sm">
-                <span>📋</span>
-                <span>3. 작가 등록</span>
+              <div class="font-bold text-[#4a3525] text-sm">
+                3. 작가 등록
               </div>
 
-              <!-- 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽) -->
+              <!-- 활동분야 (하위 항목 탭 만들어서 클릭하기: 회화/사진/디자인/그래픽/가수/랩퍼) -->
               <div>
-                <label class="block text-[11px] font-bold text-[#5c4330] mb-1.5">활동분야</label>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">활동분야</label>
                 <input type="hidden" id="artSuField" value="회화" />
-                <div class="grid grid-cols-4 gap-1.5" id="artSuFieldTabGroup">
+                <div class="grid grid-cols-3 gap-1.5" id="artSuFieldTabGroup">
                   <button type="button" onclick="selectArtSuField('회화', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-[#7c4f24] text-white border-[#7c4f24] shadow-xs">회화</button>
                   <button type="button" onclick="selectArtSuField('사진', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">사진</button>
                   <button type="button" onclick="selectArtSuField('디자인', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">디자인</button>
                   <button type="button" onclick="selectArtSuField('그래픽', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">그래픽</button>
+                  <button type="button" onclick="selectArtSuField('가수', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">가수</button>
+                  <button type="button" onclick="selectArtSuField('랩퍼', this)" class="art-su-field-btn py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#f3ead8]">랩퍼</button>
                 </div>
               </div>
 
               <!-- 인스타 아이디 / 유튜브 URL / 홈페이지 -->
-              <div class="space-y-2">
+              <div class="space-y-2.5">
                 <div>
-                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">인스타 아이디</label>
-                  <input type="text" id="artSuInsta" placeholder="@instagram_id" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                  <label class="block text-xs font-semibold text-[#5c4330] mb-1">인스타 아이디</label>
+                  <input type="text" id="artSuInsta" placeholder="@instagram_id" class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">유튜브 URL</label>
-                  <input type="text" id="artSuYoutube" placeholder="https://www.youtube.com/@channel" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                  <label class="block text-xs font-semibold text-[#5c4330] mb-1">유튜브 URL</label>
+                  <input type="text" id="artSuYoutube" placeholder="https://www.youtube.com/@channel" class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-bold text-[#5c4330] mb-1">홈페이지</label>
-                  <input type="text" id="artSuHomepage" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none" />
+                  <label class="block text-xs font-semibold text-[#5c4330] mb-1">홈페이지</label>
+                  <input type="text" id="artSuHomepage" placeholder="https://..." class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
                 </div>
               </div>
 
               <!-- 파일첨부하기 (작가활동 인증 자료) -->
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="block text-[11px] font-bold text-[#5c4330]">파일첨부하기 (작가활동 인증 자료)</label>
-                  <span class="text-[10px] text-[#8c735e]">용량 200MB 이하</span>
+                  <label class="block text-xs font-semibold text-[#5c4330]">파일첨부하기 (작가활동 인증 자료)</label>
+                  <span class="text-[10px] text-[#8c735e]">용량 2MB이하</span>
                 </div>
                 <div class="flex items-center gap-2">
                   <label class="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
@@ -408,10 +409,15 @@
                     <input type="file" id="artSuApplyFile" onchange="handleArtSuApplyFileChange(event)" class="hidden" />
                   </label>
                   <div id="artSuApplyFileLabel" class="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d8c7b3] text-xs text-stone-600 truncate">
-                    첨부된 파일 없음 (200MB 이하)
+                    첨부된 파일 없음 (2MB이하)
                   </div>
                 </div>
               </div>
+
+              <!-- 운영팀 심사 안내 문구 -->
+              <p class="text-[11px] font-medium text-[#7c4f24] bg-[#fef3c7]/70 border border-[#fde68a] rounded-xl px-3 py-2 leading-relaxed">
+                작가 등록 정보를 바탕으로 운영팀에서 확인 후 갤러리가 로드맵에 노출 됩니다.
+              </p>
 
               <!-- 작가신청 이용약관 만들고 체크 탭 -->
               <div class="rounded-xl bg-white border border-[#d8c7b3] p-2.5 text-xs">
@@ -4310,7 +4316,7 @@
         }
         if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -4389,7 +4395,7 @@
         }
         if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -4521,17 +4527,17 @@
       const lbl = document.getElementById('artSuApplyFileLabel');
       const errBox = document.getElementById('artistSignupError');
       if (!file) return;
-      const maxBytes = 200 * 1024 * 1024;
+      const maxBytes = 2 * 1024 * 1024;
       if (file.size > maxBytes) {
         if (errBox) {
-          errBox.innerText = '첨부파일 용량은 200MB 이하만 가능합니다.';
+          errBox.innerText = '첨부파일 용량은 2MB이하만 가능합니다.';
           errBox.classList.remove('hidden');
         }
         e.target.value = '';
         artSuApplySelectedFile = null;
         artSuApplyFileName = '';
         artSuApplyFileSizeText = '';
-        if (lbl) lbl.innerText = '첨부된 파일 없음 (200MB 이하)';
+        if (lbl) lbl.innerText = '첨부된 파일 없음 (2MB이하)';
         return;
       }
       if (errBox) errBox.classList.add('hidden');
@@ -4544,7 +4550,7 @@
 
     function readSmallApplyFileBase64(file) {
       return new Promise((resolve) => {
-        if (!file || file.size > 3 * 1024 * 1024) {
+        if (!file || file.size > 2 * 1024 * 1024) {
           resolve(undefined);
           return;
         }
@@ -4579,7 +4585,7 @@
       const errBox = document.getElementById('artistSignupError');
 
       if (!PHONE_010_REGEX.test(phone)) {
-        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
         errBox.classList.remove('hidden');
         await switchArtistSignupStep('info');
         return;
@@ -4681,7 +4687,9 @@
       } catch (err) {}
 
       playTone('gift');
-      alert('작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n관리자 확인 후 갤러리 건물이 배정됩니다.');
+      alert(
+        '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
+      );
       updateUserUI();
       goToWorldMap();
     }
@@ -4759,7 +4767,7 @@
       const errBox = document.getElementById('signupError');
 
       if (!PHONE_010_REGEX.test(phone)) {
-        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 01012345678)';
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
         errBox.classList.remove('hidden');
         await switchVisitorSignupStep('info');
         return;
@@ -4799,7 +4807,7 @@
       sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
 
       playTone('gift');
-      alert(`회원가입이 완료되었습니다!\n환영합니다, ${nickname}님! (후원금 2,000P 지급)`);
+      alert('회원가입이 완료되었습니다.!\n문화공간을 산책하세요. (회원가입 2,000P 지급)');
       updateUserUI();
       goToWorldMap();
     }
