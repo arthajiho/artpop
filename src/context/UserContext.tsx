@@ -20,6 +20,11 @@ import {
   updateProfileInSupabase,
   deleteProfileFromSupabase,
   subscribeProfileRealtime,
+  startGlobalOnlinePresence,
+  stopGlobalOnlinePresence,
+  fetchSocialListsForMemberFromSupabase,
+  saveStoredUserSocialLists,
+  subscribeUserFollowsRealtime,
 } from '@/lib/supabase';
 
 interface UserContextType {
@@ -187,9 +192,33 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Subscribe to real-time Supabase profile/artist updates for the logged-in user
+  // Subscribe to real-time Supabase profile/artist updates + global online presence + follows sync
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      stopGlobalOnlinePresence();
+      return;
+    }
+    startGlobalOnlinePresence({
+      userId: user.id,
+      artistId: user.artistId,
+      nickname: user.nickname || user.name || user.id,
+      isArtist: Boolean(user.isArtist),
+    });
+
+    let activeFollowSync = true;
+    fetchSocialListsForMemberFromSupabase({
+      userId: user.id,
+      spaceId: user.artistId,
+    }).then((remote) => {
+      if (activeFollowSync && remote) {
+        saveStoredUserSocialLists(user.id, remote);
+      }
+    });
+    const unsubFollows = subscribeUserFollowsRealtime(
+      { id: user.id, artistId: user.artistId },
+      () => {}
+    );
+
     const unsubscribe = subscribeProfileRealtime(
       user.id,
       (remoteProfile) => {
@@ -213,8 +242,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       Boolean(user.isArtist)
     );
-    return unsubscribe;
-  }, [user?.id, user?.isArtist]);
+    return () => {
+      activeFollowSync = false;
+      unsubFollows();
+      unsubscribe();
+    };
+  }, [user?.id, user?.isArtist, user?.artistId, user?.nickname, user?.name]);
 
   const login = useCallback(
     async (id: string, pw: string): Promise<boolean> => {
@@ -478,6 +511,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(() => {
     const prevUser = userRef.current;
+    stopGlobalOnlinePresence();
     broadcastCharacterLogout(prevUser);
     userRef.current = null;
     setUser(null);
@@ -497,6 +531,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const targetPw = cur?.pw;
     const targetCubeId = cur?.artistId ? normalizeArtistUuid(cur.artistId) : undefined;
     if (!targetId) return;
+    stopGlobalOnlinePresence();
     broadcastCharacterLogout(cur);
     await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
     if (

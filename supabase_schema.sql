@@ -607,15 +607,28 @@ DECLARE
   old_json JSONB;
   old_id UUID;
   old_cube_id UUID;
+  old_user_id TEXT;
 BEGIN
   old_json := to_jsonb(OLD);
   old_id := NULLIF(COALESCE(old_json->>'id', ''), '')::uuid;
   old_cube_id := NULLIF(COALESCE(old_json->>'cube_id', ''), '')::uuid;
+  old_user_id := btrim(COALESCE(old_json->>'user_id', ''));
   IF old_id IS NOT NULL THEN
     DELETE FROM public.sponsorships WHERE artist_id = old_id;
   END IF;
   IF old_cube_id IS NOT NULL AND old_cube_id IS DISTINCT FROM old_id THEN
     DELETE FROM public.sponsorships WHERE artist_id = old_cube_id;
+  END IF;
+  IF to_regclass('public.follows') IS NOT NULL THEN
+    IF old_user_id <> '' THEN
+      DELETE FROM public.follows WHERE follower_user_id = old_user_id OR target_user_id = old_user_id OR target_id = old_user_id;
+    END IF;
+    IF old_id IS NOT NULL THEN
+      DELETE FROM public.follows WHERE target_id = old_id::text OR follower_space_id = old_id::text;
+    END IF;
+    IF old_cube_id IS NOT NULL THEN
+      DELETE FROM public.follows WHERE target_id = old_cube_id::text OR follower_space_id = old_cube_id::text;
+    END IF;
   END IF;
   RETURN OLD;
 END;
@@ -1278,9 +1291,35 @@ CREATE TRIGGER trg_artists_member_uniqueness
   FOR EACH ROW
   EXECUTE FUNCTION public.artpop_enforce_member_uniqueness();
 
+-- 4-B. 팔로우 / 친구목록 테이블 (일반 유저·작가 간 팔로우/팔로워 실시간 동기화)
+CREATE TABLE IF NOT EXISTS public.follows (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  follower_user_id TEXT NOT NULL,
+  follower_space_id TEXT NOT NULL DEFAULT '',
+  follower_nickname TEXT NOT NULL DEFAULT '',
+  follower_building_name TEXT NOT NULL DEFAULT '',
+  follower_is_user_room BOOLEAN NOT NULL DEFAULT true,
+  target_id TEXT NOT NULL,
+  target_user_id TEXT NOT NULL DEFAULT '',
+  target_nickname TEXT NOT NULL DEFAULT '',
+  target_building_name TEXT NOT NULL DEFAULT '',
+  target_is_user_room BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT follows_unique_pair UNIQUE (follower_user_id, target_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_follows_follower_user_id
+  ON public.follows (follower_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_follows_target_id
+  ON public.follows (target_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_follows_target_user_id
+  ON public.follows (target_user_id, created_at DESC)
+  WHERE target_user_id <> '';
+
 -- 6. Data API 권한 명시적 부여 (보안 강화: account_auth 직접 접근 차단, artist_applications는 INSERT 전용)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.follows TO anon, authenticated;
 REVOKE ALL ON public.account_auth FROM anon, authenticated;
 REVOKE ALL ON public.artist_applications FROM anon, authenticated;
 GRANT INSERT ON public.artist_applications TO anon, authenticated;
@@ -1296,6 +1335,7 @@ ALTER TABLE public.account_auth ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artists ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artworks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sponsorships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.follows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artist_applications ENABLE ROW LEVEL SECURITY;
 
 -- profiles 정책
@@ -1342,6 +1382,14 @@ CREATE POLICY "Allow public read on sponsorships" ON public.sponsorships FOR SEL
 CREATE POLICY "Allow public insert on sponsorships" ON public.sponsorships FOR INSERT TO anon, authenticated WITH CHECK (true);
 CREATE POLICY "Allow public delete on sponsorships" ON public.sponsorships FOR DELETE TO anon, authenticated USING (true);
 
+-- follows 정책
+DROP POLICY IF EXISTS "Allow public read on follows" ON public.follows;
+DROP POLICY IF EXISTS "Allow public insert on follows" ON public.follows;
+DROP POLICY IF EXISTS "Allow public delete on follows" ON public.follows;
+CREATE POLICY "Allow public read on follows" ON public.follows FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "Allow public insert on follows" ON public.follows FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "Allow public delete on follows" ON public.follows FOR DELETE TO anon, authenticated USING (true);
+
 -- artist_applications 정책 (보안: 신청 INSERT 전용 · 조회/수정/삭제는 관리자 대시보드에서만 가능)
 DROP POLICY IF EXISTS "Allow public read on artist_applications" ON public.artist_applications;
 DROP POLICY IF EXISTS "Allow public insert on artist_applications" ON public.artist_applications;
@@ -1371,6 +1419,11 @@ BEGIN
     SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'sponsorships'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.sponsorships;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'follows'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.follows;
   END IF;
 END $$;
 

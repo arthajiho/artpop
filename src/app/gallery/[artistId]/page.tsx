@@ -72,7 +72,7 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
               className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95"
             >
               <span>{isRegularOwner ? '🏠' : '🎨'}</span>
-              <span>{isRegularOwner ? '내 큐브 설정' : '내 갤러리 설정'}</span>
+              <span>내 큐브 설정</span>
             </button>
 
             {!isRegularOwner && (

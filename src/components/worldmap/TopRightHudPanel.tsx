@@ -2,7 +2,15 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Artist } from '@/types';
-import { fetchSingleArtistFromSupabase } from '@/lib/supabase';
+import { useUser } from '@/context/UserContext';
+import {
+  fetchSingleArtistFromSupabase,
+  getStoredUserSocialLists,
+  isMemberOnlineNow,
+  isTargetInFollowingList,
+  subscribeGlobalOnlineMembers,
+  toggleFollowInSupabase,
+} from '@/lib/supabase';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
@@ -10,13 +18,12 @@ import {
 
 export interface FriendEntry {
   id: string;
+  userId?: string;
   name: string;
   buildingName: string;
   isUserRoom: boolean;
   isOnline?: boolean;
 }
-
-const ONLINE_FRIEND_IDS = new Set<string>();
 
 const DEFAULT_FRIENDS_DATA: { followers: FriendEntry[]; following: FriendEntry[] } = {
   followers: [],
@@ -41,22 +48,34 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     onEnterRandomUserRoom,
     onEnterRandomArtistRoom,
   }) => {
+    const { user } = useUser();
     const [searchTerm, setSearchTerm] = useState('');
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
     const [friendsTab, setFriendsTab] = useState<'followers' | 'following'>('followers');
     const [friendsData, setFriendsData] = useState<{ followers: FriendEntry[]; following: FriendEntry[] }>(
       DEFAULT_FRIENDS_DATA
     );
+    const [, setOnlineVersion] = useState(0);
     const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
 
     useEffect(() => {
-      try {
-        const saved = localStorage.getItem('art_friends_v1');
-        if (saved) {
-          setFriendsData(JSON.parse(saved));
-        }
-      } catch {}
+      return subscribeGlobalOnlineMembers(() => {
+        setOnlineVersion((v) => v + 1);
+      });
     }, []);
+
+    useEffect(() => {
+      if (!user?.id) {
+        setFriendsData(DEFAULT_FRIENDS_DATA);
+        return;
+      }
+      setFriendsData(getStoredUserSocialLists(user.id));
+      const onFriendsUpdated = () => {
+        setFriendsData(getStoredUserSocialLists(user.id));
+      };
+      window.addEventListener('oag-friends-updated', onFriendsUpdated);
+      return () => window.removeEventListener('oag-friends-updated', onFriendsUpdated);
+    }, [user?.id]);
 
     useEffect(() => {
       if (!listenGlobalProfileEvent) return;
@@ -71,7 +90,11 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     }, [listenGlobalProfileEvent]);
 
     const isFollowingFriend = useCallback(
-      (friendId: string) => friendsData.following.some((f) => f.id === friendId),
+      (friend: string | { id?: string; userId?: string; name?: string }) =>
+        isTargetInFollowingList(
+          friendsData.following,
+          typeof friend === 'string' ? { id: friend } : friend
+        ),
       [friendsData.following]
     );
 
@@ -103,18 +126,16 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
       [artists]
     );
 
-    const handleToggleFollow = (friend: FriendEntry) => {
-      setFriendsData((prev) => {
-        const exists = prev.following.some((f) => f.id === friend.id);
-        const nextFollowing = exists
-          ? prev.following.filter((f) => f.id !== friend.id)
-          : [...prev.following, friend];
-        const next = { ...prev, following: nextFollowing };
-        try {
-          localStorage.setItem('art_friends_v1', JSON.stringify(next));
-        } catch {}
-        return next;
+    const handleToggleFollow = async (friend: FriendEntry) => {
+      if (!user) return;
+      const res = await toggleFollowInSupabase(user, {
+        id: friend.id,
+        userId: friend.userId,
+        name: friend.name,
+        buildingName: friend.buildingName,
+        isUserRoom: Boolean(friend.isUserRoom),
       });
+      setFriendsData(res.lists);
     };
 
     const handleVisitFriend = async (friendId: string) => {
@@ -313,8 +334,8 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
                   </div>
                 ) : (
                   activeFriendsList.map((item) => {
-                    const followingNow = isFollowingFriend(item.id);
-                    const isOnlineNow = ONLINE_FRIEND_IDS.has(item.id);
+                    const followingNow = isFollowingFriend(item);
+                    const isOnlineNow = isMemberOnlineNow(item);
                     return (
                       <div
                         key={item.id}
@@ -345,8 +366,8 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
                         </button>
 
                         <div className="flex items-center gap-1 flex-shrink-0">
-                          {followingNow && isOnlineNow && (
-                            <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+                          {isOnlineNow && (
+                            <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[9px] font-bold">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
                               <span>Live</span>
                             </div>
@@ -375,10 +396,11 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         <CharacterProfileModal
           target={selectedCharProfile}
           isSelf={Boolean(selectedCharProfile?.isSelf)}
-          isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile.id) : false}
+          isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile) : false}
           onToggleFollow={(target) =>
             handleToggleFollow({
               id: target.id,
+              userId: target.userId,
               name: target.name,
               buildingName: target.buildingName,
               isUserRoom: Boolean(target.isUserRoom),

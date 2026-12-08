@@ -326,12 +326,10 @@ export const Navbar: React.FC = React.memo(() => {
                   >
                     <span>{user.isArtist ? '🎨' : '🏠'}</span>
                     <span>
-                      {user.isArtist
-                        ? user.artistId
-                          ? '내 갤러리 이동'
-                          : '내 갤러리 개설'
-                        : user.artistId
+                      {user.artistId
                         ? '내 큐브 이동'
+                        : user.isArtist
+                        ? '내 갤러리 개설'
                         : '내 큐브 개설'}
                     </span>
                   </button>

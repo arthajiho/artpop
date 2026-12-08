@@ -23,7 +23,7 @@ interface ArtistStudioModalProps {
   onArtistUpdated?: (updatedArtist: Artist) => void;
 }
 
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB
 const MAX_ARTWORKS_PER_WALL = 2;
 
 export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
@@ -364,7 +364,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!file) return;
     if (file.size > MAX_UPLOAD_BYTES) {
       setNotice(null);
-      setErrorNotice('파일 용량은 200MB 이하만 업로드할 수 있습니다.');
+      setErrorNotice('파일 용량은 20MB 이하만 업로드할 수 있습니다.');
       e.target.value = '';
       return;
     }
@@ -745,7 +745,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                     ? `${myArtist.buildingName} — 내 큐브 설정`
                     : studioTab === 'artworks'
                     ? `${myArtist.buildingName} — 작품 등록`
-                    : `${myArtist.buildingName} — 내 갤러리 설정`
+                    : `${myArtist.buildingName} — 내 큐브 설정`
                   : isRegularCubeOwner
                   ? '내 큐브 개설'
                   : '내 갤러리 개설'}
@@ -971,7 +971,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             setArtFileName('');
                             setArtImgUrl(e.target.value);
                           }}
-                          placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)"
+                          placeholder="이미지 파일 선택 또는 이미지 URL 입력 (20MB 이하)"
                           className="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
                         <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
@@ -979,7 +979,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                           <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                         </label>
                       </div>
-                      <p className="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 200MB 이하만 첨부 가능합니다.</p>
+                      <p className="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 20MB 이하만 첨부 가능합니다.</p>
                     </div>
 
                     {/* 4-Wall Interior Elevation View */}

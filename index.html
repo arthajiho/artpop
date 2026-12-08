@@ -647,7 +647,7 @@
         </div>
         <button id="btnGalleryStudio" onclick="openArtistStudioModal('location')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95">
           <span id="btnGalleryStudioIcon">🎨</span>
-          <span id="btnGalleryStudioText">내 갤러리 설정</span>
+          <span id="btnGalleryStudioText">내 큐브 설정</span>
         </button>
         <button id="btnGalleryAddArtwork" onclick="openArtistStudioModal('artworks')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-sm active:scale-95">
           <span>🖼️</span>
@@ -1157,13 +1157,13 @@
               <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
-                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 (200MB 이하)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 (20MB 이하)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                     📁 파일 선택
                     <input type="file" id="stArtFile" accept="image/*" onchange="handleStudioArtFile(event)" class="hidden" />
                   </label>
                 </div>
-                <p class="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 200MB 이하만 첨부 가능합니다.</p>
+                <p class="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 20MB 이하만 첨부 가능합니다.</p>
               </div>
 
               <!-- 4-Wall Interior Elevation View -->
@@ -1363,11 +1363,11 @@
           <div id="cpSocialListWrap" class="hidden max-h-40 overflow-y-auto p-2.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1.5"></div>
         </div>
 
-        <div class="flex items-center gap-2 pt-1">
-          <button type="button" id="cpFollowBtn" onclick="handleCharProfileFollowToggle()" class="flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs">
-            + 팔로우
+        <div class="flex flex-col gap-2 pt-1">
+          <button type="button" id="cpFollowBtn" onclick="handleCharProfileFollowToggle()" class="w-full py-2.5 px-3 rounded-xl font-bold border transition-all text-xs cursor-pointer">
+            + 팔로우 하기
           </button>
-          <button type="button" id="cpVisitBtn" onclick="handleCharProfileVisit()" class="flex-1 py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs">
+          <button type="button" id="cpVisitBtn" onclick="handleCharProfileVisit()" class="w-full py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs cursor-pointer">
             큐브 방문하기 ➔
           </button>
         </div>
@@ -3185,6 +3185,11 @@
               scheduleSponsorSync(aid);
             }
           })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, () => {
+            if (currentUser && typeof sbHydrateUserFollows === 'function') {
+              sbHydrateUserFollows();
+            }
+          })
           .subscribe();
       } catch (e) {}
     }
@@ -4861,6 +4866,9 @@
         try { gRealtimeSync.dispose(); } catch (e) {}
         gRealtimeSync = null;
       }
+      if (typeof sbStopGlobalOnlinePresence === 'function') {
+        sbStopGlobalOnlinePresence();
+      }
       if ('BroadcastChannel' in window && prevUserId) {
         try {
           const authBc = new BroadcastChannel('artpop-auth-sync');
@@ -4952,6 +4960,9 @@
       sessionStorage.removeItem('art_current_user_v5');
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
+      lastHydratedFriendsUserId = '';
+      friendsData = { followers: [], following: [] };
+      currentCharProfileSocialLists = null;
       document.getElementById('userBadge').classList.add('hidden');
       document.getElementById('userBadge').classList.remove('flex');
       document.getElementById('coinBadge').classList.add('hidden');
@@ -5048,14 +5059,20 @@
       document.getElementById('btnArtistStudio').classList.add('flex');
       document.getElementById('btnArtistStudioIcon').innerText = currentUser.isArtist ? '🎨' : '🏠';
       document.getElementById('btnArtistStudioText').innerText =
-        currentUser.isArtist
-          ? (currentUser.artistId ? '내 갤러리 이동' : '내 갤러리 개설')
-          : (currentUser.artistId ? '내 큐브 이동' : '내 큐브 개설');
+        currentUser.artistId
+          ? '내 큐브 이동'
+          : (currentUser.isArtist ? '내 갤러리 개설' : '내 큐브 개설');
       document.getElementById('navNickname').innerText = currentUser.nickname;
       document.getElementById('userCoins').innerText = currentUser.coins.toLocaleString() + ' P';
       const diaEl = document.getElementById('userDiamonds');
       if (diaEl) diaEl.innerText = (currentUser.diamonds ?? 100).toLocaleString() + ' D';
       document.getElementById('playerSpriteName').innerText = currentUser.nickname;
+      if (typeof sbStartGlobalOnlinePresence === 'function') {
+        sbStartGlobalOnlinePresence(currentUser);
+      }
+      if (typeof loadFriendsDataForUser === 'function') {
+        loadFriendsDataForUser(currentUser);
+      }
     }
 
     function addCoins(amount) {
@@ -5091,6 +5108,9 @@
       sessionStorage.removeItem('art_current_user_v5');
       localStorage.removeItem('art_current_user_v5');
       currentUser = null;
+      lastHydratedFriendsUserId = '';
+      friendsData = { followers: [], following: [] };
+      currentCharProfileSocialLists = null;
       const guestBtn = document.getElementById('guestLoginBtn');
       if (guestBtn) {
         guestBtn.classList.remove('hidden');
@@ -8578,7 +8598,7 @@
         studioBtn.classList.add('flex');
         const isRegular = !currentUser.isArtist || Boolean(currentArtist.isUserRoom);
         if (studioBtnIcon) studioBtnIcon.innerText = isRegular ? '🏠' : '🎨';
-        if (studioBtnTxt) studioBtnTxt.innerText = isRegular ? '내 큐브 설정' : '내 갤러리 설정';
+        if (studioBtnTxt) studioBtnTxt.innerText = '내 큐브 설정';
         if (addArtBtn) {
           addArtBtn.classList.toggle('hidden', isRegular);
           addArtBtn.classList.toggle('flex', !isRegular);
@@ -13124,7 +13144,7 @@
           document.getElementById('studioHeaderIcon').innerText = isArtworksMode ? '🖼️' : '🎨';
           document.getElementById('studioHeaderTitle').innerText = isArtworksMode
             ? `${myArt.buildingName} — 작품 등록`
-            : `${myArt.buildingName} — 내 갤러리 설정`;
+            : `${myArt.buildingName} — 내 큐브 설정`;
           const subEl = document.getElementById('studioHeaderSubtitle');
           if (subEl) {
             if (isArtworksMode) {
@@ -13266,7 +13286,7 @@
 
     const STUDIO_CUBE_W = 6.0;
     const STUDIO_CUBE_H = 3.0;
-    const STUDIO_MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
+    const STUDIO_MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB
     const STUDIO_MAX_PER_WALL = 2;
     let studioEditingArtworkId = null;
     let studioPendingDeleteArtId = null;
@@ -13629,7 +13649,7 @@
       const file = e.target.files?.[0];
       if (!file) return;
       if (file.size > STUDIO_MAX_UPLOAD_BYTES) {
-        showStudioErrorNotice('파일 용량은 200MB 이하만 업로드할 수 있습니다.');
+        showStudioErrorNotice('파일 용량은 20MB 이하만 업로드할 수 있습니다.');
         e.target.value = '';
         return;
       }
@@ -13849,9 +13869,7 @@
       myArt.statement = document.getElementById('stGalStatement').value.trim();
 
       syncStudioChanges(myArt);
-      document.getElementById('studioHeaderTitle').innerText = myArt.isUserRoom
-        ? `${myArt.buildingName} — 내 큐브 설정`
-        : `${myArt.buildingName} — 내 갤러리 설정`;
+      document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 내 큐브 설정`;
       playTone('gift');
       showStudioNotice(myArt.isUserRoom ? '내 큐브 정보가 저장되었습니다!' : '갤러리 정보가 저장되었습니다!');
     }
@@ -13882,11 +13900,218 @@
       goToWorldMap();
     }
 
-    // ================= FRIENDS LIST MODAL (팔로워 / 팔로잉) =================
-    const ONLINE_FRIEND_IDS = new Set();
+    // ================= GLOBAL ONLINE PRESENCE & FRIENDS LIST (팔로워 / 팔로잉 · 실시간 Live) =================
+    const SB_GLOBAL_ONLINE_CHANNEL = 'artpop-global-online';
+    let sbGlobalOnlineChannel = null;
+    let sbGlobalOnlineSessionKey = '';
+    let sbGlobalOnlineCurrentUser = null;
+    let sbGlobalOnlineMembers = [];
+    let sbGlobalOnlineReconnectTimer = null;
+    let sbGlobalOnlineAuthBc = null;
+    let sbGlobalOnlineUnloadBound = false;
 
-    function isFriendOnline(friendId) {
-      return ONLINE_FRIEND_IDS.has(friendId);
+    function refreshLiveBadgesUI() {
+      const friendsPanel = document.getElementById('modalFriends');
+      if (friendsPanel && !friendsPanel.classList.contains('hidden')) {
+        renderFriendsList();
+      }
+      const profileModal = document.getElementById('modalCharProfile');
+      if (profileModal && !profileModal.classList.contains('hidden') && activeCharProfileSocialTab) {
+        const curTab = activeCharProfileSocialTab;
+        activeCharProfileSocialTab = null;
+        switchCharProfileSocialTab(curTab);
+      }
+    }
+
+    function sbRebuildGlobalOnlineMembers(ch) {
+      const nextList = [];
+      const seen = new Set();
+      if (ch) {
+        try {
+          const state = ch.presenceState() || {};
+          Object.entries(state).forEach(([key, metas]) => {
+            const list = Array.isArray(metas) ? metas : [];
+            const latest = list[list.length - 1];
+            if (!latest) return;
+            const userId = String(latest.userId || '').trim();
+            const nickname = String(latest.nickname || '').trim();
+            const artistId = latest.artistId ? sbNormalizeArtistUuid(latest.artistId) : '';
+            if (!userId && !nickname) return;
+            const dedup = userId ? 'u:' + userId.toLowerCase() : 'k:' + key;
+            if (seen.has(dedup)) return;
+            seen.add(dedup);
+            nextList.push({
+              userId,
+              artistId: artistId || undefined,
+              nickname: nickname || userId,
+              isArtist: Boolean(latest.isArtist)
+            });
+          });
+        } catch (e) {}
+      }
+      if (sbGlobalOnlineCurrentUser?.userId) {
+        const selfKey = 'u:' + sbGlobalOnlineCurrentUser.userId.toLowerCase();
+        if (!seen.has(selfKey)) {
+          nextList.push({ ...sbGlobalOnlineCurrentUser });
+        }
+      }
+      sbGlobalOnlineMembers = nextList;
+      refreshLiveBadgesUI();
+    }
+
+    function sbHandleGlobalOnlineUnload() {
+      if (sbGlobalOnlineChannel) {
+        try { sbGlobalOnlineChannel.untrack(); } catch (e) {}
+      }
+    }
+
+    function sbStopGlobalOnlinePresence() {
+      const prevUid = sbGlobalOnlineCurrentUser?.userId || '';
+      sbGlobalOnlineCurrentUser = null;
+      if (sbGlobalOnlineReconnectTimer) {
+        clearTimeout(sbGlobalOnlineReconnectTimer);
+        sbGlobalOnlineReconnectTimer = null;
+      }
+      if (sbGlobalOnlineAuthBc) {
+        try { sbGlobalOnlineAuthBc.close(); } catch (e) {}
+        sbGlobalOnlineAuthBc = null;
+      }
+      if (sbGlobalOnlineUnloadBound) {
+        window.removeEventListener('beforeunload', sbHandleGlobalOnlineUnload);
+        window.removeEventListener('pagehide', sbHandleGlobalOnlineUnload);
+        sbGlobalOnlineUnloadBound = false;
+      }
+      const ch = sbGlobalOnlineChannel;
+      sbGlobalOnlineChannel = null;
+      if (ch && sbClient) {
+        try {
+          Promise.resolve(ch.untrack())
+            .catch(() => {})
+            .finally(() => {
+              try { sbClient.removeChannel(ch); } catch (e) {}
+            });
+        } catch (e) {
+          try { sbClient.removeChannel(ch); } catch (err) {}
+        }
+      }
+      if (prevUid) {
+        const lower = prevUid.toLowerCase();
+        sbGlobalOnlineMembers = sbGlobalOnlineMembers.filter(m => String(m.userId || '').toLowerCase() !== lower);
+        refreshLiveBadgesUI();
+      }
+    }
+
+    function sbStartGlobalOnlinePresence(userObj) {
+      if (!userObj?.id) {
+        sbStopGlobalOnlinePresence();
+        return;
+      }
+      const cleanUid = String(userObj.id).trim();
+      const nextInfo = {
+        userId: cleanUid,
+        artistId: userObj.artistId ? sbNormalizeArtistUuid(userObj.artistId) : undefined,
+        nickname: String(userObj.nickname || userObj.name || cleanUid).trim(),
+        isArtist: Boolean(userObj.isArtist)
+      };
+      const prevUid = sbGlobalOnlineCurrentUser?.userId || '';
+      sbGlobalOnlineCurrentUser = nextInfo;
+
+      if (!sbGlobalOnlineUnloadBound) {
+        window.addEventListener('beforeunload', sbHandleGlobalOnlineUnload);
+        window.addEventListener('pagehide', sbHandleGlobalOnlineUnload);
+        sbGlobalOnlineUnloadBound = true;
+      }
+      if (!sbGlobalOnlineAuthBc && 'BroadcastChannel' in window) {
+        try {
+          sbGlobalOnlineAuthBc = new BroadcastChannel('artpop-auth-sync');
+          sbGlobalOnlineAuthBc.onmessage = (ev) => {
+            if (ev.data?.type === 'logout' && ev.data?.userId) {
+              const outId = String(ev.data.userId).toLowerCase();
+              sbGlobalOnlineMembers = sbGlobalOnlineMembers.filter(m => String(m.userId || '').toLowerCase() !== outId);
+              refreshLiveBadgesUI();
+            }
+          };
+        } catch (e) {}
+      }
+      if (!sbClient) {
+        sbRebuildGlobalOnlineMembers(null);
+        return;
+      }
+      if (sbGlobalOnlineChannel && prevUid === cleanUid) {
+        sbGlobalOnlineChannel.track({
+          userId: nextInfo.userId,
+          artistId: nextInfo.artistId || '',
+          nickname: nextInfo.nickname,
+          isArtist: nextInfo.isArtist,
+          onlineAt: Date.now()
+        }).catch(() => {});
+        sbRebuildGlobalOnlineMembers(sbGlobalOnlineChannel);
+        return;
+      }
+      if (sbGlobalOnlineChannel) {
+        const oldCh = sbGlobalOnlineChannel;
+        sbGlobalOnlineChannel = null;
+        try {
+          oldCh.untrack().catch(() => {});
+          sbClient.removeChannel(oldCh);
+        } catch (e) {}
+      }
+      sbGlobalOnlineSessionKey = `${cleanUid}:${Math.random().toString(36).slice(2, 8)}`;
+
+      const connectGlobalOnline = () => {
+        if (!sbClient || !sbGlobalOnlineCurrentUser) return;
+        const activeInfo = sbGlobalOnlineCurrentUser;
+        const ch = sbClient.channel(SB_GLOBAL_ONLINE_CHANNEL, {
+          config: { presence: { key: sbGlobalOnlineSessionKey } }
+        });
+        sbGlobalOnlineChannel = ch;
+        ch.on('presence', { event: 'sync' }, () => {
+          if (sbGlobalOnlineChannel === ch) sbRebuildGlobalOnlineMembers(ch);
+        }).on('presence', { event: 'join' }, () => {
+          if (sbGlobalOnlineChannel === ch) sbRebuildGlobalOnlineMembers(ch);
+        }).on('presence', { event: 'leave' }, () => {
+          if (sbGlobalOnlineChannel === ch) sbRebuildGlobalOnlineMembers(ch);
+        }).subscribe((status) => {
+          if (sbGlobalOnlineChannel !== ch || !sbGlobalOnlineCurrentUser) return;
+          if (status === 'SUBSCRIBED') {
+            ch.track({
+              userId: activeInfo.userId,
+              artistId: activeInfo.artistId || '',
+              nickname: activeInfo.nickname,
+              isArtist: activeInfo.isArtist,
+              onlineAt: Date.now()
+            }).catch(() => {});
+            sbRebuildGlobalOnlineMembers(ch);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            if (sbGlobalOnlineReconnectTimer) clearTimeout(sbGlobalOnlineReconnectTimer);
+            sbGlobalOnlineReconnectTimer = setTimeout(() => {
+              sbGlobalOnlineReconnectTimer = null;
+              if (!sbGlobalOnlineCurrentUser || sbGlobalOnlineChannel !== ch) return;
+              try { sbClient.removeChannel(ch); } catch (e) {}
+              sbGlobalOnlineChannel = null;
+              connectGlobalOnline();
+            }, 2500);
+          }
+        });
+      };
+      connectGlobalOnline();
+    }
+
+    function isFriendOnline(friendOrId) {
+      if (!friendOrId || sbGlobalOnlineMembers.length === 0) return false;
+      const target = typeof friendOrId === 'object' ? friendOrId : { id: friendOrId };
+      const rawId = String(target.id || '').trim().toLowerCase();
+      const rawUserId = String(target.userId || '').trim().toLowerCase();
+      const rawName = String(target.nickname || target.name || '').trim().toLowerCase();
+      return sbGlobalOnlineMembers.some(m => {
+        const mUser = String(m.userId || '').trim().toLowerCase();
+        const mArt = String(m.artistId || '').trim().toLowerCase();
+        const mNick = String(m.nickname || '').trim().toLowerCase();
+        if (rawUserId && mUser && mUser === rawUserId) return true;
+        if (rawId && ((mUser && mUser === rawId) || (mArt && mArt === rawId))) return true;
+        if (rawName && mNick && mNick === rawName) return true;
+        return false;
+      });
     }
 
     const DEFAULT_FRIENDS_DATA = {
@@ -13894,11 +14119,133 @@
       following: []
     };
 
-    let friendsData = JSON.parse(localStorage.getItem('art_friends_v1') || JSON.stringify(DEFAULT_FRIENDS_DATA));
+    function getFriendsStorageKeyForUser(uid) {
+      return uid ? `art_friends_v2_${uid}` : 'art_friends_v1';
+    }
+
+    let friendsData = (() => {
+      try {
+        const key = currentUser?.id ? getFriendsStorageKeyForUser(currentUser.id) : 'art_friends_v1';
+        const raw = localStorage.getItem(key) || localStorage.getItem('art_friends_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) return parsed;
+        }
+      } catch (e) {}
+      return { followers: [], following: [] };
+    })();
     let activeFriendsTab = 'followers';
+    let lastHydratedFriendsUserId = '';
+    let currentCharProfileSocialLists = null;
 
     function saveFriendsData() {
-      localStorage.setItem('art_friends_v1', JSON.stringify(friendsData));
+      try {
+        const json = JSON.stringify(friendsData);
+        if (currentUser?.id) {
+          localStorage.setItem(getFriendsStorageKeyForUser(currentUser.id), json);
+        }
+        localStorage.setItem('art_friends_v1', json);
+      } catch (e) {}
+    }
+
+    function dedupeSocialList(list) {
+      const map = new Map();
+      (list || []).forEach(item => {
+        if (!item) return;
+        const key = String(item.userId || item.id || item.name || '').toLowerCase();
+        if (!key || map.has(key)) return;
+        map.set(key, item);
+      });
+      return Array.from(map.values());
+    }
+
+    async function sbFetchSocialListsForMember(params) {
+      if (!sbClient || !params) return null;
+      const uid = String(params.userId || '').trim();
+      const sid = params.spaceId && params.spaceId !== '__SELF__' ? String(params.spaceId).trim() : '';
+      if (!uid && !sid) return null;
+      try {
+        const followerFilters = [];
+        if (sid) followerFilters.push(`target_id.eq.${sid}`);
+        if (uid) {
+          followerFilters.push(`target_user_id.eq.${uid}`);
+          if (uid !== sid) followerFilters.push(`target_id.eq.${uid}`);
+        }
+        const [followingRes, followersRes] = await Promise.all([
+          uid
+            ? sbClient.from('follows').select('*').eq('follower_user_id', uid).order('created_at', { ascending: false })
+            : Promise.resolve({ data: [], error: null }),
+          followerFilters.length > 0
+            ? sbClient.from('follows').select('*').or(followerFilters.join(',')).order('created_at', { ascending: false })
+            : Promise.resolve({ data: [], error: null })
+        ]);
+        if (followingRes.error || followersRes.error) return null;
+        const following = dedupeSocialList((followingRes.data || []).map(row => ({
+          id: String(row.target_id || row.target_user_id || ''),
+          userId: row.target_user_id ? String(row.target_user_id) : undefined,
+          name: String(row.target_nickname || row.target_user_id || '회원'),
+          buildingName: String(row.target_building_name || `${row.target_nickname || '회원'}의 ${row.target_is_user_room ? '큐브' : '갤러리'}`),
+          isUserRoom: Boolean(row.target_is_user_room)
+        })));
+        const followers = dedupeSocialList((followersRes.data || []).map(row => ({
+          id: String(row.follower_space_id || row.follower_user_id || ''),
+          userId: row.follower_user_id ? String(row.follower_user_id) : undefined,
+          name: String(row.follower_nickname || row.follower_user_id || '회원'),
+          buildingName: String(row.follower_building_name || `${row.follower_nickname || '회원'}의 ${row.follower_is_user_room ? '큐브' : '갤러리'}`),
+          isUserRoom: Boolean(row.follower_is_user_room)
+        })));
+        return { followers, following };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function sbHydrateUserFollows() {
+      if (!currentUser?.id || !sbClient) return;
+      const remote = await sbFetchSocialListsForMember({
+        userId: currentUser.id,
+        spaceId: currentUser.artistId
+      });
+      if (remote) {
+        friendsData = remote;
+        saveFriendsData();
+        renderFriendsList();
+        if (currentCharProfileTarget) {
+          if (currentCharProfileTarget._isSelf) {
+            currentCharProfileSocialLists = remote;
+          }
+          syncCharProfileFollowButton();
+          const social = getSocialListsForTarget(currentCharProfileTarget.id, currentCharProfileTarget._isSelf);
+          const fers = document.getElementById('cpFollowersCount');
+          const fing = document.getElementById('cpFollowingCount');
+          if (fers) fers.innerText = `${social.followers.length}명`;
+          if (fing) fing.innerText = `${social.following.length}명`;
+        }
+      }
+    }
+
+    function loadFriendsDataForUser(userObj) {
+      if (!userObj?.id) {
+        lastHydratedFriendsUserId = '';
+        friendsData = { followers: [], following: [] };
+        return;
+      }
+      if (lastHydratedFriendsUserId === userObj.id) return;
+      lastHydratedFriendsUserId = userObj.id;
+      try {
+        const raw = localStorage.getItem(getFriendsStorageKeyForUser(userObj.id));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) {
+            friendsData = parsed;
+          }
+        } else {
+          friendsData = { followers: [], following: [] };
+        }
+      } catch (e) {
+        friendsData = { followers: [], following: [] };
+      }
+      sbHydrateUserFollows();
     }
 
     function openFriendsModal() {
@@ -13914,6 +14261,7 @@
         panel.classList.remove('flex');
         return;
       }
+      sbHydrateUserFollows();
       activeFriendsTab = 'followers';
       switchFriendsTab('followers');
       panel.classList.remove('hidden');
@@ -13946,30 +14294,89 @@
       renderFriendsList();
     }
 
-    function isFollowingFriend(friendId) {
-      return (friendsData.following || []).some(f => f.id === friendId);
+    function isFollowingFriend(friendOrId) {
+      const target = typeof friendOrId === 'object' ? friendOrId : { id: friendOrId };
+      const tid = String(target?.id || '').trim().toLowerCase();
+      const tuid = String(target?.userId || '').trim().toLowerCase();
+      return (friendsData.following || []).some(f => {
+        const fid = String(f.id || '').trim().toLowerCase();
+        const fuid = String(f.userId || '').trim().toLowerCase();
+        if (tid && tid !== '__self__' && fid && fid === tid) return true;
+        if (tuid && ((fuid && fuid === tuid) || (fid && fid === tuid))) return true;
+        return false;
+      });
     }
 
-    function toggleFollowFriend(friendId) {
+    async function toggleFollowFriend(friendId, fallbackTarget) {
       playTone('click');
-      const existsInFollowing = isFollowingFriend(friendId);
+      if (!currentUser) return;
+      const target =
+        fallbackTarget ||
+        (friendsData.followers || []).find(f => f.id === friendId) ||
+        (friendsData.following || []).find(f => f.id === friendId) ||
+        artists.find(a => a.id === friendId || a.userId === friendId);
+      const cleanTargetId = String((target && target.id) || friendId || '').trim();
+      const cleanTargetUserId = String((target && target.userId) || '').trim();
+      const cleanTargetName = String((target && (target.nickname || target.name)) || '회원').trim();
+      const cleanIsRoom = Boolean(target ? target.isUserRoom : true);
+      const cleanTargetBldg = String(
+        (target && target.buildingName) || `${cleanTargetName}의 ${cleanIsRoom ? '큐브' : '갤러리'}`
+      ).trim();
+
+      const existsInFollowing = isFollowingFriend({ id: cleanTargetId, userId: cleanTargetUserId });
       if (existsInFollowing) {
-        friendsData.following = friendsData.following.filter(f => f.id !== friendId);
-      } else {
-        const target =
-          (friendsData.followers || []).find(f => f.id === friendId) ||
-          artists.find(a => a.id === friendId);
-        if (target) {
-          friendsData.following.push({
-            id: target.id,
-            name: target.name,
-            buildingName: target.buildingName,
-            isUserRoom: !!target.isUserRoom
-          });
-        }
+        friendsData.following = (friendsData.following || []).filter(f => {
+          const fid = String(f.id || '').trim().toLowerCase();
+          const fuid = String(f.userId || '').trim().toLowerCase();
+          if (cleanTargetId && fid === cleanTargetId.toLowerCase()) return false;
+          if (cleanTargetUserId && (fuid === cleanTargetUserId.toLowerCase() || fid === cleanTargetUserId.toLowerCase())) return false;
+          return true;
+        });
+      } else if (cleanTargetId || cleanTargetUserId) {
+        friendsData.following = dedupeSocialList([
+          {
+            id: cleanTargetId || cleanTargetUserId,
+            userId: cleanTargetUserId || undefined,
+            name: cleanTargetName,
+            buildingName: cleanTargetBldg,
+            isUserRoom: cleanIsRoom
+          },
+          ...(friendsData.following || [])
+        ]);
       }
       saveFriendsData();
       renderFriendsList();
+
+      if (sbClient && currentUser.id && (cleanTargetId || cleanTargetUserId)) {
+        try {
+          if (existsInFollowing) {
+            const tasks = [];
+            if (cleanTargetId) {
+              tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_id', cleanTargetId));
+            }
+            if (cleanTargetUserId) {
+              tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_user_id', cleanTargetUserId));
+            }
+            await Promise.all(tasks);
+          } else {
+            const actorNick = currentUser.nickname || currentUser.name || currentUser.id;
+            const actorSpaceId = currentUser.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : currentUser.id;
+            const actorBldg = currentUser.buildingName || `${actorNick}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`;
+            await sbClient.from('follows').upsert([{
+              follower_user_id: currentUser.id,
+              follower_space_id: actorSpaceId,
+              follower_nickname: actorNick,
+              follower_building_name: actorBldg,
+              follower_is_user_room: !currentUser.isArtist,
+              target_id: cleanTargetId || cleanTargetUserId,
+              target_user_id: cleanTargetUserId,
+              target_nickname: cleanTargetName,
+              target_building_name: cleanTargetBldg,
+              target_is_user_room: cleanIsRoom
+            }], { onConflict: 'follower_user_id,target_id' });
+          }
+        } catch (e) {}
+      }
     }
 
     function renderFriendsList() {
@@ -13990,14 +14397,14 @@
       }
 
       listEl.innerHTML = items.map(item => {
-        const followingNow = isFollowingFriend(item.id);
-        const isOnlineNow = isFriendOnline(item.id);
+        const followingNow = isFollowingFriend(item);
+        const isOnlineNow = isFriendOnline(item);
         const badgeText = item.isUserRoom ? '유저' : '작가';
         const badgeCls = item.isUserRoom
           ? 'bg-emerald-100 text-emerald-800'
           : 'bg-amber-100 text-amber-800';
-        const liveIndicatorHtml = (followingNow && isOnlineNow)
-          ? `<div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+        const liveIndicatorHtml = isOnlineNow
+          ? `<div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[9px] font-bold">
                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
                <span>Live</span>
              </div>`
@@ -14058,14 +14465,18 @@
           following: friendsData.following || []
         };
       }
+      if (currentCharProfileSocialLists) {
+        return currentCharProfileSocialLists;
+      }
       const followers = [];
       const following = [];
-      if (currentUser && isFollowingFriend(targetId)) {
+      if (currentUser && isFollowingFriend(currentCharProfileTarget || { id: targetId })) {
         const mySpace = getMyOwnedArtist();
         followers.unshift({
-          id: mySpace ? mySpace.id : '__SELF__',
+          id: mySpace ? mySpace.id : (currentUser.artistId || currentUser.id),
+          userId: currentUser.id,
           name: currentUser.nickname || currentUser.name,
-          buildingName: mySpace ? mySpace.buildingName : `${currentUser.nickname}의 큐브`,
+          buildingName: mySpace ? mySpace.buildingName : (currentUser.buildingName || `${currentUser.nickname}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`),
           isUserRoom: !currentUser.isArtist
         });
       }
@@ -14338,8 +14749,28 @@
       );
 
       activeCharProfileSocialTab = null;
+      currentCharProfileSocialLists = null;
       toggleCharProfileEditMode(false);
       document.getElementById('modalCharProfile').classList.remove('hidden');
+
+      const hydrateProfileSocialCounts = (targetForSocial, isSelfFlag) => {
+        if (!sbClient) return;
+        sbFetchSocialListsForMember({
+          userId: isSelfFlag ? currentUser?.id : targetForSocial.userId,
+          spaceId: isSelfFlag ? currentUser?.artistId : targetForSocial.id
+        }).then(remote => {
+          if (loadSeq !== charProfileLoadSeq || !remote) return;
+          if (isSelfFlag) {
+            friendsData = remote;
+            saveFriendsData();
+          }
+          currentCharProfileSocialLists = remote;
+          const fers = document.getElementById('cpFollowersCount');
+          const fing = document.getElementById('cpFollowingCount');
+          if (fers) fers.innerText = `${remote.followers.length}명`;
+          if (fing) fing.innerText = `${remote.following.length}명`;
+        });
+      };
 
       if (isSelf && currentUser) {
         const selfObj = {
@@ -14355,12 +14786,14 @@
           characterCustom: currentUser.characterCustom || baseTarget.characterCustom || signupCharCustom
         };
         applyCharProfileModalUI(selfObj, true, true);
+        hydrateProfileSocialCounts(selfObj, true);
         return;
       }
 
       // characterCustom이 이미 있으면 즉시 표시하고, 없으면 DB에서 실제 캐릭터를 받아온 뒤 그려 잘못된 캐릭터 깜빡임 방지
       const hasImmediateCustom = Boolean(baseTarget.characterCustom);
       applyCharProfileModalUI(baseTarget, false, hasImmediateCustom || !sbClient);
+      hydrateProfileSocialCounts(baseTarget, false);
 
       if (sbClient) {
         sbFetchPublicMemberProfile(baseTarget).then((dbProfile) => {
@@ -14380,6 +14813,7 @@
               characterCustom: dbProfile.characterCustom || baseTarget.characterCustom
             };
             applyCharProfileModalUI(merged, false, true);
+            hydrateProfileSocialCounts(merged, false);
           } else if (!hasImmediateCustom) {
             applyCharProfileModalUI(baseTarget, false, true);
           }
@@ -14489,9 +14923,9 @@
         listWrap.innerHTML = `<div class="py-4 text-center text-stone-400">표시할 ${tab === 'followers' ? '팔로워' : '팔로잉'} 목록이 없습니다.</div>`;
       } else {
         listWrap.innerHTML = list.map(person => {
-          const isOnlineNow = isFriendOnline(person.id);
-          const liveBadge = (tab === 'following' && isOnlineNow)
-            ? `<div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex-shrink-0">
+          const isOnlineNow = isFriendOnline(person);
+          const liveBadge = isOnlineNow
+            ? `<div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[10px] font-bold flex-shrink-0">
                  <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
                  <span>Live</span>
                </div>`
@@ -14523,17 +14957,25 @@
         return;
       }
       btn.classList.remove('hidden');
-      const followingNow = isFollowingFriend(currentCharProfileTarget.id);
-      btn.innerText = followingNow ? '팔로잉 ✓' : '+ 팔로우';
+      const followingNow = isFollowingFriend(currentCharProfileTarget);
+      btn.innerText = followingNow ? '팔로잉 ✓' : '+ 팔로우 하기';
       btn.className = followingNow
-        ? 'flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
-        : 'flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200';
+        ? 'w-full py-2.5 px-3 rounded-xl font-bold border transition-all text-xs cursor-pointer bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
+        : 'w-full py-2.5 px-3 rounded-xl font-bold border transition-all text-xs cursor-pointer bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200';
     }
 
-    function handleCharProfileFollowToggle() {
+    async function handleCharProfileFollowToggle() {
       if (!currentUser || !currentCharProfileTarget || currentCharProfileTarget._isSelf) return;
-      toggleFollowFriend(currentCharProfileTarget.id);
+      await toggleFollowFriend(currentCharProfileTarget.id, currentCharProfileTarget);
+      currentCharProfileSocialLists = null;
       syncCharProfileFollowButton();
+      if (sbClient) {
+        const remote = await sbFetchSocialListsForMember({
+          userId: currentCharProfileTarget.userId,
+          spaceId: currentCharProfileTarget.id
+        });
+        if (remote) currentCharProfileSocialLists = remote;
+      }
       const social = getSocialListsForTarget(currentCharProfileTarget.id, false);
       const followersCountEl = document.getElementById('cpFollowersCount');
       if (followersCountEl) followersCountEl.innerText = `${social.followers.length}명`;

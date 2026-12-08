@@ -6,7 +6,16 @@ import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types'
 import { useUser } from '@/context/UserContext';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { disposeObject3D } from '@/lib/threeCleanup';
-import { fetchPublicMemberProfileFromSupabase, getStoredArtists } from '@/lib/supabase';
+import {
+  fetchPublicMemberProfileFromSupabase,
+  fetchSocialListsForMemberFromSupabase,
+  getStoredArtists,
+  getStoredUserSocialLists,
+  isMemberOnlineNow,
+  isTargetInFollowingList,
+  subscribeGlobalOnlineMembers,
+  toggleFollowInSupabase,
+} from '@/lib/supabase';
 import {
   DEFAULT_CHAR_CUSTOM,
   drawCharacterIllustration,
@@ -14,16 +23,18 @@ import {
 
 export interface ProfileFriendEntry {
   id: string;
+  userId?: string;
   name: string;
   buildingName: string;
   isUserRoom: boolean;
   isOnline?: boolean;
 }
 
-const ONLINE_FRIEND_IDS = new Set<string>();
-
-export function isFriendOnline(friendId: string): boolean {
-  return ONLINE_FRIEND_IDS.has(friendId);
+export function isFriendOnline(friendOrId: string | { id?: string; userId?: string; name?: string }): boolean {
+  if (typeof friendOrId === 'string') {
+    return isMemberOnlineNow({ id: friendOrId });
+  }
+  return isMemberOnlineNow(friendOrId);
 }
 
 export const DEFAULT_PROFILE_FRIENDS_DATA: {
@@ -36,20 +47,10 @@ export const DEFAULT_PROFILE_FRIENDS_DATA: {
 
 export function getSocialListsForTarget(
   targetId: string,
-  isSelf?: boolean
+  isSelf?: boolean,
+  currentUserId?: string | null
 ): { followers: ProfileFriendEntry[]; following: ProfileFriendEntry[] } {
-  let baseData = DEFAULT_PROFILE_FRIENDS_DATA;
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('art_friends_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) {
-          baseData = parsed;
-        }
-      }
-    } catch {}
-  }
+  const baseData = getStoredUserSocialLists(currentUserId);
   if (isSelf) {
     return baseData;
   }
@@ -109,7 +110,7 @@ interface CharacterProfileModalProps {
 export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   target,
   isSelf: isSelfProp,
-  isFollowing = false,
+  isFollowing: isFollowingProp,
   onToggleFollow,
   onVisitSpace,
   onOpenMyPage,
@@ -117,15 +118,40 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   onUpdateOwnPoster,
   onClose,
 }) => {
-  const { user } = useUser();
+  const { user, playSfx } = useUser();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [resolvedTarget, setResolvedTarget] = useState<CharacterProfileTarget | null>(target);
   const [isHydratingProfile, setIsHydratingProfile] = useState(false);
   const [socialTab, setSocialTab] = useState<'followers' | 'following' | null>(null);
+  const [socialLists, setSocialLists] = useState<{
+    followers: ProfileFriendEntry[];
+    following: ProfileFriendEntry[];
+  }>(DEFAULT_PROFILE_FRIENDS_DATA);
+  const [myFollowingList, setMyFollowingList] = useState<ProfileFriendEntry[]>([]);
+  const [, setOnlineVersion] = useState(0);
   const [isEditPosterOpen, setIsEditPosterOpen] = useState(false);
   const [editRoomName, setEditRoomName] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editStatement, setEditStatement] = useState('');
+
+  useEffect(() => {
+    return subscribeGlobalOnlineMembers(() => {
+      setOnlineVersion((v) => v + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setMyFollowingList([]);
+      return;
+    }
+    setMyFollowingList(getStoredUserSocialLists(user.id).following);
+    const onFriendsUpdated = () => {
+      setMyFollowingList(getStoredUserSocialLists(user.id).following);
+    };
+    window.addEventListener('oag-friends-updated', onFriendsUpdated);
+    return () => window.removeEventListener('oag-friends-updated', onFriendsUpdated);
+  }, [user?.id]);
 
   useEffect(() => {
     setSocialTab(null);
@@ -327,20 +353,99 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   }, [resolvedTarget, target, isHydratingProfile, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.characterCustom]);
 
   const displayTarget = resolvedTarget || target;
+  const isSelf = Boolean(
+    displayTarget &&
+      (isSelfProp ??
+        displayTarget.isSelf ??
+        (displayTarget.id === '__SELF__' ||
+          (user &&
+            (displayTarget.id === user.artistId ||
+              displayTarget.id === user.id ||
+              (displayTarget.userId && displayTarget.userId === user.id) ||
+              displayTarget.name === user.nickname))))
+  );
+
+  const computedIsFollowing = Boolean(
+    displayTarget &&
+      !isSelf &&
+      user &&
+      (isTargetInFollowingList(myFollowingList, displayTarget) || Boolean(isFollowingProp))
+  );
+
+  useEffect(() => {
+    if (!displayTarget) {
+      setSocialLists(DEFAULT_PROFILE_FRIENDS_DATA);
+      return;
+    }
+    const buildFallbackLists = () => {
+      if (isSelf) {
+        return getStoredUserSocialLists(user?.id);
+      }
+      const followers: ProfileFriendEntry[] = [];
+      if (user && computedIsFollowing) {
+        followers.push({
+          id: user.artistId || user.id,
+          userId: user.id,
+          name: user.nickname || user.name,
+          buildingName:
+            user.buildingName || `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
+          isUserRoom: !user.isArtist,
+        });
+      }
+      return { followers, following: [] };
+    };
+
+    setSocialLists(buildFallbackLists());
+    let cancelled = false;
+    fetchSocialListsForMemberFromSupabase({
+      userId: isSelf ? user?.id : displayTarget.userId,
+      spaceId: isSelf ? user?.artistId : displayTarget.id,
+    }).then((remote) => {
+      if (cancelled || !remote) return;
+      setSocialLists(remote);
+    });
+
+    const onFriendsUpdated = () => {
+      if (isSelf) {
+        setSocialLists(getStoredUserSocialLists(user?.id));
+      } else {
+        setSocialLists(buildFallbackLists());
+        fetchSocialListsForMemberFromSupabase({
+          userId: displayTarget.userId,
+          spaceId: displayTarget.id,
+        }).then((remote) => {
+          if (!cancelled && remote) setSocialLists(remote);
+        });
+      }
+    };
+    window.addEventListener('oag-friends-updated', onFriendsUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('oag-friends-updated', onFriendsUpdated);
+    };
+  }, [displayTarget?.id, displayTarget?.userId, isSelf, user?.id, user?.artistId, computedIsFollowing]);
+
   if (!displayTarget) return null;
 
   const isRoom = Boolean(displayTarget.isUserRoom);
-  const isSelf = Boolean(
-    isSelfProp ??
-      displayTarget.isSelf ??
-      (displayTarget.id === '__SELF__' ||
-        (user &&
-          (displayTarget.id === user.artistId ||
-            displayTarget.id === user.id ||
-            (displayTarget.userId && displayTarget.userId === user.id) ||
-            displayTarget.name === user.nickname)))
-  );
-  const socialData = getSocialListsForTarget(displayTarget.id, isSelf);
+  const socialData = socialLists;
+
+  const handleFollowButtonClick = async () => {
+    if (!user || isSelf) return;
+    playSfx('click');
+    if (onToggleFollow) {
+      onToggleFollow(displayTarget);
+      return;
+    }
+    const res = await toggleFollowInSupabase(user, {
+      id: displayTarget.id,
+      userId: displayTarget.userId,
+      name: displayTarget.name,
+      buildingName: displayTarget.buildingName,
+      isUserRoom: Boolean(displayTarget.isUserRoom),
+    });
+    setMyFollowingList(res.lists.following);
+  };
   const activeSocialList =
     socialTab === 'followers'
       ? socialData.followers
@@ -360,6 +465,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const handlePersonClick = (item: ProfileFriendEntry) => {
     const nextPerson: CharacterProfileTarget = {
       id: item.id,
+      userId: item.userId,
       name: item.name,
       buildingName: item.buildingName,
       isUserRoom: item.isUserRoom,
@@ -600,8 +706,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                         </div>
                         <div className="text-[10px] text-[#8c735e] truncate">{person.buildingName}</div>
                       </button>
-                      {socialTab === 'following' && isFriendOnline(person.id) && (
-                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex-shrink-0">
+                      {isFriendOnline(person) && (
+                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[10px] font-bold flex-shrink-0">
                           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block" />
                           <span>Live</span>
                         </div>
@@ -613,27 +719,33 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 pt-1">
-            {Boolean(user) && onToggleFollow && !isSelf && (
+          <div className="flex flex-col gap-2 pt-1">
+            {Boolean(user) && !isSelf && (
               <button
                 type="button"
-                onClick={() => onToggleFollow(displayTarget)}
-                className={`flex-1 py-2.5 px-3 rounded-xl font-bold border transition-all text-xs ${
-                  isFollowing
+                onClick={handleFollowButtonClick}
+                className={`w-full py-2.5 px-3 rounded-xl font-bold border transition-all text-xs cursor-pointer ${
+                  computedIsFollowing
                     ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
                     : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] hover:bg-amber-200'
                 }`}
               >
-                {isFollowing ? '팔로잉 ✓' : '+ 팔로우'}
+                {computedIsFollowing ? '팔로잉 ✓' : '+ 팔로우 하기'}
               </button>
             )}
             {onVisitSpace && (
               <button
                 type="button"
                 onClick={() => onVisitSpace(displayTarget.id)}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs"
+                className="w-full py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs cursor-pointer"
               >
-                {isRoom ? '큐브 방문하기 ➔' : '갤러리 방문하기 ➔'}
+                {isSelf
+                  ? isRoom
+                    ? '내 큐브로 이동 ➔'
+                    : '내 갤러리로 이동 ➔'
+                  : isRoom
+                  ? '큐브 방문하기 ➔'
+                  : '갤러리 방문하기 ➔'}
               </button>
             )}
           </div>

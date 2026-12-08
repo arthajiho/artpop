@@ -2736,3 +2736,541 @@ export const incrementVisitorCount = (artistId: string) => {
       });
   }
 };
+
+// ================= GLOBAL ONLINE PRESENCE (실시간 로그인 접속 상태) =================
+export interface OnlineMemberPresence {
+  userId: string;
+  artistId?: string;
+  nickname: string;
+  isArtist: boolean;
+  sessionKey: string;
+}
+
+const GLOBAL_ONLINE_CHANNEL_NAME = 'artpop-global-online';
+let globalOnlineChannel: RealtimeChannel | null = null;
+let globalOnlineSessionKey = '';
+let globalOnlineCurrentMember: { userId: string; artistId?: string; nickname: string; isArtist: boolean } | null = null;
+let globalOnlineMembers: OnlineMemberPresence[] = [];
+let globalOnlineReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let globalOnlineAuthBc: BroadcastChannel | null = null;
+let globalOnlineUnloadBound = false;
+const globalOnlineListeners = new Set<(members: OnlineMemberPresence[]) => void>();
+
+function notifyGlobalOnlineListeners() {
+  const snapshot = [...globalOnlineMembers];
+  globalOnlineListeners.forEach((fn) => {
+    try {
+      fn(snapshot);
+    } catch {}
+  });
+}
+
+function rebuildGlobalOnlineMembersFromChannel(ch: RealtimeChannel | null) {
+  const nextList: OnlineMemberPresence[] = [];
+  const seenKeys = new Set<string>();
+  if (ch) {
+    try {
+      const state = ch.presenceState() as Record<string, Array<Record<string, unknown>>>;
+      Object.entries(state || {}).forEach(([key, metas]) => {
+        const list = Array.isArray(metas) ? metas : [];
+        const latest = list[list.length - 1];
+        if (!latest) return;
+        const userId = String(latest.userId || '').trim();
+        const nickname = String(latest.nickname || '').trim();
+        const artistId = latest.artistId ? normalizeArtistUuid(String(latest.artistId)) : '';
+        if (!userId && !nickname) return;
+        const dedupKey = userId ? `u:${userId.toLowerCase()}` : `k:${key}`;
+        if (seenKeys.has(dedupKey)) return;
+        seenKeys.add(dedupKey);
+        nextList.push({
+          userId,
+          artistId: artistId || undefined,
+          nickname: nickname || userId,
+          isArtist: Boolean(latest.isArtist),
+          sessionKey: key,
+        });
+      });
+    } catch {}
+  }
+  if (globalOnlineCurrentMember?.userId) {
+    const selfDedup = `u:${globalOnlineCurrentMember.userId.toLowerCase()}`;
+    if (!seenKeys.has(selfDedup)) {
+      nextList.push({
+        userId: globalOnlineCurrentMember.userId,
+        artistId: globalOnlineCurrentMember.artistId,
+        nickname: globalOnlineCurrentMember.nickname,
+        isArtist: globalOnlineCurrentMember.isArtist,
+        sessionKey: globalOnlineSessionKey || selfDedup,
+      });
+    }
+  }
+  globalOnlineMembers = nextList;
+  notifyGlobalOnlineListeners();
+}
+
+function handleGlobalOnlineUnload() {
+  if (globalOnlineChannel) {
+    try {
+      globalOnlineChannel.untrack();
+    } catch {}
+  }
+}
+
+export function stopGlobalOnlinePresence(): void {
+  const prevUserId = globalOnlineCurrentMember?.userId || '';
+  globalOnlineCurrentMember = null;
+  if (globalOnlineReconnectTimer) {
+    clearTimeout(globalOnlineReconnectTimer);
+    globalOnlineReconnectTimer = null;
+  }
+  if (globalOnlineAuthBc) {
+    try {
+      globalOnlineAuthBc.close();
+    } catch {}
+    globalOnlineAuthBc = null;
+  }
+  if (typeof window !== 'undefined' && globalOnlineUnloadBound) {
+    window.removeEventListener('beforeunload', handleGlobalOnlineUnload);
+    window.removeEventListener('pagehide', handleGlobalOnlineUnload);
+    globalOnlineUnloadBound = false;
+  }
+  const ch = globalOnlineChannel;
+  globalOnlineChannel = null;
+  if (ch && supabase) {
+    try {
+      Promise.resolve(ch.untrack())
+        .catch(() => {})
+        .finally(() => {
+          try {
+            supabase?.removeChannel(ch);
+          } catch {}
+        });
+    } catch {
+      try {
+        supabase.removeChannel(ch);
+      } catch {}
+    }
+  }
+  if (prevUserId) {
+    const lowerPrev = prevUserId.toLowerCase();
+    globalOnlineMembers = globalOnlineMembers.filter((m) => m.userId.toLowerCase() !== lowerPrev);
+    notifyGlobalOnlineListeners();
+  }
+}
+
+export function startGlobalOnlinePresence(member: {
+  userId: string;
+  artistId?: string;
+  nickname: string;
+  isArtist?: boolean;
+}): () => void {
+  if (typeof window === 'undefined' || !member?.userId) return () => {};
+  const cleanUserId = String(member.userId).trim();
+  const cleanArtistId = member.artistId ? normalizeArtistUuid(member.artistId) : undefined;
+  const cleanNickname = String(member.nickname || cleanUserId).trim();
+  const nextMember = {
+    userId: cleanUserId,
+    artistId: cleanArtistId,
+    nickname: cleanNickname,
+    isArtist: Boolean(member.isArtist),
+  };
+
+  const prevUserId = globalOnlineCurrentMember?.userId || '';
+  globalOnlineCurrentMember = nextMember;
+
+  if (!globalOnlineUnloadBound) {
+    window.addEventListener('beforeunload', handleGlobalOnlineUnload);
+    window.addEventListener('pagehide', handleGlobalOnlineUnload);
+    globalOnlineUnloadBound = true;
+  }
+
+  if (!globalOnlineAuthBc && 'BroadcastChannel' in window) {
+    try {
+      globalOnlineAuthBc = new BroadcastChannel('artpop-auth-sync');
+      globalOnlineAuthBc.onmessage = (ev) => {
+        if (ev.data?.type === 'logout' && ev.data?.userId) {
+          const outId = String(ev.data.userId).toLowerCase();
+          globalOnlineMembers = globalOnlineMembers.filter((m) => m.userId.toLowerCase() !== outId);
+          notifyGlobalOnlineListeners();
+        }
+      };
+    } catch {}
+  }
+
+  if (!supabase) {
+    rebuildGlobalOnlineMembersFromChannel(null);
+    return () => {};
+  }
+
+  // 이미 같은 계정으로 채널이 열려 있으면 트랙 payload만 최신화
+  if (globalOnlineChannel && prevUserId === cleanUserId) {
+    globalOnlineChannel
+      .track({
+        userId: nextMember.userId,
+        artistId: nextMember.artistId || '',
+        nickname: nextMember.nickname,
+        isArtist: nextMember.isArtist,
+        onlineAt: Date.now(),
+      })
+      .catch(() => {});
+    rebuildGlobalOnlineMembersFromChannel(globalOnlineChannel);
+    return () => {};
+  }
+
+  // 계정이 바뀌었거나 첫 연결이면 새로 구독
+  if (globalOnlineChannel) {
+    const oldCh = globalOnlineChannel;
+    globalOnlineChannel = null;
+    try {
+      oldCh.untrack().catch(() => {});
+      supabase.removeChannel(oldCh);
+    } catch {}
+  }
+
+  globalOnlineSessionKey = `${cleanUserId}:${Math.random().toString(36).slice(2, 8)}`;
+
+  const connect = () => {
+    if (!supabase || !globalOnlineCurrentMember) return;
+    const activeTarget = globalOnlineCurrentMember;
+    const ch = supabase.channel(GLOBAL_ONLINE_CHANNEL_NAME, {
+      config: {
+        presence: { key: globalOnlineSessionKey },
+      },
+    });
+    globalOnlineChannel = ch;
+    ch.on('presence', { event: 'sync' }, () => {
+      if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+    })
+      .on('presence', { event: 'join' }, () => {
+        if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+      })
+      .on('presence', { event: 'leave' }, () => {
+        if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+      })
+      .subscribe((status) => {
+        if (globalOnlineChannel !== ch || !globalOnlineCurrentMember) return;
+        if (status === 'SUBSCRIBED') {
+          ch.track({
+            userId: activeTarget.userId,
+            artistId: activeTarget.artistId || '',
+            nickname: activeTarget.nickname,
+            isArtist: activeTarget.isArtist,
+            onlineAt: Date.now(),
+          }).catch(() => {});
+          rebuildGlobalOnlineMembersFromChannel(ch);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (globalOnlineReconnectTimer) clearTimeout(globalOnlineReconnectTimer);
+          globalOnlineReconnectTimer = setTimeout(() => {
+            globalOnlineReconnectTimer = null;
+            if (!globalOnlineCurrentMember || globalOnlineChannel !== ch) return;
+            try {
+              supabase?.removeChannel(ch);
+            } catch {}
+            globalOnlineChannel = null;
+            connect();
+          }, 2500);
+        }
+      });
+  };
+
+  connect();
+  return () => {};
+}
+
+export function getGlobalOnlineMembers(): OnlineMemberPresence[] {
+  return [...globalOnlineMembers];
+}
+
+export function subscribeGlobalOnlineMembers(
+  listener: (members: OnlineMemberPresence[]) => void
+): () => void {
+  globalOnlineListeners.add(listener);
+  try {
+    listener([...globalOnlineMembers]);
+  } catch {}
+  return () => {
+    globalOnlineListeners.delete(listener);
+  };
+}
+
+export function isMemberOnlineNow(target: {
+  id?: string | null;
+  userId?: string | null;
+  name?: string | null;
+}): boolean {
+  if (!target || globalOnlineMembers.length === 0) return false;
+  const rawId = String(target.id || '').trim();
+  const normId = rawId && isUuid(rawId) ? rawId.toLowerCase() : rawId.toLowerCase();
+  const rawUserId = String(target.userId || '').trim().toLowerCase();
+  const rawName = String(target.name || '').trim().toLowerCase();
+  return globalOnlineMembers.some((m) => {
+    const mUser = String(m.userId || '').trim().toLowerCase();
+    const mArt = String(m.artistId || '').trim().toLowerCase();
+    const mNick = String(m.nickname || '').trim().toLowerCase();
+    if (rawUserId && mUser && mUser === rawUserId) return true;
+    if (normId && ((mUser && mUser === normId) || (mArt && mArt === normId))) return true;
+    if (rawName && mNick && mNick === rawName) return true;
+    return false;
+  });
+}
+
+// ================= SOCIAL FOLLOWS (팔로우 · 친구목록 Supabase 동기화 + 로컬 폴백) =================
+export interface SocialFriendEntry {
+  id: string;
+  userId?: string;
+  name: string;
+  buildingName: string;
+  isUserRoom: boolean;
+}
+
+export interface UserSocialLists {
+  followers: SocialFriendEntry[];
+  following: SocialFriendEntry[];
+}
+
+function getFriendsStorageKey(userId?: string | null): string {
+  return userId ? `art_friends_v2_${userId}` : 'art_friends_v1';
+}
+
+export function getStoredUserSocialLists(userId?: string | null): UserSocialLists {
+  if (typeof window === 'undefined') return { followers: [], following: [] };
+  try {
+    if (userId) {
+      const scoped = localStorage.getItem(getFriendsStorageKey(userId));
+      if (scoped) {
+        const parsed = JSON.parse(scoped);
+        if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) {
+          return parsed;
+        }
+      }
+    }
+    const legacy = localStorage.getItem('art_friends_v1');
+    if (legacy) {
+      const parsed = JSON.parse(legacy);
+      if (Array.isArray(parsed?.followers) && Array.isArray(parsed?.following)) {
+        return parsed;
+      }
+    }
+  } catch {}
+  return { followers: [], following: [] };
+}
+
+export function saveStoredUserSocialLists(userId: string | null | undefined, lists: UserSocialLists): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const json = JSON.stringify(lists);
+    if (userId) {
+      localStorage.setItem(getFriendsStorageKey(userId), json);
+    }
+    localStorage.setItem('art_friends_v1', json);
+    window.dispatchEvent(new CustomEvent('oag-friends-updated', { detail: { userId: userId || '', data: lists } }));
+  } catch {}
+}
+
+export function isTargetInFollowingList(
+  following: SocialFriendEntry[],
+  target: { id?: string; userId?: string; name?: string }
+): boolean {
+  const tid = String(target.id || '').trim().toLowerCase();
+  const tuid = String(target.userId || '').trim().toLowerCase();
+  const tname = String(target.name || '').trim().toLowerCase();
+  return following.some((f) => {
+    const fid = String(f.id || '').trim().toLowerCase();
+    const fuid = String(f.userId || '').trim().toLowerCase();
+    const fname = String(f.name || '').trim().toLowerCase();
+    if (tid && tid !== '__self__' && fid && fid === tid) return true;
+    if (tuid && fuid && fuid === tuid) return true;
+    if (tuid && fid && fid === tuid) return true;
+    if (!tid && tname && fname && fname === tname) return true;
+    return false;
+  });
+}
+
+function dedupeSocialEntries(list: SocialFriendEntry[]): SocialFriendEntry[] {
+  const map = new Map<string, SocialFriendEntry>();
+  list.forEach((item) => {
+    if (!item) return;
+    const key = (item.userId || item.id || item.name || '').toLowerCase();
+    if (!key || map.has(key)) return;
+    map.set(key, item);
+  });
+  return Array.from(map.values());
+}
+
+export async function fetchSocialListsForMemberFromSupabase(params: {
+  userId?: string;
+  spaceId?: string;
+}): Promise<UserSocialLists | null> {
+  if (!supabase) return null;
+  const uid = String(params.userId || '').trim();
+  const sid = params.spaceId && params.spaceId !== '__SELF__' ? String(params.spaceId).trim() : '';
+  if (!uid && !sid) return null;
+  try {
+    const followerFilters: string[] = [];
+    if (sid) followerFilters.push(`target_id.eq.${sid}`);
+    if (uid) {
+      followerFilters.push(`target_user_id.eq.${uid}`);
+      if (uid !== sid) followerFilters.push(`target_id.eq.${uid}`);
+    }
+
+    const [followingRes, followersRes] = await Promise.all([
+      uid
+        ? supabase.from('follows').select('*').eq('follower_user_id', uid).order('created_at', { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+      followerFilters.length > 0
+        ? supabase.from('follows').select('*').or(followerFilters.join(',')).order('created_at', { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    if (followingRes.error || followersRes.error) {
+      return null;
+    }
+
+    const following: SocialFriendEntry[] = dedupeSocialEntries(
+      (followingRes.data || []).map((row: any) => ({
+        id: String(row.target_id || row.target_user_id || ''),
+        userId: row.target_user_id ? String(row.target_user_id) : undefined,
+        name: String(row.target_nickname || row.target_user_id || '회원'),
+        buildingName: String(
+          row.target_building_name || `${row.target_nickname || '회원'}의 ${row.target_is_user_room ? '큐브' : '갤러리'}`
+        ),
+        isUserRoom: Boolean(row.target_is_user_room),
+      }))
+    );
+
+    const followers: SocialFriendEntry[] = dedupeSocialEntries(
+      (followersRes.data || []).map((row: any) => ({
+        id: String(row.follower_space_id || row.follower_user_id || ''),
+        userId: row.follower_user_id ? String(row.follower_user_id) : undefined,
+        name: String(row.follower_nickname || row.follower_user_id || '회원'),
+        buildingName: String(
+          row.follower_building_name ||
+            `${row.follower_nickname || '회원'}의 ${row.follower_is_user_room ? '큐브' : '갤러리'}`
+        ),
+        isUserRoom: Boolean(row.follower_is_user_room),
+      }))
+    );
+
+    return { followers, following };
+  } catch {
+    return null;
+  }
+}
+
+export async function toggleFollowInSupabase(
+  actor: UserProfile,
+  target: SocialFriendEntry
+): Promise<{ isFollowing: boolean; lists: UserSocialLists }> {
+  const current = getStoredUserSocialLists(actor.id);
+  const alreadyFollowing = isTargetInFollowingList(current.following, target);
+  const cleanTargetId = String(target.id || target.userId || '').trim();
+  const cleanTargetUserId = String(target.userId || '').trim();
+  const cleanTargetName = String(target.name || '회원').trim();
+  const cleanTargetBuilding = String(
+    target.buildingName || `${cleanTargetName}의 ${target.isUserRoom ? '큐브' : '갤러리'}`
+  ).trim();
+
+  const nextFollowing = alreadyFollowing
+    ? current.following.filter((f) => {
+        const fid = String(f.id || '').trim().toLowerCase();
+        const fuid = String(f.userId || '').trim().toLowerCase();
+        if (cleanTargetId && fid === cleanTargetId.toLowerCase()) return false;
+        if (cleanTargetUserId && (fuid === cleanTargetUserId.toLowerCase() || fid === cleanTargetUserId.toLowerCase())) {
+          return false;
+        }
+        return true;
+      })
+    : dedupeSocialEntries([
+        {
+          id: cleanTargetId || cleanTargetUserId,
+          userId: cleanTargetUserId || undefined,
+          name: cleanTargetName,
+          buildingName: cleanTargetBuilding,
+          isUserRoom: Boolean(target.isUserRoom),
+        },
+        ...current.following,
+      ]);
+
+  const nextLists: UserSocialLists = {
+    followers: current.followers,
+    following: nextFollowing,
+  };
+  saveStoredUserSocialLists(actor.id, nextLists);
+
+  if (supabase && actor.id && (cleanTargetId || cleanTargetUserId)) {
+    try {
+      if (alreadyFollowing) {
+        const tasks: PromiseLike<any>[] = [];
+        if (cleanTargetId) {
+          tasks.push(
+            supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_id', cleanTargetId)
+          );
+        }
+        if (cleanTargetUserId) {
+          tasks.push(
+            supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_user_id', cleanTargetUserId)
+          );
+        }
+        await Promise.all(tasks);
+      } else {
+        const actorNick = actor.nickname || actor.name || actor.id;
+        const actorSpaceId = actor.artistId ? normalizeArtistUuid(actor.artistId) : actor.id;
+        const actorBuilding =
+          actor.buildingName || `${actorNick}의 ${actor.isArtist ? '갤러리' : '큐브'}`;
+        await supabase.from('follows').upsert(
+          [
+            {
+              follower_user_id: actor.id,
+              follower_space_id: actorSpaceId,
+              follower_nickname: actorNick,
+              follower_building_name: actorBuilding,
+              follower_is_user_room: !actor.isArtist,
+              target_id: cleanTargetId || cleanTargetUserId,
+              target_user_id: cleanTargetUserId,
+              target_nickname: cleanTargetName,
+              target_building_name: cleanTargetBuilding,
+              target_is_user_room: Boolean(target.isUserRoom),
+            },
+          ],
+          { onConflict: 'follower_user_id,target_id' }
+        );
+      }
+    } catch {}
+  }
+
+  return { isFollowing: !alreadyFollowing, lists: nextLists };
+}
+
+export function subscribeUserFollowsRealtime(
+  actor: Pick<UserProfile, 'id' | 'artistId'>,
+  onSync: (lists: UserSocialLists) => void
+): () => void {
+  if (!supabase || !actor?.id || typeof window === 'undefined') return () => {};
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const refresh = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(async () => {
+      timer = null;
+      const remote = await fetchSocialListsForMemberFromSupabase({
+        userId: actor.id,
+        spaceId: actor.artistId,
+      });
+      if (remote) {
+        saveStoredUserSocialLists(actor.id, remote);
+        onSync(remote);
+      }
+    }, 250);
+  };
+  try {
+    const ch = supabase
+      .channel(`artpop-follows-${actor.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, refresh)
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase?.removeChannel(ch);
+    };
+  } catch {
+    return () => {};
+  }
+}
