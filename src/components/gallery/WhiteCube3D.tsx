@@ -105,20 +105,45 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
+  const lastRoomIdRef = useRef<string>(artist.id);
+  const latestArtistRef = useRef(artist);
+  latestArtistRef.current = artist;
+  const latestSponsorshipsRef = useRef(sponsorships);
+  latestSponsorshipsRef.current = sponsorships;
+  const rebuildDynamicContentRef = useRef<((curArtist: Artist, curSponsorships: any[], contentKey: string) => void) | null>(null);
 
-  // Stable visual signatures so coins/diamonds/visitorCount bumps NEVER tear down & rebuild the 3D gallery
-  const artistVisualKey = useMemo(
+  // Split base room key from artworks/sponsorships so hydrating artworks & gifts NEVER tears down WebGL or Realtime!
+  const roomBaseVisualKey = useMemo(
     () =>
       JSON.stringify({
         id: artist.id,
         name: artist.name,
+        nickname: artist.nickname || '',
         buildingName: artist.buildingName,
         bio: artist.bio,
         statement: artist.statement,
+        themeColor: artist.themeColor || '',
         isUserRoom: Boolean(artist.isUserRoom),
         isCafe: Boolean(artist.isCafe),
         isPlaza: Boolean(artist.isPlaza),
-        artworks: (artist.artworks || []).map((aw) => ({
+      }),
+    [
+      artist.id,
+      artist.name,
+      artist.nickname,
+      artist.buildingName,
+      artist.bio,
+      artist.statement,
+      artist.themeColor,
+      artist.isUserRoom,
+      artist.isCafe,
+      artist.isPlaza,
+    ]
+  );
+  const artworksVisualKey = useMemo(
+    () =>
+      JSON.stringify(
+        (artist.artworks || []).map((aw) => ({
           id: aw.id,
           title: aw.title,
           medium: aw.medium,
@@ -127,9 +152,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           wallPosition: aw.wallPosition,
           widthMeter: aw.widthMeter,
           heightMeter: aw.heightMeter,
-        })),
-      }),
-    [artist]
+        }))
+      ),
+    [artist.artworks]
   );
   const sponsorshipsVisualKey = useMemo(
     () =>
@@ -138,6 +163,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         .join('|'),
     [sponsorships]
   );
+  const dynamicContentKey = `${artworksVisualKey}::${sponsorshipsVisualKey}`;
+  const latestDynamicKeyRef = useRef(dynamicContentKey);
+  latestDynamicKeyRef.current = dynamicContentKey;
   const userVisualKey = useMemo(
     () =>
       user
@@ -162,6 +190,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       clickableObjectsRef.current = [];
       container.innerHTML = '';
       return;
+    }
+
+    if (lastRoomIdRef.current !== artist.id) {
+      lastRoomIdRef.current = artist.id;
+      cameraOrbitRef.current = artist.isPlaza
+        ? { yaw: 0, pitch: 0.24, distance: 5.4 }
+        : { yaw: 0, pitch: 0.28, distance: 3.0 };
+      charPosRef.current = artist.isPlaza
+        ? { x: 0.8, z: 3.6, angle: Math.PI }
+        : { x: 0, z: 1.5, angle: Math.PI };
     }
 
     const isUserRoom = Boolean(artist.isUserRoom);
@@ -1287,12 +1325,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
     posterGroup.rotation.y = -Math.PI / 2;
 
+    const posterTex = new THREE.CanvasTexture(posterCanvas);
     const posterFront = new THREE.Mesh(
       new THREE.PlaneGeometry(posterW, posterH),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(posterCanvas) })
+      new THREE.MeshBasicMaterial({ map: posterTex })
     );
     posterFront.position.set(0, 0, 0.002);
     posterGroup.add(posterFront);
+
+    const updatePosterArtworkCount = (count: number) => {
+      if (isUserRoom || isPlaza || isCafe) return;
+      pCtx.fillStyle = '#fcf9f3';
+      pCtx.fillRect(48, 896, 624, 64);
+      pCtx.fillStyle = '#78716c';
+      pCtx.font = 'bold 21px sans-serif';
+      pCtx.fillText(`전시 작품 ${count}점  •  포스터 클릭 시 상세 보기`, 58, 932);
+      posterTex.needsUpdate = true;
+    };
 
     if (!isPlaza) {
       scene.add(posterGroup);
@@ -1539,42 +1588,52 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     });
     broadcastChatRef.current = realtimeSync.sendChatBubble;
 
-    // 7. Hang Frameless Protruding Artworks on Walls (테두리가 없는 액자/캔버스처럼 벽면에서 살짝 튀어나오게 입체 배치)
+    // 7. Hang Frameless Protruding Artworks on Walls (증분 업데이트 가능: 작품/후원 데이터 도착 시 씬·WebGL·Realtime 파괴 없이 갱신)
+    const dynamicContentGroup = new THREE.Group();
+    scene.add(dynamicContentGroup);
+    let isSceneDisposed = false;
+    let dynamicContentGen = 0;
+    let lastAppliedDynamicKey = '';
+    const propGroups: THREE.Group[] = [];
+    const propTagMeshes: THREE.Mesh[] = [];
+
     interface WallObstacleRect {
       uMin: number;
       uMax: number;
       yMin: number;
       yMax: number;
     }
-    const wallObstacleRects: Record<'north' | 'east' | 'south' | 'west', WallObstacleRect[]> = {
-      north: [],
-      east: [
-        // Exit door obstacle on East wall
-        { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
-        // Centered Artist Profile Poster obstacle on East wall (20% reduced size)
-        {
-          uMin: posterCenterZ - posterW * 0.5 - 0.11,
-          uMax: posterCenterZ + posterW * 0.5 + 0.11,
-          yMin: posterY - posterH * 0.5 - 0.11,
-          yMax: posterY + posterH * 0.5 + 0.11,
-        },
-      ],
-      south: [],
-      west: [],
-    };
-    const artworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
 
-    if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(artist.artworks)) {
-      const textureLoader = new THREE.TextureLoader();
-      const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
-      const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
-      const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth
+    const buildWallArtworks = (curArtist: Artist, myGen: number) => {
+      const wallObstacleRects: Record<'north' | 'east' | 'south' | 'west', WallObstacleRect[]> = {
+        north: [],
+        east: [
+          // Exit door obstacle on East wall
+          { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
+          // Centered Artist Profile Poster obstacle on East wall (20% reduced size)
+          {
+            uMin: posterCenterZ - posterW * 0.5 - 0.11,
+            uMax: posterCenterZ + posterW * 0.5 + 0.11,
+            yMin: posterY - posterH * 0.5 - 0.11,
+            yMax: posterY + posterH * 0.5 + 0.11,
+          },
+        ],
+        south: [],
+        west: [],
+      };
+      const artworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
 
-      const westCount = artist.artworks.filter((a) => a.wall === 'west').length;
-      const eastCount = artist.artworks.filter((a) => a.wall === 'east').length;
-      let migratedWestIdx = 0;
+      if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks)) {
+        const textureLoader = new THREE.TextureLoader();
+        const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
+        const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
+        const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth
 
-      artist.artworks.forEach((art) => {
+        const westCount = curArtist.artworks.filter((a) => a.wall === 'west').length;
+        const eastCount = curArtist.artworks.filter((a) => a.wall === 'east').length;
+        let migratedWestIdx = 0;
+
+        curArtist.artworks.forEach((art) => {
         const artW = Math.max(0.1, Math.min(GW - 0.16, art.widthMeter || 1.2));
         const artH = Math.max(0.1, Math.min(GH - 0.2, art.heightMeter || 1.5));
         const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
@@ -1661,18 +1720,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '13px sans-serif';
-            lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 54);
+            lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 54);
           } else if (cleanTitle) {
             lbCtx.fillStyle = '#292524';
             lbCtx.font = 'bold 17px sans-serif';
             lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '13px sans-serif';
-            lbCtx.fillText(artist.name, 128, 56);
+            lbCtx.fillText(curArtist.name, 128, 56);
           } else {
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '14px sans-serif';
-            lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 46);
+            lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 46);
           }
           const labelTex = new THREE.CanvasTexture(labelCv);
 
@@ -1697,6 +1756,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
         const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
         textureLoader.load(art.imageUrl, (loadedTex) => {
+          if (isSceneDisposed || myGen !== dynamicContentGen) {
+            loadedTex.dispose();
+            return;
+          }
           canvasMat.map = loadedTex;
           canvasMat.needsUpdate = true;
         });
@@ -1715,7 +1778,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         canvasMesh.receiveShadow = true;
         artGroup.add(canvasMesh);
 
-        scene.add(artGroup);
+        dynamicContentGroup.add(artGroup);
 
         clickableObjectsRef.current.push({
           mesh: canvasMesh,
@@ -1723,7 +1786,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           data: art,
         });
       });
-    }
+      }
+      return { wallObstacleRects, artworkResolvedCoords };
+    };
 
     // 8. Place True 360° 3D Sculpted Sponsored Props on Floor (bouquet, pot, coffee, paint)
     const createLatteArtTexture = (): THREE.CanvasTexture => {
@@ -1754,6 +1819,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       lCtx.fill();
 
       const tex = new THREE.CanvasTexture(cv);
+      tex.userData.shared = true;
       tex.needsUpdate = true;
       return tex;
     };
@@ -2217,9 +2283,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return model;
     };
 
-    const propGroups: THREE.Group[] = [];
-    const propTagMeshes: THREE.Mesh[] = [];
-
     const createWallMountedPostitMesh = (
       propItem: any,
       senderNick: string,
@@ -2302,92 +2365,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return group;
     };
 
-    // Sort chronologically so newly added gifts never shift earlier gifts (skip in empty 2-story plaza space)
-    const orderedSponsorships = isPlaza
-      ? []
-      : [...sponsorships].sort((a: any, b: any) => {
-          const tA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const tB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return tA - tB;
-        });
-
-    const wallNames: Array<'north' | 'east' | 'south' | 'west'> = ['north', 'east', 'south', 'west'];
-    const wallPostitCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
-    const placedPostitCoords: Record<'north' | 'east' | 'south' | 'west', Array<{ u: number; y: number }>> = {
-      north: [],
-      east: [],
-      south: [],
-      west: [],
-    };
-    const wallFloorCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
-    let floorGlobalIdx = 0;
-
-    const findNonOverlappingPostitPos = (
-      wall: 'north' | 'east' | 'south' | 'west',
-      slotIdx: number,
-      preferredU: number
-    ): { u: number; y: number } => {
-      const obstacles = wallObstacleRects[wall];
-      const placed = placedPostitCoords[wall];
-      const isBlockedByObstacle = (u: number, y: number): boolean => {
-        for (let i = 0; i < obstacles.length; i++) {
-          const ob = obstacles[i];
-          if (u >= ob.uMin && u <= ob.uMax && y >= ob.yMin && y <= ob.yMax) {
-            return true;
-          }
-        }
-        return false;
-      };
-      const isBlockedByPostit = (u: number, y: number): boolean => {
-        for (let i = 0; i < placed.length; i++) {
-          if (Math.abs(u - placed[i].u) < 0.145 && Math.abs(y - placed[i].y) < 0.145) {
-            return true;
-          }
-        }
-        return false;
-      };
-
-      const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
-      const maxPostitU = Math.max(1.2, (wall === 'north' || wall === 'south' ? GW : GD) * 0.5 - 0.36);
-      const candidateU: number[] = [];
-      for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
-        candidateU.push(Number(u.toFixed(2)));
-      }
-
-      const validCandidates: Array<{ u: number; y: number; score: number }> = [];
-      for (let yi = 0; yi < candidateY.length; yi++) {
-        const cy = candidateY[yi];
-        for (let ui = 0; ui < candidateU.length; ui++) {
-          const cu = candidateU[ui];
-          if (!isBlockedByObstacle(cu, cy)) {
-            const distU = Math.abs(cu - preferredU);
-            const distY = Math.abs(cy - 1.62) * 0.45;
-            validCandidates.push({ u: cu, y: cy, score: distU + distY });
-          }
-        }
-      }
-      validCandidates.sort((a, b) => a.score - b.score);
-
-      for (let i = 0; i < validCandidates.length; i++) {
-        const c = validCandidates[i];
-        if (!isBlockedByPostit(c.u, c.y)) {
-          placed.push({ u: c.u, y: c.y });
-          return { u: c.u, y: c.y };
-        }
-      }
-
-      if (validCandidates.length > 0) {
-        const fallback = validCandidates[slotIdx % validCandidates.length];
-        return { u: fallback.u, y: fallback.y };
-      }
-      return { u: -2.55, y: 2.85 };
-    };
-
-    let isSceneDisposed = false;
     let sponsorDracoLoader: DRACOLoader | null = null;
     let sponsorGltfLoader: GLTFLoader | null = null;
     const sponsorGlbTemplates = new Map<string, Promise<THREE.Group | null>>();
     const loadedTemplateRoots: THREE.Group[] = [];
+    let sharedPropShadowMat: THREE.MeshBasicMaterial | null = null;
 
     const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> = {
       teddy: { url: '/models/TeddyBear.glb', targetHeight: 0.46 },
@@ -2433,13 +2415,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             rawRoot.traverse((child) => {
               const m = child as THREE.Mesh;
               if (m.isMesh) {
+                if (m.geometry) m.geometry.userData.shared = true;
                 const mats = Array.isArray(m.material) ? m.material : [m.material];
                 let hasTransparent = false;
                 mats.forEach((mat) => {
                   if (!mat) return;
+                  mat.userData.shared = true;
                   if (mat.transparent) hasTransparent = true;
                   const stdMat = mat as THREE.MeshStandardMaterial;
                   if (stdMat.map) {
+                    stdMat.map.userData.shared = true;
                     stdMat.map.colorSpace = THREE.NoColorSpace;
                     stdMat.map.needsUpdate = true;
                   }
@@ -2464,109 +2449,156 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return promise;
     };
 
-    let sharedPropShadowMat: THREE.MeshBasicMaterial | null = null;
-    orderedSponsorships.forEach((prop: any, idx: number) => {
-      const propType = prop.itemType || prop.type || 'bouquet';
-      if (propType === 'guestbook') return;
-      const senderNick = prop.senderNickname || prop.sender || '관람객';
-      const matchedArt = !isUserRoom && !isCafe && !isPlaza && prop.artworkId && Array.isArray(artist.artworks)
-        ? artist.artworks.find((a) => a.id === prop.artworkId)
-        : undefined;
-      const resolvedArt = matchedArt ? artworkResolvedCoords.get(matchedArt.id) : undefined;
-      const rawWall = resolvedArt?.wall || prop.wall || matchedArt?.wall;
-      const targetWall: 'north' | 'east' | 'south' | 'west' =
-        rawWall === 'north' || rawWall === 'east' || rawWall === 'south' || rawWall === 'west'
-          ? rawWall
-          : wallNames[idx % 3];
+    const rebuildDynamicContent = (curArtist: Artist, curSponsorships: any[], contentKey: string) => {
+      if (isSceneDisposed || contentKey === lastAppliedDynamicKey) return;
+      lastAppliedDynamicKey = contentKey;
+      const myGen = ++dynamicContentGen;
 
-      // 1) Wall-mounted Post-it Mosaic (sticks onto room/gallery walls without covering artworks)
-      if (propType === 'postit') {
-        const wIdx = wallPostitCounts[targetWall]++;
-        const preferredU =
-          resolvedArt !== undefined
-            ? resolvedArt.u
-            : matchedArt !== undefined
-            ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
-            : ((wIdx % 5) - 2) * 0.9;
-        const { u, y: py } = findNonOverlappingPostitPos(targetWall, wIdx, preferredU);
+      // Clear previous artworks & sponsored props cleanly without touching the base room, character, or Realtime channel
+      clickableObjectsRef.current = clickableObjectsRef.current.filter(
+        (o) => o.type !== 'artwork' && o.type !== 'prop'
+      );
+      propGroups.length = 0;
+      propTagMeshes.length = 0;
+      while (dynamicContentGroup.children.length > 0) {
+        const child = dynamicContentGroup.children[0];
+        dynamicContentGroup.remove(child);
+        disposeObject3D(child);
+      }
 
-        const postitGroup = createWallMountedPostitMesh(
-          prop,
-          senderNick,
-          prop.message || prop.note || '응원해요! 💛',
-          wIdx
-        );
+      updatePosterArtworkCount((curArtist.artworks || []).length);
+      const { wallObstacleRects, artworkResolvedCoords } = buildWallArtworks(curArtist, myGen);
 
-        const wallDepthBump = 0.025 + (wIdx % 3) * 0.002;
-        if (targetWall === 'north') {
-          postitGroup.position.set(u, py, -GD / 2 + wallDepthBump);
-          postitGroup.rotation.y = 0;
-        } else if (targetWall === 'east') {
-          postitGroup.position.set(GW / 2 - wallDepthBump, py, u);
-          postitGroup.rotation.y = -Math.PI / 2;
-        } else if (targetWall === 'south') {
-          postitGroup.position.set(-u, py, GD / 2 - wallDepthBump);
-          postitGroup.rotation.y = Math.PI;
-        } else {
-          postitGroup.position.set(-GW / 2 + wallDepthBump, py, u);
-          postitGroup.rotation.y = Math.PI / 2;
+      // Sort chronologically so newly added gifts never shift earlier gifts (skip in empty 2-story plaza space)
+      const orderedSponsorships = isPlaza
+        ? []
+        : [...(curSponsorships || [])].sort((a: any, b: any) => {
+            const tA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return tA - tB;
+          });
+
+      const wallNames: Array<'north' | 'east' | 'south' | 'west'> = ['north', 'east', 'south', 'west'];
+      const wallPostitCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
+      const placedPostitCoords: Record<'north' | 'east' | 'south' | 'west', Array<{ u: number; y: number }>> = {
+        north: [],
+        east: [],
+        south: [],
+        west: [],
+      };
+      const wallFloorCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
+      let floorGlobalIdx = 0;
+
+      const findNonOverlappingPostitPos = (
+        wall: 'north' | 'east' | 'south' | 'west',
+        slotIdx: number,
+        preferredU: number
+      ): { u: number; y: number } => {
+        const obstacles = wallObstacleRects[wall];
+        const placed = placedPostitCoords[wall];
+        const isBlockedByObstacle = (u: number, y: number): boolean => {
+          for (let i = 0; i < obstacles.length; i++) {
+            const ob = obstacles[i];
+            if (u >= ob.uMin && u <= ob.uMax && y >= ob.yMin && y <= ob.yMax) {
+              return true;
+            }
+          }
+          return false;
+        };
+        const isBlockedByPostit = (u: number, y: number): boolean => {
+          for (let i = 0; i < placed.length; i++) {
+            if (Math.abs(u - placed[i].u) < 0.145 && Math.abs(y - placed[i].y) < 0.145) {
+              return true;
+            }
+          }
+          return false;
+        };
+
+        const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
+        const maxPostitU = Math.max(1.2, (wall === 'north' || wall === 'south' ? GW : GD) * 0.5 - 0.36);
+        const candidateU: number[] = [];
+        for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
+          candidateU.push(Number(u.toFixed(2)));
         }
 
-        scene.add(postitGroup);
-        postitGroup.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            clickableObjectsRef.current.push({
-              mesh: child as THREE.Mesh,
-              type: 'prop',
-              data: prop,
-            });
+        const validCandidates: Array<{ u: number; y: number; score: number }> = [];
+        for (let yi = 0; yi < candidateY.length; yi++) {
+          const cy = candidateY[yi];
+          for (let ui = 0; ui < candidateU.length; ui++) {
+            const cu = candidateU[ui];
+            if (!isBlockedByObstacle(cu, cy)) {
+              const distU = Math.abs(cu - preferredU);
+              const distY = Math.abs(cy - 1.62) * 0.45;
+              validCandidates.push({ u: cu, y: cy, score: distU + distY });
+            }
           }
-        });
-        return;
-      }
+        }
+        validCandidates.sort((a, b) => a.score - b.score);
 
-      // 2) Floor Sponsored Props (multi-row brick-staggered terraces + staggered nameplates)
-      const propGroup = new THREE.Group();
-      const isWreath = propType === 'wreath';
-      const isMonstera = propType === 'monstera';
-      const isTeddy = propType === 'teddy';
-      const isGlbProp = isMonstera || isTeddy;
-      const fIdx = floorGlobalIdx++;
+        for (let i = 0; i < validCandidates.length; i++) {
+          const c = validCandidates[i];
+          if (!isBlockedByPostit(c.u, c.y)) {
+            placed.push({ u: c.u, y: c.y });
+            return { u: c.u, y: c.y };
+          }
+        }
 
-      if (!sharedPropShadowMat) {
-        sharedPropShadowMat = new THREE.MeshBasicMaterial({
-          map: new THREE.CanvasTexture(shCanvas),
-          transparent: true,
-          depthWrite: false,
-        });
-      }
-      const propShadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(
-          isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
-          isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
-        ),
-        sharedPropShadowMat
-      );
-      propShadow.rotation.x = -Math.PI / 2;
-      propShadow.position.y = 0.01;
-      propGroup.add(propShadow);
+        if (validCandidates.length > 0) {
+          const fallback = validCandidates[slotIdx % validCandidates.length];
+          return { u: fallback.u, y: fallback.y };
+        }
+        return { u: -2.55, y: 2.85 };
+      };
 
-      let glbHitbox: { mesh: THREE.Mesh; geo: THREE.BoxGeometry; mat: THREE.MeshBasicMaterial } | null = null;
-      if (isGlbProp) {
-        const hbH = isMonstera ? 0.68 : 0.46;
-        const hbGeo = new THREE.BoxGeometry(0.38, hbH, 0.38);
-        const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-        const hbMesh = new THREE.Mesh(hbGeo, hbMat);
-        hbMesh.position.y = hbH * 0.5;
-        propGroup.add(hbMesh);
-        glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
+      orderedSponsorships.forEach((prop: any, idx: number) => {
+        const propType = prop.itemType || prop.type || 'bouquet';
+        if (propType === 'guestbook') return;
+        const senderNick = prop.senderNickname || prop.sender || '관람객';
+        const matchedArt = !isUserRoom && !isCafe && !isPlaza && prop.artworkId && Array.isArray(curArtist.artworks)
+          ? curArtist.artworks.find((a) => a.id === prop.artworkId)
+          : undefined;
+        const resolvedArt = matchedArt ? artworkResolvedCoords.get(matchedArt.id) : undefined;
+        const rawWall = resolvedArt?.wall || prop.wall || matchedArt?.wall;
+        const targetWall: 'north' | 'east' | 'south' | 'west' =
+          rawWall === 'north' || rawWall === 'east' || rawWall === 'south' || rawWall === 'west'
+            ? rawWall
+            : wallNames[idx % 3];
 
-        getSponsorGlbTemplate(propType).then((template) => {
-          if (isSceneDisposed || !template) return;
-          const instance = template.clone(true);
-          propGroup.add(instance);
-          propGroup.updateMatrixWorld(true);
-          instance.traverse((child) => {
+        // 1) Wall-mounted Post-it Mosaic (sticks onto room/gallery walls without covering artworks)
+        if (propType === 'postit') {
+          const wIdx = wallPostitCounts[targetWall]++;
+          const preferredU =
+            resolvedArt !== undefined
+              ? resolvedArt.u
+              : matchedArt !== undefined
+              ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+              : ((wIdx % 5) - 2) * 0.9;
+          const { u, y: py } = findNonOverlappingPostitPos(targetWall, wIdx, preferredU);
+
+          const postitGroup = createWallMountedPostitMesh(
+            prop,
+            senderNick,
+            prop.message || prop.note || '응원해요! 💛',
+            wIdx
+          );
+
+          const wallDepthBump = 0.025 + (wIdx % 3) * 0.002;
+          if (targetWall === 'north') {
+            postitGroup.position.set(u, py, -GD / 2 + wallDepthBump);
+            postitGroup.rotation.y = 0;
+          } else if (targetWall === 'east') {
+            postitGroup.position.set(GW / 2 - wallDepthBump, py, u);
+            postitGroup.rotation.y = -Math.PI / 2;
+          } else if (targetWall === 'south') {
+            postitGroup.position.set(-u, py, GD / 2 - wallDepthBump);
+            postitGroup.rotation.y = Math.PI;
+          } else {
+            postitGroup.position.set(-GW / 2 + wallDepthBump, py, u);
+            postitGroup.rotation.y = Math.PI / 2;
+          }
+
+          dynamicContentGroup.add(postitGroup);
+          postitGroup.traverse((child) => {
             if ((child as THREE.Mesh).isMesh) {
               clickableObjectsRef.current.push({
                 mesh: child as THREE.Mesh,
@@ -2575,98 +2607,158 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               });
             }
           });
-          if (glbHitbox) {
-            const cIdx = clickableObjectsRef.current.findIndex((entry) => entry.mesh === glbHitbox!.mesh);
-            if (cIdx >= 0) clickableObjectsRef.current.splice(cIdx, 1);
-            propGroup.remove(glbHitbox.mesh);
-            glbHitbox.geo.dispose();
-            glbHitbox.mat.dispose();
-            glbHitbox = null;
+          return;
+        }
+
+        // 2) Floor Sponsored Props (multi-row brick-staggered terraces + staggered nameplates)
+        const propGroup = new THREE.Group();
+        const isWreath = propType === 'wreath';
+        const isMonstera = propType === 'monstera';
+        const isTeddy = propType === 'teddy';
+        const isGlbProp = isMonstera || isTeddy;
+        const fIdx = floorGlobalIdx++;
+
+        if (!sharedPropShadowMat) {
+          const shadowTex = new THREE.CanvasTexture(shCanvas);
+          shadowTex.userData.shared = true;
+          sharedPropShadowMat = new THREE.MeshBasicMaterial({
+            map: shadowTex,
+            transparent: true,
+            depthWrite: false,
+          });
+          sharedPropShadowMat.userData.shared = true;
+        }
+        const propShadow = new THREE.Mesh(
+          new THREE.PlaneGeometry(
+            isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
+            isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
+          ),
+          sharedPropShadowMat
+        );
+        propShadow.rotation.x = -Math.PI / 2;
+        propShadow.position.y = 0.01;
+        propGroup.add(propShadow);
+
+        let glbHitbox: { mesh: THREE.Mesh; geo: THREE.BoxGeometry; mat: THREE.MeshBasicMaterial } | null = null;
+        if (isGlbProp) {
+          const hbH = isMonstera ? 0.68 : 0.46;
+          const hbGeo = new THREE.BoxGeometry(0.38, hbH, 0.38);
+          const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+          const hbMesh = new THREE.Mesh(hbGeo, hbMat);
+          hbMesh.position.y = hbH * 0.5;
+          propGroup.add(hbMesh);
+          glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
+
+          getSponsorGlbTemplate(propType).then((template) => {
+            if (isSceneDisposed || myGen !== dynamicContentGen || !template) return;
+            const instance = template.clone(true);
+            propGroup.add(instance);
+            propGroup.updateMatrixWorld(true);
+            instance.traverse((child) => {
+              if ((child as THREE.Mesh).isMesh) {
+                clickableObjectsRef.current.push({
+                  mesh: child as THREE.Mesh,
+                  type: 'prop',
+                  data: prop,
+                });
+              }
+            });
+            if (glbHitbox) {
+              const cIdx = clickableObjectsRef.current.findIndex((entry) => entry.mesh === glbHitbox!.mesh);
+              if (cIdx >= 0) clickableObjectsRef.current.splice(cIdx, 1);
+              propGroup.remove(glbHitbox.mesh);
+              glbHitbox.geo.dispose();
+              glbHitbox.mat.dispose();
+              glbHitbox = null;
+            }
+          });
+        } else {
+          const prop3DModel = createDetailed3DSponsorProp(propType);
+          propGroup.add(prop3DModel);
+        }
+
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = 220;
+        pCanvas.height = 54;
+        const pCtx = pCanvas.getContext('2d')!;
+        pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
+        pCtx.roundRect(6, 6, 208, 42, 18);
+        pCtx.fill();
+        pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
+        pCtx.lineWidth = 3;
+        pCtx.stroke();
+        pCtx.fillStyle = '#fff9e6';
+        pCtx.font = 'bold 20px sans-serif';
+        pCtx.textAlign = 'center';
+        pCtx.textBaseline = 'middle';
+        const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
+        pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
+
+        const pTex = new THREE.CanvasTexture(pCanvas);
+        const pTag = new THREE.Mesh(
+          new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
+          new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
+        );
+        const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
+        pTag.position.y = baseTagY + (fIdx % 3) * 0.13;
+        propGroup.add(pTag);
+        propTagMeshes.push(pTag);
+
+        // 벽면에서 최대 약 90cm(0.86m) 이내로만 배치하고, 개수가 많아지면 옆으로 살짝 겹치며 쌓이도록 제한
+        const slot = wallFloorCounts[targetWall]++;
+        let px = 0;
+        let pz = -2.45;
+        const maxFloorLatX = GW / 2 - 0.38;
+        const maxFloorLatZ = GD / 2 - 0.38;
+        if (targetWall === 'north' || targetWall === 'south') {
+          const cols = 14;
+          const col = slot % cols;
+          const pass = Math.floor(slot / cols);
+          const depthTier = pass % 3;
+          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
+          const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
+          px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
+          pz = targetWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist;
+        } else {
+          const cols = 10;
+          const col = slot % cols;
+          const pass = Math.floor(slot / cols);
+          const depthTier = pass % 3;
+          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
+          const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
+          const sign = targetWall === 'east' ? 1 : -1;
+          px = sign * (GW / 2 - wallDist);
+          pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
+        }
+
+        propGroup.position.set(px, 0, pz);
+        // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
+        propGroup.rotation.y =
+          targetWall === 'east'
+            ? -Math.PI / 2
+            : targetWall === 'west'
+            ? Math.PI / 2
+            : targetWall === 'south'
+            ? Math.PI
+            : 0;
+
+        dynamicContentGroup.add(propGroup);
+        propGroups.push(propGroup);
+
+        propGroup.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh && child !== propShadow) {
+            clickableObjectsRef.current.push({
+              mesh: child as THREE.Mesh,
+              type: 'prop',
+              data: prop,
+            });
           }
         });
-      } else {
-        const prop3DModel = createDetailed3DSponsorProp(propType);
-        propGroup.add(prop3DModel);
-      }
-
-      const pCanvas = document.createElement('canvas');
-      pCanvas.width = 220;
-      pCanvas.height = 54;
-      const pCtx = pCanvas.getContext('2d')!;
-      pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
-      pCtx.roundRect(6, 6, 208, 42, 18);
-      pCtx.fill();
-      pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
-      pCtx.lineWidth = 3;
-      pCtx.stroke();
-      pCtx.fillStyle = '#fff9e6';
-      pCtx.font = 'bold 20px sans-serif';
-      pCtx.textAlign = 'center';
-      pCtx.textBaseline = 'middle';
-      const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
-      pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
-
-      const pTex = new THREE.CanvasTexture(pCanvas);
-      const pTag = new THREE.Mesh(
-        new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
-        new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
-      );
-      const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
-      pTag.position.y = baseTagY + (fIdx % 3) * 0.13;
-      propGroup.add(pTag);
-      propTagMeshes.push(pTag);
-
-      // 벽면에서 최대 약 90cm(0.86m) 이내로만 배치하고, 개수가 많아지면 옆으로 살짝 겹치며 쌓이도록 제한
-      const slot = wallFloorCounts[targetWall]++;
-      let px = 0;
-      let pz = -2.45;
-      const maxFloorLatX = GW / 2 - 0.38;
-      const maxFloorLatZ = GD / 2 - 0.38;
-      if (targetWall === 'north' || targetWall === 'south') {
-        const cols = 14;
-        const col = slot % cols;
-        const pass = Math.floor(slot / cols);
-        const depthTier = pass % 3;
-        const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-        const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
-        px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
-        pz = targetWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist;
-      } else {
-        const cols = 10;
-        const col = slot % cols;
-        const pass = Math.floor(slot / cols);
-        const depthTier = pass % 3;
-        const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-        const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
-        const sign = targetWall === 'east' ? 1 : -1;
-        px = sign * (GW / 2 - wallDist);
-        pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
-      }
-
-      propGroup.position.set(px, 0, pz);
-      // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
-      propGroup.rotation.y =
-        targetWall === 'east'
-          ? -Math.PI / 2
-          : targetWall === 'west'
-          ? Math.PI / 2
-          : targetWall === 'south'
-          ? Math.PI
-          : 0;
-
-      scene.add(propGroup);
-      propGroups.push(propGroup);
-
-      propGroup.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh && child !== propShadow) {
-          clickableObjectsRef.current.push({
-            mesh: child as THREE.Mesh,
-            type: 'prop',
-            data: prop,
-          });
-        }
       });
-    });
+    };
+
+    rebuildDynamicContentRef.current = rebuildDynamicContent;
+    rebuildDynamicContent(latestArtistRef.current, latestSponsorshipsRef.current, latestDynamicKeyRef.current);
 
     // 9. Controls Handlers
     const raycaster = new THREE.Raycaster();
@@ -3130,10 +3222,37 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     return () => {
       isSceneDisposed = true;
+      rebuildDynamicContentRef.current = null;
       cancelAnimationFrame(animationFrameId);
       sponsorDracoLoader?.dispose();
-      loadedTemplateRoots.forEach((tpl) => disposeObject3D(tpl));
+      loadedTemplateRoots.forEach((tpl) => {
+        tpl.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (m.isMesh) {
+            if (m.geometry) m.geometry.userData.shared = false;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            mats.forEach((mat) => {
+              if (!mat) return;
+              mat.userData.shared = false;
+              const stdMat = mat as THREE.MeshStandardMaterial;
+              if (stdMat.map) stdMat.map.userData.shared = false;
+            });
+          }
+        });
+        disposeObject3D(tpl);
+      });
       loadedTemplateRoots.length = 0;
+      latteArtTex.userData.shared = false;
+      latteArtTex.dispose();
+      if (sharedPropShadowMat) {
+        if (sharedPropShadowMat.map) {
+          sharedPropShadowMat.map.userData.shared = false;
+          sharedPropShadowMat.map.dispose();
+        }
+        sharedPropShadowMat.userData.shared = false;
+        sharedPropShadowMat.dispose();
+        sharedPropShadowMat = null;
+      }
       disposeSpeechTimer();
       realtimeSync.dispose();
       remotePeers.forEach((peer) => {
@@ -3157,7 +3276,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       renderer.dispose();
       container.innerHTML = '';
     };
-  }, [artistVisualKey, sponsorshipsVisualKey, userVisualKey]);
+  }, [roomBaseVisualKey, userVisualKey]);
+
+  // Incrementally update artworks & sponsored props in-place without tearing down WebGL or Realtime!
+  useEffect(() => {
+    rebuildDynamicContentRef.current?.(latestArtistRef.current, latestSponsorshipsRef.current, dynamicContentKey);
+  }, [dynamicContentKey]);
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">

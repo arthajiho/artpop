@@ -5,23 +5,42 @@ import {
   DEFAULT_CHAR_CUSTOM,
 } from '@/components/auth/CharacterCustomizerCard';
 
+// Module-level 2D canvas caches (WebGL-context-independent; avoids redrawing 1024x512 face & 512x512 hair canvases per peer spawn)
+let cachedShadowCanvas: HTMLCanvasElement | null = null;
+let cachedHairCanvas: HTMLCanvasElement | null = null;
+let cachedShirtCanvas: HTMLCanvasElement | null = null;
+let cachedShortsCanvas: HTMLCanvasElement | null = null;
+const cachedFaceCanvases = new Map<string, HTMLCanvasElement>();
+const cachedSkinCanvases = new Map<string, HTMLCanvasElement>();
+
 export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15) {
   // Ground shadow under character & cat companion
-  const shCanvas = document.createElement('canvas');
-  shCanvas.width = 128;
-  shCanvas.height = 64;
-  const shCtx = shCanvas.getContext('2d')!;
-  const shGrad = shCtx.createRadialGradient(64, 32, 4, 64, 32, 60);
-  shGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
-  shGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  shCtx.fillStyle = shGrad;
-  shCtx.fillRect(0, 0, 128, 64);
+  if (!cachedShadowCanvas) {
+    const cv = document.createElement('canvas');
+    cv.width = 128;
+    cv.height = 64;
+    const shCtx = cv.getContext('2d')!;
+    const shGrad = shCtx.createRadialGradient(64, 32, 4, 64, 32, 60);
+    shGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
+    shGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    shCtx.fillStyle = shGrad;
+    shCtx.fillRect(0, 0, 128, 64);
+    cachedShadowCanvas = cv;
+  }
+  const shCanvas = cachedShadowCanvas;
 
   const activeCharCustom: CharacterCustom = user?.characterCustom || DEFAULT_CHAR_CUSTOM;
   const activeSkinPreset = CHAR_SKIN_PRESETS[activeCharCustom.skinColor] || CHAR_SKIN_PRESETS.cream;
 
   // High-detail 3D Face Texture matching the current Signup Preview Illustration (Reference Photos 1 & 2)
   const createDetailed3DFaceTexture = (customCfg: CharacterCustom): THREE.CanvasTexture => {
+    const faceCacheKey = `${customCfg?.gender || 'female'}:${customCfg?.skinColor || 'cream'}:${customCfg?.eyeShape || 'lucid'}`;
+    const existingFaceCv = cachedFaceCanvases.get(faceCacheKey);
+    if (existingFaceCv) {
+      const tex = new THREE.CanvasTexture(existingFaceCv);
+      tex.needsUpdate = true;
+      return tex;
+    }
     const skinP = CHAR_SKIN_PRESETS[customCfg?.skinColor] || CHAR_SKIN_PRESETS.cream;
     const eyeShape = customCfg?.eyeShape || 'lucid';
     const isMaleFace = customCfg?.gender === 'male';
@@ -503,6 +522,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
       ctx.stroke();
     }
 
+    cachedFaceCanvases.set(faceCacheKey, cv);
     const tex = new THREE.CanvasTexture(cv);
     tex.needsUpdate = true;
     return tex;
@@ -510,6 +530,11 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
 
   // Hair Texture with Warm Charcoal-Espresso Tone (#242120) & Zig-Zag Anime Sheen Highlights (matching preview image!)
   const createHairTexture = (): THREE.CanvasTexture => {
+    if (cachedHairCanvas) {
+      const tex = new THREE.CanvasTexture(cachedHairCanvas);
+      tex.needsUpdate = true;
+      return tex;
+    }
     const cv = document.createElement('canvas');
     cv.width = 512;
     cv.height = 512;
@@ -543,6 +568,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.closePath();
     ctx.fill();
 
+    cachedHairCanvas = cv;
     const tex = new THREE.CanvasTexture(cv);
     tex.needsUpdate = true;
     return tex;
@@ -550,6 +576,11 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
 
   // Clean White T-Shirt Texture (no oval loops on stomach)
   const createShirtTexture = (): THREE.CanvasTexture => {
+    if (cachedShirtCanvas) {
+      const tex = new THREE.CanvasTexture(cachedShirtCanvas);
+      tex.needsUpdate = true;
+      return tex;
+    }
     const cv = document.createElement('canvas');
     cv.width = 256;
     cv.height = 256;
@@ -565,6 +596,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, 244, 256, 12);
 
+    cachedShirtCanvas = cv;
     const tex = new THREE.CanvasTexture(cv);
     tex.needsUpdate = true;
     return tex;
@@ -572,6 +604,11 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
 
   // Clean Black Shorts Texture (no curved circular arcs on front waist)
   const createShortsTexture = (): THREE.CanvasTexture => {
+    if (cachedShortsCanvas) {
+      const tex = new THREE.CanvasTexture(cachedShortsCanvas);
+      tex.needsUpdate = true;
+      return tex;
+    }
     const cv = document.createElement('canvas');
     cv.width = 256;
     cv.height = 256;
@@ -591,6 +628,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.lineTo(128, 185);
     ctx.stroke();
 
+    cachedShortsCanvas = cv;
     const tex = new THREE.CanvasTexture(cv);
     tex.needsUpdate = true;
     return tex;
@@ -616,6 +654,13 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const mannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
 
   const create3DShadedSkinTexture = (skinP: (typeof CHAR_SKIN_PRESETS)['cream']): THREE.CanvasTexture => {
+    const skinKey = `${skinP.top}:${skinP.mid}:${skinP.bot}`;
+    const existingSkinCv = cachedSkinCanvases.get(skinKey);
+    if (existingSkinCv) {
+      const tex = new THREE.CanvasTexture(existingSkinCv);
+      tex.needsUpdate = true;
+      return tex;
+    }
     const cv = document.createElement('canvas');
     cv.width = 256;
     cv.height = 256;
@@ -636,6 +681,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillStyle = rGrad;
     ctx.fillRect(0, 0, 256, 256);
 
+    cachedSkinCanvases.set(skinKey, cv);
     const tex = new THREE.CanvasTexture(cv);
     tex.needsUpdate = true;
     return tex;

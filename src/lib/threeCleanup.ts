@@ -12,12 +12,13 @@ export function disposeObject3D(root: THREE.Object3D): void {
   const disposeMaterial = (mat: THREE.Material) => {
     if (disposedMats.has(mat)) return;
     disposedMats.add(mat);
+    if (mat.userData?.shared) return;
     const record = mat as unknown as Record<string, unknown>;
     for (const key of Object.keys(record)) {
       const value = record[key];
       if (value && typeof value === 'object' && (value as THREE.Texture).isTexture) {
         const tex = value as THREE.Texture;
-        if (!disposedTexs.has(tex)) {
+        if (!disposedTexs.has(tex) && !tex.userData?.shared) {
           disposedTexs.add(tex);
           tex.dispose();
         }
@@ -29,7 +30,7 @@ export function disposeObject3D(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     const isSprite = Boolean((obj as THREE.Sprite).isSprite);
-    if (!isSprite && mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+    if (!isSprite && mesh.geometry && !disposedGeos.has(mesh.geometry) && !mesh.geometry.userData?.shared) {
       disposedGeos.add(mesh.geometry);
       mesh.geometry.dispose();
     }

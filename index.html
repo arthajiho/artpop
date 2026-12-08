@@ -1543,9 +1543,11 @@
     let wmRealtimeSync = null;
     let gRealtimeSync = null;
 
-    const SB_PEER_INTERP_DELAY_MS = 105;
-    const SB_PEER_MAX_EXTRAP_MS = 160;
-    const SB_PEER_MAX_SNAPSHOTS = 12;
+    const SB_PEER_MIN_INTERP_DELAY_MS = 115;
+    const SB_PEER_MAX_INTERP_DELAY_MS = 280;
+    const SB_PEER_MAX_EXTRAP_SEC = 0.28;
+    const SB_PEER_EXTRAP_TAU_SEC = 0.18;
+    const SB_PEER_MAX_SNAPSHOTS = 16;
 
     function sbCreatePeerMotionState(x, y, z, angle, isMoving, nowPerf, sentAt, seq, vx = 0, vz = 0) {
       const hasClockOffset = typeof sentAt === 'number' && Number.isFinite(sentAt);
@@ -1562,6 +1564,11 @@
         }],
         clockOffset: hasClockOffset ? nowPerf - sentAt : 0,
         hasClockOffset,
+        sampleCount: hasClockOffset ? 1 : 0,
+        lastSentAt: hasClockOffset ? sentAt : 0,
+        avgIntervalMs: 85,
+        jitterMs: 12,
+        interpDelayMs: 135,
         lastSeq: typeof seq === 'number' ? seq : 0,
         curX: x,
         curY: y,
@@ -1581,21 +1588,51 @@
       const pAngle = Number.isFinite(payload.angle) ? payload.angle : state.curAngle;
 
       let snapTime = nowPerf;
+      let rawSentDelta = 0;
       if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
         const rawOffset = nowPerf - payload.sentAt;
-        if (!state.hasClockOffset || Math.abs(rawOffset - state.clockOffset) > 600) {
+        if (!state.hasClockOffset || Math.abs(rawOffset - state.clockOffset) > 1000) {
           state.clockOffset = rawOffset;
           state.hasClockOffset = true;
+          state.sampleCount = 1;
         } else {
-          const alpha = rawOffset < state.clockOffset ? 0.14 : 0.02;
+          const err = Math.abs(rawOffset - state.clockOffset);
+          state.jitterMs += (Math.min(120, err) - state.jitterMs) * 0.12;
+          // Symmetric gentle clock offset tracking (fast initial lock, smooth steady-state tracking)
+          const alpha = state.sampleCount < 5 ? 0.22 : 0.06;
           state.clockOffset += (rawOffset - state.clockOffset) * alpha;
+          state.sampleCount += 1;
         }
+        if (state.lastSentAt > 0 && payload.sentAt > state.lastSentAt) {
+          rawSentDelta = payload.sentAt - state.lastSentAt;
+          if (rawSentDelta >= 30 && rawSentDelta <= 450) {
+            state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.14;
+          }
+        }
+        state.lastSentAt = payload.sentAt;
         snapTime = payload.sentAt + state.clockOffset;
       }
+
       const prevSnap = state.snapshots.length > 0 ? state.snapshots[state.snapshots.length - 1] : null;
-      if (prevSnap && snapTime <= prevSnap.t) {
-        snapTime = Math.max(prevSnap.t + 1, nowPerf);
+      if (prevSnap) {
+        const minGap = rawSentDelta > 0 ? Math.max(12, rawSentDelta * 0.65) : 12;
+        if (snapTime < prevSnap.t + minGap) {
+          snapTime = prevSnap.t + minGap;
+        }
+        if (snapTime > nowPerf + 120) {
+          snapTime = nowPerf + 40;
+          if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
+            state.clockOffset = snapTime - payload.sentAt;
+          }
+        }
       }
+
+      // Adapt jitter buffer smoothly to observed send cadence & network jitter
+      const targetDelay = Math.max(
+        SB_PEER_MIN_INTERP_DELAY_MS,
+        Math.min(SB_PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.45 + state.jitterMs * 1.6 + 15)
+      );
+      state.interpDelayMs += (targetDelay - state.interpDelayMs) * 0.12;
 
       let vx = typeof payload.vx === 'number' && Number.isFinite(payload.vx) ? payload.vx : 0;
       let vz = typeof payload.vz === 'number' && Number.isFinite(payload.vz) ? payload.vz : 0;
@@ -1615,6 +1652,24 @@
         state.isMoving = snap.isMoving;
         return;
       }
+
+      // If peer was idle for a while and just started moving, insert a clean start-of-walk anchor
+      if (prevSnap && !prevSnap.isMoving && snap.isMoving && snapTime - prevSnap.t > 240) {
+        const anchorT = snapTime - Math.max(40, Math.min(100, state.avgIntervalMs * 0.75));
+        if (anchorT > prevSnap.t) {
+          state.snapshots.push({
+            t: anchorT,
+            x: prevSnap.x,
+            y: prevSnap.y,
+            z: prevSnap.z,
+            vx: 0,
+            vz: 0,
+            angle: prevSnap.angle,
+            isMoving: false
+          });
+        }
+      }
+
       state.snapshots.push(snap);
       if (state.snapshots.length > SB_PEER_MAX_SNAPSHOTS) {
         state.snapshots.splice(0, state.snapshots.length - SB_PEER_MAX_SNAPSHOTS);
@@ -1624,7 +1679,7 @@
     function sbStepPeerMotionState(state, nowPerf, dt) {
       const snaps = state.snapshots;
       if (snaps.length === 0) return;
-      const renderTime = nowPerf - SB_PEER_INTERP_DELAY_MS;
+      const renderTime = nowPerf - state.interpDelayMs;
       while (snaps.length > 2 && snaps[1].t <= renderTime) snaps.shift();
 
       let tx = state.curX, ty = state.curY, tz = state.curZ, tAngle = state.curAngle, movingFlag = false;
@@ -1644,9 +1699,10 @@
       } else {
         const last = snaps[snaps.length - 1];
         if (renderTime > last.t) {
-          const extrapMs = Math.min(SB_PEER_MAX_EXTRAP_MS, renderTime - last.t);
+          const extrapSec = Math.min(SB_PEER_MAX_EXTRAP_SEC, (renderTime - last.t) / 1000);
           if (last.isMoving && (last.vx !== 0 || last.vz !== 0)) {
-            const effSec = extrapMs <= 100 ? extrapMs / 1000 : (100 + (extrapMs - 100) * 0.45) / 1000;
+            // Exponentially damped coasting (C1 continuous, no sudden velocity cliff or hard freeze)
+            const effSec = SB_PEER_EXTRAP_TAU_SEC * (1 - Math.exp(-extrapSec / SB_PEER_EXTRAP_TAU_SEC));
             tx = last.x + last.vx * effSec;
             tz = last.z + last.vz * effSec;
           } else {
@@ -1655,7 +1711,7 @@
           }
           ty = last.y;
           tAngle = last.angle;
-          movingFlag = last.isMoving && (renderTime - last.t) < SB_PEER_MAX_EXTRAP_MS;
+          movingFlag = last.isMoving && (renderTime - last.t) / 1000 < SB_PEER_MAX_EXTRAP_SEC;
         } else {
           const first = snaps[0];
           tx = first.x; ty = first.y; tz = first.z; tAngle = first.angle; movingFlag = first.isMoving;
@@ -1663,16 +1719,16 @@
       }
 
       const prevX = state.curX, prevZ = state.curZ;
-      const posAlpha = 1 - Math.exp(-dt * 26);
+      const posAlpha = 1 - Math.exp(-dt * 18);
       state.curX += (tx - state.curX) * posAlpha;
       state.curY += (ty - state.curY) * posAlpha;
       state.curZ += (tz - state.curZ) * posAlpha;
       let curADiff = tAngle - state.curAngle;
       while (curADiff > Math.PI) curADiff -= Math.PI * 2;
       while (curADiff < -Math.PI) curADiff += Math.PI * 2;
-      state.curAngle += curADiff * (1 - Math.exp(-dt * 18));
+      state.curAngle += curADiff * (1 - Math.exp(-dt * 15));
       const instSpeed = dt > 0.0001 ? Math.hypot(state.curX - prevX, state.curZ - prevZ) / dt : 0;
-      state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 16);
+      state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 14);
       state.isMoving = movingFlag || state.visualSpeed > 0.14;
     }
 
@@ -1689,18 +1745,16 @@
         onPeerLeave
       } = options;
 
-      const THROTTLE_MS = 60;
-      const HEARTBEAT_MS = 5000;
-      const PRESENCE_IDLE_TRACK_MS = 10000;
-      const LEAVE_FLUSH_MS = 300;
-      const RECONNECT_MS = 2500;
+      const BASE_THROTTLE_MS = 80;
+      const HEARTBEAT_MS = 4500;
+      const LEAVE_FLUSH_MS = 80;
+      const RECONNECT_MS = 1800;
 
       let disposed = false;
       let leaveSent = false;
       let isSubscribed = false;
       let seqCounter = 0;
       let lastSentTime = 0;
-      let lastPresenceTrackAt = 0;
       let lastSentX = initialPos && Number.isFinite(initialPos.x) ? initialPos.x : NaN;
       let lastSentY = initialPos && Number.isFinite(initialPos.y) ? initialPos.y : NaN;
       let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : NaN;
@@ -1718,9 +1772,19 @@
       let authBcChannel = null;
       const activePresencePeers = new Set();
 
-      const buildPayload = (pos) => {
+      // Adaptive send cadence keeps project-wide fan-out safely under Supabase Free Plan (100 msg/sec)
+      const getAdaptiveThrottleMs = () => {
+        const occupancy = activePresencePeers.size + 1;
+        if (occupancy <= 2) return BASE_THROTTLE_MS;
+        if (occupancy === 3) return 105;
+        if (occupancy === 4) return 140;
+        return Math.min(240, Math.round(occupancy * occupancy * 11));
+      };
+
+      const buildPayload = (pos, opts) => {
         seqCounter += 1;
-        return {
+        const includeMeta = Boolean((opts && opts.includeMeta) || seqCounter <= 2 || seqCounter % 25 === 0);
+        const payload = {
           peerId,
           userId: userId || undefined,
           nickname,
@@ -1733,10 +1797,13 @@
           angle: Number(pos.angle.toFixed(3)),
           isMoving: Boolean(pos.isMoving),
           seq: seqCounter,
-          sentAt: Math.round(performance.now()),
-          characterCustom: characterCustom || undefined,
+          sentAt: Math.round((opts && opts.sampledAt) !== undefined ? opts.sampledAt : performance.now()),
           updatedAt: Date.now()
         };
+        if (includeMeta && characterCustom) {
+          payload.characterCustom = characterCustom;
+        }
+        return payload;
       };
 
       const buildPresenceState = () => ({
@@ -1753,9 +1820,9 @@
         updatedAt: Date.now()
       });
 
+      // Track presence ONLY once per channel subscription (prevents ClientPresenceRateLimitReached & peer rig rebuild storms!)
       const trackPresence = (ch) => {
         if (!ch || !isSubscribed || disposed || leaveSent) return;
-        lastPresenceTrackAt = performance.now();
         ch.track(buildPresenceState()).catch(() => {});
       };
 
@@ -1811,9 +1878,8 @@
         } catch (e) {}
       };
 
-      const transmitNow = (pos) => {
+      const transmitNow = (pos, opts) => {
         if (disposed || leaveSent) return;
-        const wasMoving = lastSentMoving;
         const nowPerf = performance.now();
         lastSentTime = nowPerf;
         lastSentX = pos.x;
@@ -1824,12 +1890,9 @@
         lastSentAngle = pos.angle;
         lastSentMoving = Boolean(pos.isMoving);
 
-        const payload = buildPayload(pos);
+        const payload = buildPayload(pos, opts);
         if (sbChannel && isSubscribed) {
           sbChannel.send({ type: 'broadcast', event: 'pos', payload }).catch(() => {});
-          if ((wasMoving && !pos.isMoving) || (!pos.isMoving && nowPerf - lastPresenceTrackAt >= PRESENCE_IDLE_TRACK_MS)) {
-            trackPresence(sbChannel);
-          }
         }
         if (bcChannel) {
           try { bcChannel.postMessage({ type: 'pos', peerId, userId: userId || '', payload }); } catch (e) {}
@@ -1877,29 +1940,52 @@
               if (disposed || sbChannel !== ch) return;
               syncFromPresenceState(ch);
             })
-            .on('presence', { event: 'join' }, ({ key, newPresences }) => {
+            .on('presence', { event: 'join' }, ({ key, currentPresences, newPresences }) => {
               if (disposed || leaveSent || sbChannel !== ch) return;
               const list = Array.isArray(newPresences) ? newPresences : [];
-              let anyRemote = false;
+              let anyBrandNewRemoteJoined = false;
               for (let i = 0; i < list.length; i++) {
                 const pId = applyPresenceRecord(String(key || ''), list[i]);
                 if (pId) {
+                  if (!activePresencePeers.has(pId)) {
+                    anyBrandNewRemoteJoined = true;
+                  }
                   activePresencePeers.add(pId);
-                  anyRemote = true;
                 }
               }
-              if ((anyRemote || (key && key !== peerId)) && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-                transmitNow({
-                  x: lastSentX,
-                  y: Number.isFinite(lastSentY) ? lastSentY : 0,
-                  z: lastSentZ,
-                  angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-                  isMoving: lastSentMoving
-                });
+              const wasEmptyBefore = !Array.isArray(currentPresences) || currentPresences.length === 0;
+              if (
+                (anyBrandNewRemoteJoined || (wasEmptyBefore && key && key !== peerId)) &&
+                Number.isFinite(lastSentX) &&
+                Number.isFinite(lastSentZ)
+              ) {
+                transmitNow(
+                  {
+                    x: lastSentX,
+                    y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                    z: lastSentZ,
+                    vx: lastSentMoving ? lastSentVx : 0,
+                    vz: lastSentMoving ? lastSentVz : 0,
+                    angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                    isMoving: lastSentMoving
+                  },
+                  { includeMeta: true }
+                );
               }
             })
-            .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+            .on('presence', { event: 'leave' }, ({ key, currentPresences, leftPresences }) => {
               if (disposed || !onPeerLeave) return;
+              // CRITICAL: Phoenix Presence emits `leave` when a peer updates metadata via track() while still present!
+              // Only remove the peer when ZERO active presences remain for this key.
+              if (Array.isArray(currentPresences) && currentPresences.length > 0) {
+                return;
+              }
+              try {
+                const liveState = ch.presenceState() || {};
+                if (key && Array.isArray(liveState[key]) && liveState[key].length > 0) {
+                  return;
+                }
+              } catch (e) {}
               const list = Array.isArray(leftPresences) ? leftPresences : [];
               let handled = false;
               for (let i = 0; i < list.length; i++) {
@@ -1924,13 +2010,18 @@
                 trackPresence(ch);
                 syncFromPresenceState(ch);
                 if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-                  transmitNow({
-                    x: lastSentX,
-                    y: Number.isFinite(lastSentY) ? lastSentY : 0,
-                    z: lastSentZ,
-                    angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-                    isMoving: lastSentMoving
-                  });
+                  transmitNow(
+                    {
+                      x: lastSentX,
+                      y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                      z: lastSentZ,
+                      vx: lastSentMoving ? lastSentVx : 0,
+                      vz: lastSentMoving ? lastSentVz : 0,
+                      angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                      isMoving: lastSentMoving
+                    },
+                    { includeMeta: true }
+                  );
                 }
               } else if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') && !disposed && !leaveSent) {
                 isSubscribed = false;
@@ -1977,7 +2068,10 @@
 
       const sendPositionThrottled = (pos) => {
         if (disposed || leaveSent) return;
-        const movingChanged = Boolean(pos.isMoving) !== lastSentMoving;
+        const movingNow = Boolean(pos.isMoving);
+        const movingChanged = movingNow !== lastSentMoving;
+        const stoppedNow = lastSentMoving && !movingNow;
+        const startedNow = !lastSentMoving && movingNow;
         const hasChanged =
           !Number.isFinite(lastSentX) ||
           movingChanged ||
@@ -1986,22 +2080,27 @@
           Math.abs(pos.z - lastSentZ) > 0.004 ||
           Math.abs(pos.angle - lastSentAngle) > 0.015;
         if (!hasChanged) return;
-        const elapsed = performance.now() - lastSentTime;
-        if (movingChanged || elapsed >= THROTTLE_MS) {
+
+        const now = performance.now();
+        const elapsed = now - lastSentTime;
+        const throttleMs = getAdaptiveThrottleMs();
+
+        // Send right on the rAF tick with exact sampledAt timestamp (avoids setTimeout staleness & jitter!)
+        if (stoppedNow || (startedNow && elapsed >= 35) || elapsed >= throttleMs) {
           if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
           latestPendingPos = null;
-          transmitNow(pos);
+          transmitNow(pos, { sampledAt: now });
         } else {
-          latestPendingPos = { ...pos };
+          latestPendingPos = { ...pos, sampledAt: now };
           if (!pendingTimer) {
             pendingTimer = setTimeout(() => {
               pendingTimer = null;
               if (!disposed && !leaveSent && latestPendingPos) {
                 const toSend = latestPendingPos;
                 latestPendingPos = null;
-                transmitNow(toSend);
+                transmitNow(toSend, { sampledAt: toSend.sampledAt });
               }
-            }, THROTTLE_MS - elapsed);
+            }, Math.max(16, throttleMs - elapsed + 10));
           }
         }
       };
@@ -2033,11 +2132,9 @@
           sbChannel = null;
           const teardown = (async () => {
             try {
+              ch.send({ type: 'broadcast', event: 'leave', payload: { peerId, userId: userId || '' } }).catch(() => {});
               await Promise.race([
-                Promise.allSettled([
-                  ch.send({ type: 'broadcast', event: 'leave', payload: { peerId, userId: userId || '' } }),
-                  ch.untrack()
-                ]),
+                ch.untrack().catch(() => {}),
                 new Promise((resolve) => setTimeout(resolve, LEAVE_FLUSH_MS))
               ]);
             } catch (e) {}
@@ -2053,15 +2150,18 @@
       heartbeatTimer = setInterval(() => {
         if (disposed || leaveSent) return;
         if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-          transmitNow({
-            x: lastSentX,
-            y: Number.isFinite(lastSentY) ? lastSentY : 0,
-            z: lastSentZ,
-            vx: lastSentMoving ? lastSentVx : 0,
-            vz: lastSentMoving ? lastSentVz : 0,
-            angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-            isMoving: lastSentMoving
-          });
+          transmitNow(
+            {
+              x: lastSentX,
+              y: Number.isFinite(lastSentY) ? lastSentY : 0,
+              z: lastSentZ,
+              vx: lastSentMoving ? lastSentVx : 0,
+              vz: lastSentMoving ? lastSentVz : 0,
+              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+              isMoving: lastSentMoving
+            },
+            { includeMeta: true }
+          );
         }
       }, HEARTBEAT_MS);
 
@@ -2073,16 +2173,20 @@
       const handleResume = () => {
         if (disposed || leaveSent || document.hidden) return;
         if (sbChannel && isSubscribed) {
-          trackPresence(sbChannel);
           syncFromPresenceState(sbChannel);
           if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-            transmitNow({
-              x: lastSentX,
-              y: Number.isFinite(lastSentY) ? lastSentY : 0,
-              z: lastSentZ,
-              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-              isMoving: lastSentMoving
-            });
+            transmitNow(
+              {
+                x: lastSentX,
+                y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                z: lastSentZ,
+                vx: lastSentMoving ? lastSentVx : 0,
+                vz: lastSentMoving ? lastSentVz : 0,
+                angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                isMoving: lastSentMoving
+              },
+              { includeMeta: true }
+            );
           }
         } else if (!sbChannel) {
           startSupabaseChannel();
@@ -2746,7 +2850,7 @@
       const textures = new Set();
       try {
         root.traverse((obj) => {
-          if (!obj.isSprite && obj.geometry && typeof obj.geometry.dispose === 'function') {
+          if (!obj.isSprite && obj.geometry && typeof obj.geometry.dispose === 'function' && !(obj.geometry.userData && obj.geometry.userData.shared)) {
             geometries.add(obj.geometry);
           }
           if (obj.material) {
@@ -2754,10 +2858,14 @@
             for (let i = 0; i < mats.length; i++) {
               const m = mats[i];
               if (!m) continue;
-              materials.add(m);
+              if (!(m.userData && m.userData.shared)) {
+                materials.add(m);
+              }
               for (let j = 0; j < THREE_TEXTURE_SLOTS.length; j++) {
                 const tex = m[THREE_TEXTURE_SLOTS[j]];
-                if (tex && typeof tex.dispose === 'function') textures.add(tex);
+                if (tex && typeof tex.dispose === 'function' && !(tex.userData && tex.userData.shared)) {
+                  textures.add(tex);
+                }
               }
             }
           }
@@ -2771,22 +2879,46 @@
     let sbSeededArtistsOnce = false;
     let sbInFlightArtistsFetch = null;
     let sbLastArtistsFetchAt = 0;
+    const SB_ARTISTS_FETCH_CACHE_MS = 15000;
+    const sbSingleArtistCache = new Map();
+    const sbInFlightSingleArtistFetch = new Map();
     const sbVisitedGalleriesInSession = new Set();
 
-    async function sbHydrateArtists(force = false) {
+    function stripHeavyDataUrlsForHtmlStorage(list) {
+      return (list || []).map((a) => {
+        if (!a || !Array.isArray(a.artworks) || a.artworks.length === 0) return a;
+        const lightArtworks = a.artworks.filter((aw) => {
+          const url = String(aw?.imageUrl || '');
+          return !url.startsWith('data:') && url.length < 4096;
+        });
+        return lightArtworks.length === a.artworks.length ? a : { ...a, artworks: lightArtworks };
+      });
+    }
+
+    function getGalleryArtworksKey(artworksList) {
+      if (!Array.isArray(artworksList) || artworksList.length === 0) return '';
+      return artworksList
+        .map((aw) => `${aw.id}:${aw.title || ''}:${aw.medium || ''}:${aw.wall || ''}:${aw.wallPos ?? 0}:${aw.w ?? 0}x${aw.h ?? 0}:${String(aw.imageUrl || '').slice(0, 64)}:${String(aw.imageUrl || '').length}`)
+        .join('|');
+    }
+
+    async function sbHydrateArtists(force = false, options = {}) {
       if (!sbClient) return;
+      const includeArtworks = Boolean(options && options.includeArtworks);
       const now = Date.now();
-      if (!force && now - sbLastArtistsFetchAt < 1500) {
+      if (!force && !includeArtworks && sbLastArtistsFetchAt > 0 && now - sbLastArtistsFetchAt < SB_ARTISTS_FETCH_CACHE_MS) {
         return;
       }
-      if (sbInFlightArtistsFetch) {
+      if (!includeArtworks && sbInFlightArtistsFetch) {
         return sbInFlightArtistsFetch;
       }
-      sbInFlightArtistsFetch = (async () => {
+      const runFetch = (async () => {
       try {
         const [artRes, awRes, profCubeRes] = await Promise.all([
           sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).order('created_at', { ascending: true }),
-          sbClient.from('artworks').select('*').order('created_at', { ascending: true }),
+          includeArtworks
+            ? sbClient.from('artworks').select('*').order('created_at', { ascending: true })
+            : Promise.resolve({ data: null, error: null }),
           sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).not('cube_id', 'is', null).order('created_at', { ascending: true })
         ]);
         if (artRes.error) return;
@@ -2805,18 +2937,30 @@
           }
           artists = [...INITIAL_ARTISTS, ...mappedProfileRooms];
           saveArtistsData();
+          sbLastArtistsFetchAt = Date.now();
           return;
         }
 
         if (dbArtists.length > 0 || mappedProfileRooms.length > 0) {
           const awMap = new Map();
-          dbArtworks.forEach(row => {
-            const aid = sbNormalizeArtistUuid(row.artist_id);
-            if (!awMap.has(aid)) awMap.set(aid, []);
-            awMap.get(aid).push(sbRowToArtwork(row));
-          });
+          if (includeArtworks) {
+            dbArtworks.forEach(row => {
+              const aid = sbNormalizeArtistUuid(row.artist_id);
+              if (!awMap.has(aid)) awMap.set(aid, []);
+              awMap.get(aid).push(sbRowToArtwork(row));
+            });
+          }
+          const existingById = new Map();
+          artists.forEach(a => { if (a && a.id) existingById.set(a.id, a); });
           const mappedArtists = dbArtists
-            .map(row => sbRowToArtist(row, awMap.get(sbNormalizeArtistUuid(row.id)) || []))
+            .map(row => {
+              const aid = sbNormalizeArtistUuid(row.id);
+              const cachedMatch = sbSingleArtistCache.get(aid) || existingById.get(aid);
+              const preservedArtworks = includeArtworks
+                ? (awMap.get(aid) || [])
+                : (Array.isArray(cachedMatch?.artworks) ? cachedMatch.artworks : []);
+              return sbRowToArtist(row, preservedArtworks);
+            })
             .filter(a => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza));
           const existingIds = new Set([...mappedArtists.map(a => a.id), ...mappedProfileRooms.map(r => r.id)]);
           const hasPlaza = mappedArtists.some(a => a.isPlaza);
@@ -2840,10 +2984,15 @@
         sbLastArtistsFetchAt = Date.now();
       } catch (e) {}
       finally {
-        sbInFlightArtistsFetch = null;
+        if (!includeArtworks) {
+          sbInFlightArtistsFetch = null;
+        }
       }
       })();
-      return sbInFlightArtistsFetch;
+      if (!includeArtworks) {
+        sbInFlightArtistsFetch = runFetch;
+      }
+      return runFetch;
     }
 
     async function sbUpsertArtist(artObj) {
@@ -2955,32 +3104,94 @@
     async function sbHydrateSingleArtist(artistId) {
       if (!sbClient || !artistId) return null;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
-      try {
-        const [artRes, awRes, profRes] = await Promise.all([
-          sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedAid).limit(1).maybeSingle(),
-          sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true }),
-          sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).or(`cube_id.eq.${resolvedAid},id.eq.${resolvedAid}`).limit(1).maybeSingle()
-        ]);
-        let updated = null;
-        if (!profRes.error && profRes.data) {
-          updated = sbProfileRowToUserRoom(profRes.data);
-        } else if (!artRes.error && artRes.data) {
-          const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
-          updated = sbRowToArtist(artRes.data, awList);
+      const existingReq = sbInFlightSingleArtistFetch.get(resolvedAid);
+      if (existingReq) return existingReq;
+
+      const req = (async () => {
+        try {
+          const localMatch = sbSingleArtistCache.get(resolvedAid) || artists.find(a => a.id === resolvedAid);
+          const isKnownUserRoom = Boolean(localMatch?.isUserRoom);
+          const isKnownFacility = Boolean(
+            localMatch?.isCafe || localMatch?.isPlaza || resolvedAid === SB_VILLAGE_CAFE_UUID || resolvedAid === SB_VILLAGE_PLAZA_UUID
+          );
+          const isKnownArtistGallery = Boolean(localMatch && !isKnownUserRoom && !isKnownFacility);
+
+          let updated = null;
+          if (isKnownUserRoom) {
+            const profRes = await sbClient
+              .from('profiles')
+              .select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
+              .or(`cube_id.eq.${resolvedAid},id.eq.${resolvedAid}`)
+              .limit(1)
+              .maybeSingle();
+            if (!profRes.error && profRes.data) {
+              updated = sbProfileRowToUserRoom(profRes.data);
+            }
+          } else if (isKnownFacility) {
+            const artRes = await sbClient
+              .from('artists')
+              .select(SB_PUBLIC_ARTIST_SELECT_COLUMNS)
+              .eq('id', resolvedAid)
+              .limit(1)
+              .maybeSingle();
+            if (!artRes.error && artRes.data) {
+              updated = sbRowToArtist(artRes.data, []);
+            }
+          } else if (isKnownArtistGallery) {
+            const [artRes, awRes] = await Promise.all([
+              sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedAid).limit(1).maybeSingle(),
+              sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true })
+            ]);
+            if (!artRes.error && artRes.data) {
+              const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
+              updated = sbRowToArtist(artRes.data, awList);
+            }
+          }
+
+          if (!updated) {
+            const [artRes, awRes, profRes] = await Promise.all([
+              sbClient.from('artists').select(SB_PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedAid).limit(1).maybeSingle(),
+              sbClient.from('artworks').select('*').eq('artist_id', resolvedAid).order('created_at', { ascending: true }),
+              sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).or(`cube_id.eq.${resolvedAid},id.eq.${resolvedAid}`).limit(1).maybeSingle()
+            ]);
+            if (!profRes.error && profRes.data) {
+              updated = sbProfileRowToUserRoom(profRes.data);
+            } else if (!artRes.error && artRes.data) {
+              const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
+              updated = sbRowToArtist(artRes.data, awList);
+            }
+          }
+          if (!updated) return null;
+
+          const prevArtworksKey =
+            currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
+              ? getGalleryArtworksKey(currentArtist.artworks)
+              : null;
+
+          sbSingleArtistCache.set(updated.id, updated);
+          const idx = artists.findIndex(a => a.id === updated.id);
+          if (idx >= 0) artists[idx] = updated;
+          else artists.push(updated);
+          saveArtistsData();
+
+          if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+            const nextArtworksKey = getGalleryArtworksKey(updated.artworks);
+            currentArtist = updated;
+            refreshGalleryHeaderAndStrip(currentArtist);
+            if (prevArtworksKey !== nextArtworksKey && typeof gRebuildArtworksFn === 'function') {
+              gRebuildArtworksFn(currentArtist);
+            }
+          }
+          return updated;
+        } catch (e) {
+          return null;
+        } finally {
+          sbInFlightSingleArtistFetch.delete(resolvedAid);
         }
-        if (!updated) return null;
-        const idx = artists.findIndex(a => a.id === updated.id);
-        if (idx >= 0) artists[idx] = updated;
-        else artists.push(updated);
-        saveArtistsData();
-        if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
-          currentArtist = updated;
-          refreshGalleryHeaderAndStrip(currentArtist);
-        }
-        return updated;
-      } catch (e) {
-        return null;
-      }
+      })();
+
+      sbInFlightSingleArtistFetch.set(resolvedAid, req);
+      return req;
     }
 
     // 공개 프로필 정보 + 캐릭터 커스텀 단건 조회 (이메일·전화번호 등 개인정보 제외)
@@ -4701,12 +4912,17 @@
       goToWorldMap();
     }
 
+    let isSubmittingLogin = false;
+
     async function handleLoginSubmit(e) {
       e.preventDefault();
+      if (isSubmittingLogin) return;
+      isSubmittingLogin = true;
       const id = document.getElementById('loginId').value.trim();
       const pw = document.getElementById('loginPw').value.trim();
       const errBox = document.getElementById('loginError');
 
+      try {
       let found = null;
       if (sbClient) {
         try {
@@ -4755,6 +4971,9 @@
       } else {
         errBox.innerText = '아이디 또는 비밀번호가 일치하지 않습니다.';
         errBox.classList.remove('hidden');
+      }
+      } finally {
+        isSubmittingLogin = false;
       }
     }
 
@@ -4939,10 +5158,40 @@
       const bldgLayer = document.getElementById('buildingsLayer');
       if (bldgLayer) bldgLayer.innerHTML = '';
 
+      gRebuildArtworksFn = null;
       if (gScene) {
         disposeThreeObject(gScene);
         gScene = null;
       }
+      if (sponsorPropShadowTex) {
+        sponsorPropShadowTex.userData.shared = false;
+        try { sponsorPropShadowTex.dispose(); } catch (e) {}
+        sponsorPropShadowTex = null;
+      }
+      if (sponsorLatteArtTex) {
+        sponsorLatteArtTex.userData.shared = false;
+        try { sponsorLatteArtTex.dispose(); } catch (e) {}
+        sponsorLatteArtTex = null;
+      }
+      if (window.__htmlSponsorGlbRoots && Array.isArray(window.__htmlSponsorGlbRoots)) {
+        window.__htmlSponsorGlbRoots.forEach((tpl) => {
+          tpl.traverse((ch) => {
+            if (ch.isMesh) {
+              if (ch.geometry) ch.geometry.userData.shared = false;
+              const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+              mats.forEach((m) => {
+                if (!m) return;
+                m.userData.shared = false;
+                if (m.map) m.map.userData.shared = false;
+              });
+            }
+          });
+          disposeThreeObject(tpl);
+        });
+        window.__htmlSponsorGlbRoots = [];
+      }
+      window.__htmlSponsorGlbCacheRenderer = null;
+      window.__htmlSponsorGlbCache = null;
       if (gRenderer) {
         try { gRenderer.dispose(); } catch (e) {}
         gRenderer = null;
@@ -4996,10 +5245,28 @@
     }
 
     function saveArtistsData() {
+      const currentIds = new Set();
+      (artists || []).forEach((a) => {
+        if (!a || !a.id) return;
+        currentIds.add(a.id);
+        if ((Array.isArray(a.artworks) && a.artworks.length > 0) || sbSingleArtistCache.has(a.id)) {
+          sbSingleArtistCache.set(a.id, a);
+        }
+      });
+      Array.from(sbSingleArtistCache.keys()).forEach((cachedId) => {
+        if (!currentIds.has(cachedId)) {
+          sbSingleArtistCache.delete(cachedId);
+        }
+      });
       try {
-        localStorage.setItem('art_artists_v10', JSON.stringify(artists));
+        const toPersist = sbClient ? stripHeavyDataUrlsForHtmlStorage(artists) : artists;
+        localStorage.setItem('art_artists_v10', JSON.stringify(toPersist));
       } catch (e) {
-        console.warn('[ArtPop] Failed to save artists cache (storage quota):', e);
+        try {
+          localStorage.setItem('art_artists_v10', JSON.stringify(stripHeavyDataUrlsForHtmlStorage(artists)));
+        } catch (err) {
+          console.warn('[ArtPop] Failed to save artists cache (storage quota):', err);
+        }
       }
     }
 
@@ -5403,6 +5670,7 @@
         try { gCleanupPeersFn(); } catch (e) {}
         gCleanupPeersFn = null;
       }
+      gRebuildArtworksFn = null;
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
         if (prevEl) prevEl.style.display = 'none';
@@ -7320,10 +7588,19 @@
 
       const mergeBuckets = new Map();
       const matIdMap = new WeakMap();
+      const nonIndexedCache = new Map();
       let nextMatId = 1;
-      const tempV = new THREE.Vector3();
-      const tempN = new THREE.Vector3();
       const tempNormalMat = new THREE.Matrix3();
+
+      const getNonIndexedGeo = (geo) => {
+        if (!geo.index) return geo;
+        let cached = nonIndexedCache.get(geo);
+        if (!cached) {
+          cached = geo.toNonIndexed();
+          nonIndexedCache.set(geo, cached);
+        }
+        return cached;
+      };
 
       const isInsideDynamicRoot = (obj) => {
         let cur = obj;
@@ -7358,50 +7635,91 @@
             material: obj.material,
             castShadow: obj.castShadow,
             receiveShadow: obj.receiveShadow,
-            positions: [],
-            normals: [],
-            uvs: [],
             hasUv,
+            totalVerts: 0,
             meshesToRemove: []
           };
           mergeBuckets.set(key, bucket);
         }
+        const vertCount = geo.index ? geo.index.count : geo.getAttribute('position').count;
+        bucket.totalVerts += vertCount;
         bucket.meshesToRemove.push(obj);
       });
 
       mergeBuckets.forEach((bucket) => {
-        if (bucket.meshesToRemove.length <= 1) return;
-        bucket.meshesToRemove.forEach((mesh) => {
-          const nonIndexed = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+        if (bucket.meshesToRemove.length <= 1 || bucket.totalVerts === 0) return;
+
+        const positions = new Float32Array(bucket.totalVerts * 3);
+        const normals = new Float32Array(bucket.totalVerts * 3);
+        const uvs = bucket.hasUv ? new Float32Array(bucket.totalVerts * 2) : null;
+        let vCursor3 = 0;
+        let vCursor2 = 0;
+
+        for (let mIdx = 0; mIdx < bucket.meshesToRemove.length; mIdx++) {
+          const mesh = bucket.meshesToRemove[mIdx];
+          const nonIndexed = getNonIndexedGeo(mesh.geometry);
           const posAttr = nonIndexed.getAttribute('position');
           const normAttr = nonIndexed.getAttribute('normal');
           const uvAttr = nonIndexed.getAttribute('uv');
-          tempNormalMat.getNormalMatrix(mesh.matrixWorld);
+          const count = posAttr.count;
+          const posArr = posAttr.array;
+          const normArr = normAttr ? normAttr.array : null;
+          const uvArr = (uvs && uvAttr) ? uvAttr.array : null;
 
-          for (let i = 0; i < posAttr.count; i++) {
-            tempV.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
-            bucket.positions.push(tempV.x, tempV.y, tempV.z);
-            if (normAttr) {
-              tempN.fromBufferAttribute(normAttr, i).applyMatrix3(tempNormalMat).normalize();
-              bucket.normals.push(tempN.x, tempN.y, tempN.z);
+          const e = mesh.matrixWorld.elements;
+          const e0 = e[0], e1 = e[1], e2 = e[2];
+          const e4 = e[4], e5 = e[5], e6 = e[6];
+          const e8 = e[8], e9 = e[9], e10 = e[10];
+          const e12 = e[12], e13 = e[13], e14 = e[14];
+
+          tempNormalMat.getNormalMatrix(mesh.matrixWorld);
+          const ne = tempNormalMat.elements;
+          const n0 = ne[0], n1 = ne[1], n2 = ne[2];
+          const n3 = ne[3], n4 = ne[4], n5 = ne[5];
+          const n6 = ne[6], n7 = ne[7], n8 = ne[8];
+
+          for (let i = 0, j3 = 0, j2 = 0; i < count; i++, j3 += 3, j2 += 2) {
+            const vx = posArr[j3];
+            const vy = posArr[j3 + 1];
+            const vz = posArr[j3 + 2];
+            positions[vCursor3] = e0 * vx + e4 * vy + e8 * vz + e12;
+            positions[vCursor3 + 1] = e1 * vx + e5 * vy + e9 * vz + e13;
+            positions[vCursor3 + 2] = e2 * vx + e6 * vy + e10 * vz + e14;
+
+            if (normArr) {
+              const nx = normArr[j3];
+              const ny = normArr[j3 + 1];
+              const nz = normArr[j3 + 2];
+              const rnx = n0 * nx + n3 * ny + n6 * nz;
+              const rny = n1 * nx + n4 * ny + n7 * nz;
+              const rnz = n2 * nx + n5 * ny + n8 * nz;
+              const invLen = 1 / (Math.sqrt(rnx * rnx + rny * rny + rnz * rnz) || 1);
+              normals[vCursor3] = rnx * invLen;
+              normals[vCursor3 + 1] = rny * invLen;
+              normals[vCursor3 + 2] = rnz * invLen;
             } else {
-              bucket.normals.push(0, 1, 0);
+              normals[vCursor3] = 0;
+              normals[vCursor3 + 1] = 1;
+              normals[vCursor3 + 2] = 0;
             }
-            if (bucket.hasUv && uvAttr) {
-              bucket.uvs.push(uvAttr.getX(i), uvAttr.getY(i));
+            vCursor3 += 3;
+
+            if (uvs) {
+              if (uvArr) {
+                uvs[vCursor2] = uvArr[j2];
+                uvs[vCursor2 + 1] = uvArr[j2 + 1];
+              }
+              vCursor2 += 2;
             }
-          }
-          if (nonIndexed !== mesh.geometry) {
-            nonIndexed.dispose();
           }
           if (mesh.parent) mesh.parent.remove(mesh);
-        });
+        }
 
         const mergedGeo = new THREE.BufferGeometry();
-        mergedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
-        mergedGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bucket.normals, 3));
-        if (bucket.hasUv && bucket.uvs.length > 0) {
-          mergedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uvs, 2));
+        mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        if (uvs) {
+          mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         }
 
         const batchedMesh = new THREE.Mesh(mergedGeo, bucket.material);
@@ -7411,6 +7729,8 @@
         batchedMesh.updateMatrixWorld(true);
         scene.add(batchedMesh);
       });
+      nonIndexedCache.forEach((g) => { try { g.dispose(); } catch (e) {} });
+      nonIndexedCache.clear();
 
       scene.traverse((obj) => {
         if (!isInsideDynamicRoot(obj) && obj !== scene && !obj.isSprite) {
@@ -7431,7 +7751,9 @@
       wmClickableCharMeshes = [];
       wmMeshToCharProfileMap = new WeakMap();
       const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+      charHitGeo.userData.shared = true;
       const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      charHitMat.userData.shared = true;
       if (currentUser) {
         const selfHitBox = new THREE.Mesh(charHitGeo, charHitMat);
         selfHitBox.position.set(0, 0.45, 0);
@@ -8081,23 +8403,37 @@
       updateWorldMapSearchDropdownOnly();
     }
 
-    function enterRandomUserRoom() {
-      const userRooms = artists.filter(a => a.isUserRoom);
+    async function enterRandomUserRoom() {
+      let userRooms = artists.filter(a => a.isUserRoom);
+      if (userRooms.length === 0 && sbClient) {
+        await sbHydrateArtists(true);
+        userRooms = artists.filter(a => a.isUserRoom);
+      }
       if (userRooms.length === 0) {
         alert('현재 등록된 유저 큐브가 없습니다.');
         return;
       }
-      const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
+      const inGallery = !document.getElementById('viewGallery')?.classList.contains('hidden');
+      const curId = inGallery && currentArtist ? currentArtist.id : null;
+      const candidates = curId && userRooms.length > 1 ? userRooms.filter(a => a.id !== curId) : userRooms;
+      const picked = candidates[Math.floor(Math.random() * candidates.length)];
       enterGallery(picked.id);
     }
 
-    function enterRandomArtistRoom() {
-      const artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+    async function enterRandomArtistRoom() {
+      let artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+      if (artistRooms.length === 0 && sbClient) {
+        await sbHydrateArtists(true);
+        artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+      }
       if (artistRooms.length === 0) {
         alert('현재 등록된 작가 갤러리가 없습니다.');
         return;
       }
-      const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
+      const inGallery = !document.getElementById('viewGallery')?.classList.contains('hidden');
+      const curId = inGallery && currentArtist ? currentArtist.id : null;
+      const candidates = curId && artistRooms.length > 1 ? artistRooms.filter(a => a.id !== curId) : artistRooms;
+      const picked = candidates[Math.floor(Math.random() * candidates.length)];
       enterGallery(picked.id);
     }
 
@@ -8328,6 +8664,7 @@
     let gAnimFrameId = null;
     let gResizeHandler = null;
     let gCleanupPeersFn = null;
+    let gRebuildArtworksFn = null;
     let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
@@ -8592,6 +8929,9 @@
       }
       if (sbClient) {
         sbHydrateSponsorships(currentArtist.id);
+        if (!currentArtist.isUserRoom && !currentArtist.isCafe && !currentArtist.isPlaza) {
+          sbHydrateSingleArtist(currentArtist.id);
+        }
       }
 
       document.getElementById('viewWorldMap').classList.add('hidden');
@@ -8639,15 +8979,26 @@
       init3DGallery(currentArtist, false);
     }
 
+    let cachedRigShadowCanvas = null;
+    let cachedRigHairCanvas = null;
+    let cachedRigShirtCanvas = null;
+    let cachedRigShortsCanvas = null;
+    const cachedRigFaceCanvases = new Map();
+    const cachedRigSkinCanvases = new Map();
+
     function build3DMapleCharacterAndCatRig(scaleFactor = 1.0, customOverride = null, isPreview = false, nicknameOverride = null) {
-      const shCanvas = document.createElement('canvas');
-      shCanvas.width = 128; shCanvas.height = 64;
-      const shCtx = shCanvas.getContext('2d');
-      const shGrad = shCtx.createRadialGradient(64, 32, 4, 64, 32, 60);
-      shGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
-      shGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      shCtx.fillStyle = shGrad;
-      shCtx.fillRect(0, 0, 128, 64);
+      if (!cachedRigShadowCanvas) {
+        const sc = document.createElement('canvas');
+        sc.width = 128; sc.height = 64;
+        const shCtx = sc.getContext('2d');
+        const shGrad = shCtx.createRadialGradient(64, 32, 4, 64, 32, 60);
+        shGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
+        shGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        shCtx.fillStyle = shGrad;
+        shCtx.fillRect(0, 0, 128, 64);
+        cachedRigShadowCanvas = sc;
+      }
+      const shCanvas = cachedRigShadowCanvas;
 
       const activeCharCustom = customOverride || (currentUser && currentUser.characterCustom) || {
         gender: 'female',
@@ -8658,10 +9009,19 @@
       const activeSkinPreset = CHAR_SKIN_PRESETS[activeCharCustom.skinColor] || CHAR_SKIN_PRESETS.cream;
 
       function createDetailed3DFaceTexture(customCfg) {
-        const skinP = CHAR_SKIN_PRESETS[customCfg?.skinColor] || CHAR_SKIN_PRESETS.cream;
+        const skinKey = customCfg?.skinColor || 'cream';
+        const skinP = CHAR_SKIN_PRESETS[skinKey] || CHAR_SKIN_PRESETS.cream;
         const eyeShape = customCfg?.eyeShape || 'lucid';
         const isMaleFace = customCfg?.gender === 'male';
-        const cv = document.createElement('canvas');
+        const faceCacheKey = `${isMaleFace ? 'm' : 'f'}:${skinKey}:${eyeShape}`;
+        let cv = cachedRigFaceCanvases.get(faceCacheKey);
+        if (cv) {
+          const cachedTex = new THREE.CanvasTexture(cv);
+          if (THREE.SRGBColorSpace) cachedTex.colorSpace = THREE.SRGBColorSpace;
+          cachedTex.needsUpdate = true;
+          return cachedTex;
+        }
+        cv = document.createElement('canvas');
         cv.width = 1024; cv.height = 512;
         const ctx = cv.getContext('2d');
 
@@ -9104,6 +9464,7 @@
           ctx.stroke();
         }
 
+        cachedRigFaceCanvases.set(faceCacheKey, cv);
         const tex = new THREE.CanvasTexture(cv);
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
@@ -9111,70 +9472,79 @@
       }
 
       function createHairTexture() {
-        const cv = document.createElement('canvas');
-        cv.width = 512; cv.height = 512;
-        const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#242120';
-        ctx.fillRect(0, 0, 512, 512);
-        for (let i = 0; i < 180; i++) {
-          const x = (i * 2.84) % 512;
-          ctx.strokeStyle = i % 3 === 0 ? '#181514' : i % 2 === 0 ? '#2b2726' : '#1f1c1b';
-          ctx.lineWidth = 2.0;
+        if (!cachedRigHairCanvas) {
+          const cv = document.createElement('canvas');
+          cv.width = 512; cv.height = 512;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#242120';
+          ctx.fillRect(0, 0, 512, 512);
+          for (let i = 0; i < 180; i++) {
+            const x = (i * 2.84) % 512;
+            ctx.strokeStyle = i % 3 === 0 ? '#181514' : i % 2 === 0 ? '#2b2726' : '#1f1c1b';
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x + (i % 5) - 2, 512);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
           ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x + (i % 5) - 2, 512);
-          ctx.stroke();
+          ctx.moveTo(0, 175);
+          for (let x = 0; x < 512; x += 32) {
+            ctx.lineTo(x + 16, 145);
+            ctx.lineTo(x + 32, 175);
+          }
+          for (let x = 512; x >= 0; x -= 32) {
+            ctx.lineTo(x - 16, 198);
+            ctx.lineTo(x - 32, 182);
+          }
+          ctx.closePath();
+          ctx.fill();
+          cachedRigHairCanvas = cv;
         }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.beginPath();
-        ctx.moveTo(0, 175);
-        for (let x = 0; x < 512; x += 32) {
-          ctx.lineTo(x + 16, 145);
-          ctx.lineTo(x + 32, 175);
-        }
-        for (let x = 512; x >= 0; x -= 32) {
-          ctx.lineTo(x - 16, 198);
-          ctx.lineTo(x - 32, 182);
-        }
-        ctx.closePath();
-        ctx.fill();
-        const tex = new THREE.CanvasTexture(cv);
+        const tex = new THREE.CanvasTexture(cachedRigHairCanvas);
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
         return tex;
       }
 
       function createShirtTexture() {
-        const cv = document.createElement('canvas');
-        cv.width = 256; cv.height = 256;
-        const ctx = cv.getContext('2d');
-        const grad = ctx.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.76, '#f8fafc');
-        grad.addColorStop(1, '#e2e8f0');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(0, 240, 256, 16);
-        const tex = new THREE.CanvasTexture(cv);
+        if (!cachedRigShirtCanvas) {
+          const cv = document.createElement('canvas');
+          cv.width = 256; cv.height = 256;
+          const ctx = cv.getContext('2d');
+          const grad = ctx.createLinearGradient(0, 0, 0, 256);
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.76, '#f8fafc');
+          grad.addColorStop(1, '#e2e8f0');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 256, 256);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(0, 240, 256, 16);
+          cachedRigShirtCanvas = cv;
+        }
+        const tex = new THREE.CanvasTexture(cachedRigShirtCanvas);
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
         return tex;
       }
 
       function createShortsTexture() {
-        const cv = document.createElement('canvas');
-        cv.width = 256; cv.height = 256;
-        const ctx = cv.getContext('2d');
-        const grad = ctx.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0, '#2a2a30');
-        grad.addColorStop(0.75, '#222227');
-        grad.addColorStop(1, '#18181c');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = '#141418';
-        ctx.fillRect(0, 210, 256, 46);
-        const tex = new THREE.CanvasTexture(cv);
+        if (!cachedRigShortsCanvas) {
+          const cv = document.createElement('canvas');
+          cv.width = 256; cv.height = 256;
+          const ctx = cv.getContext('2d');
+          const grad = ctx.createLinearGradient(0, 0, 0, 256);
+          grad.addColorStop(0, '#2a2a30');
+          grad.addColorStop(0.75, '#222227');
+          grad.addColorStop(1, '#18181c');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 256, 256);
+          ctx.fillStyle = '#141418';
+          ctx.fillRect(0, 210, 256, 46);
+          cachedRigShortsCanvas = cv;
+        }
+        const tex = new THREE.CanvasTexture(cachedRigShortsCanvas);
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
         return tex;
@@ -9199,24 +9569,27 @@
       const mannequinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 });
       const mannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
 
-      function create3DShadedSkinTexture(skinP) {
-        const cv = document.createElement('canvas');
-        cv.width = 256; cv.height = 256;
-        const ctx = cv.getContext('2d');
-        const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
-        vGrad.addColorStop(0, skinP.top);
-        vGrad.addColorStop(0.55, skinP.mid);
-        vGrad.addColorStop(1, skinP.bot);
-        ctx.fillStyle = vGrad;
-        ctx.fillRect(0, 0, 256, 256);
+      function create3DShadedSkinTexture(skinP, skinKey) {
+        let cv = cachedRigSkinCanvases.get(skinKey);
+        if (!cv) {
+          cv = document.createElement('canvas');
+          cv.width = 256; cv.height = 256;
+          const ctx = cv.getContext('2d');
+          const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+          vGrad.addColorStop(0, skinP.top);
+          vGrad.addColorStop(0.55, skinP.mid);
+          vGrad.addColorStop(1, skinP.bot);
+          ctx.fillStyle = vGrad;
+          ctx.fillRect(0, 0, 256, 256);
 
-        const rGrad = ctx.createRadialGradient(128, 110, 14, 128, 128, 148);
-        rGrad.addColorStop(0, skinP.top);
-        rGrad.addColorStop(0.58, skinP.mid);
-        rGrad.addColorStop(1, skinP.bot);
-        ctx.fillStyle = rGrad;
-        ctx.fillRect(0, 0, 256, 256);
-
+          const rGrad = ctx.createRadialGradient(128, 110, 14, 128, 128, 148);
+          rGrad.addColorStop(0, skinP.top);
+          rGrad.addColorStop(0.58, skinP.mid);
+          rGrad.addColorStop(1, skinP.bot);
+          ctx.fillStyle = rGrad;
+          ctx.fillRect(0, 0, 256, 256);
+          cachedRigSkinCanvases.set(skinKey, cv);
+        }
         const tex = new THREE.CanvasTexture(cv);
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
@@ -9225,7 +9598,7 @@
 
       const skinMat = isGuestMannequin
         ? mannequinMat
-        : new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
+        : new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset, activeCharCustom.skinColor || 'cream') });
       const faceMat = isGuestMannequin
         ? mannequinMat
         : new THREE.MeshBasicMaterial({ map: createDetailed3DFaceTexture(activeCharCustom) });
@@ -9586,6 +9959,7 @@
         try { gCleanupPeersFn(); } catch (e) {}
         gCleanupPeersFn = null;
       }
+      gRebuildArtworksFn = null;
       // Dispose previous scene resources cleanly while REUSING the WebGLRenderer context to eliminate stutter
       if (gScene) {
         disposeThreeObject(gScene);
@@ -10654,9 +11028,20 @@
       posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
       posterGroup.rotation.y = -Math.PI / 2;
 
+      const posterTex = new THREE.CanvasTexture(posterCanvas);
+      const updatePosterArtworkCount = (artCount) => {
+        if (isUserRoom || isPlaza || isCafe) return;
+        pCtx.fillStyle = '#fcf9f3';
+        pCtx.fillRect(48, 896, 624, 72);
+        pCtx.fillStyle = '#78716c';
+        pCtx.font = 'bold 21px sans-serif';
+        pCtx.fillText(`전시 작품 ${artCount}점  •  포스터 클릭 시 상세 보기`, 58, 932);
+        posterTex.needsUpdate = true;
+      };
+
       const posterFront = new THREE.Mesh(
         new THREE.PlaneGeometry(posterW, posterH),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(posterCanvas) })
+        new THREE.MeshBasicMaterial({ map: posterTex })
       );
       posterFront.position.set(0, 0, 0.002);
       posterGroup.add(posterFront);
@@ -10699,7 +11084,9 @@
       const activeGallerySceneRef = gScene;
       const DEFAULT_G_PEER_CUSTOM = { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
       const gPeerHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+      gPeerHitGeo.userData.shared = true;
       const gPeerHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      gPeerHitMat.userData.shared = true;
       const removeGPeerFromScene = (peerKey, peer) => {
         if (peer.speechTimer) { clearTimeout(peer.speechTimer); peer.speechTimer = null; }
         const peerMeshes = new Set();
@@ -10838,170 +11225,200 @@
         onPeerLeave: handleGPeerLeave
       });
 
-      // 7. HANG FRAMELESS PROTRUDING ARTWORKS ON WALLS (테두리가 없는 액자/캔버스처럼 벽면에서 살짝 튀어나오게 배치)
-      currentGalleryWallObstacles = {
-        north: [],
-        east: [
-          { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
-          {
-            uMin: posterCenterZ - posterW * 0.5 - 0.11,
-            uMax: posterCenterZ + posterW * 0.5 + 0.11,
-            yMin: posterY - posterH * 0.5 - 0.11,
-            yMax: posterY + posterH * 0.5 + 0.11
-          }
-        ],
-        south: [],
-        west: []
+      // 7. HANG FRAMELESS PROTRUDING ARTWORKS ON WALLS (증분 갱신 가능: 작품 도착 시 WebGL/Realtime 재초기화 없이 벽면만 갱신)
+      const gArtworkGroup = new THREE.Group();
+      gScene.add(gArtworkGroup);
+      let gArtworkGen = 0;
+
+      const buildGalleryWallArtworks = (curArtist, isIncrementalUpdate = false) => {
+        if (gScene !== activeGallerySceneRef) return;
+        const myGen = ++gArtworkGen;
+
+        clickableMeshes = clickableMeshes.filter(o => o.type !== 'artwork');
+        while (gArtworkGroup.children.length > 0) {
+          const child = gArtworkGroup.children[0];
+          gArtworkGroup.remove(child);
+          disposeThreeObject(child);
+        }
+
+        currentGalleryWallObstacles = {
+          north: [],
+          east: [
+            { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
+            {
+              uMin: posterCenterZ - posterW * 0.5 - 0.11,
+              uMax: posterCenterZ + posterW * 0.5 + 0.11,
+              yMin: posterY - posterH * 0.5 - 0.11,
+              yMax: posterY + posterH * 0.5 + 0.11
+            }
+          ],
+          south: [],
+          west: []
+        };
+
+        const artworksList = Array.isArray(curArtist.artworks) ? curArtist.artworks : [];
+        updatePosterArtworkCount(artworksList.length);
+
+        const texLoader = new THREE.TextureLoader();
+        if (!isUserRoom && !isCafe && !isPlaza && artworksList.length > 0) {
+          const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
+          const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
+          const canvasDepth = 0.044;
+
+          const westCount = artworksList.filter(a => a.wall === 'west').length;
+          const eastCount = artworksList.filter(a => a.wall === 'east').length;
+          let migratedWestIdx = 0;
+
+          artworksList.forEach(aw => {
+            const artW = Math.max(0.1, Math.min(GW - 0.16, Number(aw.w || 1.2)));
+            const artH = Math.max(0.1, Math.min(GH - 0.2, Number(aw.h || 1.5)));
+            const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+
+            let effectiveWall = (aw.wall === 'north' || aw.wall === 'east' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
+            let uCoord = Number(aw.wallPos || 0);
+
+            // If an East-wall artwork overlaps the centered poster or exit door, move it cleanly to the West wall
+            if (effectiveWall === 'east') {
+              const halfW = artW * 0.5 + 0.08;
+              const overlapsPoster = uCoord + halfW > posterCenterZ - posterW * 0.5 && uCoord - halfW < posterCenterZ + posterW * 0.5;
+              const overlapsDoor = uCoord + halfW > doorZ - 0.54 && uCoord - halfW < doorZ + 0.54;
+              if (overlapsPoster || overlapsDoor) {
+                effectiveWall = 'west';
+                if (westCount === 0 && eastCount === 1) {
+                  uCoord = 0;
+                } else {
+                  uCoord = migratedWestIdx % 2 === 0 ? -1.1 : 1.1;
+                  migratedWestIdx++;
+                }
+              }
+            } else if (effectiveWall === 'west' && eastCount > 0 && westCount === 1 && Number(aw.wallPos || 0) === 0) {
+              uCoord = 1.1;
+              migratedWestIdx = 0;
+            }
+
+            const wallSpan = (effectiveWall === 'north' || effectiveWall === 'south') ? GW : GD;
+            const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - 0.08);
+            uCoord = Math.max(-maxSafeU, Math.min(maxSafeU, uCoord));
+
+            aw._resolvedWall = effectiveWall;
+            aw._resolvedU = uCoord;
+
+            const padU = 0.11;
+            const padY = 0.11;
+            currentGalleryWallObstacles[effectiveWall].push({
+              uMin: uCoord - artW * 0.5 - padU,
+              uMax: uCoord + artW * 0.5 + padU,
+              yMin: artY - artH * 0.5 - 0.16 - padY,
+              yMax: artY + artH * 0.5 + padY
+            });
+
+            let pos = new THREE.Vector3(0, artY, 0);
+            let rotY = 0;
+            if (effectiveWall === 'north') {
+              pos.set(uCoord, artY, -GD / 2 + 0.004);
+              rotY = 0;
+            } else if (effectiveWall === 'east') {
+              pos.set(GW / 2 - 0.004, artY, uCoord);
+              rotY = -Math.PI / 2;
+            } else if (effectiveWall === 'south') {
+              pos.set(-uCoord, artY, GD / 2 - 0.004);
+              rotY = Math.PI;
+            } else if (effectiveWall === 'west') {
+              pos.set(-GW / 2 + 0.004, artY, uCoord);
+              rotY = Math.PI / 2;
+            }
+
+            const artGroup = new THREE.Group();
+            artGroup.position.copy(pos);
+            artGroup.rotation.y = rotY;
+
+            const cleanTitle = (aw.title || '').trim();
+            const cleanMedium = (aw.medium || '').trim();
+            if (cleanTitle || cleanMedium) {
+              const labelCv = document.createElement('canvas');
+              labelCv.width = 256;
+              labelCv.height = 80;
+              const lbCtx = labelCv.getContext('2d');
+              lbCtx.fillStyle = '#fcfaf7';
+              lbCtx.fillRect(0, 0, 256, 80);
+              lbCtx.textAlign = 'center';
+              if (cleanTitle && cleanMedium) {
+                lbCtx.fillStyle = '#292524';
+                lbCtx.font = 'bold 17px sans-serif';
+                lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
+                lbCtx.fillStyle = '#78716c';
+                lbCtx.font = '13px sans-serif';
+                lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 54);
+              } else if (cleanTitle) {
+                lbCtx.fillStyle = '#292524';
+                lbCtx.font = 'bold 17px sans-serif';
+                lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
+                lbCtx.fillStyle = '#78716c';
+                lbCtx.font = '13px sans-serif';
+                lbCtx.fillText(curArtist.name, 128, 56);
+              } else {
+                lbCtx.fillStyle = '#78716c';
+                lbCtx.font = '14px sans-serif';
+                lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 46);
+              }
+              const labelTex = new THREE.CanvasTexture(labelCv);
+              if (THREE.SRGBColorSpace) labelTex.colorSpace = THREE.SRGBColorSpace;
+
+              const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
+              const labelCard = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.31, 0.088),
+                new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.65 })
+              );
+              labelCard.position.set(0, labelY, 0.002);
+              artGroup.add(labelCard);
+            }
+
+            // Subtle recessed shadow plate behind the protruding frameless canvas
+            const shadowPlate = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+              canvasBackShadowMat
+            );
+            shadowPlate.position.set(0, 0, 0.004);
+            artGroup.add(shadowPlate);
+
+            // Frameless 3D Protruding Canvas Block (테두리가 없는 액자처럼 살짝 튀어나온 입체 캔버스)
+            const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+            texLoader.load(aw.imageUrl, (tex) => {
+              if (gScene !== activeGallerySceneRef || myGen !== gArtworkGen) {
+                try { tex.dispose(); } catch (e) {}
+                return;
+              }
+              if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+              canvasMat.map = tex;
+              canvasMat.needsUpdate = true;
+            });
+            const canvasMaterials = [
+              canvasEdgeMat,
+              canvasEdgeMat,
+              canvasEdgeMat,
+              canvasEdgeMat,
+              canvasMat,
+              canvasEdgeMat
+            ];
+            const canvas = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), canvasMaterials);
+            canvas.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+            canvas.castShadow = true;
+            canvas.receiveShadow = true;
+            artGroup.add(canvas);
+
+            gArtworkGroup.add(artGroup);
+
+            clickableMeshes.push({ mesh: canvas, type: 'artwork', data: aw });
+          });
+        }
+
+        if (isIncrementalUpdate && !isPlaza) {
+          renderGallerySponsoredProps();
+        }
       };
 
-      const texLoader = new THREE.TextureLoader();
-      if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(artist.artworks)) {
-        const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
-        const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
-        const canvasDepth = 0.044;
-
-        const westCount = artist.artworks.filter(a => a.wall === 'west').length;
-        const eastCount = artist.artworks.filter(a => a.wall === 'east').length;
-        let migratedWestIdx = 0;
-
-        artist.artworks.forEach(aw => {
-          const artW = Math.max(0.1, Math.min(GW - 0.16, Number(aw.w || 1.2)));
-          const artH = Math.max(0.1, Math.min(GH - 0.2, Number(aw.h || 1.5)));
-          const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
-
-          let effectiveWall = (aw.wall === 'north' || aw.wall === 'east' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
-          let uCoord = Number(aw.wallPos || 0);
-
-          // If an East-wall artwork overlaps the centered poster or exit door, move it cleanly to the West wall
-          if (effectiveWall === 'east') {
-            const halfW = artW * 0.5 + 0.08;
-            const overlapsPoster = uCoord + halfW > posterCenterZ - posterW * 0.5 && uCoord - halfW < posterCenterZ + posterW * 0.5;
-            const overlapsDoor = uCoord + halfW > doorZ - 0.54 && uCoord - halfW < doorZ + 0.54;
-            if (overlapsPoster || overlapsDoor) {
-              effectiveWall = 'west';
-              if (westCount === 0 && eastCount === 1) {
-                uCoord = 0;
-              } else {
-                uCoord = migratedWestIdx % 2 === 0 ? -1.1 : 1.1;
-                migratedWestIdx++;
-              }
-            }
-          } else if (effectiveWall === 'west' && eastCount > 0 && westCount === 1 && Number(aw.wallPos || 0) === 0) {
-            uCoord = 1.1;
-            migratedWestIdx = 0;
-          }
-
-          const wallSpan = (effectiveWall === 'north' || effectiveWall === 'south') ? GW : GD;
-          const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - 0.08);
-          uCoord = Math.max(-maxSafeU, Math.min(maxSafeU, uCoord));
-
-          aw._resolvedWall = effectiveWall;
-          aw._resolvedU = uCoord;
-
-          const padU = 0.11;
-          const padY = 0.11;
-          currentGalleryWallObstacles[effectiveWall].push({
-            uMin: uCoord - artW * 0.5 - padU,
-            uMax: uCoord + artW * 0.5 + padU,
-            yMin: artY - artH * 0.5 - 0.16 - padY,
-            yMax: artY + artH * 0.5 + padY
-          });
-
-          let pos = new THREE.Vector3(0, artY, 0);
-          let rotY = 0;
-          if (effectiveWall === 'north') {
-            pos.set(uCoord, artY, -GD / 2 + 0.004);
-            rotY = 0;
-          } else if (effectiveWall === 'east') {
-            pos.set(GW / 2 - 0.004, artY, uCoord);
-            rotY = -Math.PI / 2;
-          } else if (effectiveWall === 'south') {
-            pos.set(-uCoord, artY, GD / 2 - 0.004);
-            rotY = Math.PI;
-          } else if (effectiveWall === 'west') {
-            pos.set(-GW / 2 + 0.004, artY, uCoord);
-            rotY = Math.PI / 2;
-          }
-
-          const artGroup = new THREE.Group();
-          artGroup.position.copy(pos);
-          artGroup.rotation.y = rotY;
-
-          const cleanTitle = (aw.title || '').trim();
-          const cleanMedium = (aw.medium || '').trim();
-          if (cleanTitle || cleanMedium) {
-            const labelCv = document.createElement('canvas');
-            labelCv.width = 256;
-            labelCv.height = 80;
-            const lbCtx = labelCv.getContext('2d');
-            lbCtx.fillStyle = '#fcfaf7';
-            lbCtx.fillRect(0, 0, 256, 80);
-            lbCtx.textAlign = 'center';
-            if (cleanTitle && cleanMedium) {
-              lbCtx.fillStyle = '#292524';
-              lbCtx.font = 'bold 17px sans-serif';
-              lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
-              lbCtx.fillStyle = '#78716c';
-              lbCtx.font = '13px sans-serif';
-              lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 54);
-            } else if (cleanTitle) {
-              lbCtx.fillStyle = '#292524';
-              lbCtx.font = 'bold 17px sans-serif';
-              lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
-              lbCtx.fillStyle = '#78716c';
-              lbCtx.font = '13px sans-serif';
-              lbCtx.fillText(artist.name, 128, 56);
-            } else {
-              lbCtx.fillStyle = '#78716c';
-              lbCtx.font = '14px sans-serif';
-              lbCtx.fillText(`${artist.name}  •  ${cleanMedium}`, 128, 46);
-            }
-            const labelTex = new THREE.CanvasTexture(labelCv);
-            if (THREE.SRGBColorSpace) labelTex.colorSpace = THREE.SRGBColorSpace;
-
-            const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
-            const labelCard = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.31, 0.088),
-              new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.65 })
-            );
-            labelCard.position.set(0, labelY, 0.002);
-            artGroup.add(labelCard);
-          }
-
-          // Subtle recessed shadow plate behind the protruding frameless canvas
-          const shadowPlate = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
-            canvasBackShadowMat
-          );
-          shadowPlate.position.set(0, 0, 0.004);
-          artGroup.add(shadowPlate);
-
-          // Frameless 3D Protruding Canvas Block (테두리가 없는 액자처럼 살짝 튀어나온 입체 캔버스)
-          const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
-          texLoader.load(aw.imageUrl, (tex) => {
-            if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-            canvasMat.map = tex;
-            canvasMat.needsUpdate = true;
-          });
-          const canvasMaterials = [
-            canvasEdgeMat,
-            canvasEdgeMat,
-            canvasEdgeMat,
-            canvasEdgeMat,
-            canvasMat,
-            canvasEdgeMat
-          ];
-          const canvas = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), canvasMaterials);
-          canvas.position.set(0, 0, canvasDepth * 0.5 + 0.004);
-          canvas.castShadow = true;
-          canvas.receiveShadow = true;
-          artGroup.add(canvas);
-
-          gScene.add(artGroup);
-
-          clickableMeshes.push({ mesh: canvas, type: 'artwork', data: aw });
-        });
-      }
+      gRebuildArtworksFn = (updatedArtist) => buildGalleryWallArtworks(updatedArtist, true);
+      buildGalleryWallArtworks(artist, false);
 
       // 8. RENDER PHYSICAL SPONSORED PROPS ON WALLS (POST-ITS) & FLOOR
       if (!isPlaza) {
@@ -11392,6 +11809,7 @@
         shC.fillStyle = grad;
         shC.fillRect(0, 0, 128, 64);
         sponsorPropShadowTex = new THREE.CanvasTexture(shCv);
+        sponsorPropShadowTex.userData.shared = true;
       }
       if (!sponsorLatteArtTex) {
         const cv = document.createElement('canvas');
@@ -11419,6 +11837,7 @@
         lCtx.fill();
 
         sponsorLatteArtTex = new THREE.CanvasTexture(cv);
+        sponsorLatteArtTex.userData.shared = true;
         if (THREE.SRGBColorSpace) sponsorLatteArtTex.colorSpace = THREE.SRGBColorSpace;
         sponsorLatteArtTex.needsUpdate = true;
       }
@@ -11949,7 +12368,10 @@
     let currentGalleryWallObstacles = { north: [], east: [], south: [], west: [] };
 
     function renderGallerySponsoredProps() {
-      propMeshes.forEach(m => gScene.remove(m));
+      propMeshes.forEach(m => {
+        if (gScene) gScene.remove(m);
+        disposeThreeObject(m);
+      });
       propMeshes = [];
       clickableMeshes = clickableMeshes.filter(m => m.type !== 'prop');
 
@@ -12092,9 +12514,10 @@
 
           const activeGalleryScene = gScene;
           const loadSponsorGlbTemplate = (key) => {
-            if (window.__htmlSponsorGlbCacheScene !== activeGalleryScene) {
-              window.__htmlSponsorGlbCacheScene = activeGalleryScene;
+            if (window.__htmlSponsorGlbCacheRenderer !== gRenderer || !window.__htmlSponsorGlbCache) {
+              window.__htmlSponsorGlbCacheRenderer = gRenderer;
               window.__htmlSponsorGlbCache = {};
+              window.__htmlSponsorGlbRoots = [];
             }
             if (window.__htmlSponsorGlbCache[key]) return window.__htmlSponsorGlbCache[key];
 
@@ -12130,14 +12553,23 @@
                 );
                 rawRoot.traverse((ch) => {
                   if (ch.isMesh) {
+                    if (ch.geometry) ch.geometry.userData.shared = true;
                     const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
                     let hasTrans = false;
-                    mats.forEach((m) => { if (m && m.transparent) hasTrans = true; });
+                    mats.forEach((m) => {
+                      if (!m) return;
+                      m.userData.shared = true;
+                      if (m.map) m.map.userData.shared = true;
+                      if (m.transparent) hasTrans = true;
+                    });
                     ch.castShadow = !hasTrans;
                     ch.receiveShadow = true;
                   }
                 });
                 wrapper.add(rawRoot);
+                if (Array.isArray(window.__htmlSponsorGlbRoots)) {
+                  window.__htmlSponsorGlbRoots.push(wrapper);
+                }
                 resolve(wrapper);
               };
 
@@ -12163,7 +12595,7 @@
           };
 
           loadSponsorGlbTemplate(propType).then((template) => {
-            if (!template || gScene !== activeGalleryScene) return;
+            if (!template || gScene !== activeGalleryScene || propGroup.parent !== activeGalleryScene) return;
             const instance = template.clone(true);
             propGroup.add(instance);
             propGroup.updateMatrixWorld(true);
@@ -13231,6 +13663,13 @@
           renderStudioArtworkList();
           renderStudio4WallElevation();
           switchStudioTab(isArtworksMode ? 'artworks' : 'location');
+          if (sbClient && myArt.id) {
+            sbHydrateSingleArtist(myArt.id).then((fresh) => {
+              if (!fresh || document.getElementById('modalArtistStudio')?.classList.contains('hidden')) return;
+              renderStudioArtworkList();
+              renderStudio4WallElevation();
+            });
+          }
         }
       }
 
@@ -14077,7 +14516,8 @@
         nickname: String(userObj.nickname || userObj.name || cleanUid).trim(),
         isArtist: Boolean(userObj.isArtist)
       };
-      const prevUid = sbGlobalOnlineCurrentUser?.userId || '';
+      const prevInfo = sbGlobalOnlineCurrentUser;
+      const prevUid = prevInfo?.userId || '';
       sbGlobalOnlineCurrentUser = nextInfo;
 
       if (!sbGlobalOnlineUnloadBound) {
@@ -14102,14 +14542,21 @@
         return;
       }
       if (sbGlobalOnlineChannel && prevUid === cleanUid) {
-        sbGlobalOnlineChannel.track({
-          userId: nextInfo.userId,
-          artistId: nextInfo.artistId || '',
-          nickname: nextInfo.nickname,
-          isArtist: nextInfo.isArtist,
-          onlineAt: Date.now()
-        }).catch(() => {});
-        sbRebuildGlobalOnlineMembers(sbGlobalOnlineChannel);
+        const metaChanged =
+          !prevInfo ||
+          prevInfo.artistId !== nextInfo.artistId ||
+          prevInfo.nickname !== nextInfo.nickname ||
+          prevInfo.isArtist !== nextInfo.isArtist;
+        if (metaChanged) {
+          sbGlobalOnlineChannel.track({
+            userId: nextInfo.userId,
+            artistId: nextInfo.artistId || '',
+            nickname: nextInfo.nickname,
+            isArtist: nextInfo.isArtist,
+            onlineAt: Date.now()
+          }).catch(() => {});
+          sbRebuildGlobalOnlineMembers(sbGlobalOnlineChannel);
+        }
         return;
       }
       if (sbGlobalOnlineChannel) {

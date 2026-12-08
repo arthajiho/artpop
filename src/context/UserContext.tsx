@@ -11,6 +11,7 @@ import {
   checkNicknameDuplicateInSupabase,
   checkPhoneDuplicateInSupabase,
   getStoredArtists,
+  saveArtistsToStorage,
   normalizePhoneDigits,
   normalizeArtistUuid,
   USER_ROOM_UUIDS,
@@ -546,14 +547,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       targetCubeId !== VILLAGE_PLAZA_UUID
     ) {
       try {
-        const rawArtists = localStorage.getItem(ARTISTS_STORAGE_KEY);
-        if (rawArtists) {
-          const parsed = JSON.parse(rawArtists);
-          if (Array.isArray(parsed)) {
-            const pruned = parsed.filter((a: { id?: string }) => a?.id !== targetCubeId);
-            localStorage.setItem(ARTISTS_STORAGE_KEY, JSON.stringify(pruned));
-            window.dispatchEvent(new CustomEvent('oag-artists-updated'));
-          }
+        const currentArtists = getStoredArtists();
+        const pruned = currentArtists.filter((a) => a?.id !== targetCubeId);
+        if (pruned.length !== currentArtists.length) {
+          saveArtistsToStorage(pruned);
+          window.dispatchEvent(new CustomEvent('oag-artists-updated'));
         }
       } catch {}
     }

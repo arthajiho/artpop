@@ -59,6 +59,11 @@ export interface PeerMotionState {
   snapshots: PeerMotionSnapshot[];
   clockOffset: number;
   hasClockOffset: boolean;
+  sampleCount: number;
+  lastSentAt: number;
+  avgIntervalMs: number;
+  jitterMs: number;
+  interpDelayMs: number;
   lastSeq: number;
   curX: number;
   curY: number;
@@ -68,9 +73,11 @@ export interface PeerMotionState {
   visualSpeed: number;
 }
 
-const PEER_INTERP_DELAY_MS = 105; // ~1.75 packets jitter buffer at 60ms cadence
-const PEER_MAX_EXTRAP_MS = 160;   // Smooth coasting during brief Wi-Fi/LTE jitter
-const PEER_MAX_SNAPSHOTS = 12;
+const PEER_MIN_INTERP_DELAY_MS = 115;
+const PEER_MAX_INTERP_DELAY_MS = 280;
+const PEER_MAX_EXTRAP_SEC = 0.28; // Exponentially damped coasting during brief Wi-Fi/LTE jitter
+const PEER_EXTRAP_TAU_SEC = 0.18;
+const PEER_MAX_SNAPSHOTS = 16;
 
 export function createPeerMotionState(
   x: number,
@@ -101,6 +108,11 @@ export function createPeerMotionState(
     ],
     clockOffset,
     hasClockOffset,
+    sampleCount: hasClockOffset ? 1 : 0,
+    lastSentAt: hasClockOffset ? (sentAt as number) : 0,
+    avgIntervalMs: 85,
+    jitterMs: 12,
+    interpDelayMs: 135,
     lastSeq: typeof seq === 'number' ? seq : 0,
     curX: x,
     curY: y,
@@ -131,23 +143,52 @@ export function pushPeerMotionSnapshot(
   const pAngle = Number.isFinite(payload.angle) ? payload.angle : state.curAngle;
 
   let snapTime = nowPerf;
+  let rawSentDelta = 0;
   if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
     const rawOffset = nowPerf - payload.sentAt;
-    if (!state.hasClockOffset || Math.abs(rawOffset - state.clockOffset) > 600) {
+    if (!state.hasClockOffset || Math.abs(rawOffset - state.clockOffset) > 1000) {
       state.clockOffset = rawOffset;
       state.hasClockOffset = true;
+      state.sampleCount = 1;
     } else {
-      // Track minimum latency quickly and drift upward slowly to absorb network jitter
-      const alpha = rawOffset < state.clockOffset ? 0.14 : 0.02;
+      const err = Math.abs(rawOffset - state.clockOffset);
+      state.jitterMs += (Math.min(120, err) - state.jitterMs) * 0.12;
+      // Symmetric gentle clock offset tracking (fast initial lock, smooth steady-state tracking)
+      const alpha = state.sampleCount < 5 ? 0.22 : 0.06;
       state.clockOffset += (rawOffset - state.clockOffset) * alpha;
+      state.sampleCount += 1;
     }
+    if (state.lastSentAt > 0 && payload.sentAt > state.lastSentAt) {
+      rawSentDelta = payload.sentAt - state.lastSentAt;
+      if (rawSentDelta >= 30 && rawSentDelta <= 450) {
+        state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.14;
+      }
+    }
+    state.lastSentAt = payload.sentAt;
     snapTime = payload.sentAt + state.clockOffset;
   }
 
   const prevSnap = state.snapshots.length > 0 ? state.snapshots[state.snapshots.length - 1] : null;
-  if (prevSnap && snapTime <= prevSnap.t) {
-    snapTime = Math.max(prevSnap.t + 1, nowPerf);
+  if (prevSnap) {
+    const minGap = rawSentDelta > 0 ? Math.max(12, rawSentDelta * 0.65) : 12;
+    if (snapTime < prevSnap.t + minGap) {
+      snapTime = prevSnap.t + minGap;
+    }
+    // Keep snapTime anchored close to local arrival timeline if network latency drops sharply
+    if (snapTime > nowPerf + 120) {
+      snapTime = nowPerf + 40;
+      if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
+        state.clockOffset = snapTime - payload.sentAt;
+      }
+    }
   }
+
+  // Adapt jitter buffer smoothly to observed send cadence & network jitter
+  const targetDelay = Math.max(
+    PEER_MIN_INTERP_DELAY_MS,
+    Math.min(PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.45 + state.jitterMs * 1.6 + 15)
+  );
+  state.interpDelayMs += (targetDelay - state.interpDelayMs) * 0.12;
 
   let vx = typeof payload.vx === 'number' && Number.isFinite(payload.vx) ? payload.vx : 0;
   let vz = typeof payload.vz === 'number' && Number.isFinite(payload.vz) ? payload.vz : 0;
@@ -179,6 +220,23 @@ export function pushPeerMotionSnapshot(
     return;
   }
 
+  // If peer was idle for a while and just started moving, insert a clean start-of-walk anchor
+  if (prevSnap && !prevSnap.isMoving && snap.isMoving && snapTime - prevSnap.t > 240) {
+    const anchorT = snapTime - Math.max(40, Math.min(100, state.avgIntervalMs * 0.75));
+    if (anchorT > prevSnap.t) {
+      state.snapshots.push({
+        t: anchorT,
+        x: prevSnap.x,
+        y: prevSnap.y,
+        z: prevSnap.z,
+        vx: 0,
+        vz: 0,
+        angle: prevSnap.angle,
+        isMoving: false,
+      });
+    }
+  }
+
   state.snapshots.push(snap);
   if (state.snapshots.length > PEER_MAX_SNAPSHOTS) {
     state.snapshots.splice(0, state.snapshots.length - PEER_MAX_SNAPSHOTS);
@@ -189,7 +247,7 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
   const snaps = state.snapshots;
   if (snaps.length === 0) return;
 
-  const renderTime = nowPerf - PEER_INTERP_DELAY_MS;
+  const renderTime = nowPerf - state.interpDelayMs;
   while (snaps.length > 2 && snaps[1].t <= renderTime) {
     snaps.shift();
   }
@@ -217,10 +275,10 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
   } else {
     const last = snaps[snaps.length - 1];
     if (renderTime > last.t) {
-      const extrapMs = Math.min(PEER_MAX_EXTRAP_MS, renderTime - last.t);
+      const extrapSec = Math.min(PEER_MAX_EXTRAP_SEC, (renderTime - last.t) / 1000);
       if (last.isMoving && (last.vx !== 0 || last.vz !== 0)) {
-        const effSec =
-          extrapMs <= 100 ? extrapMs / 1000 : (100 + (extrapMs - 100) * 0.45) / 1000;
+        // Exponentially damped coasting (C1 continuous, no sudden velocity cliff or hard freeze)
+        const effSec = PEER_EXTRAP_TAU_SEC * (1 - Math.exp(-extrapSec / PEER_EXTRAP_TAU_SEC));
         tx = last.x + last.vx * effSec;
         tz = last.z + last.vz * effSec;
       } else {
@@ -229,7 +287,7 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
       }
       ty = last.y;
       tAngle = last.angle;
-      movingFlag = last.isMoving && renderTime - last.t < PEER_MAX_EXTRAP_MS;
+      movingFlag = last.isMoving && (renderTime - last.t) / 1000 < PEER_MAX_EXTRAP_SEC;
     } else {
       const first = snaps[0];
       tx = first.x;
@@ -242,8 +300,8 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
 
   const prevX = state.curX;
   const prevZ = state.curZ;
-  // Frame-rate-independent micro-smoothing filter (blends tiny jitter seamlessly without stop-and-go lag)
-  const posAlpha = 1 - Math.exp(-dt * 26);
+  // Smooth frame-rate-independent filter that eliminates micro-jitter without abrupt snapping
+  const posAlpha = 1 - Math.exp(-dt * 18);
   state.curX += (tx - state.curX) * posAlpha;
   state.curY += (ty - state.curY) * posAlpha;
   state.curZ += (tz - state.curZ) * posAlpha;
@@ -251,15 +309,15 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
   let curADiff = tAngle - state.curAngle;
   while (curADiff > Math.PI) curADiff -= Math.PI * 2;
   while (curADiff < -Math.PI) curADiff += Math.PI * 2;
-  state.curAngle += curADiff * (1 - Math.exp(-dt * 18));
+  state.curAngle += curADiff * (1 - Math.exp(-dt * 15));
 
   const instSpeed = dt > 0.0001 ? Math.hypot(state.curX - prevX, state.curZ - prevZ) / dt : 0;
-  state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 16);
+  state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 14);
   state.isMoving = movingFlag || state.visualSpeed > 0.14;
 }
 
 export interface RealtimePositionController {
-  /** Throttled at 60ms (~16Hz) with immediate flush on start/stop — safe to call every requestAnimationFrame */
+  /** Adaptive Broadcast throttle (80ms~240ms based on room occupancy) with exact sample timestamps */
   sendPositionThrottled: (pos: {
     x: number;
     y: number;
@@ -279,11 +337,10 @@ export interface RealtimePositionController {
   dispose: () => void;
 }
 
-const POSITION_THROTTLE_MS = 60; // ~16.6Hz silky-smooth real-time sync
-const POSITION_HEARTBEAT_MS = 5000;
-const PRESENCE_IDLE_TRACK_INTERVAL_MS = 10000;
-const LEAVE_FLUSH_TIMEOUT_MS = 300;
-const RECONNECT_RETRY_MS = 2500;
+const POSITION_BASE_THROTTLE_MS = 80; // ~12.5Hz for 1-2 users, scales adaptively for 3+ users to stay under Realtime fan-out limits
+const POSITION_HEARTBEAT_MS = 4500;
+const LEAVE_FLUSH_TIMEOUT_MS = 80;
+const RECONNECT_RETRY_MS = 1800;
 const AUTH_SYNC_CHANNEL_NAME = 'artpop-auth-sync';
 
 // Prevent overlapping channel teardown/subscribe on the same roomId within a single browser tab
@@ -307,7 +364,6 @@ export function createRealtimePositionSync(options: {
   let isSubscribed = false;
   let seqCounter = 0;
   let lastSentTime = 0;
-  let lastPresenceTrackAt = 0;
   let lastSentX = initialPos && Number.isFinite(initialPos.x) ? initialPos.x : Number.NaN;
   let lastSentY = initialPos && Number.isFinite(initialPos.y) ? initialPos.y : Number.NaN;
   let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : Number.NaN;
@@ -318,14 +374,7 @@ export function createRealtimePositionSync(options: {
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let latestPendingPos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean } | null = null;
-
-  let sbChannel: RealtimeChannel | null = null;
-  let bcChannel: BroadcastChannel | null = null;
-  let authBcChannel: BroadcastChannel | null = null;
-  const activePresencePeers = new Set<string>();
-
-  const buildPayloadFromCoords = (pos: {
+  let latestPendingPos: {
     x: number;
     y: number;
     z: number;
@@ -333,9 +382,38 @@ export function createRealtimePositionSync(options: {
     vz?: number;
     angle: number;
     isMoving: boolean;
-  }): RealtimePeerPositionPayload => {
+    sampledAt: number;
+  } | null = null;
+
+  let sbChannel: RealtimeChannel | null = null;
+  let bcChannel: BroadcastChannel | null = null;
+  let authBcChannel: BroadcastChannel | null = null;
+  const activePresencePeers = new Set<string>();
+
+  // Adaptive send cadence keeps project-wide fan-out safely under Supabase Free Plan (100 msg/sec)
+  const getAdaptiveThrottleMs = (): number => {
+    const occupancy = activePresencePeers.size + 1;
+    if (occupancy <= 2) return POSITION_BASE_THROTTLE_MS; // 80ms (~12.5Hz)
+    if (occupancy === 3) return 105; // ~9.5Hz (3 * 9.5 * 3 = 86 msg/s)
+    if (occupancy === 4) return 140; // ~7.1Hz
+    return Math.min(240, Math.round(occupancy * occupancy * 11));
+  };
+
+  const buildPayloadFromCoords = (
+    pos: {
+      x: number;
+      y: number;
+      z: number;
+      vx?: number;
+      vz?: number;
+      angle: number;
+      isMoving: boolean;
+    },
+    opts?: { includeMeta?: boolean; sampledAt?: number }
+  ): RealtimePeerPositionPayload => {
     seqCounter += 1;
-    return {
+    const includeMeta = Boolean(opts?.includeMeta || seqCounter <= 2 || seqCounter % 25 === 0);
+    const payload: RealtimePeerPositionPayload = {
       peerId,
       userId: userId || undefined,
       nickname,
@@ -348,10 +426,13 @@ export function createRealtimePositionSync(options: {
       angle: Number(pos.angle.toFixed(3)),
       isMoving: pos.isMoving,
       seq: seqCounter,
-      sentAt: Math.round(performance.now()),
-      characterCustom,
+      sentAt: Math.round(opts?.sampledAt ?? performance.now()),
       updatedAt: Date.now(),
     };
+    if (includeMeta && characterCustom) {
+      payload.characterCustom = characterCustom;
+    }
+    return payload;
   };
 
   const buildCurrentPresenceState = () => ({
@@ -368,9 +449,9 @@ export function createRealtimePositionSync(options: {
     updatedAt: Date.now(),
   });
 
+  // Track presence ONLY once per channel subscription (never on stop-walk or 10s idle -> prevents ClientPresenceRateLimitReached & peer rig rebuild storms!)
   const trackCurrentPresence = (ch: RealtimeChannel | null) => {
     if (!ch || !isSubscribed || disposed || leaveSent) return;
-    lastPresenceTrackAt = performance.now();
     ch.track(buildCurrentPresenceState()).catch(() => {});
   };
 
@@ -426,9 +507,11 @@ export function createRealtimePositionSync(options: {
     } catch {}
   };
 
-  const transmitNow = (pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean }) => {
+  const transmitNow = (
+    pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean },
+    opts?: { includeMeta?: boolean; sampledAt?: number }
+  ) => {
     if (disposed || leaveSent) return;
-    const wasMoving = lastSentMoving;
     const nowPerf = performance.now();
     lastSentTime = nowPerf;
     lastSentX = pos.x;
@@ -439,14 +522,10 @@ export function createRealtimePositionSync(options: {
     lastSentAngle = pos.angle;
     lastSentMoving = pos.isMoving;
 
-    const payload = buildPayloadFromCoords(pos);
+    const payload = buildPayloadFromCoords(pos, opts);
 
     if (sbChannel && isSubscribed) {
       sbChannel.send({ type: 'broadcast', event: 'pos', payload }).catch(() => {});
-      // Update Presence ONLY when stopping movement (never mid-walk!) or lazily when idle so late joiners get fresh coords without causing sync storms
-      if ((wasMoving && !pos.isMoving) || (!pos.isMoving && nowPerf - lastPresenceTrackAt >= PRESENCE_IDLE_TRACK_INTERVAL_MS)) {
-        trackCurrentPresence(sbChannel);
-      }
     }
     if (bcChannel) {
       try {
@@ -499,29 +578,52 @@ export function createRealtimePositionSync(options: {
           if (disposed || sbChannel !== ch) return;
           syncPeersFromPresenceState(ch);
         })
-        .on('presence', { event: 'join' }, ({ key, newPresences }) => {
+        .on('presence', { event: 'join' }, ({ key, currentPresences, newPresences }) => {
           if (disposed || leaveSent || sbChannel !== ch) return;
           const joinedList = Array.isArray(newPresences) ? newPresences : [];
-          let anyRemoteJoined = false;
+          let anyBrandNewRemoteJoined = false;
           for (const item of joinedList) {
             const pId = applyPresenceRecord(String(key || ''), item as Record<string, unknown>);
             if (pId) {
+              if (!activePresencePeers.has(pId)) {
+                anyBrandNewRemoteJoined = true;
+              }
               activePresencePeers.add(pId);
-              anyRemoteJoined = true;
             }
           }
-          if ((anyRemoteJoined || (key && key !== peerId)) && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-            transmitNow({
-              x: lastSentX,
-              y: Number.isFinite(lastSentY) ? lastSentY : 0,
-              z: lastSentZ,
-              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-              isMoving: lastSentMoving,
-            });
+          const wasEmptyBefore = !Array.isArray(currentPresences) || currentPresences.length === 0;
+          if (
+            (anyBrandNewRemoteJoined || (wasEmptyBefore && key && key !== peerId)) &&
+            Number.isFinite(lastSentX) &&
+            Number.isFinite(lastSentZ)
+          ) {
+            transmitNow(
+              {
+                x: lastSentX,
+                y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                z: lastSentZ,
+                vx: lastSentMoving ? lastSentVx : 0,
+                vz: lastSentMoving ? lastSentVz : 0,
+                angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                isMoving: lastSentMoving,
+              },
+              { includeMeta: true }
+            );
           }
         })
-        .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+        .on('presence', { event: 'leave' }, ({ key, currentPresences, leftPresences }) => {
           if (disposed || !onPeerLeave) return;
+          // CRITICAL: Phoenix Presence emits `leave` when a peer updates metadata via track() while still present!
+          // Only remove the peer when ZERO active presences remain for this key.
+          if (Array.isArray(currentPresences) && currentPresences.length > 0) {
+            return;
+          }
+          try {
+            const liveState = ch.presenceState() as Record<string, Array<Record<string, unknown>>>;
+            if (key && Array.isArray(liveState?.[key]) && liveState[key].length > 0) {
+              return;
+            }
+          } catch {}
           const leftList = Array.isArray(leftPresences) ? leftPresences : [];
           let handled = false;
           for (const item of leftList) {
@@ -546,13 +648,18 @@ export function createRealtimePositionSync(options: {
             trackCurrentPresence(ch);
             syncPeersFromPresenceState(ch);
             if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-              transmitNow({
-                x: lastSentX,
-                y: Number.isFinite(lastSentY) ? lastSentY : 0,
-                z: lastSentZ,
-                angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-                isMoving: lastSentMoving,
-              });
+              transmitNow(
+                {
+                  x: lastSentX,
+                  y: Number.isFinite(lastSentY) ? lastSentY : 0,
+                  z: lastSentZ,
+                  vx: lastSentMoving ? lastSentVx : 0,
+                  vz: lastSentMoving ? lastSentVz : 0,
+                  angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+                  isMoving: lastSentMoving,
+                },
+                { includeMeta: true }
+              );
             }
           } else if (
             (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') &&
@@ -614,6 +721,8 @@ export function createRealtimePositionSync(options: {
   const sendPositionThrottled = (pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean }) => {
     if (disposed || leaveSent) return;
     const movingChanged = pos.isMoving !== lastSentMoving;
+    const stoppedNow = lastSentMoving && !pos.isMoving;
+    const startedNow = !lastSentMoving && pos.isMoving;
     const hasChanged =
       !Number.isFinite(lastSentX) ||
       movingChanged ||
@@ -626,26 +735,28 @@ export function createRealtimePositionSync(options: {
 
     const now = performance.now();
     const elapsed = now - lastSentTime;
+    const throttleMs = getAdaptiveThrottleMs();
 
-    // Immediately flush start/stop transitions without waiting for throttle window
-    if (movingChanged || elapsed >= POSITION_THROTTLE_MS) {
+    // Send right on the rAF tick with exact sampledAt timestamp (avoids setTimeout staleness & jitter!)
+    if (stoppedNow || (startedNow && elapsed >= 35) || elapsed >= throttleMs) {
       if (pendingTimer) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
       }
       latestPendingPos = null;
-      transmitNow(pos);
+      transmitNow(pos, { sampledAt: now });
     } else {
-      latestPendingPos = { ...pos };
+      latestPendingPos = { ...pos, sampledAt: now };
       if (!pendingTimer) {
+        // Trailing fallback slightly past throttleMs so rAF sends fresh coords first while walking
         pendingTimer = setTimeout(() => {
           pendingTimer = null;
           if (!disposed && !leaveSent && latestPendingPos) {
             const toSend = latestPendingPos;
             latestPendingPos = null;
-            transmitNow(toSend);
+            transmitNow(toSend, { sampledAt: toSend.sampledAt });
           }
-        }, POSITION_THROTTLE_MS - elapsed);
+        }, Math.max(16, throttleMs - elapsed + 10));
       }
     }
   };
@@ -690,11 +801,9 @@ export function createRealtimePositionSync(options: {
       sbChannel = null;
       const teardownPromise = (async () => {
         try {
+          ch.send({ type: 'broadcast', event: 'leave', payload: { peerId, userId: userId || '' } }).catch(() => {});
           await Promise.race([
-            Promise.allSettled([
-              ch.send({ type: 'broadcast', event: 'leave', payload: { peerId, userId: userId || '' } }),
-              ch.untrack(),
-            ]),
+            ch.untrack().catch(() => {}),
             new Promise<void>((resolve) => setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)),
           ]);
         } catch {}
@@ -711,20 +820,23 @@ export function createRealtimePositionSync(options: {
     }
   };
 
-  // Periodic heartbeat so active characters stay synced across networks
+  // Periodic broadcast heartbeat so idle characters stay synced across networks without triggering Presence rate limits
   if (typeof window !== 'undefined') {
     heartbeatTimer = setInterval(() => {
       if (disposed || leaveSent) return;
       if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-        transmitNow({
-          x: lastSentX,
-          y: Number.isFinite(lastSentY) ? lastSentY : 0,
-          z: lastSentZ,
-          vx: lastSentMoving ? lastSentVx : 0,
-          vz: lastSentMoving ? lastSentVz : 0,
-          angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-          isMoving: lastSentMoving,
-        });
+        transmitNow(
+          {
+            x: lastSentX,
+            y: Number.isFinite(lastSentY) ? lastSentY : 0,
+            z: lastSentZ,
+            vx: lastSentMoving ? lastSentVx : 0,
+            vz: lastSentMoving ? lastSentVz : 0,
+            angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+            isMoving: lastSentMoving,
+          },
+          { includeMeta: true }
+        );
       }
     }, POSITION_HEARTBEAT_MS);
   }
@@ -743,16 +855,20 @@ export function createRealtimePositionSync(options: {
     if (disposed || leaveSent) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (sbChannel && isSubscribed) {
-      trackCurrentPresence(sbChannel);
       syncPeersFromPresenceState(sbChannel);
       if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
-        transmitNow({
-          x: lastSentX,
-          y: Number.isFinite(lastSentY) ? lastSentY : 0,
-          z: lastSentZ,
-          angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
-          isMoving: lastSentMoving,
-        });
+        transmitNow(
+          {
+            x: lastSentX,
+            y: Number.isFinite(lastSentY) ? lastSentY : 0,
+            z: lastSentZ,
+            vx: lastSentMoving ? lastSentVx : 0,
+            vz: lastSentMoving ? lastSentVz : 0,
+            angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+            isMoving: lastSentMoving,
+          },
+          { includeMeta: true }
+        );
       }
     } else if (!sbChannel) {
       startSupabaseChannel();
@@ -1941,9 +2057,32 @@ export function subscribeProfileRealtime(
 
 // ================= ARTISTS & ARTWORKS (LIVE SUPABASE SYNC) =================
 let hasAttemptedInitialSeed = false;
+let memoryArtistsCache: Artist[] | null = null;
+const memorySingleArtistCache = new Map<string, Artist>();
+
+function stripHeavyDataUrlsForStorage(artists: Artist[]): Artist[] {
+  return artists.map((a) => {
+    if (!Array.isArray(a.artworks) || a.artworks.length === 0) return a;
+    const lightArtworks = a.artworks.filter((aw) => {
+      const url = String(aw?.imageUrl || '');
+      return !url.startsWith('data:') && url.length < 4096;
+    });
+    return lightArtworks.length === a.artworks.length ? a : { ...a, artworks: lightArtworks };
+  });
+}
+
+export const getCachedSingleArtist = (artistId: string): Artist | null => {
+  if (!artistId) return null;
+  const resolvedId = normalizeArtistUuid(artistId);
+  const direct = memorySingleArtistCache.get(resolvedId);
+  if (direct) return direct;
+  const all = getStoredArtists();
+  return all.find((a) => a.id === resolvedId) || null;
+};
 
 export const getStoredArtists = (): Artist[] => {
   if (typeof window === 'undefined') return INITIAL_ARTISTS;
+  if (memoryArtistsCache) return memoryArtistsCache;
   try {
     const saved = localStorage.getItem(STORAGE_KEYS.ARTISTS);
     if (saved) {
@@ -1969,55 +2108,92 @@ export const getStoredArtists = (): Artist[] => {
           normalized.some((a: Artist) => a.isCafe) &&
           normalized.some((a: Artist) => a.isPlaza)
         ) {
+          memoryArtistsCache = normalized;
           if (migrated) {
-            localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(normalized));
+            try {
+              localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(stripHeavyDataUrlsForStorage(normalized)));
+            } catch {}
           }
           return normalized;
         }
         const existingIds = new Set(normalized.map((a: Artist) => a.id));
         const missingDefaults = INITIAL_ARTISTS.filter((a) => !existingIds.has(a.id));
         const merged = [...normalized, ...missingDefaults];
-        localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(merged));
+        memoryArtistsCache = merged;
+        try {
+          localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(stripHeavyDataUrlsForStorage(merged)));
+        } catch {}
         return merged;
       }
     }
   } catch (e) {
     console.warn('Failed to parse saved artists from localStorage', e);
   }
+  memoryArtistsCache = INITIAL_ARTISTS;
   return INITIAL_ARTISTS;
 };
 
 export const saveArtistsToStorage = (artists: Artist[]) => {
   if (typeof window === 'undefined') return;
+  memoryArtistsCache = artists;
+  const currentIds = new Set<string>();
+  artists.forEach((a) => {
+    if (!a?.id) return;
+    currentIds.add(a.id);
+    if ((Array.isArray(a.artworks) && a.artworks.length > 0) || memorySingleArtistCache.has(a.id)) {
+      memorySingleArtistCache.set(a.id, a);
+    }
+  });
+  Array.from(memorySingleArtistCache.keys()).forEach((cachedId) => {
+    if (!currentIds.has(cachedId)) {
+      memorySingleArtistCache.delete(cachedId);
+    }
+  });
+  if (lastArtistsFetchResult) {
+    lastArtistsFetchResult = artists;
+  }
   try {
-    localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(artists));
-  } catch (e) {
-    console.error('Failed to save artists to localStorage', e);
+    // When Supabase is active, strip large Base64 data URLs before persisting to localStorage
+    // so directory cache never hits the 5MB browser quota and always stays fast & fresh.
+    const toPersist = isSupabaseConfigured ? stripHeavyDataUrlsForStorage(artists) : artists;
+    localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(toPersist));
+  } catch {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(stripHeavyDataUrlsForStorage(artists)));
+    } catch (e) {
+      console.error('Failed to save artists to localStorage', e);
+    }
   }
 };
 
 let inFlightArtistsFetch: Promise<Artist[]> | null = null;
 let lastArtistsFetchAt = 0;
 let lastArtistsFetchResult: Artist[] | null = null;
-const ARTISTS_FETCH_CACHE_MS = 1500;
+const ARTISTS_FETCH_CACHE_MS = 15000;
 
-export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]> {
+export async function fetchArtistsFromSupabase(
+  force = false,
+  options?: { includeArtworks?: boolean }
+): Promise<Artist[]> {
   const localFallback = getStoredArtists();
   if (!supabase) return localFallback;
+  const includeArtworks = Boolean(options?.includeArtworks);
 
   const now = Date.now();
-  if (!force && lastArtistsFetchResult && now - lastArtistsFetchAt < ARTISTS_FETCH_CACHE_MS) {
+  if (!force && !includeArtworks && lastArtistsFetchResult && now - lastArtistsFetchAt < ARTISTS_FETCH_CACHE_MS) {
     return lastArtistsFetchResult;
   }
-  if (inFlightArtistsFetch) {
+  if (!includeArtworks && inFlightArtistsFetch) {
     return inFlightArtistsFetch;
   }
 
-  inFlightArtistsFetch = (async () => {
+  const runFetch = (async () => {
     try {
       const [artistsRes, artworksRes, profileCubesRes] = await Promise.all([
         supabase.from('artists').select(PUBLIC_ARTIST_SELECT_COLUMNS).order('created_at', { ascending: true }),
-        supabase.from('artworks').select('*').order('created_at', { ascending: true }),
+        includeArtworks
+          ? supabase.from('artworks').select('*').order('created_at', { ascending: true })
+          : Promise.resolve({ data: null, error: null }),
         supabase
           .from('profiles')
           .select(PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
@@ -2054,12 +2230,14 @@ export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]>
       }
 
       const artworksByArtist = new Map<string, Artwork[]>();
-      dbArtworks.forEach((row: any) => {
-        const aw = rowToArtwork(row);
-        const list = artworksByArtist.get(aw.artistId) || [];
-        list.push(aw);
-        artworksByArtist.set(aw.artistId, list);
-      });
+      if (includeArtworks) {
+        dbArtworks.forEach((row: any) => {
+          const aw = rowToArtwork(row);
+          const list = artworksByArtist.get(aw.artistId) || [];
+          list.push(aw);
+          artworksByArtist.set(aw.artistId, list);
+        });
+      }
 
       const localById = new Map<string, Artist>();
       localFallback.forEach((a) => localById.set(a.id, a));
@@ -2067,8 +2245,11 @@ export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]>
       const mappedArtists = dbArtists
         .map((row: any) => {
           const normId = normalizeArtistUuid(String(row.id));
-          const localMatch = localById.get(normId);
-          const base = rowToArtist(row, artworksByArtist.get(normId) || []);
+          const localMatch = memorySingleArtistCache.get(normId) || localById.get(normId);
+          const preservedArtworks = includeArtworks
+            ? (artworksByArtist.get(normId) || [])
+            : (localMatch?.artworks || []);
+          const base = rowToArtist(row, preservedArtworks);
           if (localMatch) {
             if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
             if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
@@ -2101,11 +2282,16 @@ export async function fetchArtistsFromSupabase(force = false): Promise<Artist[]>
       console.warn('Supabase fetchArtists failed, using local cache', err);
       return localFallback;
     } finally {
-      inFlightArtistsFetch = null;
+      if (!includeArtworks) {
+        inFlightArtistsFetch = null;
+      }
     }
   })();
 
-  return inFlightArtistsFetch;
+  if (!includeArtworks) {
+    inFlightArtistsFetch = runFetch;
+  }
+  return runFetch;
 }
 
 export async function upsertArtistMetaToSupabase(
@@ -2220,57 +2406,100 @@ export async function deleteArtworkFromSupabase(artworkId: string): Promise<void
   } catch {}
 }
 
-// 단일 갤러리/작가 또는 일반 유저 큐브(profiles) 및 작품 단건 조회 (갤러리 Realtime 갱신 최적화)
+const inFlightSingleArtistFetch = new Map<string, Promise<Artist | null>>();
+
+// 단일 갤러리/작가 또는 일반 유저 큐브(profiles) 및 작품 단건 조회 (갤러리 진입 & Realtime 갱신 최적화)
 export async function fetchSingleArtistFromSupabase(artistId: string): Promise<Artist | null> {
   if (!supabase || !artistId) return null;
   const resolvedId = normalizeArtistUuid(artistId);
-  try {
-    const [artistRes, artworksRes, profileRes] = await Promise.all([
-      supabase.from('artists').select(PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedId).limit(1).maybeSingle(),
-      supabase.from('artworks').select('*').eq('artist_id', resolvedId).order('created_at', { ascending: true }),
-      supabase
-        .from('profiles')
-        .select(PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
-        .or(`cube_id.eq.${resolvedId},id.eq.${resolvedId}`)
-        .limit(1)
-        .maybeSingle(),
-    ]);
+  const existingReq = inFlightSingleArtistFetch.get(resolvedId);
+  if (existingReq) return existingReq;
 
-    let base: Artist | null = null;
-    if (!profileRes.error && profileRes.data) {
-      base = profileRowToUserRoom(profileRes.data);
-    } else if (!artistRes.error && artistRes.data) {
-      const artworks = (!artworksRes.error && Array.isArray(artworksRes.data))
-        ? artworksRes.data.map(rowToArtwork)
-        : [];
-      base = rowToArtist(artistRes.data, artworks);
-    }
-    if (!base) return null;
+  const req = (async () => {
+    try {
+      const localList = getStoredArtists();
+      const localMatch = memorySingleArtistCache.get(resolvedId) || localList.find((a) => a.id === resolvedId);
+      const isKnownUserRoom = Boolean(localMatch?.isUserRoom);
+      const isKnownFacility = Boolean(localMatch?.isCafe || localMatch?.isPlaza || resolvedId === VILLAGE_CAFE_UUID || resolvedId === VILLAGE_PLAZA_UUID);
 
-    const localList = getStoredArtists();
-    const localMatch = localList.find((a) => a.id === base!.id || a.id === resolvedId);
-    if (localMatch && !base.isUserRoom) {
-      if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
-      if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
-      if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
-        base.snsLinks = localMatch.snsLinks;
+      let base: Artist | null = null;
+      if (isKnownUserRoom) {
+        // 일반 유저 큐브는 profiles 1건만 조회 (artists/artworks 불필요 쿼리 생략)
+        const profileRes = await supabase
+          .from('profiles')
+          .select(PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
+          .or(`cube_id.eq.${resolvedId},id.eq.${resolvedId}`)
+          .limit(1)
+          .maybeSingle();
+        if (!profileRes.error && profileRes.data) {
+          base = profileRowToUserRoom(profileRes.data);
+        }
+      } else if (isKnownFacility) {
+        // 카페/광장은 artists 1건만 조회
+        const artistRes = await supabase
+          .from('artists')
+          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
+          .eq('id', resolvedId)
+          .limit(1)
+          .maybeSingle();
+        if (!artistRes.error && artistRes.data) {
+          base = rowToArtist(artistRes.data, []);
+        }
       }
-      if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
-      if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
+
+      // 미확인 방이거나 위 단건 조회에서 못 찾은 경우에만 전체 병렬 조회
+      if (!base) {
+        const [artistRes, artworksRes, profileRes] = await Promise.all([
+          supabase.from('artists').select(PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedId).limit(1).maybeSingle(),
+          supabase.from('artworks').select('*').eq('artist_id', resolvedId).order('created_at', { ascending: true }),
+          supabase
+            .from('profiles')
+            .select(PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
+            .or(`cube_id.eq.${resolvedId},id.eq.${resolvedId}`)
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        if (!profileRes.error && profileRes.data) {
+          base = profileRowToUserRoom(profileRes.data);
+        } else if (!artistRes.error && artistRes.data) {
+          const artworks = (!artworksRes.error && Array.isArray(artworksRes.data))
+            ? artworksRes.data.map(rowToArtwork)
+            : [];
+          base = rowToArtist(artistRes.data, artworks);
+        }
+      }
+      if (!base) return null;
+
+      if (localMatch && !base.isUserRoom) {
+        if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
+        if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
+        if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
+          base.snsLinks = localMatch.snsLinks;
+        }
+        if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
+        if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
+      }
+      memorySingleArtistCache.set(base.id, base);
+      const nextList = localList.some((a) => a.id === base!.id)
+        ? localList.map((a) => (a.id === base!.id ? base! : a))
+        : [...localList, base];
+      saveArtistsToStorage(nextList);
+      if (lastArtistsFetchResult) {
+        lastArtistsFetchResult = lastArtistsFetchResult.some((a) => a.id === base!.id)
+          ? lastArtistsFetchResult.map((a) => (a.id === base!.id ? base! : a))
+          : [...lastArtistsFetchResult, base];
+      }
+      return base;
+    } catch {
+      return null;
+    } finally {
+      inFlightSingleArtistFetch.delete(resolvedId);
     }
-    const nextList = localList.some((a) => a.id === base!.id)
-      ? localList.map((a) => (a.id === base!.id ? base! : a))
-      : [...localList, base];
-    saveArtistsToStorage(nextList);
-    if (lastArtistsFetchResult) {
-      lastArtistsFetchResult = lastArtistsFetchResult.some((a) => a.id === base!.id)
-        ? lastArtistsFetchResult.map((a) => (a.id === base!.id ? base! : a))
-        : [...lastArtistsFetchResult, base];
-    }
-    return base;
-  } catch {
-    return null;
-  }
+  })();
+
+  inFlightSingleArtistFetch.set(resolvedId, req);
+  return req;
 }
 
 // 공개 프로필 정보 + 캐릭터 커스텀 단건 조회 (이메일·전화번호 등 개인정보 제외)

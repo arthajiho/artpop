@@ -30,7 +30,13 @@ export default function WorldMapPage() {
     if (!isAuthReady || !hasSession) return;
     let active = true;
     setMounted(true);
-    setArtists(getStoredArtists());
+    const cached = getStoredArtists();
+    setArtists(cached);
+    // Preload the /gallery/[artistId] client bundle while exploring the roadmap so random/gallery entry is instant
+    const firstTarget = cached.find((a) => a.isUserRoom) || cached.find((a) => !a.isPlaza && !a.isCafe) || cached[0];
+    if (firstTarget?.id) {
+      router.prefetch(`/gallery/${firstTarget.id}`);
+    }
 
     const refreshFromSupabase = async () => {
       const liveArtists = await fetchArtistsFromSupabase();
@@ -52,7 +58,7 @@ export default function WorldMapPage() {
       window.removeEventListener('oag-artists-updated', handleArtistsUpdated);
       unsubRealtime();
     };
-  }, [isAuthReady, hasSession]);
+  }, [isAuthReady, hasSession, router]);
 
   if (!isAuthReady || !hasSession || !mounted) {
     return (

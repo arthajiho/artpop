@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { Artist, Artwork, SponsorshipRecord } from '@/types';
 import {
+  getCachedSingleArtist,
   getStoredArtists,
   getStoredSponsorships,
   incrementVisitorCount,
@@ -322,9 +323,12 @@ export default function GalleryPage() {
     if (!artistId) return;
     let active = true;
 
+    // Prefetch /worldmap so exiting the room is instant
+    router.prefetch('/worldmap');
+
     const allArtists = getStoredArtists();
     setAllArtistsList(allArtists);
-    const found = allArtists.find((a) => a.id === artistId);
+    const found = getCachedSingleArtist(artistId) || allArtists.find((a) => a.id === artistId) || null;
 
     if (found) {
       setArtist(found);
@@ -364,21 +368,18 @@ export default function GalleryPage() {
         ? found.id
         : '';
 
-    // Hydrate live artist, artworks & sponsorships from Supabase DB
+    // Hydrate ONLY this single room + its sponsorships immediately (never stalls on full-DB artworks dump!)
     const hydrateGalleryFromSupabase = async () => {
-      const [liveArtists, liveSponsorships] = await Promise.all([
-        fetchArtistsFromSupabase(),
+      const [liveFound, liveSponsorships, liveDirectory] = await Promise.all([
+        fetchSingleArtistFromSupabase(artistId),
         fetchSponsorshipsFromSupabase(artistId),
+        fetchArtistsFromSupabase(),
       ]);
       if (!active) return;
-      setAllArtistsList(liveArtists);
-      let liveFound = liveArtists.find((a) => a.id === artistId) || null;
-      if (!liveFound) {
-        liveFound = await fetchSingleArtistFromSupabase(artistId);
-        if (!active) return;
-      }
-      if (liveFound) {
-        setArtist(liveFound);
+      setAllArtistsList(liveDirectory);
+      const resolvedArtist = liveFound || liveDirectory.find((a) => a.id === artistId) || null;
+      if (resolvedArtist) {
+        setArtist(resolvedArtist);
         setSponsorships(liveSponsorships);
       } else if (!found) {
         router.push('/worldmap');
@@ -539,32 +540,49 @@ export default function GalleryPage() {
     [playSfx]
   );
 
-  const handleEnterRandomUserRoom = useCallback(() => {
-    const all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
-    const userRooms = all.filter((a) => a.isUserRoom);
+  const handleEnterRandomUserRoom = useCallback(async () => {
+    let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
+    let userRooms = all.filter((a) => a.isUserRoom);
+    if (userRooms.length === 0) {
+      all = await fetchArtistsFromSupabase();
+      setAllArtistsList(all);
+      userRooms = all.filter((a) => a.isUserRoom);
+    }
     if (userRooms.length === 0) {
       alert('현재 등록된 유저 큐브가 없습니다.');
       return;
     }
-    const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
+    const otherUserRooms = userRooms.filter((a) => a.id !== artistId);
+    const pool = otherUserRooms.length > 0 ? otherUserRooms : userRooms;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [allArtistsList, playSfx, router]);
+  }, [allArtistsList, artistId, playSfx, router]);
 
-  const handleEnterRandomArtistRoom = useCallback(() => {
-    const all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
-    const artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+  const handleEnterRandomArtistRoom = useCallback(async () => {
+    let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
+    let artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+    if (artistRooms.length === 0) {
+      all = await fetchArtistsFromSupabase();
+      setAllArtistsList(all);
+      artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+    }
     if (artistRooms.length === 0) {
       alert('현재 등록된 작가 갤러리가 없습니다.');
       return;
     }
-    const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
+    const otherArtistRooms = artistRooms.filter((a) => a.id !== artistId);
+    const pool = otherArtistRooms.length > 0 ? otherArtistRooms : artistRooms;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [allArtistsList, playSfx, router]);
+  }, [allArtistsList, artistId, playSfx, router]);
 
   const handleHudEnterGallery = useCallback(
     (target: Artist) => {
+      fetchSingleArtistFromSupabase(target.id).catch(() => {});
       playSfx('enter');
       router.push(`/gallery/${target.id}`);
     },

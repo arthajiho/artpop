@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
+import { fetchArtistsFromSupabase } from '@/lib/supabase';
 import { CharacterCustom } from '@/types';
 import { CharacterCustomizerCard, DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 
@@ -15,6 +16,7 @@ export default function LoginPage() {
   const [signupStep, setSignupStep] = useState<'info' | 'character'>('info');
   const [artistSignupStep, setArtistSignupStep] = useState<'info' | 'character' | 'apply'>('info');
   const redirectTargetRef = useRef<string | null>(null);
+  const hasNavigatedRef = useRef(false);
 
   // Login inputs
   const [loginId, setLoginId] = useState('');
@@ -55,9 +57,21 @@ export default function LoginPage() {
   const [artApplyTermsOpen, setArtApplyTermsOpen] = useState(false);
   const [artistError, setArtistError] = useState<string | null>(null);
 
+  // Pre-warm /worldmap route bundle and lightweight directory cache while user is on the login screen
   useEffect(() => {
-    if (user && !isSubmittingAuth) {
-      router.push(redirectTargetRef.current || '/worldmap');
+    router.prefetch('/worldmap');
+    fetchArtistsFromSupabase().catch(() => {});
+  }, [router]);
+
+  const navigateOnce = (target: string) => {
+    if (hasNavigatedRef.current) return;
+    hasNavigatedRef.current = true;
+    router.push(target);
+  };
+
+  useEffect(() => {
+    if (user && !isSubmittingAuth && !hasNavigatedRef.current) {
+      navigateOnce(redirectTargetRef.current || '/worldmap');
     }
   }, [user, isSubmittingAuth, router]);
 
@@ -70,7 +84,7 @@ export default function LoginPage() {
       const success = await login(loginId.trim(), loginPw.trim());
       if (success) {
         playSfx('enter');
-        router.push('/worldmap');
+        navigateOnce('/worldmap');
       } else {
         setLoginError('아이디 또는 비밀번호가 일치하지 않습니다.');
       }
@@ -158,7 +172,7 @@ export default function LoginPage() {
       if (res.ok) {
         playSfx('gift');
         alert('회원가입이 완료되었습니다.!\n문화공간을 산책하세요. (회원가입 2,000P 지급)');
-        router.push('/worldmap');
+        navigateOnce('/worldmap');
       } else {
         setSignupError(res.error || '이미 사용 중인 정보가 있습니다.');
         setSignupStep('info');
@@ -347,7 +361,7 @@ export default function LoginPage() {
       alert(
         '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
       );
-      router.push('/worldmap');
+      navigateOnce('/worldmap');
     } finally {
       setIsSubmittingAuth(false);
     }
@@ -466,7 +480,7 @@ export default function LoginPage() {
               onClick={() => {
                 playSfx('enter');
                 enterGuestMode();
-                router.push('/worldmap');
+                navigateOnce('/worldmap');
               }}
               className="w-full py-3 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
             >

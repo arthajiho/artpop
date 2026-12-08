@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Artist, Artwork } from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
+  fetchSingleArtistFromSupabase,
+  getCachedSingleArtist,
   getStoredArtists,
   saveArtistsToStorage,
   isSupabaseConfigured,
@@ -95,9 +97,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setErrorNotice(null);
     setEditingArtworkId(null);
     setDeleteConfirmArtId(null);
+    let cancelled = false;
     const allArtists = getStoredArtists();
     const resolvedId = targetArtistId || currentUser?.artistId;
-    const found = resolvedId ? allArtists.find((a) => a.id === resolvedId) || null : null;
+    const found = resolvedId
+      ? getCachedSingleArtist(resolvedId) || allArtists.find((a) => a.id === resolvedId) || null
+      : null;
     setMyArtist(found);
 
     if (found) {
@@ -127,12 +132,27 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       } else {
         setStudioTab(initialTab);
       }
+      // Hydrate latest artworks for this single artist from Supabase (lightweight directory cache omits heavy Base64 artworks)
+      if (!found.isUserRoom && !found.isCafe && !found.isPlaza) {
+        fetchSingleArtistFromSupabase(found.id).then((liveArtist) => {
+          if (cancelled || !liveArtist) return;
+          setMyArtist(liveArtist);
+          const openWall =
+            installableWalls.find(
+              (w) => liveArtist.artworks.filter((aw) => aw.wall === w).length < MAX_ARTWORKS_PER_WALL
+            ) || 'north';
+          setArtWall(openWall);
+        });
+      }
     } else if (currentUser) {
       setNewGalBuilding(currentUser.isArtist ? `${currentUser.nickname}의 갤러리` : `${currentUser.nickname}의 큐브`);
       setNewGalPortfolio(
         currentUser.snsLinks?.portfolioUrl || currentUser.snsLinks?.homepage || currentUser.snsLinks?.instagram || ''
       );
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, targetArtistId, initialTab, user?.id, user?.artistId, user?.isArtist]);
 
   const isRegularCubeOwner = Boolean((myArtist && myArtist.isUserRoom) || !user?.isArtist);
