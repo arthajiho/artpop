@@ -215,9 +215,9 @@ export default function LoginPage() {
   const handleArtistApplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const maxBytes = 2 * 1024 * 1024; // 2MB
+    const maxBytes = 3 * 1024 * 1024; // 3MB
     if (file.size > maxBytes) {
-      setArtistError('첨부파일 용량은 2MB이하만 가능합니다.');
+      setArtistError('첨부파일 용량은 3MB이하만 가능합니다.');
       e.target.value = '';
       artApplyFileRef.current = null;
       setArtApplyFileName('');
@@ -233,7 +233,7 @@ export default function LoginPage() {
 
   const readSmallFileAsBase64 = (file: File): Promise<string | undefined> =>
     new Promise((resolve) => {
-      if (file.size > 2 * 1024 * 1024) {
+      if (file.size > 3 * 1024 * 1024) {
         resolve(undefined);
         return;
       }
@@ -995,7 +995,7 @@ export default function LoginPage() {
                       <label className="block text-xs font-semibold text-[#5c4330]">
                         파일첨부하기 (작가활동 인증 자료)
                       </label>
-                      <span className="text-[10px] text-[#8c735e]">용량 2MB이하</span>
+                      <span className="text-[10px] text-[#8c735e]">용량 3MB이하</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <label className="px-3.5 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all flex-shrink-0">
@@ -1009,7 +1009,7 @@ export default function LoginPage() {
                       <div className="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d8c7b3] text-xs text-stone-600 truncate">
                         {artApplyFileName
                           ? `${artApplyFileName} (${artApplyFileSizeText})`
-                          : '첨부된 파일 없음 (2MB이하)'}
+                          : '첨부된 파일 없음 (3MB이하)'}
                       </div>
                     </div>
                   </div>

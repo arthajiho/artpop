@@ -739,13 +739,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 onClick={() => onVisitSpace(displayTarget.id)}
                 className="w-full py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs cursor-pointer"
               >
-                {isSelf
-                  ? isRoom
-                    ? '내 큐브로 이동 ➔'
-                    : '내 갤러리로 이동 ➔'
-                  : isRoom
-                  ? '큐브 방문하기 ➔'
-                  : '갤러리 방문하기 ➔'}
+                {isSelf ? '내 큐브로 이동 ➔' : '큐브 방문하기 ➔'}
               </button>
             )}
           </div>
