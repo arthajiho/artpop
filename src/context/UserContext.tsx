@@ -192,7 +192,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Subscribe to real-time Supabase profile/artist updates + global online presence + follows sync
+  // 1) Global real-time online presence (tracks current nickname/role cleanly without tearing down DB subscriptions)
   useEffect(() => {
     if (!user?.id) {
       stopGlobalOnlinePresence();
@@ -204,6 +204,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       nickname: user.nickname || user.name || user.id,
       isArtist: Boolean(user.isArtist),
     });
+  }, [user?.id, user?.isArtist, user?.artistId, user?.nickname, user?.name]);
+
+  // 2) Subscribe to real-time Supabase profile/artist & follows updates (keyed strictly on identity)
+  useEffect(() => {
+    if (!user?.id) return;
 
     let activeFollowSync = true;
     fetchSocialListsForMemberFromSupabase({
@@ -247,7 +252,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubFollows();
       unsubscribe();
     };
-  }, [user?.id, user?.isArtist, user?.artistId, user?.nickname, user?.name]);
+  }, [user?.id, user?.isArtist, user?.artistId]);
 
   const login = useCallback(
     async (id: string, pw: string): Promise<boolean> => {

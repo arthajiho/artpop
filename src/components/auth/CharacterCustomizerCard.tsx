@@ -821,7 +821,8 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     };
   }, []);
 
-  // Rebuild the exact 3D Character Rig whenever gender, skinColor, or eyeShape changes
+  // Rebuild the exact 3D Character Rig whenever gender, skinColor, hairStyle, or eyeShape changes
+  const { gender: curGender, skinColor: curSkinColor, eyeShape: curEyeShape, hairStyle: curHairStyle } = value;
   useEffect(() => {
     const st = threeStateRef.current;
     if (!st) return;
@@ -841,7 +842,12 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
         phone: '',
         coins: 0,
         createdAt: '',
-        characterCustom: value,
+        characterCustom: {
+          gender: curGender,
+          skinColor: curSkinColor,
+          eyeShape: curEyeShape,
+          hairStyle: curHairStyle,
+        },
       },
       1.0
     );
@@ -851,7 +857,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     st.holder.add(rig.characterGroup);
     st.activeRig = rig;
     st.renderer.render(st.scene, st.camera);
-  }, [value, value.gender, value.skinColor, value.eyeShape, value.hairStyle]);
+  }, [curGender, curSkinColor, curEyeShape, curHairStyle]);
 
   const handleGenderChange = (gender: CharacterGender) => {
     onSfxClick?.();

@@ -2464,6 +2464,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return promise;
     };
 
+    let sharedPropShadowMat: THREE.MeshBasicMaterial | null = null;
     orderedSponsorships.forEach((prop: any, idx: number) => {
       const propType = prop.itemType || prop.type || 'bouquet';
       if (propType === 'guestbook') return;
@@ -2532,12 +2533,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const isGlbProp = isMonstera || isTeddy;
       const fIdx = floorGlobalIdx++;
 
+      if (!sharedPropShadowMat) {
+        sharedPropShadowMat = new THREE.MeshBasicMaterial({
+          map: new THREE.CanvasTexture(shCanvas),
+          transparent: true,
+          depthWrite: false,
+        });
+      }
       const propShadow = new THREE.Mesh(
         new THREE.PlaneGeometry(
           isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
           isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
         ),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
+        sharedPropShadowMat
       );
       propShadow.rotation.x = -Math.PI / 2;
       propShadow.position.y = 0.01;
@@ -2682,10 +2690,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handlePointerMove = (e: MouseEvent) => {
-      const rect = container.getBoundingClientRect();
-      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
       if (isMouseDownRef.current) {
         const deltaX = e.clientX - prevMousePosRef.current.x;
         const deltaY = e.clientY - prevMousePosRef.current.y;
@@ -2700,13 +2704,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const now = performance.now();
       if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
       lastHoverCheckTime = now;
+      if (clickableObjectsRef.current.length === 0) return;
+
+      const rect = container.getBoundingClientRect();
       if (
         e.clientX >= rect.left &&
         e.clientX <= rect.right &&
         e.clientY >= rect.top &&
-        e.clientY <= rect.bottom &&
-        clickableObjectsRef.current.length > 0
+        e.clientY <= rect.bottom
       ) {
+        mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         hoverRaycaster.setFromCamera(mouse, camera);
         const targets = clickableObjectsRef.current.map((o) => o.mesh);
         const hits = hoverRaycaster.intersectObjects(targets, false);
@@ -3108,7 +3116,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       renderer.render(scene, camera);
     };
 
-    animate();
+      const handleResize = () => {
+        if (!container) return;
+        const nw = container.clientWidth || window.innerWidth || 1200;
+        const nh = container.clientHeight || (window.innerHeight - 64) || 800;
+        camera.aspect = nw / Math.max(1, nh);
+        camera.updateProjectionMatrix();
+        renderer.setSize(nw, nh);
+      };
+      window.addEventListener('resize', handleResize);
+
+      animate();
 
     return () => {
       isSceneDisposed = true;
@@ -3134,6 +3152,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('resize', handleResize);
       disposeObject3D(scene);
       renderer.dispose();
       container.innerHTML = '';

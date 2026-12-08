@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import Image from 'next/image';
 import confetti from 'canvas-confetti';
 import { Artwork, Artist, SponsorItemType } from '@/types';
 import { SPONSOR_ITEMS } from '@/lib/mockData';
@@ -36,6 +35,16 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
   const [isPanningArt, setIsPanningArt] = useState(false);
   const [isFullscreenArt, setIsFullscreenArt] = useState(false);
   const panOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clampZoomVal = (z: number) => Math.max(1, Math.min(4, Number(z.toFixed(2))));
 
@@ -180,7 +189,9 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
       setMessage('');
       onSponsorshipSuccess(updatedArtwork);
 
-      setTimeout(() => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = setTimeout(() => {
+        noticeTimerRef.current = null;
         setSuccessNotice(null);
       }, 4000);
     } finally {

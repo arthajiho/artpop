@@ -2565,6 +2565,29 @@ export function subscribeGalleryRealtime(
 }
 
 // ================= SPONSORSHIPS & GUESTBOOK =================
+const MAX_CACHED_SPONSORSHIP_GALLERIES = 20;
+const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 200;
+
+function writePrunedSponsorshipsCache(
+  all: Record<string, SponsorshipRecord[]>,
+  priorityArtistId?: string
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keys = Object.keys(all || {});
+    const pruned: Record<string, SponsorshipRecord[]> = {};
+    const orderedKeys = priorityArtistId
+      ? [priorityArtistId, ...keys.filter((k) => k !== priorityArtistId)]
+      : keys;
+    for (const k of orderedKeys.slice(0, MAX_CACHED_SPONSORSHIP_GALLERIES)) {
+      if (Array.isArray(all[k])) {
+        pruned[k] = all[k].slice(0, MAX_CACHED_SPONSORSHIPS_PER_GALLERY);
+      }
+    }
+    localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(pruned));
+  } catch {}
+}
+
 export const getStoredSponsorships = (artistId: string): SponsorshipRecord[] => {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   if (typeof window === 'undefined') return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
@@ -2597,7 +2620,7 @@ export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<S
         const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
         const all = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
         all[resolvedArtistId] = records;
-        localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(all));
+        writePrunedSponsorshipsCache(all, resolvedArtistId);
       } catch {}
     }
     return records;
@@ -2642,7 +2665,7 @@ export const addSponsorshipRecord = async (
         allSponsorships[resolvedArtistId] = [];
       }
       allSponsorships[resolvedArtistId] = [newRecord, ...allSponsorships[resolvedArtistId]];
-      localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(allSponsorships));
+      writePrunedSponsorshipsCache(allSponsorships, resolvedArtistId);
 
       const artists = getStoredArtists();
       const updatedArtists = artists.map((art) => {

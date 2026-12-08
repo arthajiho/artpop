@@ -457,14 +457,6 @@ export default function GalleryPage() {
     [artist]
   );
 
-  const handleSelectArtwork = useCallback(
-    (art: Artwork) => {
-      playSfx('click');
-      setSelectedArtwork(art);
-    },
-    [playSfx]
-  );
-
   const handleSelectSponsorProp = useCallback((prop: any) => {
     setSelectedProp(prop);
   }, []);

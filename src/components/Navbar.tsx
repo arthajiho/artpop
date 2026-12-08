@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
@@ -32,6 +32,16 @@ export const Navbar: React.FC = React.memo(() => {
   const [editNewPwConfirm, setEditNewPwConfirm] = useState('');
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [isNoticeError, setIsNoticeError] = useState(false);
+  const closeMyPageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeMyPageTimerRef.current) {
+        clearTimeout(closeMyPageTimerRef.current);
+        closeMyPageTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleLogout = () => {
     playSfx('click');
@@ -239,12 +249,12 @@ export const Navbar: React.FC = React.memo(() => {
     setIsNoticeError(false);
     setUpdateNotice('회원 정보가 성공적으로 수정되었습니다!');
 
-    setTimeout(() => {
+    if (closeMyPageTimerRef.current) clearTimeout(closeMyPageTimerRef.current);
+    closeMyPageTimerRef.current = setTimeout(() => {
+      closeMyPageTimerRef.current = null;
       setIsMyPageOpen(false);
     }, 1200);
   };
-
-  const isLoginPage = pathname === '/';
 
   return (
     <>

@@ -1484,7 +1484,10 @@
 
     // STATE
     // 기존 브라우저 영구 로그인 키 정리 + 1회성 전체 회원/데모 유저/데모 작가 캐시 초기화
-    try { localStorage.removeItem('art_current_user_v5'); } catch (e) {}
+    try {
+      localStorage.removeItem('art_current_user_v5');
+      localStorage.removeItem('art_artists_v9');
+    } catch (e) {}
     if (localStorage.getItem('art_all_users_artists_reset_2026_v3') !== 'done') {
       try {
         localStorage.removeItem('art_users_v5');
@@ -1499,7 +1502,6 @@
             const keptBuiltins = parsedArtists.filter(a => a && a.id && defaultArtistIds.has(a.id));
             const nextBuiltins = keptBuiltins.length > 0 ? keptBuiltins : JSON.parse(JSON.stringify(INITIAL_ARTISTS));
             localStorage.setItem('art_artists_v10', JSON.stringify(nextBuiltins));
-            localStorage.setItem('art_artists_v9', JSON.stringify(nextBuiltins));
           }
         }
         localStorage.setItem('art_all_users_artists_reset_2026_v3', 'done');
@@ -2873,7 +2875,7 @@
           }
         });
         if (localChanged) {
-          localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+          saveSponsorshipsData(currentArtist?.id);
           if (currentArtist && sponsorships[currentArtist.id]) {
             const cntEl = document.getElementById('guestbookCount');
             if (cntEl) cntEl.innerText = sponsorships[currentArtist.id].length;
@@ -2914,7 +2916,7 @@
           wallPos: Number(row.wall_pos || 0),
           time: sbFormatTime(row.created_at)
         }));
-        localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+        saveSponsorshipsData(resolvedAid);
         if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
           const countEl = document.getElementById('guestbookCount');
           if (countEl) countEl.innerText = sponsorships[resolvedAid].length;
@@ -4888,6 +4890,18 @@
         window.removeEventListener('resize', wmResizeHandler);
         wmResizeHandler = null;
       }
+      if (gResizeHandler) {
+        window.removeEventListener('resize', gResizeHandler);
+        gResizeHandler = null;
+      }
+      if (wmCleanupPeersFn) {
+        try { wmCleanupPeersFn(); } catch (e) {}
+        wmCleanupPeersFn = null;
+      }
+      if (gCleanupPeersFn) {
+        try { gCleanupPeersFn(); } catch (e) {}
+        gCleanupPeersFn = null;
+      }
       if (wmSpeechTimeout) {
         clearTimeout(wmSpeechTimeout);
         wmSpeechTimeout = null;
@@ -4982,8 +4996,29 @@
     }
 
     function saveArtistsData() {
-      localStorage.setItem('art_artists_v10', JSON.stringify(artists));
-      localStorage.setItem('art_artists_v9', JSON.stringify(artists));
+      try {
+        localStorage.setItem('art_artists_v10', JSON.stringify(artists));
+      } catch (e) {
+        console.warn('[ArtPop] Failed to save artists cache (storage quota):', e);
+      }
+    }
+
+    function saveSponsorshipsData(priorityArtistId) {
+      try {
+        const keys = Object.keys(sponsorships || {});
+        const ordered = priorityArtistId
+          ? [priorityArtistId, ...keys.filter(k => k !== priorityArtistId)]
+          : keys;
+        const pruned = {};
+        for (const k of ordered.slice(0, 20)) {
+          if (Array.isArray(sponsorships[k])) {
+            pruned[k] = sponsorships[k].slice(0, 200);
+          }
+        }
+        localStorage.setItem('art_sponsorships_v6', JSON.stringify(pruned));
+      } catch (e) {
+        console.warn('[ArtPop] Failed to save sponsorships cache:', e);
+      }
     }
 
     function handleTopNavStudioClick() {
@@ -5360,6 +5395,14 @@
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
       }
+      if (gResizeHandler) {
+        window.removeEventListener('resize', gResizeHandler);
+        gResizeHandler = null;
+      }
+      if (gCleanupPeersFn) {
+        try { gCleanupPeersFn(); } catch (e) {}
+        gCleanupPeersFn = null;
+      }
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
         if (prevEl) prevEl.style.display = 'none';
@@ -5393,6 +5436,7 @@
     let wmRenderer = null;
     let wmCamera = null;
     let wmResizeHandler = null;
+    let wmCleanupPeersFn = null;
     let wmResumeLoopFn = null;
     let wmLastVisualKey = '';
     let wmZoom = 0.85;
@@ -5639,13 +5683,14 @@
         window.removeEventListener('resize', wmResizeHandler);
         wmResizeHandler = null;
       }
+      if (wmCleanupPeersFn) {
+        try { wmCleanupPeersFn(); } catch (e) {}
+        wmCleanupPeersFn = null;
+      }
       wmResumeLoopFn = null;
       if (wmScene) {
         disposeThreeObject(wmScene);
         wmScene = null;
-      }
-      if (wmRenderer) {
-        try { wmRenderer.dispose(); } catch (e) {}
       }
 
       const scene = new THREE.Scene();
@@ -5671,16 +5716,20 @@
         return c.getHex();
       };
 
-      wmRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      if (!wmRenderer) {
+        wmRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        wmRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        wmRenderer.shadowMap.enabled = true;
+        wmRenderer.shadowMap.type = THREE.PCFShadowMap;
+        wmRenderer.shadowMap.autoUpdate = false;
+        if (THREE.SRGBColorSpace) wmRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      }
       wmRenderer.setSize(w, h);
-      wmRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-      wmRenderer.shadowMap.enabled = true;
-      wmRenderer.shadowMap.type = THREE.PCFShadowMap;
-      wmRenderer.shadowMap.autoUpdate = false;
       wmRenderer.shadowMap.needsUpdate = true;
-      if (THREE.SRGBColorSpace) wmRenderer.outputColorSpace = THREE.SRGBColorSpace;
-      container.innerHTML = '';
-      container.appendChild(wmRenderer.domElement);
+      if (wmRenderer.domElement.parentNode !== container) {
+        container.innerHTML = '';
+        container.appendChild(wmRenderer.domElement);
+      }
 
       const ambientLight = new THREE.AmbientLight(0xfaf8f2, 0.85);
       scene.add(ambientLight);
@@ -5750,7 +5799,9 @@
       const riverWaves = [];
       for (let i = 0; i < 8; i++) {
         const wave = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.02, 0.14), waveMat);
-        wave.position.set(46.5 + i * 1.1, 0.08, -34.0 + (i % 3) * 1.3);
+        const baseX = 46.5 + i * 1.1;
+        wave.position.set(baseX, 0.08, -34.0 + (i % 3) * 1.3);
+        wave.userData.baseX = baseX;
         wave.rotation.y = -0.35;
         scene.add(wave);
         riverWaves.push(wave);
@@ -5797,9 +5848,8 @@
       const potClayMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xd9480f, 0.9), roughness: 0.75 });
       const potGreenMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x15803d, 0.9), roughness: 0.72 });
 
-      // Geometry & Edges cache for zero redundant geometry allocations across 100 blocks & 900 buildings
+      // Geometry cache for zero redundant geometry allocations across 100 blocks & 900 buildings
       const boxGeoCache = new Map();
-      const edgesGeoCache = new Map();
       const gableGeoCache = new Map();
       const getBoxGeo = (bw, bh, bd) => {
         const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
@@ -5809,15 +5859,6 @@
           boxGeoCache.set(key, geo);
         }
         return geo;
-      };
-      const getEdgesGeo = (bw, bh, bd) => {
-        const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
-        let eGeo = edgesGeoCache.get(key);
-        if (!eGeo) {
-          eGeo = new THREE.EdgesGeometry(getBoxGeo(bw, bh, bd));
-          edgesGeoCache.set(key, eGeo);
-        }
-        return eGeo;
       };
       const getSolidGableGeo = (gw, gh, gd) => {
         const key = `${gw.toFixed(3)}_${gh.toFixed(3)}_${gd.toFixed(3)}`;
@@ -7386,11 +7427,9 @@
       wmSpeechTex = wmCharRig.speechTex;
       wmSpeechBubbleMesh = wmCharRig.speechBubbleMesh;
 
-      // Spawn Clickable Other Characters (유저 및 작가 캐릭터) around the Village Plaza & Roads
+      // Register Clickable Characters (self + live synced remote players)
       wmClickableCharMeshes = [];
       wmMeshToCharProfileMap = new WeakMap();
-      const wmOtherCharConfigs = [];
-      const wmOtherCharRigs = [];
       const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
       const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
       if (currentUser) {
@@ -7404,23 +7443,6 @@
           }
         });
       }
-      wmOtherCharConfigs.forEach(cfg => {
-        if (currentUser && (currentUser.artistId === cfg.id || currentUser.nickname === cfg.name)) return;
-        const npcRig = build3DMapleCharacterAndCatRig(1.0, cfg.custom, false, cfg.name);
-        npcRig.characterGroup.position.set(cfg.x, 0.112, cfg.z);
-        npcRig.characterGroup.rotation.y = cfg.angle;
-        const hitBox = new THREE.Mesh(charHitGeo, charHitMat);
-        hitBox.position.set(0, 0.45, 0);
-        npcRig.characterGroup.add(hitBox);
-        scene.add(npcRig.characterGroup);
-        wmOtherCharRigs.push({ rig: npcRig, angle: cfg.angle });
-        npcRig.characterGroup.traverse(ch => {
-          if (ch.isMesh) {
-            wmClickableCharMeshes.push(ch);
-            wmMeshToCharProfileMap.set(ch, cfg.id);
-          }
-        });
-      });
 
       // Global Real-Time Multi-User Position & Presence Sync on WorldMap
       const wmRemotePeers = new Map();
@@ -7719,12 +7741,6 @@
         }
         // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
         const CHAR_COLLISION_RADIUS = 0.15;
-        for (let i = 0; i < wmOtherCharRigs.length; i++) {
-          const p = wmOtherCharRigs[i].rig.characterGroup.position;
-          const dNew = Math.hypot(nx - p.x, nz - p.z);
-          const dCur = Math.hypot(curX - p.x, curZ - p.z);
-          if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
-        }
         let blockedByWmPeer = false;
         wmRemotePeers.forEach(peer => {
           if (blockedByWmPeer) return;
@@ -7870,11 +7886,6 @@
           if (wmSpeechBubbleMesh) {
             wmSpeechBubbleMesh.position.y = 0.94 + wmJumpY;
             wmSpeechBubbleMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
-          }
-          for (let ci = 0; ci < wmOtherCharRigs.length; ci++) {
-            const oEntry = wmOtherCharRigs[ci];
-            oEntry.rig.girlBodyRoot.position.y = Math.sin(t * 2.2 + ci) * 0.004;
-            oEntry.rig.tagMesh.rotation.y = wmOrbit.yaw - oEntry.angle;
           }
 
           const wmIsMovingNow = Boolean(inputFwd !== 0 || inputRight !== 0);
@@ -8042,15 +8053,19 @@
           }
 
           for (let i = 0; i < riverWaves.length; i++) {
-            riverWaves[i].position.x += Math.sin(t * 1.8 + i) * 0.002;
+            const baseX = typeof riverWaves[i].userData.baseX === 'number' ? riverWaves[i].userData.baseX : 46.5 + i * 1.1;
+            riverWaves[i].position.x = baseX + Math.sin(t * 1.8 + i) * 0.14;
           }
           wmRenderer.render(scene, camera);
         } else {
           wmAnimFrameId = null;
         }
       }
-      wmResumeLoopFn = () => {
+      wmCleanupPeersFn = () => {
         Array.from(wmRemotePeers.entries()).forEach(([k, p]) => removeWmPeerFromScene(k, p));
+      };
+      wmResumeLoopFn = () => {
+        wmCleanupPeersFn();
         ensureWmRealtimeSync();
         if (!wmAnimFrameId) {
           clock.getDelta();
@@ -8290,7 +8305,7 @@
         if (target) {
           target.x = clampedX;
           target.y = clampedY;
-          localStorage.setItem('art_artists_v9', JSON.stringify(artists));
+          saveArtistsData();
           isRelocatingBuildingOnMap = false;
           document.getElementById('mapRelocateBanner').classList.add('hidden');
           renderCottageBuildings();
@@ -8311,6 +8326,8 @@
 
     let gScene, gCamera, gRenderer;
     let gAnimFrameId = null;
+    let gResizeHandler = null;
+    let gCleanupPeersFn = null;
     let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
@@ -9217,7 +9234,6 @@
       const shirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
       const shirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
       const blackShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
-      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
 
       // 1. Head Group
       const girlHeadGroup = new THREE.Group();
@@ -9561,6 +9577,14 @@
       if (gAnimFrameId) {
         cancelAnimationFrame(gAnimFrameId);
         gAnimFrameId = null;
+      }
+      if (gResizeHandler) {
+        window.removeEventListener('resize', gResizeHandler);
+        gResizeHandler = null;
+      }
+      if (gCleanupPeersFn) {
+        try { gCleanupPeersFn(); } catch (e) {}
+        gCleanupPeersFn = null;
       }
       // Dispose previous scene resources cleanly while REUSING the WebGLRenderer context to eliminate stutter
       if (gScene) {
@@ -10687,6 +10711,9 @@
         disposeThreeObject(peer.rig.characterGroup);
         gRemotePeers.delete(peerKey);
       };
+      gCleanupPeersFn = () => {
+        Array.from(gRemotePeers.entries()).forEach(([k, p]) => removeGPeerFromScene(k, p));
+      };
 
       const handleGPeerPosition = (payload) => {
         if (gScene !== activeGallerySceneRef || !payload || !payload.peerId) return;
@@ -11046,7 +11073,11 @@
             } else if (hitItem.type === 'door') {
               openExitConfirmModal();
             } else if (hitItem.type === 'poster') {
-              openCharProfileModal(currentArtist);
+              if (currentArtist && (currentArtist.isCafe || currentArtist.isPlaza)) {
+                openStatementModal();
+              } else {
+                openCharProfileModal(currentArtist);
+              }
             } else if (hitItem.type === 'roomgift') {
               openRoomGiftModal();
             } else if (hitItem.type === 'character') {
@@ -11334,6 +11365,15 @@
           gRenderer.render(gScene, gCamera);
         }
       }
+      gResizeHandler = () => {
+        if (!gRenderer || !gCamera || !container) return;
+        const nw = container.clientWidth || window.innerWidth || 1200;
+        const nh = container.clientHeight || (window.innerHeight - 64) || 800;
+        gCamera.aspect = nw / Math.max(1, nh);
+        gCamera.updateProjectionMatrix();
+        gRenderer.setSize(nw, nh);
+      };
+      window.addEventListener('resize', gResizeHandler);
       animate();
     }
 
@@ -12593,7 +12633,7 @@
         };
 
         sponsorships[currentArtist.id].unshift(newProp);
-        localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+        saveSponsorshipsData(currentArtist.id);
         await sbInsertSponsorship(currentArtist.id, newProp, currentSelectedArtwork);
         document.getElementById('guestbookCount').innerText = sponsorships[currentArtist.id].length;
 
@@ -12664,10 +12704,17 @@
       const awarded = Math.min(GUESTBOOK_REWARD_PER_WRITE, max - current);
       const total = current + awarded;
       try {
+        const today = getTodayDateString();
         const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
-        const parsed = saved ? JSON.parse(saved) : {};
+        const raw = saved ? JSON.parse(saved) : {};
+        const parsed = {};
+        if (raw && typeof raw === 'object') {
+          Object.entries(raw).forEach(([k, v]) => {
+            if (v && typeof v === 'object' && v.date === today) parsed[k] = v;
+          });
+        }
         parsed[writerKey] = {
-          date: getTodayDateString(),
+          date: today,
           userCube: category === 'userCube' ? total : stats.userCube,
           artistCube: category === 'artistCube' ? total : stats.artistCube
         };
@@ -12701,9 +12748,16 @@
 
     function markGuestbookWrittenToday(writerKey, targetRoomId) {
       try {
+        const today = getTodayDateString();
         const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
-        const parsed = saved ? JSON.parse(saved) : {};
-        parsed[`${writerKey}:${targetRoomId}`] = getTodayDateString();
+        const raw = saved ? JSON.parse(saved) : {};
+        const parsed = {};
+        if (raw && typeof raw === 'object') {
+          Object.entries(raw).forEach(([k, v]) => {
+            if (v === today) parsed[k] = today;
+          });
+        }
+        parsed[`${writerKey}:${targetRoomId}`] = today;
         localStorage.setItem(GUESTBOOK_DAILY_KEY, JSON.stringify(parsed));
       } catch (e) {}
     }
@@ -12809,7 +12863,7 @@
         time: '방금 전'
       };
       sponsorships[currentArtist.id].unshift(newNote);
-      localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships));
+      saveSponsorshipsData(currentArtist.id);
       sbInsertSponsorship(currentArtist.id, newNote, null);
       markGuestbookWrittenToday(writerKey, currentArtist.id);
       let noticeMsg = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';

@@ -431,7 +431,7 @@ export async function POST(request: NextRequest) {
       applicationId,
       dbError: dbSaved ? undefined : dbError,
       messageId: info.messageId,
-      message: '작가 입점 신청이 접수되었습니다. 관리자 확인 후 갤러리 건물이 배정됩니다.',
+      message: '작가 입점 신청이 접수되었습니다. 운영팀 확인 후 갤러리 위치는 로드맵에 랜덤으로 지정되어 나타납니다. (1~2일 소요)',
     });
   } catch (error) {
     console.error('[artist-apply] Failed to process artist application:', error);

@@ -30,14 +30,14 @@ export interface ProfileFriendEntry {
   isOnline?: boolean;
 }
 
-export function isFriendOnline(friendOrId: string | { id?: string; userId?: string; name?: string }): boolean {
+function isFriendOnline(friendOrId: string | { id?: string; userId?: string; name?: string }): boolean {
   if (typeof friendOrId === 'string') {
     return isMemberOnlineNow({ id: friendOrId });
   }
   return isMemberOnlineNow(friendOrId);
 }
 
-export const DEFAULT_PROFILE_FRIENDS_DATA: {
+const DEFAULT_PROFILE_FRIENDS_DATA: {
   followers: ProfileFriendEntry[];
   following: ProfileFriendEntry[];
 } = {
@@ -45,28 +45,8 @@ export const DEFAULT_PROFILE_FRIENDS_DATA: {
   following: [],
 };
 
-export function getSocialListsForTarget(
-  targetId: string,
-  isSelf?: boolean,
-  currentUserId?: string | null
-): { followers: ProfileFriendEntry[]; following: ProfileFriendEntry[] } {
-  const baseData = getStoredUserSocialLists(currentUserId);
-  if (isSelf) {
-    return baseData;
-  }
-  return {
-    followers: [],
-    following: [],
-  };
-}
-
-export const PRESET_CHAR_CUSTOM_BY_ID: Record<string, CharacterCustom> = {};
-
 export function getCharCustomForArtistId(targetId: string, overrideCustom?: CharacterCustom): CharacterCustom {
   if (overrideCustom) return overrideCustom;
-  if (PRESET_CHAR_CUSTOM_BY_ID[targetId]) {
-    return PRESET_CHAR_CUSTOM_BY_ID[targetId];
-  }
   const skinKeys: CharacterSkinColor[] = ['cream', 'peach', 'warm', 'tan'];
   const eyeKeys: CharacterEyeShape[] = ['lucid', 'quiet', 'sparkle', 'smile'];
   let hash = 0;
@@ -261,26 +241,39 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     };
   }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.name, user?.isArtist, user?.buildingName, user?.bio, user?.statement, user?.characterCustom]);
 
+  const displayTarget = resolvedTarget || target;
+  const isSelf = Boolean(
+    displayTarget &&
+      (isSelfProp ??
+        displayTarget.isSelf ??
+        (displayTarget.id === '__SELF__' ||
+          (user &&
+            (displayTarget.id === user.artistId ||
+              displayTarget.id === user.id ||
+              (displayTarget.userId && displayTarget.userId === user.id) ||
+              displayTarget.name === user.nickname))))
+  );
+
+  const shouldRender3DPreview = Boolean(displayTarget && !(isHydratingProfile && !displayTarget.characterCustom));
+  const previewCustomCfg = displayTarget
+    ? isSelf
+      ? user?.characterCustom || displayTarget.characterCustom || DEFAULT_CHAR_CUSTOM
+      : displayTarget.characterCustom || getCharCustomForArtistId(displayTarget.id)
+    : DEFAULT_CHAR_CUSTOM;
+  const previewCustomKey = `${previewCustomCfg.gender}|${previewCustomCfg.hairStyle}|${previewCustomCfg.skinColor}|${previewCustomCfg.eyeShape}`;
+  const previewMetaRef = useRef({ id: '', name: '', custom: DEFAULT_CHAR_CUSTOM });
+  previewMetaRef.current = {
+    id: displayTarget?.id || 'preview',
+    name: displayTarget?.name || '',
+    custom: previewCustomCfg,
+  };
+
   useEffect(() => {
-    const activeTarget = resolvedTarget || target;
-    if (!activeTarget) return;
-    if (isHydratingProfile && !activeTarget.characterCustom) return;
+    if (!shouldRender3DPreview) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const resolvedIsSelf = Boolean(
-      isSelfProp ??
-        activeTarget.isSelf ??
-        (activeTarget.id === '__SELF__' ||
-          (user &&
-            (activeTarget.id === user.artistId ||
-              activeTarget.id === user.id ||
-              (activeTarget.userId && activeTarget.userId === user.id) ||
-              activeTarget.name === user.nickname)))
-    );
-    const customCfg = resolvedIsSelf
-      ? user?.characterCustom || activeTarget.characterCustom || DEFAULT_CHAR_CUSTOM
-      : activeTarget.characterCustom || getCharCustomForArtistId(activeTarget.id);
+    const { id: previewId, name: previewName, custom: customCfg } = previewMetaRef.current;
     let renderer: THREE.WebGLRenderer | null = null;
     let scene: THREE.Scene | null = null;
     let rig: ReturnType<typeof build3DCharacterRig> | null = null;
@@ -306,9 +299,9 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
       rig = build3DCharacterRig(
         {
-          id: activeTarget.id,
-          name: activeTarget.name,
-          nickname: activeTarget.name,
+          id: previewId,
+          name: previewName,
+          nickname: previewName,
           email: '',
           phone: '',
           coins: 0,
@@ -350,20 +343,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       if (scene) disposeObject3D(scene);
       renderer?.dispose();
     };
-  }, [resolvedTarget, target, isHydratingProfile, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.characterCustom]);
-
-  const displayTarget = resolvedTarget || target;
-  const isSelf = Boolean(
-    displayTarget &&
-      (isSelfProp ??
-        displayTarget.isSelf ??
-        (displayTarget.id === '__SELF__' ||
-          (user &&
-            (displayTarget.id === user.artistId ||
-              displayTarget.id === user.id ||
-              (displayTarget.userId && displayTarget.userId === user.id) ||
-              displayTarget.name === user.nickname))))
-  );
+  }, [shouldRender3DPreview, previewCustomKey]);
 
   const computedIsFollowing = Boolean(
     displayTarget &&
@@ -371,6 +351,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       user &&
       (isTargetInFollowingList(myFollowingList, displayTarget) || Boolean(isFollowingProp))
   );
+  const computedIsFollowingRef = useRef(computedIsFollowing);
+  computedIsFollowingRef.current = computedIsFollowing;
 
   useEffect(() => {
     if (!displayTarget) {
@@ -382,7 +364,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         return getStoredUserSocialLists(user?.id);
       }
       const followers: ProfileFriendEntry[] = [];
-      if (user && computedIsFollowing) {
+      if (user && computedIsFollowingRef.current) {
         followers.push({
           id: user.artistId || user.id,
           userId: user.id,
@@ -423,7 +405,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       cancelled = true;
       window.removeEventListener('oag-friends-updated', onFriendsUpdated);
     };
-  }, [displayTarget?.id, displayTarget?.userId, isSelf, user?.id, user?.artistId, computedIsFollowing]);
+  }, [displayTarget?.id, displayTarget?.userId, isSelf, user?.id, user?.artistId]);
 
   if (!displayTarget) return null;
 

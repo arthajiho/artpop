@@ -659,7 +659,6 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const shirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
   const shirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
   const blackShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
 
   // 1. 3D Chibi Head Group (Proportioned like the Reference Photos)
   const girlHeadGroup = new THREE.Group();

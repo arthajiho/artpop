@@ -15,7 +15,6 @@ const nextConfig = {
     return config;
   },
   images: {
-    domains: ['images.unsplash.com', 'plus.unsplash.com'],
     remotePatterns: [
       {
         protocol: 'https',

@@ -65,10 +65,20 @@ function awardGuestbookReward(
   const total = current + awarded;
   if (typeof window !== 'undefined') {
     try {
+      const today = getTodayDateString();
       const saved = localStorage.getItem(GUESTBOOK_REWARD_KEY);
-      const parsed = saved ? JSON.parse(saved) : {};
+      const raw = saved ? JSON.parse(saved) : {};
+      // Prune stale dates so localStorage never grows unbounded over time
+      const parsed: Record<string, { date: string; userCube: number; artistCube: number }> = {};
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) {
+          if (v && typeof v === 'object' && (v as any).date === today) {
+            parsed[k] = v as { date: string; userCube: number; artistCube: number };
+          }
+        }
+      }
       parsed[writerKey] = {
-        date: getTodayDateString(),
+        date: today,
         userCube: category === 'userCube' ? total : stats.userCube,
         artistCube: category === 'artistCube' ? total : stats.artistCube,
       };
@@ -100,9 +110,17 @@ function hasWrittenGuestbookToday(writerKey: string, targetRoomId: string): bool
 function markGuestbookWrittenToday(writerKey: string, targetRoomId: string): void {
   if (typeof window === 'undefined') return;
   try {
+    const today = getTodayDateString();
     const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
-    const parsed = saved ? JSON.parse(saved) : {};
-    parsed[`${writerKey}:${targetRoomId}`] = getTodayDateString();
+    const raw = saved ? JSON.parse(saved) : {};
+    // Prune past-day keys to keep localStorage compact
+    const parsed: Record<string, string> = {};
+    if (raw && typeof raw === 'object') {
+      for (const [k, v] of Object.entries(raw)) {
+        if (v === today) parsed[k] = today;
+      }
+    }
+    parsed[`${writerKey}:${targetRoomId}`] = today;
     localStorage.setItem(GUESTBOOK_DAILY_KEY, JSON.stringify(parsed));
   } catch {}
 }

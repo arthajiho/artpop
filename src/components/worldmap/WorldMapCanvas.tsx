@@ -29,7 +29,6 @@ import { build3DCharacterRig } from './build3DCharacterRig';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
-  getCharCustomForArtistId,
 } from './CharacterProfileModal';
 
 interface WorldMapProps {
@@ -773,12 +772,11 @@ MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
 
 // 6. Memoized Static Mini-Map HUD (Pin position updated strictly via GPU transform: translate3d in requestAnimationFrame)
 interface MiniMapProps {
-  villageArtists: Artist[];
   miniMapPinRef: React.MutableRefObject<HTMLDivElement | null>;
   miniMapCoordsRef: React.MutableRefObject<HTMLSpanElement | null>;
 }
 
-const MemoizedMiniMap = React.memo<MiniMapProps>(({ villageArtists, miniMapPinRef, miniMapCoordsRef }) => (
+const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoordsRef }) => (
   <div className="absolute bottom-5 right-5 z-30 pointer-events-none select-none">
     <div className="bg-white rounded-2xl p-2.5 shadow-sm border-2 border-[#c2955d] w-40 sm:w-44">
       <div className="flex items-center justify-between mb-1.5 px-0.5">
@@ -1217,9 +1215,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     sunLight.shadow.camera.bottom = -50;
     scene.add(sunLight);
 
-    // Geometry & Edges cache for zero redundant geometry allocations across 100 blocks & 900 buildings
+    // Geometry cache for zero redundant geometry allocations across 100 blocks & 900 buildings
     const boxGeoCache = new Map<string, THREE.BoxGeometry>();
-    const edgesGeoCache = new Map<string, THREE.EdgesGeometry>();
     const getBoxGeo = (bw: number, bh: number, bd: number): THREE.BoxGeometry => {
       const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
       let geo = boxGeoCache.get(key);
@@ -1228,15 +1225,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         boxGeoCache.set(key, geo);
       }
       return geo;
-    };
-    const getEdgesGeo = (bw: number, bh: number, bd: number): THREE.EdgesGeometry => {
-      const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
-      let eGeo = edgesGeoCache.get(key);
-      if (!eGeo) {
-        eGeo = new THREE.EdgesGeometry(getBoxGeo(bw, bh, bd));
-        edgesGeoCache.set(key, eGeo);
-      }
-      return eGeo;
     };
 
     // Smooth Meadow Grass Texture (-5% Brightness Adjustment)
@@ -1288,13 +1276,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     scene.add(riverWater);
 
     const waveGeo = getBoxGeo(0.95, 0.02, 0.14);
-    const riverWaves: THREE.Mesh[] = [];
+    const riverWaves: Array<{ mesh: THREE.Mesh; baseX: number }> = [];
     for (let i = 0; i < 8; i++) {
       const wave = new THREE.Mesh(waveGeo, waveMat);
-      wave.position.set(46.5 + i * 1.1, 0.08, -34.0 + (i % 3) * 1.3);
+      const baseX = 46.5 + i * 1.1;
+      wave.position.set(baseX, 0.08, -34.0 + (i % 3) * 1.3);
       wave.rotation.y = -0.35;
       scene.add(wave);
-      riverWaves.push(wave);
+      riverWaves.push({ mesh: wave, baseX });
     }
 
     const toRawWorldX = (xPct: number) => ((xPct - 50) / 50) * WORLD_HALF_X;
@@ -1336,7 +1325,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const goldMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xf59e0b, 0.9), metalness: 0.7, roughness: 0.3 });
     const potClayMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xd9480f, 0.9), roughness: 0.75 });
     const potGreenMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x15803d, 0.9), roughness: 0.72 });
-    const wmOutlineEdgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
 
     // Solid Triangular-Prism Gable Geometry Cache & Seamless Gable Roof Builder (Eliminates all roof-to-wall gaps!)
     const gableGeoCache = new Map<string, THREE.BufferGeometry>();
@@ -2891,7 +2879,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     // === BATCH MERGE STATIC VILLAGE GEOMETRIES BY MATERIAL & FREEZE MATRICES (25,000+ Meshes -> ~40 Batched Meshes!) ===
     const clickableSet = new Set<THREE.Object3D>(clickableMeshesRef.current);
-    const dynamicRoots = new Set<THREE.Object3D>([fountainGroup, ...riverWaves]);
+    const dynamicRoots = new Set<THREE.Object3D>([fountainGroup, ...riverWaves.map((w) => w.mesh)]);
 
     scene.updateMatrixWorld(true);
 
@@ -3060,40 +3048,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       });
     }
-
-    const otherCharConfigs: Array<{ id: string; name: string; x: number; z: number; angle: number }> = [];
-    const npcCharRigs: Array<{ rig: ReturnType<typeof build3DCharacterRig>; angle: number }> = [];
-    otherCharConfigs.forEach((cfg) => {
-      if (user && (user.artistId === cfg.id || user.nickname === cfg.name)) return;
-      const matchedArt = artists.find((a) => a.id === cfg.id);
-      const customCfg = getCharCustomForArtistId(cfg.id);
-      const npcRig = build3DCharacterRig(
-        {
-          id: cfg.id,
-          name: cfg.name,
-          nickname: cfg.name,
-          email: '',
-          phone: '',
-          coins: 0,
-          characterCustom: customCfg,
-          createdAt: '',
-        },
-        1.0
-      );
-      npcRig.characterGroup.position.set(cfg.x, 0.112, cfg.z);
-      npcRig.characterGroup.rotation.y = cfg.angle;
-      scene.add(npcRig.characterGroup);
-      npcCharRigs.push({ rig: npcRig, angle: cfg.angle });
-      registerCharacterRigForClick(npcRig.characterGroup, {
-        id: cfg.id,
-        name: matchedArt?.name || cfg.name,
-        buildingName: matchedArt?.buildingName || `${cfg.name}의 공간`,
-        isUserRoom: matchedArt ? Boolean(matchedArt.isUserRoom) : cfg.id.startsWith('00000000-0000-4000-8001-'),
-        bio: matchedArt?.bio,
-        statement: matchedArt?.statement,
-        characterCustom: customCfg,
-      });
-    });
 
     // Real-time multi-user position sync (60ms ~16Hz transmit + 60fps Snapshot Interpolation & Velocity Extrapolation)
     interface RemotePeerRigEntry {
@@ -3418,12 +3372,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
       const CHAR_COLLISION_RADIUS = 0.15;
-      for (let i = 0; i < npcCharRigs.length; i++) {
-        const p = npcCharRigs[i].rig.characterGroup.position;
-        const dNew = Math.hypot(nx - p.x, nz - p.z);
-        const dCur = Math.hypot(curX - p.x, curZ - p.z);
-        if (dNew < CHAR_COLLISION_RADIUS && dNew < dCur) return true;
-      }
       let blockedByPeer = false;
       remotePeers.forEach((peer) => {
         if (blockedByPeer) return;
@@ -3698,11 +3646,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       charRig.tagMesh.rotation.y = orbit.yaw - cPos.angle;
       charRig.charSpeechBubbleMesh.position.y = 0.94 + jumpY;
       charRig.charSpeechBubbleMesh.rotation.y = orbit.yaw - cPos.angle;
-      for (let ci = 0; ci < npcCharRigs.length; ci++) {
-        const oEntry = npcCharRigs[ci];
-        oEntry.rig.girlBodyRoot.position.y = Math.sin(t * 2.2 + ci) * 0.004;
-        oEntry.rig.tagMesh.rotation.y = orbit.yaw - oEntry.angle;
-      }
 
       // 60ms (~16Hz) real-time position+velocity broadcast + 60fps Snapshot Interpolation of remote peers
       const safeDt = Math.max(dt, 0.001);
@@ -3868,7 +3811,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
 
       for (let i = 0; i < riverWaves.length; i++) {
-        riverWaves[i].position.x += Math.sin(t * 1.8 + i) * 0.002;
+        riverWaves[i].mesh.position.x = riverWaves[i].baseX + Math.sin(t * 1.8 + i) * 0.14;
       }
       renderer.render(scene, camera);
     };
@@ -3902,7 +3845,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       window.removeEventListener('resize', handleResize);
       cameraRef.current = null;
       boxGeoCache.forEach((g) => g.dispose());
-      edgesGeoCache.forEach((g) => g.dispose());
       gableGeoCache.forEach((g) => g.dispose());
       leafLayerGeos.forEach((g) => g.dispose());
       batchedGeosToDispose.forEach((g) => g.dispose());
@@ -3953,7 +3895,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
       {/* Bottom Right: Memoized Village Mini-Map with GPU translate3d Player Pin */}
       <MemoizedMiniMap
-        villageArtists={villageArtists}
         miniMapPinRef={miniMapPinRef}
         miniMapCoordsRef={miniMapCoordsRef}
       />
