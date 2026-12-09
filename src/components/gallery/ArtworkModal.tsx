@@ -161,7 +161,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
       // Save record to Supabase & LocalStorage
       await addSponsorshipRecord(
         artist.id,
-        artwork?.id || `${artist.id}-room`,
+        artwork?.id || '',
         artwork?.title || artist.buildingName,
         user.nickname,
         selectedItem,
@@ -183,8 +183,8 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
 
       setSuccessNotice(
         selectedItem === 'postit'
-          ? `${currentSponsorItem.emoji} '${artist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다!`
-          : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다!`
+          ? `${currentSponsorItem.emoji} '${artist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다! (48시간 전시 · 방명록 영구 보관)`
+          : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다! (48시간 전시 · 방명록 영구 보관)`
       );
       setMessage('');
       onSponsorshipSuccess(updatedArtwork);

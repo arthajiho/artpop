@@ -1408,14 +1408,103 @@ function formatSupabaseTime(iso?: string): string {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
+export const SPONSOR_ITEM_LIFETIME_MS = 48 * 60 * 60 * 1000; // 48시간 후 3D 후원 아이템 자동 소멸 (방명록 기록은 영구 유지)
+
+export function getSponsorshipTimestampMs(rec: {
+  id?: string;
+  createdAtMs?: number;
+  createdAtIso?: string;
+  createdAt?: string;
+  time?: string;
+} | null | undefined): number | null {
+  if (!rec) return null;
+  if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
+    return rec.createdAtMs;
+  }
+  if (rec.createdAtIso) {
+    const parsed = Date.parse(rec.createdAtIso);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const rawId = String(rec.id || '');
+  const idEpochMatch = /^(?:sp-|prop_|gb_)(\d{13})/.exec(rawId);
+  if (idEpochMatch) {
+    const parsed = Number(idEpochMatch[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const rawDate = String(rec.createdAt || rec.time || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T/.test(rawDate)) {
+    const parsed = Date.parse(rawDate);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const krDateMatch = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawDate);
+  if (krDateMatch) {
+    const parsed = new Date(Number(krDateMatch[1]), Number(krDateMatch[2]) - 1, Number(krDateMatch[3]), 23, 59, 59).getTime();
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+export function isSponsorItemActiveOnScene(
+  rec: {
+    id?: string;
+    itemType?: string;
+    type?: string;
+    createdAtMs?: number;
+    createdAtIso?: string;
+    createdAt?: string;
+    time?: string;
+  } | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!rec) return false;
+  const kind = rec.itemType || rec.type || 'bouquet';
+  if (kind === 'guestbook') return false;
+  const ts = getSponsorshipTimestampMs(rec);
+  if (ts !== null && nowMs - ts >= SPONSOR_ITEM_LIFETIME_MS) {
+    return false;
+  }
+  return true;
+}
+
+export function getNextSponsorExpiryDelayMs(
+  records: Array<{
+    id?: string;
+    itemType?: string;
+    type?: string;
+    createdAtMs?: number;
+    createdAtIso?: string;
+    createdAt?: string;
+    time?: string;
+  }>,
+  nowMs = Date.now()
+): number | null {
+  let minRemaining = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < (records || []).length; i++) {
+    const rec = records[i];
+    const kind = rec?.itemType || rec?.type || 'bouquet';
+    if (kind === 'guestbook') continue;
+    const ts = getSponsorshipTimestampMs(rec);
+    if (ts === null) continue;
+    const remaining = ts + SPONSOR_ITEM_LIFETIME_MS - nowMs;
+    if (remaining > 0 && remaining < minRemaining) {
+      minRemaining = remaining;
+    }
+  }
+  if (!Number.isFinite(minRemaining)) return null;
+  // Cap timer interval to 1 hour so browser 32-bit timeout limits are never exceeded
+  return Math.max(1000, Math.min(minRemaining + 500, 60 * 60 * 1000));
+}
+
 function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
   const validWall =
     row.wall === 'north' || row.wall === 'east' || row.wall === 'south' || row.wall === 'west'
       ? row.wall
       : 'north';
+  const rawIso = typeof row.created_at === 'string' && row.created_at ? row.created_at : undefined;
+  const parsedMs = rawIso ? Date.parse(rawIso) : Number.NaN;
   return {
     id: String(row.id),
-    artistId: String(row.artist_id),
+    artistId: normalizeArtistUuid(String(row.artist_id || '')),
     artworkId: String(row.artwork_id || ''),
     artworkTitle: String(row.artwork_title || ''),
     senderNickname: String(row.sender_nickname || '관람객'),
@@ -1424,7 +1513,9 @@ function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
     message: String(row.message || ''),
     wall: validWall,
     wallPos: typeof row.wall_pos === 'number' ? row.wall_pos : Number(row.wall_pos || 0),
-    createdAt: formatSupabaseTime(row.created_at),
+    createdAt: formatSupabaseTime(rawIso),
+    createdAtIso: rawIso,
+    createdAtMs: Number.isFinite(parsedMs) ? parsedMs : undefined,
   };
 }
 
@@ -2370,39 +2461,11 @@ export async function upsertArtworkToSupabase(
 
 export async function deleteArtworkFromSupabase(artworkId: string): Promise<void> {
   if (!artworkId) return;
-  // 로컬 스토리지 sponsorships에서도 삭제된 작품의 고아 후원 기록 즉시 정리
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') {
-          let changed = false;
-          Object.keys(parsed).forEach((aid) => {
-            if (Array.isArray(parsed[aid])) {
-              const filtered = parsed[aid].filter((rec: SponsorshipRecord) => rec?.artworkId !== artworkId);
-              if (filtered.length !== parsed[aid].length) {
-                parsed[aid] = filtered;
-                changed = true;
-              }
-            }
-          });
-          if (changed) {
-            localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(parsed));
-          }
-        }
-      }
-    } catch {}
-  }
+  // 작가가 게시한 작품을 삭제해도 후원 시 남긴 방명록/후원 기록(sponsorships)은 삭제하지 않고 영구 보존
   if (!supabase) return;
   try {
-    // 작품 삭제 시 해당 작품에 연결된 sponsorships 고아 행도 함께 삭제
-    const [spRes, awRes] = await Promise.all([
-      supabase.from('sponsorships').delete().eq('artwork_id', artworkId),
-      supabase.from('artworks').delete().eq('id', artworkId),
-    ]);
-    if (spRes.error) console.warn('Supabase artwork sponsorships delete error:', spRes.error.message);
-    if (awRes.error) console.warn('Supabase artwork delete error:', awRes.error.message);
+    const { error: awErr } = await supabase.from('artworks').delete().eq('id', artworkId);
+    if (awErr) console.warn('Supabase artwork delete error:', awErr.message);
   } catch {}
 }
 
@@ -2820,30 +2883,198 @@ function writePrunedSponsorshipsCache(
 export const getStoredSponsorships = (artistId: string): SponsorshipRecord[] => {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   if (typeof window === 'undefined') return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
+  let cached: SponsorshipRecord[] = [];
   try {
     const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
     if (saved) {
       const parsed = JSON.parse(saved);
-      return parsed[resolvedArtistId] || parsed[artistId] || INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
+      cached =
+        parsed[resolvedArtistId] ||
+        parsed[artistId] ||
+        INITIAL_SPONSORSHIPS[resolvedArtistId] ||
+        INITIAL_SPONSORSHIPS[artistId] ||
+        [];
+    } else {
+      cached = INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
     }
   } catch (e) {
     console.warn('Failed to parse saved sponsorships', e);
+    cached = INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
   }
-  return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
+  const unsynced = resolvedArtistId ? readUnsyncedSponsorshipsMap()[resolvedArtistId] || [] : [];
+  if (unsynced.length === 0) return cached;
+  const seen = new Set(cached.map((r) => r.id));
+  const missingUnsynced = unsynced.filter((r) => !seen.has(r.id));
+  if (missingUnsynced.length === 0) return cached;
+  return [...missingUnsynced, ...cached].sort((a, b) => {
+    const tA = getSponsorshipTimestampMs(a) ?? 0;
+    const tB = getSponsorshipTimestampMs(b) ?? 0;
+    return tB - tA;
+  });
 };
+
+const UNSYNCED_SPONSORSHIPS_KEY = 'oag_unsynced_sponsorships_v1';
+const inFlightSponsorshipInserts = new Map<string, Set<Promise<void>>>();
+
+function readUnsyncedSponsorshipsMap(): Record<string, SponsorshipRecord[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(UNSYNCED_SPONSORSHIPS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUnsyncedSponsorshipsMap(map: Record<string, SponsorshipRecord[]>) {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleaned: Record<string, SponsorshipRecord[]> = {};
+    for (const [k, list] of Object.entries(map)) {
+      if (Array.isArray(list) && list.length > 0) {
+        cleaned[k] = list.slice(0, 60);
+      }
+    }
+    localStorage.setItem(UNSYNCED_SPONSORSHIPS_KEY, JSON.stringify(cleaned));
+  } catch {}
+}
+
+function markSponsorshipUnsynced(artistId: string, record: SponsorshipRecord) {
+  const map = readUnsyncedSponsorshipsMap();
+  const prev = Array.isArray(map[artistId]) ? map[artistId] : [];
+  map[artistId] = [record, ...prev.filter((r) => r.id !== record.id)];
+  writeUnsyncedSponsorshipsMap(map);
+}
+
+function markSponsorshipSynced(artistId: string, recordId: string) {
+  const map = readUnsyncedSponsorshipsMap();
+  if (!Array.isArray(map[artistId])) return;
+  const next = map[artistId].filter((r) => r.id !== recordId);
+  if (next.length === 0) delete map[artistId];
+  else map[artistId] = next;
+  writeUnsyncedSponsorshipsMap(map);
+}
+
+function normalizeSponsorWall(raw?: string): 'north' | 'east' | 'south' | 'west' {
+  return raw === 'north' || raw === 'east' || raw === 'south' || raw === 'west' ? raw : 'north';
+}
+
+async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promise<boolean> {
+  if (!supabase) return false;
+  const resolvedArtistId = normalizeArtistUuid(record.artistId);
+  const safeWall = normalizeSponsorWall(record.wall);
+  const safeWallPos = Number.isFinite(Number(record.wallPos)) ? Number(record.wallPos) : 0;
+  const realArtworkId =
+    record.artworkId &&
+    record.artworkId !== 'guestbook-note' &&
+    !record.artworkId.endsWith('-room')
+      ? record.artworkId
+      : null;
+
+  const fullRow = {
+    id: record.id,
+    artist_id: resolvedArtistId,
+    artwork_id: realArtworkId,
+    artwork_title: record.artworkTitle || '',
+    sender_nickname: record.senderNickname || '관람객',
+    item_type: record.itemType,
+    item_emoji: record.itemEmoji || '💐',
+    message: record.message || '',
+    wall: safeWall,
+    wall_pos: safeWallPos,
+  };
+
+  try {
+    const { error } = await supabase.from('sponsorships').insert([fullRow]);
+    if (!error || error.code === '23505') {
+      markSponsorshipSynced(resolvedArtistId, record.id);
+      return true;
+    }
+    console.warn('Supabase sponsorship insert error (retrying compatible payload):', error.code, error.message);
+
+    // Fallback 1: If artwork_id triggers FK/UUID mismatch, retry with artwork_id = null while keeping wall/wall_pos
+    if (realArtworkId !== null) {
+      const { error: nullArtErr } = await supabase.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
+      if (!nullArtErr || nullArtErr.code === '23505') {
+        markSponsorshipSynced(resolvedArtistId, record.id);
+        return true;
+      }
+    }
+
+    // Fallback 2: Older DB schemas missing optional wall/wall_pos columns
+    const minimalRow = {
+      id: record.id,
+      artist_id: resolvedArtistId,
+      artwork_id: realArtworkId,
+      artwork_title: record.artworkTitle || '',
+      sender_nickname: record.senderNickname || '관람객',
+      item_type: record.itemType,
+      item_emoji: record.itemEmoji || '💐',
+      message: record.message || '',
+    };
+    const { error: retryErr } = await supabase.from('sponsorships').insert([minimalRow]);
+    if (!retryErr || retryErr.code === '23505') {
+      markSponsorshipSynced(resolvedArtistId, record.id);
+      return true;
+    }
+
+    if (realArtworkId !== null) {
+      const { error: retryNullErr } = await supabase.from('sponsorships').insert([{ ...minimalRow, artwork_id: null }]);
+      if (!retryNullErr || retryNullErr.code === '23505') {
+        markSponsorshipSynced(resolvedArtistId, record.id);
+        return true;
+      }
+    }
+
+    console.warn('Supabase sponsorship retry insert error:', retryErr.code, retryErr.message);
+    return false;
+  } catch (err) {
+    console.warn('Supabase sponsorship insert exception, preserving in local unsynced queue:', err);
+    return false;
+  }
+}
 
 export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<SponsorshipRecord[]> {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   const localFallback = getStoredSponsorships(resolvedArtistId);
   if (!supabase || !resolvedArtistId) return localFallback;
   try {
+    // Wait for any in-flight sponsorship inserts on this room so quick room switches never read stale DB state
+    const pendingSet = inFlightSponsorshipInserts.get(resolvedArtistId);
+    if (pendingSet && pendingSet.size > 0) {
+      await Promise.allSettled(Array.from(pendingSet));
+    }
+
+    // Retry any previously unsynced records for this room before reading
+    const unsyncedBefore = readUnsyncedSponsorshipsMap()[resolvedArtistId] || [];
+    if (unsyncedBefore.length > 0) {
+      await Promise.allSettled(unsyncedBefore.map((rec) => persistSponsorshipRowToSupabase(rec)));
+    }
+
     const { data, error } = await supabase
       .from('sponsorships')
       .select('*')
       .eq('artist_id', resolvedArtistId)
       .order('created_at', { ascending: false });
     if (error || !data) return localFallback;
-    const records = data.map(rowToSponsorship);
+    const dbRecords = data.map(rowToSponsorship);
+    const dbIds = new Set(dbRecords.map((r) => r.id));
+
+    // Merge any still-unsynced local records (never drop a newly sponsored item on transient DB error)
+    const remainingUnsynced = (readUnsyncedSponsorshipsMap()[resolvedArtistId] || []).filter((r) => {
+      if (dbIds.has(r.id)) {
+        markSponsorshipSynced(resolvedArtistId, r.id);
+        return false;
+      }
+      return true;
+    });
+    const records = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+      const tA = getSponsorshipTimestampMs(a) ?? 0;
+      const tB = getSponsorshipTimestampMs(b) ?? 0;
+      return tB - tA;
+    });
+
     if (typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
@@ -2870,8 +3101,13 @@ export const addSponsorshipRecord = async (
   wallPos: number = 0
 ): Promise<SponsorshipRecord> => {
   const resolvedArtistId = normalizeArtistUuid(artistId);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const safeWall = normalizeSponsorWall(wall);
+  const safeWallPos = Number.isFinite(Number(wallPos)) ? Number(wallPos) : 0;
   const newRecord: SponsorshipRecord = {
-    id: `sp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    // Use standard UUID so both TEXT and UUID primary key schemas accept the record cleanly
+    id: generateUuid(),
     artistId: resolvedArtistId,
     artworkId,
     artworkTitle,
@@ -2879,14 +3115,17 @@ export const addSponsorshipRecord = async (
     itemType,
     itemEmoji,
     message: message || '작가님의 멋진 창작을 온 마음으로 응원합니다!',
-    wall,
-    wallPos,
+    wall: safeWall,
+    wallPos: safeWallPos,
     createdAt: '방금 전',
+    createdAtIso: nowIso,
+    createdAtMs: nowMs,
   };
 
-  // Update LocalStorage & compute updated artwork sponsorship counts
+  // Update LocalStorage & unsynced queue immediately so room hops never lose the item
   let updatedArtworkCountObj: Artwork['sponsorshipCount'] | null = null;
   if (typeof window !== 'undefined') {
+    markSponsorshipUnsynced(resolvedArtistId, newRecord);
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
       const allSponsorships = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
@@ -2923,34 +3162,34 @@ export const addSponsorshipRecord = async (
     }
   }
 
-  // Persist to Supabase DB (sponsorships + artwork sponsorship_count)
+  // Persist to Supabase DB (sponsorships + artwork sponsorship_count) with in-flight barrier
   if (supabase) {
-    try {
-      const { error } = await supabase.from('sponsorships').insert([
-        {
-          id: newRecord.id,
-          artist_id: resolvedArtistId,
-          artwork_id: artworkId || null,
-          artwork_title: artworkTitle || '',
-          sender_nickname: senderNickname,
-          item_type: itemType,
-          item_emoji: itemEmoji,
-          message: newRecord.message,
-          wall,
-          wall_pos: wallPos,
-        },
-      ]);
-      if (error) console.warn('Supabase sponsorship insert error:', error.message);
-
+    const insertTask = (async () => {
+      await persistSponsorshipRowToSupabase(newRecord);
       if (updatedArtworkCountObj && artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
-        const { error: cntErr } = await supabase
-          .from('artworks')
-          .update({ sponsorship_count: updatedArtworkCountObj })
-          .eq('id', artworkId);
-        if (cntErr) console.warn('Supabase artwork sponsorship_count update error:', cntErr.message);
+        try {
+          const { error: cntErr } = await supabase
+            .from('artworks')
+            .update({ sponsorship_count: updatedArtworkCountObj })
+            .eq('id', artworkId);
+          if (cntErr) console.warn('Supabase artwork sponsorship_count update error:', cntErr.message);
+        } catch {}
       }
-    } catch (err) {
-      console.warn('Supabase request failed, local cache preserved', err);
+    })();
+
+    let roomSet = inFlightSponsorshipInserts.get(resolvedArtistId);
+    if (!roomSet) {
+      roomSet = new Set();
+      inFlightSponsorshipInserts.set(resolvedArtistId, roomSet);
+    }
+    roomSet.add(insertTask);
+    try {
+      await insertTask;
+    } finally {
+      roomSet.delete(insertTask);
+      if (roomSet.size === 0) {
+        inFlightSponsorshipInserts.delete(resolvedArtistId);
+      }
     }
   }
 

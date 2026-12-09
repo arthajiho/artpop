@@ -221,7 +221,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
       const senderNickname = user?.nickname || user?.name || '관람객';
       await addSponsorshipRecord(
         artistId,
-        'guestbook-note',
+        '',
         '방명록',
         senderNickname,
         'guestbook',

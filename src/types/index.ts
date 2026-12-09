@@ -113,4 +113,6 @@ export interface SponsorshipRecord {
   wall?: 'north' | 'east' | 'south' | 'west';
   wallPos?: number;
   createdAt: string;
+  createdAtIso?: string;
+  createdAtMs?: number;
 }

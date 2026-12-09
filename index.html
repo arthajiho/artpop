@@ -2371,6 +2371,26 @@
           try { sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser)); } catch (e) {}
         }
       }
+      if (sponsorships && typeof sponsorships === 'object') {
+        let spChanged = false;
+        const normalizedSp = {};
+        Object.keys(sponsorships).forEach((rawKey) => {
+          const list = Array.isArray(sponsorships[rawKey]) ? sponsorships[rawKey] : [];
+          const normKey = sbNormalizeArtistUuid(rawKey);
+          if (normKey !== rawKey) spChanged = true;
+          if (!normalizedSp[normKey]) normalizedSp[normKey] = [];
+          const seenIds = new Set(normalizedSp[normKey].map((r) => r && r.id));
+          list.forEach((rec) => {
+            if (!rec || !rec.id || seenIds.has(rec.id)) return;
+            seenIds.add(rec.id);
+            normalizedSp[normKey].push(rec);
+          });
+        });
+        if (spChanged) {
+          sponsorships = normalizedSp;
+          try { localStorage.setItem('art_sponsorships_v6', JSON.stringify(sponsorships)); } catch (e) {}
+        }
+      }
     })();
 
     function sbRowToUser(row) {
@@ -3009,38 +3029,208 @@
       } catch (e) {}
     }
 
-    async function sbDeleteArtwork(artworkId) {
-      if (!artworkId) return;
-      // 로컬 sponsorships에서도 삭제된 작품의 고아 후원 기록 즉시 정리
+    const SB_SPONSOR_ITEM_LIFETIME_MS = 48 * 60 * 60 * 1000; // 48시간 후 3D 후원 아이템 자동 소멸 (방명록 기록은 영구 유지)
+    const SB_UNSYNCED_SPONSORSHIPS_KEY = 'art_unsynced_sponsorships_v1';
+    const sbInFlightSponsorshipInserts = new Map();
+
+    function sbNormalizeSponsorWall(raw) {
+      return raw === 'north' || raw === 'east' || raw === 'south' || raw === 'west' ? raw : 'north';
+    }
+
+    function sbGetSponsorshipTimestampMs(rec) {
+      if (!rec) return null;
+      if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
+        return rec.createdAtMs;
+      }
+      if (rec.createdAtIso) {
+        const parsed = Date.parse(rec.createdAtIso);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      const rawId = String(rec.id || '');
+      const idEpochMatch = /^(?:sp-|prop_|gb_)(\d{13})/.exec(rawId);
+      if (idEpochMatch) {
+        const parsed = Number(idEpochMatch[1]);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      const rawDate = String(rec.createdAt || rec.time || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}T/.test(rawDate)) {
+        const parsed = Date.parse(rawDate);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      const krDateMatch = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawDate);
+      if (krDateMatch) {
+        const parsed = new Date(Number(krDateMatch[1]), Number(krDateMatch[2]) - 1, Number(krDateMatch[3]), 23, 59, 59).getTime();
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      return null;
+    }
+
+    function sbIsSponsorItemActiveOnScene(rec, nowMs = Date.now()) {
+      if (!rec) return false;
+      const kind = rec.type || rec.itemType || 'bouquet';
+      if (kind === 'guestbook') return false;
+      const ts = sbGetSponsorshipTimestampMs(rec);
+      if (ts !== null && nowMs - ts >= SB_SPONSOR_ITEM_LIFETIME_MS) {
+        return false;
+      }
+      return true;
+    }
+
+    function sbGetNextSponsorExpiryDelayMs(records, nowMs = Date.now()) {
+      let minRemaining = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < (records || []).length; i++) {
+        const rec = records[i];
+        const kind = rec?.type || rec?.itemType || 'bouquet';
+        if (kind === 'guestbook') continue;
+        const ts = sbGetSponsorshipTimestampMs(rec);
+        if (ts === null) continue;
+        const remaining = ts + SB_SPONSOR_ITEM_LIFETIME_MS - nowMs;
+        if (remaining > 0 && remaining < minRemaining) {
+          minRemaining = remaining;
+        }
+      }
+      if (!Number.isFinite(minRemaining)) return null;
+      return Math.max(1000, Math.min(minRemaining + 500, 60 * 60 * 1000));
+    }
+
+    function sbReadUnsyncedSponsorshipsMap() {
       try {
-        let localChanged = false;
-        Object.keys(sponsorships || {}).forEach(aid => {
-          if (Array.isArray(sponsorships[aid])) {
-            const filtered = sponsorships[aid].filter(rec => rec?.artworkId !== artworkId);
-            if (filtered.length !== sponsorships[aid].length) {
-              sponsorships[aid] = filtered;
-              localChanged = true;
-            }
+        const raw = localStorage.getItem(SB_UNSYNCED_SPONSORSHIPS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function sbWriteUnsyncedSponsorshipsMap(map) {
+      try {
+        const cleaned = {};
+        Object.keys(map || {}).forEach((k) => {
+          const list = map[k];
+          if (Array.isArray(list) && list.length > 0) {
+            cleaned[k] = list.slice(0, 60);
           }
         });
-        if (localChanged) {
-          saveSponsorshipsData(currentArtist?.id);
-          if (currentArtist && sponsorships[currentArtist.id]) {
-            const cntEl = document.getElementById('guestbookCount');
-            if (cntEl) cntEl.innerText = sponsorships[currentArtist.id].length;
-            if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
-              renderGallerySponsoredProps();
-            }
+        localStorage.setItem(SB_UNSYNCED_SPONSORSHIPS_KEY, JSON.stringify(cleaned));
+      } catch (e) {}
+    }
+
+    function sbMarkSponsorshipUnsynced(artistId, prop) {
+      if (!artistId || !prop || !prop.id) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const map = sbReadUnsyncedSponsorshipsMap();
+      const prev = Array.isArray(map[resolvedAid]) ? map[resolvedAid] : [];
+      map[resolvedAid] = [prop, ...prev.filter((r) => r && r.id !== prop.id)];
+      sbWriteUnsyncedSponsorshipsMap(map);
+    }
+
+    function sbMarkSponsorshipSynced(artistId, propId) {
+      if (!artistId || !propId) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const map = sbReadUnsyncedSponsorshipsMap();
+      if (!Array.isArray(map[resolvedAid])) return;
+      const next = map[resolvedAid].filter((r) => r && r.id !== propId);
+      if (next.length === 0) delete map[resolvedAid];
+      else map[resolvedAid] = next;
+      sbWriteUnsyncedSponsorshipsMap(map);
+    }
+
+    function sbGetMergedArtistSponsorships(artistId) {
+      if (!artistId) return [];
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const baseList = Array.isArray(sponsorships[resolvedAid])
+        ? sponsorships[resolvedAid]
+        : (Array.isArray(sponsorships[artistId]) ? sponsorships[artistId] : []);
+      const unsynced = sbReadUnsyncedSponsorshipsMap()[resolvedAid] || [];
+      if (unsynced.length === 0) return baseList;
+      const seen = new Set(baseList.map((r) => r && r.id));
+      const missing = unsynced.filter((r) => r && r.id && !seen.has(r.id));
+      if (missing.length === 0) return baseList;
+      return [...missing, ...baseList].sort((a, b) => {
+        const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
+        const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
+        return tB - tA;
+      });
+    }
+
+    async function sbPersistSponsorshipRow(artistId, prop) {
+      if (!sbClient || !artistId || !prop) return false;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const meta = getSponsorItemMeta(prop.type);
+      const safeWall = sbNormalizeSponsorWall(prop.wall);
+      const safeWallPos = Number.isFinite(Number(prop.wallPos)) ? Number(prop.wallPos) : 0;
+      const realArtworkId =
+        prop.artworkId && prop.artworkId !== 'guestbook-note' && !String(prop.artworkId).endsWith('-room')
+          ? prop.artworkId
+          : null;
+
+      const fullRow = {
+        id: prop.id,
+        artist_id: resolvedAid,
+        artwork_id: realArtworkId,
+        artwork_title: prop.artworkTitle || '',
+        sender_nickname: prop.sender || '관람객',
+        item_type: prop.type || 'bouquet',
+        item_emoji: meta ? meta.emoji : '💐',
+        message: prop.message || '',
+        wall: safeWall,
+        wall_pos: safeWallPos
+      };
+
+      try {
+        const { error } = await sbClient.from('sponsorships').insert([fullRow]);
+        if (!error || error.code === '23505') {
+          sbMarkSponsorshipSynced(resolvedAid, prop.id);
+          return true;
+        }
+        console.warn('[ArtPop] sponsorships insert error (retrying compatible payload):', error.code, error.message);
+
+        if (realArtworkId !== null) {
+          const { error: nullArtErr } = await sbClient.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
+          if (!nullArtErr || nullArtErr.code === '23505') {
+            sbMarkSponsorshipSynced(resolvedAid, prop.id);
+            return true;
           }
         }
-      } catch (e) {}
+
+        const minimalRow = {
+          id: prop.id,
+          artist_id: resolvedAid,
+          artwork_id: realArtworkId,
+          artwork_title: prop.artworkTitle || '',
+          sender_nickname: prop.sender || '관람객',
+          item_type: prop.type || 'bouquet',
+          item_emoji: meta ? meta.emoji : '💐',
+          message: prop.message || ''
+        };
+        const { error: retryErr } = await sbClient.from('sponsorships').insert([minimalRow]);
+        if (!retryErr || retryErr.code === '23505') {
+          sbMarkSponsorshipSynced(resolvedAid, prop.id);
+          return true;
+        }
+
+        if (realArtworkId !== null) {
+          const { error: retryNullErr } = await sbClient.from('sponsorships').insert([{ ...minimalRow, artwork_id: null }]);
+          if (!retryNullErr || retryNullErr.code === '23505') {
+            sbMarkSponsorshipSynced(resolvedAid, prop.id);
+            return true;
+          }
+        }
+        console.warn('[ArtPop] sponsorships retry insert failed:', retryErr.code, retryErr.message);
+        return false;
+      } catch (e) {
+        console.warn('[ArtPop] sponsorships insert exception:', e);
+        return false;
+      }
+    }
+
+    async function sbDeleteArtwork(artworkId) {
+      if (!artworkId) return;
+      // 작품이 삭제되더라도 후원 시 작성된 방명록·응원 기록은 삭제하지 않고 영구 보관합니다.
       if (!sbClient) return;
       try {
-        // 작품 삭제 시 해당 작품에 연결된 sponsorships 고아 행도 함께 삭제
-        await Promise.all([
-          sbClient.from('sponsorships').delete().eq('artwork_id', artworkId),
-          sbClient.from('artworks').delete().eq('id', artworkId)
-        ]);
+        await sbClient.from('artworks').delete().eq('id', artworkId);
       } catch (e) {}
     }
 
@@ -3048,57 +3238,104 @@
       if (!sbClient || !artistId) return;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
       try {
+        // 다른 큐브 이동 직후 재방문 시 진행 중인 후원 저장이 완료될 때까지 대기
+        const pendingSet = sbInFlightSponsorshipInserts.get(resolvedAid);
+        if (pendingSet && pendingSet.size > 0) {
+          await Promise.allSettled(Array.from(pendingSet));
+        }
+
+        // 미동기화 후원 기록이 남아있다면 조회 전 재시도
+        const unsyncedBefore = sbReadUnsyncedSponsorshipsMap()[resolvedAid] || [];
+        if (unsyncedBefore.length > 0) {
+          await Promise.allSettled(unsyncedBefore.map((rec) => sbPersistSponsorshipRow(resolvedAid, rec)));
+        }
+
         const { data, error } = await sbClient
           .from('sponsorships')
           .select('*')
           .eq('artist_id', resolvedAid)
           .order('created_at', { ascending: false });
         if (error || !data) return;
-        sponsorships[resolvedAid] = data.map(row => ({
-          id: String(row.id),
-          type: row.item_type || 'bouquet',
-          sender: row.sender_nickname || '관람객',
-          artworkId: row.artwork_id || undefined,
-          artworkTitle: row.artwork_title || '',
-          message: row.message || '',
-          wall: row.wall || 'north',
-          wallPos: Number(row.wall_pos || 0),
-          time: sbFormatTime(row.created_at)
-        }));
+
+        const dbRecords = data.map(row => {
+          const rawIso = typeof row.created_at === 'string' && row.created_at ? row.created_at : undefined;
+          const parsedMs = rawIso ? Date.parse(rawIso) : Number.NaN;
+          return {
+            id: String(row.id),
+            type: row.item_type || 'bouquet',
+            sender: row.sender_nickname || '관람객',
+            artworkId: row.artwork_id || undefined,
+            artworkTitle: row.artwork_title || '',
+            message: row.message || '',
+            wall: sbNormalizeSponsorWall(row.wall),
+            wallPos: Number.isFinite(Number(row.wall_pos)) ? Number(row.wall_pos) : 0,
+            time: sbFormatTime(row.created_at),
+            createdAtIso: rawIso,
+            createdAtMs: Number.isFinite(parsedMs) ? parsedMs : undefined
+          };
+        });
+        const dbIds = new Set(dbRecords.map(r => r.id));
+
+        const remainingUnsynced = (sbReadUnsyncedSponsorshipsMap()[resolvedAid] || []).filter(r => {
+          if (!r || !r.id) return false;
+          if (dbIds.has(r.id)) {
+            sbMarkSponsorshipSynced(resolvedAid, r.id);
+            return false;
+          }
+          return true;
+        });
+
+        const merged = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+          const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
+          const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
+          return tB - tA;
+        });
+
+        sponsorships[resolvedAid] = merged;
+        if (artistId !== resolvedAid && sponsorships[artistId]) {
+          delete sponsorships[artistId];
+        }
         saveSponsorshipsData(resolvedAid);
         if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
           const countEl = document.getElementById('guestbookCount');
-          if (countEl) countEl.innerText = sponsorships[resolvedAid].length;
+          if (countEl) countEl.innerText = merged.length;
           if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
             renderGallerySponsoredProps();
           }
           if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
-            renderGuestbookList();
+            renderGuestbookPage(guestbookCurrentPage);
           }
         }
       } catch (e) {}
     }
 
     async function sbInsertSponsorship(artistId, prop, updatedArtwork) {
-      if (!sbClient || !artistId || !prop) return;
-      try {
-        const meta = getSponsorItemMeta(prop.type);
-        await sbClient.from('sponsorships').insert([{
-          id: prop.id,
-          artist_id: sbNormalizeArtistUuid(artistId),
-          artwork_id: prop.artworkId || null,
-          artwork_title: prop.artworkTitle || '',
-          sender_nickname: prop.sender || '관람객',
-          item_type: prop.type || 'bouquet',
-          item_emoji: meta ? meta.emoji : '💐',
-          message: prop.message || '',
-          wall: prop.wall || 'north',
-          wall_pos: Number(prop.wallPos || 0)
-        }]);
+      if (!artistId || !prop) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      sbMarkSponsorshipUnsynced(resolvedAid, prop);
+      if (!sbClient) return;
+
+      const insertTask = (async () => {
+        await sbPersistSponsorshipRow(resolvedAid, prop);
         if (updatedArtwork && updatedArtwork.id) {
-          await sbClient.from('artworks').update({ sponsorship_count: updatedArtwork.sponsorships }).eq('id', updatedArtwork.id);
+          try {
+            await sbClient.from('artworks').update({ sponsorship_count: updatedArtwork.sponsorships }).eq('id', updatedArtwork.id);
+          } catch (e) {}
         }
-      } catch (e) {}
+      })();
+
+      let roomSet = sbInFlightSponsorshipInserts.get(resolvedAid);
+      if (!roomSet) {
+        roomSet = new Set();
+        sbInFlightSponsorshipInserts.set(resolvedAid, roomSet);
+      }
+      roomSet.add(insertTask);
+      try {
+        await insertTask;
+      } finally {
+        roomSet.delete(insertTask);
+        if (roomSet.size === 0) sbInFlightSponsorshipInserts.delete(resolvedAid);
+      }
     }
 
     async function sbHydrateSingleArtist(artistId) {
@@ -3326,13 +3563,13 @@
           }, 450);
         };
         const scheduleSponsorSync = (aid) => {
-          sbRealtimeSponsorPendingId = aid;
+          sbRealtimeSponsorPendingId = aid ? sbNormalizeArtistUuid(aid) : null;
           if (sbRealtimeSponsorTimer) clearTimeout(sbRealtimeSponsorTimer);
           sbRealtimeSponsorTimer = setTimeout(() => {
             sbRealtimeSponsorTimer = null;
             const targetAid = sbRealtimeSponsorPendingId;
             sbRealtimeSponsorPendingId = null;
-            if (targetAid && currentArtist && currentArtist.id === targetAid) {
+            if (targetAid && currentArtist && sbNormalizeArtistUuid(currentArtist.id) === targetAid) {
               sbHydrateSponsorships(targetAid);
             }
           }, 350);
@@ -3393,8 +3630,9 @@
             }
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, (payload) => {
-            const aid = payload.new?.artist_id || payload.old?.artist_id;
-            if (aid && currentArtist && currentArtist.id === aid) {
+            const rawAid = payload.new?.artist_id || payload.old?.artist_id;
+            const aid = rawAid ? sbNormalizeArtistUuid(rawAid) : '';
+            if (aid && currentArtist && sbNormalizeArtistUuid(currentArtist.id) === aid) {
               scheduleSponsorSync(aid);
             }
           })
@@ -5159,6 +5397,10 @@
       if (bldgLayer) bldgLayer.innerHTML = '';
 
       gRebuildArtworksFn = null;
+      if (gSponsorExpiryTimer) {
+        clearTimeout(gSponsorExpiryTimer);
+        gSponsorExpiryTimer = null;
+      }
       if (gScene) {
         disposeThreeObject(gScene);
         gScene = null;
@@ -5182,7 +5424,10 @@
               mats.forEach((m) => {
                 if (!m) return;
                 m.userData.shared = false;
-                if (m.map) m.map.userData.shared = false;
+                for (let ti = 0; ti < THREE_TEXTURE_SLOTS.length; ti++) {
+                  const tex = m[THREE_TEXTURE_SLOTS[ti]];
+                  if (tex && tex.userData) tex.userData.shared = false;
+                }
               });
             }
           });
@@ -5272,9 +5517,10 @@
 
     function saveSponsorshipsData(priorityArtistId) {
       try {
+        const resolvedPriority = priorityArtistId ? sbNormalizeArtistUuid(priorityArtistId) : null;
         const keys = Object.keys(sponsorships || {});
-        const ordered = priorityArtistId
-          ? [priorityArtistId, ...keys.filter(k => k !== priorityArtistId)]
+        const ordered = resolvedPriority
+          ? [resolvedPriority, ...keys.filter(k => k !== resolvedPriority)]
           : keys;
         const pruned = {};
         for (const k of ordered.slice(0, 20)) {
@@ -5671,6 +5917,10 @@
         gCleanupPeersFn = null;
       }
       gRebuildArtworksFn = null;
+      if (gSponsorExpiryTimer) {
+        clearTimeout(gSponsorExpiryTimer);
+        gSponsorExpiryTimer = null;
+      }
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
         if (prevEl) prevEl.style.display = 'none';
@@ -8665,6 +8915,7 @@
     let gResizeHandler = null;
     let gCleanupPeersFn = null;
     let gRebuildArtworksFn = null;
+    let gSponsorExpiryTimer = null;
     let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
@@ -8972,7 +9223,7 @@
         }
       }
 
-      const artistProps = sponsorships[currentArtist.id] || [];
+      const artistProps = sbGetMergedArtistSponsorships(currentArtist.id);
       document.getElementById('guestbookCount').innerText = artistProps.length;
 
       refreshGalleryHeaderAndStrip(currentArtist);
@@ -9960,10 +10211,15 @@
         gCleanupPeersFn = null;
       }
       gRebuildArtworksFn = null;
+      if (gSponsorExpiryTimer) {
+        clearTimeout(gSponsorExpiryTimer);
+        gSponsorExpiryTimer = null;
+      }
       // Dispose previous scene resources cleanly while REUSING the WebGLRenderer context to eliminate stutter
       if (gScene) {
         disposeThreeObject(gScene);
       }
+      propMeshes = [];
 
       const container = document.getElementById('threeCanvasContainer');
       clickableMeshes = [];
@@ -12368,20 +12624,122 @@
     let currentGalleryWallObstacles = { north: [], east: [], south: [], west: [] };
 
     function renderGallerySponsoredProps() {
+      if (gSponsorExpiryTimer) {
+        clearTimeout(gSponsorExpiryTimer);
+        gSponsorExpiryTimer = null;
+      }
       propMeshes.forEach(m => {
         if (gScene) gScene.remove(m);
         disposeThreeObject(m);
       });
       propMeshes = [];
       clickableMeshes = clickableMeshes.filter(m => m.type !== 'prop');
+      if (!currentArtist || !gScene) return;
 
-      const artistProps = sponsorships[currentArtist.id] || [];
-      const ordered = [...artistProps].reverse();
+      const nowMs = Date.now();
+      const artistProps = sbGetMergedArtistSponsorships(currentArtist.id);
+      const nextExpiryDelay = sbGetNextSponsorExpiryDelayMs(artistProps, nowMs);
+      if (nextExpiryDelay !== null) {
+        gSponsorExpiryTimer = setTimeout(() => {
+          gSponsorExpiryTimer = null;
+          if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene && currentArtist) {
+            renderGallerySponsoredProps();
+          }
+        }, nextExpiryDelay);
+      }
+
+      // 48시간 이내 후원 아이템만 3D 공간에 전시 (오래된 순으로 슬롯 안정 배치 · 방명록은 영구 유지)
+      const ordered = [...artistProps]
+        .filter((sp) => sbIsSponsorItemActiveOnScene(sp, nowMs))
+        .sort((a, b) => {
+          const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
+          const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
+          return tA - tB;
+        });
       const shared = getSponsorSharedTextures();
 
       const wallPostitCounts = { north: 0, east: 0, south: 0, west: 0 };
       const placedPostitCoords = { north: [], east: [], south: [], west: [] };
       const floorCounts = { north: 0, east: 0, south: 0, west: 0 };
+      const usedFloorSlots = {
+        north: new Set(),
+        east: new Set(),
+        south: new Set(),
+        west: new Set()
+      };
+
+      // 넓은 2단 지그재그 슬롯 배치 (남/북 62cm, 서 60cm, 동 58cm 간격) — 처음부터 겹치지 않고 후원 작품 근처부터 깔끔하게 배열
+      const allocateFloorPropPos = (wall, preferredU) => {
+        const slotIdx = floorCounts[wall]++;
+        const used = usedFloorSlots[wall];
+        const isNS = wall === 'north' || wall === 'south';
+        const uMin = isNS ? -(GW / 2 - 0.50) : wall === 'east' ? -0.95 : -(GD / 2 - 0.55);
+        const uMax = isNS ? (GW / 2 - 0.50) : (GD / 2 - 0.50);
+        const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+
+        const rowDefs = [
+          { row: 0, wallDist: 0.42, offset: 0 },
+          { row: 1, wallDist: 0.90, offset: step * 0.5 },
+          { row: 2, wallDist: 0.66, offset: step * 0.25 },
+          { row: 3, wallDist: 1.12, offset: step * 0.75 }
+        ];
+
+        const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(preferredU) ? preferredU : 0));
+        for (let r = 0; r < rowDefs.length; r++) {
+          const def = rowDefs[r];
+          const candidates = [];
+          const span = Math.max(0, uMax - uMin);
+          const count = Math.max(1, Math.floor((span - def.offset) / step) + 1);
+          const actualSpan = (count - 1) * step;
+          const startU = uMin + (span - actualSpan) * 0.5;
+          for (let c = 0; c < count; c++) {
+            const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
+            const key = `${def.row}:${c}`;
+            if (!used.has(key)) {
+              candidates.push({ key, u: uVal, dist: Math.abs(uVal - clampedPref) });
+            }
+          }
+          if (candidates.length > 0) {
+            candidates.sort((a, b) => a.dist - b.dist);
+            const chosen = candidates[0];
+            used.add(chosen.key);
+            if (isNS) {
+              return {
+                px: chosen.u,
+                pz: wall === 'north' ? (-GD / 2 + def.wallDist) : (GD / 2 - def.wallDist),
+                row: def.row,
+                slotIdx
+              };
+            }
+            const sign = wall === 'east' ? 1 : -1;
+            return {
+              px: sign * (GW / 2 - def.wallDist),
+              pz: chosen.u,
+              row: def.row,
+              slotIdx
+            };
+          }
+        }
+
+        const span = Math.max(0.5, uMax - uMin);
+        const frac = (slotIdx * 0.6180339887) % 1;
+        const uFallback = uMin + frac * span;
+        const wallDist = 0.44 + (slotIdx % 4) * 0.21;
+        if (isNS) {
+          return {
+            px: uFallback,
+            pz: wall === 'north' ? (-GD / 2 + wallDist) : (GD / 2 - wallDist),
+            row: 4,
+            slotIdx
+          };
+        }
+        return {
+          px: (wall === 'east' ? 1 : -1) * (GW / 2 - wallDist),
+          pz: uFallback,
+          row: 4,
+          slotIdx
+        };
+      };
 
       const findNonOverlappingPostitPos = (wall, slotIdx, preferredU) => {
         const obstacles = (currentGalleryWallObstacles && currentGalleryWallObstacles[wall]) || [];
@@ -12397,7 +12755,7 @@
         };
         const isBlockedByPostit = (u, y) => {
           for (let i = 0; i < placed.length; i++) {
-            if (Math.abs(u - placed[i].u) < 0.125 && Math.abs(y - placed[i].y) < 0.125) {
+            if (Math.abs(u - placed[i].u) < 0.175 && Math.abs(y - placed[i].y) < 0.175) {
               return true;
             }
           }
@@ -12407,7 +12765,7 @@
         const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
         const maxPostitU = Math.max(1.2, ((wall === 'north' || wall === 'south') ? GW : GD) * 0.5 - 0.36);
         const candidateU = [];
-        for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.16) {
+        for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
           candidateU.push(Number(u.toFixed(2)));
         }
 
@@ -12457,6 +12815,7 @@
             preferredU = matchedAw._resolvedU !== undefined ? matchedAw._resolvedU : Number(matchedAw.wallPos || 0);
           }
         }
+        targetWall = sbNormalizeSponsorWall(targetWall);
 
         if (propType === 'postit') {
           const slot = wallPostitCounts[targetWall]++;
@@ -12559,7 +12918,13 @@
                     mats.forEach((m) => {
                       if (!m) return;
                       m.userData.shared = true;
-                      if (m.map) m.map.userData.shared = true;
+                      for (let ti = 0; ti < THREE_TEXTURE_SLOTS.length; ti++) {
+                        const tex = m[THREE_TEXTURE_SLOTS[ti]];
+                        if (tex) {
+                          if (!tex.userData) tex.userData = {};
+                          tex.userData.shared = true;
+                        }
+                      }
                       if (m.transparent) hasTrans = true;
                     });
                     ch.castShadow = !hasTrans;
@@ -12634,41 +12999,17 @@
           new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
           new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
         );
-        const slot = floorCounts[targetWall]++;
+        const safeFloorWall = sbNormalizeSponsorWall(targetWall);
         const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
-        pTag.position.y = baseTagY + (slot % 3) * 0.085;
+        const { px, pz, row: floorRow, slotIdx: wallSlotIdx } = allocateFloorPropPos(safeFloorWall, preferredU);
+        pTag.position.y = baseTagY + (wallSlotIdx % 2) * 0.08 + (floorRow % 2) * 0.05;
         pTag.rotation.y = 0;
         propGroup.add(pTag);
         propGroup.userData.tagMesh = pTag;
 
-        let px = 0;
-        let pz = -2.45;
-        // 벽면에서 최대 약 90cm(0.86m) 이내로만 배치하고, 개수가 많아지면 옆으로 살짝 겹치며 쌓이도록 제한
-        const maxFloorLatX = GW / 2 - 0.38;
-        const maxFloorLatZ = GD / 2 - 0.38;
-        if (targetWall === 'north' || targetWall === 'south') {
-          const cols = 14;
-          const col = slot % cols;
-          const pass = Math.floor(slot / cols);
-          const depthTier = pass % 3; // 0, 1, 2 (3단 얕은 깊이)
-          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-          const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
-          px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
-          pz = targetWall === 'north' ? (-GD / 2 + wallDist) : (GD / 2 - wallDist);
-        } else {
-          const cols = 10;
-          const col = slot % cols;
-          const pass = Math.floor(slot / cols);
-          const depthTier = pass % 3;
-          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-          const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
-          const sign = targetWall === 'east' ? 1 : -1;
-          px = sign * (GW / 2 - wallDist);
-          pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
-        }
         propGroup.position.set(px, 0, pz);
         // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
-        propGroup.rotation.y = targetWall === 'east' ? -Math.PI / 2 : targetWall === 'west' ? Math.PI / 2 : targetWall === 'south' ? Math.PI : 0;
+        propGroup.rotation.y = safeFloorWall === 'east' ? -Math.PI / 2 : safeFloorWall === 'west' ? Math.PI / 2 : safeFloorWall === 'south' ? Math.PI : 0;
 
         gScene.add(propGroup);
         propMeshes.push(propGroup);
@@ -13048,34 +13389,39 @@
           updateModalCounts();
         }
 
-        const targetWall = currentSelectedArtwork?._resolvedWall || currentSelectedArtwork?.wall || 'north';
+        const resolvedAid = sbNormalizeArtistUuid(currentArtist.id);
+        const targetWall = sbNormalizeSponsorWall(currentSelectedArtwork?._resolvedWall || currentSelectedArtwork?.wall || 'north');
         const targetWallPos = currentSelectedArtwork?._resolvedU !== undefined ? currentSelectedArtwork._resolvedU : (currentSelectedArtwork?.wallPos || 0);
         const msg = document.getElementById('sponsorMessageInput').value.trim() || '마음을 담아 따뜻한 응원을 전합니다!';
-        if (!sponsorships[currentArtist.id]) sponsorships[currentArtist.id] = [];
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        if (!Array.isArray(sponsorships[resolvedAid])) sponsorships[resolvedAid] = [];
         const newProp = {
-          id: 'prop_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          id: sbGenerateUuid(),
           type: selectedSponsorItemId,
           sender: currentUser.nickname,
-          artworkId: currentSelectedArtwork?.id,
+          artworkId: currentSelectedArtwork?.id || undefined,
           artworkTitle: currentSelectedArtwork?.title || currentArtist.buildingName,
           message: msg,
           wall: targetWall,
-          wallPos: targetWallPos,
-          time: '방금 전'
+          wallPos: Number.isFinite(Number(targetWallPos)) ? Number(targetWallPos) : 0,
+          time: '방금 전',
+          createdAtIso: nowIso,
+          createdAtMs: nowMs
         };
 
-        sponsorships[currentArtist.id].unshift(newProp);
-        saveSponsorshipsData(currentArtist.id);
-        await sbInsertSponsorship(currentArtist.id, newProp, currentSelectedArtwork);
-        document.getElementById('guestbookCount').innerText = sponsorships[currentArtist.id].length;
+        sponsorships[resolvedAid].unshift(newProp);
+        saveSponsorshipsData(resolvedAid);
+        await sbInsertSponsorship(resolvedAid, newProp, currentSelectedArtwork);
+        document.getElementById('guestbookCount').innerText = sbGetMergedArtistSponsorships(resolvedAid).length;
 
         renderGallerySponsoredProps();
 
         const notice = document.getElementById('sponsorNotice');
         notice.className = 'p-3 rounded-xl text-xs mb-3 bg-emerald-50 text-emerald-800 border border-emerald-200';
         notice.innerText = selectedSponsorItemId === 'postit'
-          ? `${item.emoji} '${currentArtist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다! 클릭해서 내용을 확인해보세요.`
-          : `${item.emoji} '${currentArtist.buildingName}' 바닥에 '${item.name}'이(가) 놓였습니다! 클릭하여 응원 메시지를 확인할 수 있습니다.`;
+          ? `${item.emoji} '${currentArtist.buildingName}' 벽면에 응원 포스트잇이 붙었습니다! (48시간 전시 · 방명록 영구 보관)`
+          : `${item.emoji} '${currentArtist.buildingName}' 바닥에 '${item.name}'이(가) 놓였습니다! (48시간 전시 · 방명록 영구 보관)`;
         notice.classList.remove('hidden');
         document.getElementById('sponsorMessageInput').value = '';
       } finally {
@@ -13284,19 +13630,24 @@
       const msg = inputEl?.value.trim();
       if (!msg) return;
 
+      const resolvedAid = sbNormalizeArtistUuid(currentArtist.id);
       const senderName = currentUser ? (currentUser.nickname || currentUser.name) : '관람객';
-      if (!sponsorships[currentArtist.id]) sponsorships[currentArtist.id] = [];
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      if (!Array.isArray(sponsorships[resolvedAid])) sponsorships[resolvedAid] = [];
       const newNote = {
-        id: 'gb_' + Date.now(),
+        id: sbGenerateUuid(),
         type: 'guestbook',
         sender: senderName,
         artworkTitle: '방명록',
         message: msg,
-        time: '방금 전'
+        time: '방금 전',
+        createdAtIso: nowIso,
+        createdAtMs: nowMs
       };
-      sponsorships[currentArtist.id].unshift(newNote);
-      saveSponsorshipsData(currentArtist.id);
-      sbInsertSponsorship(currentArtist.id, newNote, null);
+      sponsorships[resolvedAid].unshift(newNote);
+      saveSponsorshipsData(resolvedAid);
+      sbInsertSponsorship(resolvedAid, newNote, null);
       markGuestbookWrittenToday(writerKey, currentArtist.id);
       let noticeMsg = '오늘의 방명록이 등록되었습니다! (하루 1회 작성 가능)';
       const rewardCat = getCurrentGuestbookRewardCategory();
@@ -13313,7 +13664,7 @@
         }
       }
       const countEl = document.getElementById('guestbookCount');
-      if (countEl) countEl.innerText = sponsorships[currentArtist.id].length;
+      if (countEl) countEl.innerText = sbGetMergedArtistSponsorships(resolvedAid).length;
 
       if (inputEl) inputEl.value = '';
       playTone('gift');
@@ -13328,7 +13679,7 @@
     function renderGuestbookPage(page) {
       const list = document.getElementById('guestbookList');
       const pagination = document.getElementById('guestbookPagination');
-      const artistProps = (currentArtist && sponsorships[currentArtist.id]) || [];
+      const artistProps = currentArtist ? sbGetMergedArtistSponsorships(currentArtist.id) : [];
       const totalPages = Math.max(1, Math.ceil(artistProps.length / GUESTBOOK_PAGE_SIZE));
       guestbookCurrentPage = Math.min(Math.max(1, page), totalPages);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -9,6 +9,9 @@ import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
   createRealtimePositionSync,
+  getNextSponsorExpiryDelayMs,
+  getSponsorshipTimestampMs,
+  isSponsorItemActiveOnScene,
   PeerMotionState,
   pushPeerMotionSnapshot,
   RealtimePeerPositionPayload,
@@ -156,13 +159,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       ),
     [artist.artworks]
   );
-  const sponsorshipsVisualKey = useMemo(
-    () =>
-      (sponsorships || [])
-        .map((sp: any) => `${sp.id}:${sp.itemType || sp.type}:${sp.wall || ''}:${sp.wallPos ?? 0}`)
-        .join('|'),
-    [sponsorships]
-  );
+  const [sponsorExpiryTick, setSponsorExpiryTick] = useState(0);
+
+  useEffect(() => {
+    const delay = getNextSponsorExpiryDelayMs(sponsorships || []);
+    if (delay === null) return;
+    const timer = setTimeout(() => {
+      setSponsorExpiryTick((t) => t + 1);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [sponsorships, sponsorExpiryTick]);
+
+  const sponsorshipsVisualKey = useMemo(() => {
+    const nowMs = Date.now();
+    return (sponsorships || [])
+      .filter((sp: any) => isSponsorItemActiveOnScene(sp, nowMs))
+      .map((sp: any) => `${sp.id}:${sp.itemType || sp.type}:${sp.wall || ''}:${sp.wallPos ?? 0}`)
+      .join('|');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sponsorships, sponsorExpiryTick]);
   const dynamicContentKey = `${artworksVisualKey}::${sponsorshipsVisualKey}`;
   const latestDynamicKeyRef = useRef(dynamicContentKey);
   latestDynamicKeyRef.current = dynamicContentKey;
@@ -2412,6 +2427,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               rawRoot.position.y * scale - box.min.y * scale,
               rawRoot.position.z * scale - center.z * scale
             );
+            const glbTexSlots = [
+              'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap',
+              'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap',
+            ];
             rawRoot.traverse((child) => {
               const m = child as THREE.Mesh;
               if (m.isMesh) {
@@ -2422,9 +2441,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
                   if (!mat) return;
                   mat.userData.shared = true;
                   if (mat.transparent) hasTransparent = true;
+                  const matAny = mat as unknown as Record<string, any>;
+                  for (let ti = 0; ti < glbTexSlots.length; ti++) {
+                    const tex = matAny[glbTexSlots[ti]];
+                    if (tex && typeof tex === 'object') {
+                      tex.userData = tex.userData || {};
+                      tex.userData.shared = true;
+                    }
+                  }
                   const stdMat = mat as THREE.MeshStandardMaterial;
                   if (stdMat.map) {
-                    stdMat.map.userData.shared = true;
                     stdMat.map.colorSpace = THREE.NoColorSpace;
                     stdMat.map.needsUpdate = true;
                   }
@@ -2469,14 +2495,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       updatePosterArtworkCount((curArtist.artworks || []).length);
       const { wallObstacleRects, artworkResolvedCoords } = buildWallArtworks(curArtist, myGen);
 
-      // Sort chronologically so newly added gifts never shift earlier gifts (skip in empty 2-story plaza space)
+      // Filter to active (<48h) 3D props and sort chronologically (oldest first) so new gifts never shift earlier gifts
+      const nowMs = Date.now();
       const orderedSponsorships = isPlaza
         ? []
-        : [...(curSponsorships || [])].sort((a: any, b: any) => {
-            const tA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const tB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-            return tA - tB;
-          });
+        : [...(curSponsorships || [])]
+            .filter((sp: any) => isSponsorItemActiveOnScene(sp, nowMs))
+            .sort((a: any, b: any) => {
+              const tA = getSponsorshipTimestampMs(a) ?? 0;
+              const tB = getSponsorshipTimestampMs(b) ?? 0;
+              return tA - tB;
+            });
 
       const wallNames: Array<'north' | 'east' | 'south' | 'west'> = ['north', 'east', 'south', 'west'];
       const wallPostitCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
@@ -2487,7 +2516,90 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         west: [],
       };
       const wallFloorCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
-      let floorGlobalIdx = 0;
+      const usedFloorSlots: Record<'north' | 'east' | 'south' | 'west', Set<string>> = {
+        north: new Set(),
+        east: new Set(),
+        south: new Set(),
+        west: new Set(),
+      };
+
+      // Spacious non-overlapping 2-row staggered slot allocator (62cm spacing on N/S, 60cm W, 58cm E)
+      // Items start cleanly centered near their sponsored artwork and never clip each other on Row 0/1.
+      const allocateFloorPropPos = (
+        wall: 'north' | 'east' | 'south' | 'west',
+        preferredU: number
+      ): { px: number; pz: number; row: number; slotIdx: number } => {
+        const slotIdx = wallFloorCounts[wall]++;
+        const used = usedFloorSlots[wall];
+        const isNS = wall === 'north' || wall === 'south';
+        const uMin = isNS ? -(GW / 2 - 0.50) : wall === 'east' ? -0.95 : -(GD / 2 - 0.55);
+        const uMax = isNS ? GW / 2 - 0.50 : GD / 2 - 0.50;
+        const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+
+        const rowDefs = [
+          { row: 0, wallDist: 0.42, offset: 0 },
+          { row: 1, wallDist: 0.90, offset: step * 0.5 },
+          { row: 2, wallDist: 0.66, offset: step * 0.25 },
+          { row: 3, wallDist: 1.12, offset: step * 0.75 },
+        ];
+
+        const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(preferredU) ? preferredU : 0));
+        for (let r = 0; r < rowDefs.length; r++) {
+          const def = rowDefs[r];
+          const candidates: Array<{ key: string; u: number; dist: number }> = [];
+          const span = Math.max(0, uMax - uMin);
+          const count = Math.max(1, Math.floor((span - def.offset) / step) + 1);
+          const actualSpan = (count - 1) * step;
+          const startU = uMin + (span - actualSpan) * 0.5;
+          for (let c = 0; c < count; c++) {
+            const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
+            const key = `${def.row}:${c}`;
+            if (!used.has(key)) {
+              candidates.push({ key, u: uVal, dist: Math.abs(uVal - clampedPref) });
+            }
+          }
+          if (candidates.length > 0) {
+            candidates.sort((a, b) => a.dist - b.dist);
+            const chosen = candidates[0];
+            used.add(chosen.key);
+            if (isNS) {
+              return {
+                px: chosen.u,
+                pz: wall === 'north' ? -GD / 2 + def.wallDist : GD / 2 - def.wallDist,
+                row: def.row,
+                slotIdx,
+              };
+            }
+            const sign = wall === 'east' ? 1 : -1;
+            return {
+              px: sign * (GW / 2 - def.wallDist),
+              pz: chosen.u,
+              row: def.row,
+              slotIdx,
+            };
+          }
+        }
+
+        // Ultra-high overflow fallback (>30 active 48h gifts on a single wall)
+        const span = Math.max(0.5, uMax - uMin);
+        const frac = ((slotIdx * 0.6180339887) % 1);
+        const uFallback = uMin + frac * span;
+        const wallDist = 0.44 + (slotIdx % 4) * 0.21;
+        if (isNS) {
+          return {
+            px: uFallback,
+            pz: wall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist,
+            row: 4,
+            slotIdx,
+          };
+        }
+        return {
+          px: (wall === 'east' ? 1 : -1) * (GW / 2 - wallDist),
+          pz: uFallback,
+          row: 4,
+          slotIdx,
+        };
+      };
 
       const findNonOverlappingPostitPos = (
         wall: 'north' | 'east' | 'south' | 'west',
@@ -2507,7 +2619,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         };
         const isBlockedByPostit = (u: number, y: number): boolean => {
           for (let i = 0; i < placed.length; i++) {
-            if (Math.abs(u - placed[i].u) < 0.145 && Math.abs(y - placed[i].y) < 0.145) {
+            if (Math.abs(u - placed[i].u) < 0.175 && Math.abs(y - placed[i].y) < 0.175) {
               return true;
             }
           }
@@ -2616,7 +2728,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const isMonstera = propType === 'monstera';
         const isTeddy = propType === 'teddy';
         const isGlbProp = isMonstera || isTeddy;
-        const fIdx = floorGlobalIdx++;
 
         if (!sharedPropShadowMat) {
           const shadowTex = new THREE.CanvasTexture(shCanvas);
@@ -2700,36 +2811,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
         );
         const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
-        pTag.position.y = baseTagY + (fIdx % 3) * 0.13;
+        const preferredFloorU =
+          resolvedArt !== undefined
+            ? resolvedArt.u
+            : matchedArt !== undefined
+            ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+            : typeof prop.wallPos === 'number' && Number.isFinite(prop.wallPos)
+            ? prop.wallPos * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+            : 0;
+        const { px, pz, row: floorRow, slotIdx: wallSlotIdx } = allocateFloorPropPos(targetWall, preferredFloorU);
+        pTag.position.y = baseTagY + (wallSlotIdx % 2) * 0.08 + (floorRow % 2) * 0.05;
         propGroup.add(pTag);
         propTagMeshes.push(pTag);
-
-        // 벽면에서 최대 약 90cm(0.86m) 이내로만 배치하고, 개수가 많아지면 옆으로 살짝 겹치며 쌓이도록 제한
-        const slot = wallFloorCounts[targetWall]++;
-        let px = 0;
-        let pz = -2.45;
-        const maxFloorLatX = GW / 2 - 0.38;
-        const maxFloorLatZ = GD / 2 - 0.38;
-        if (targetWall === 'north' || targetWall === 'south') {
-          const cols = 14;
-          const col = slot % cols;
-          const pass = Math.floor(slot / cols);
-          const depthTier = pass % 3;
-          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-          const lateralShift = ((pass * 0.13) % 0.30) - 0.15;
-          px = Math.max(-maxFloorLatX, Math.min(maxFloorLatX, -(maxFloorLatX - 0.1) + col * 0.31 + lateralShift));
-          pz = targetWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist;
-        } else {
-          const cols = 10;
-          const col = slot % cols;
-          const pass = Math.floor(slot / cols);
-          const depthTier = pass % 3;
-          const wallDist = 0.36 + depthTier * 0.23 + (slot % 2) * 0.04; // 0.36m ~ 0.86m (<= 0.90m)
-          const lateralShift = ((pass * 0.12) % 0.28) - 0.14;
-          const sign = targetWall === 'east' ? 1 : -1;
-          px = sign * (GW / 2 - wallDist);
-          pz = Math.max(-0.65, Math.min(maxFloorLatZ, -0.55 + col * 0.29 + lateralShift));
-        }
 
         propGroup.position.set(px, 0, pz);
         // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
@@ -3225,6 +3318,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       rebuildDynamicContentRef.current = null;
       cancelAnimationFrame(animationFrameId);
       sponsorDracoLoader?.dispose();
+      const glbCleanupTexSlots = [
+        'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap',
+        'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap',
+      ];
       loadedTemplateRoots.forEach((tpl) => {
         tpl.traverse((child) => {
           const m = child as THREE.Mesh;
@@ -3234,8 +3331,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             mats.forEach((mat) => {
               if (!mat) return;
               mat.userData.shared = false;
-              const stdMat = mat as THREE.MeshStandardMaterial;
-              if (stdMat.map) stdMat.map.userData.shared = false;
+              const matAny = mat as unknown as Record<string, any>;
+              for (let ti = 0; ti < glbCleanupTexSlots.length; ti++) {
+                const tex = matAny[glbCleanupTexSlots[ti]];
+                if (tex && tex.userData) tex.userData.shared = false;
+              }
             });
           }
         });
