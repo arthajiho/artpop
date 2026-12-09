@@ -3848,3 +3848,207 @@ export function subscribeUserFollowsRealtime(
     return () => {};
   }
 }
+
+// ================= MONTHLY RANKINGS (이달의 작가 · 이달의 후원자) =================
+export const SPONSOR_ITEM_DIAMOND_COSTS: Record<string, number> = {
+  postit: 10,
+  coffee: 50,
+  bouquet: 100,
+  teddy: 200,
+  pot: 300,
+  monstera: 400,
+  paint: 500,
+  wreath: 1000,
+  guestbook: 0,
+};
+
+export interface MonthlyArtistRankEntry {
+  artistId: string;
+  name: string;
+  buildingName: string;
+  totalDiamonds: number;
+  giftCount: number;
+  uniqueSponsors: number;
+  visitorCount: number;
+  artist?: Artist;
+}
+
+export interface MonthlySponsorRankEntry {
+  nickname: string;
+  totalDiamonds: number;
+  giftCount: number;
+  supportedArtists: number;
+}
+
+export interface MonthlyRankingsResult {
+  monthLabel: string;
+  artists: MonthlyArtistRankEntry[];
+  sponsors: MonthlySponsorRankEntry[];
+}
+
+export async function fetchMonthlyRankingsFromSupabase(
+  knownArtists: Artist[] = []
+): Promise<MonthlyRankingsResult> {
+  const now = new Date();
+  const year = now.getFullYear();
+  const monthIdx = now.getMonth();
+  const monthStartMs = new Date(year, monthIdx, 1, 0, 0, 0, 0).getTime();
+  const monthStartIso = new Date(monthStartMs).toISOString();
+  const monthLabel = `${year}년 ${monthIdx + 1}월`;
+
+  const artistPool = knownArtists.length > 0 ? knownArtists : getStoredArtists();
+  const artistById = new Map<string, Artist>();
+  artistPool.forEach((a) => {
+    if (a?.id) artistById.set(normalizeArtistUuid(a.id), a);
+  });
+
+  // 1) Collect current-month paid sponsorships from Supabase + local cache/unsynced queue (deduped by id)
+  const recordById = new Map<
+    string,
+    { artistId: string; senderNickname: string; itemType: string; createdAtMs: number }
+  >();
+
+  if (typeof window !== 'undefined') {
+    try {
+      const localMapRaw = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
+      const localMap = localMapRaw ? JSON.parse(localMapRaw) : {};
+      const unsyncedMap = readUnsyncedSponsorshipsMap();
+      const ingestMap = (src: Record<string, any[]>) => {
+        if (!src || typeof src !== 'object') return;
+        Object.entries(src).forEach(([aidKey, list]) => {
+          if (!Array.isArray(list)) return;
+          const normAid = normalizeArtistUuid(aidKey);
+          list.forEach((rec) => {
+            if (!rec || !rec.id) return;
+            const kind = String(rec.itemType || rec.type || 'bouquet');
+            if (kind === 'guestbook') return;
+            const ts = getSponsorshipTimestampMs(rec);
+            if (ts === null || ts < monthStartMs) return;
+            recordById.set(String(rec.id), {
+              artistId: rec.artistId ? normalizeArtistUuid(rec.artistId) : normAid,
+              senderNickname: String(rec.senderNickname || rec.sender || '관람객').trim() || '관람객',
+              itemType: kind,
+              createdAtMs: ts,
+            });
+          });
+        });
+      };
+      ingestMap(localMap);
+      ingestMap(unsyncedMap);
+    } catch {}
+  }
+
+  if (supabase) {
+    try {
+      if (inFlightSponsorshipInserts.size > 0) {
+        const pending: Promise<void>[] = [];
+        inFlightSponsorshipInserts.forEach((set) => set.forEach((p) => pending.push(p)));
+        if (pending.length > 0) await Promise.allSettled(pending);
+      }
+
+      const { data, error } = await supabase
+        .from('sponsorships')
+        .select('id, artist_id, sender_nickname, item_type, created_at')
+        .gte('created_at', monthStartIso)
+        .neq('item_type', 'guestbook')
+        .order('created_at', { ascending: false })
+        .limit(2000);
+
+      if (!error && Array.isArray(data)) {
+        data.forEach((row: any) => {
+          if (!row?.id || !row?.artist_id) return;
+          const kind = String(row.item_type || 'bouquet');
+          if (kind === 'guestbook') return;
+          const parsedMs = row.created_at ? Date.parse(String(row.created_at)) : monthStartMs;
+          recordById.set(String(row.id), {
+            artistId: normalizeArtistUuid(String(row.artist_id)),
+            senderNickname: String(row.sender_nickname || '관람객').trim() || '관람객',
+            itemType: kind,
+            createdAtMs: Number.isFinite(parsedMs) ? parsedMs : monthStartMs,
+          });
+        });
+      }
+    } catch (err) {
+      console.warn('Supabase monthly rankings fetch error:', err);
+    }
+  }
+
+  // 2) Aggregate "이달의 작가" (real artist galleries only, excluding cafe/plaza/user rooms) & "이달의 후원자"
+  const artistAgg = new Map<
+    string,
+    { totalDiamonds: number; giftCount: number; sponsors: Set<string> }
+  >();
+  const sponsorAgg = new Map<
+    string,
+    { nickname: string; totalDiamonds: number; giftCount: number; artists: Set<string> }
+  >();
+
+  recordById.forEach((rec) => {
+    const cost = SPONSOR_ITEM_DIAMOND_COSTS[rec.itemType] ?? 0;
+    if (cost <= 0) return;
+
+    const matchedArtist = artistById.get(rec.artistId);
+    const isRealArtistGallery = Boolean(
+      matchedArtist && !matchedArtist.isUserRoom && !matchedArtist.isCafe && !matchedArtist.isPlaza
+    );
+
+    if (isRealArtistGallery && matchedArtist) {
+      let aEntry = artistAgg.get(matchedArtist.id);
+      if (!aEntry) {
+        aEntry = { totalDiamonds: 0, giftCount: 0, sponsors: new Set() };
+        artistAgg.set(matchedArtist.id, aEntry);
+      }
+      aEntry.totalDiamonds += cost;
+      aEntry.giftCount += 1;
+      aEntry.sponsors.add(rec.senderNickname.toLowerCase());
+    }
+
+    const nickKey = rec.senderNickname.toLowerCase();
+    let sEntry = sponsorAgg.get(nickKey);
+    if (!sEntry) {
+      sEntry = { nickname: rec.senderNickname, totalDiamonds: 0, giftCount: 0, artists: new Set() };
+      sponsorAgg.set(nickKey, sEntry);
+    }
+    sEntry.totalDiamonds += cost;
+    sEntry.giftCount += 1;
+    sEntry.artists.add(rec.artistId);
+  });
+
+  const rankedArtists: MonthlyArtistRankEntry[] = Array.from(artistAgg.entries())
+    .map(([aid, stats]) => {
+      const a = artistById.get(aid);
+      return {
+        artistId: aid,
+        name: a ? a.nickname || a.name : '작가',
+        buildingName: a ? a.buildingName : '작가 갤러리',
+        totalDiamonds: stats.totalDiamonds,
+        giftCount: stats.giftCount,
+        uniqueSponsors: stats.sponsors.size,
+        visitorCount: a ? Number(a.visitorCount || 0) : 0,
+        artist: a,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.totalDiamonds - a.totalDiamonds ||
+        b.giftCount - a.giftCount ||
+        b.visitorCount - a.visitorCount
+    )
+    .slice(0, 10);
+
+  const rankedSponsors: MonthlySponsorRankEntry[] = Array.from(sponsorAgg.values())
+    .map((s) => ({
+      nickname: s.nickname,
+      totalDiamonds: s.totalDiamonds,
+      giftCount: s.giftCount,
+      supportedArtists: s.artists.size,
+    }))
+    .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
+    .slice(0, 10);
+
+  return {
+    monthLabel,
+    artists: rankedArtists,
+    sponsors: rankedSponsors,
+  };
+}

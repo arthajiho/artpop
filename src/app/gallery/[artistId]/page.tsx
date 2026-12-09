@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
-import { Artist, Artwork, SponsorshipRecord } from '@/types';
+import { Artist, Artwork, CubeDecorConfig, SponsorshipRecord } from '@/types';
 import {
   getCachedSingleArtist,
   getStoredArtists,
@@ -251,6 +251,7 @@ export default function GalleryPage() {
   const [isExitConfirmOpen, setIsExitConfirmOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'artworks' | 'shop' | 'location'>('artworks');
+  const [previewCubeDecor, setPreviewCubeDecor] = useState<CubeDecorConfig | null>(null);
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
   const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
   const [latestChat, setLatestChat] = useState<{ id: number; text: string } | null>(null);
@@ -321,6 +322,7 @@ export default function GalleryPage() {
 
   useEffect(() => {
     if (!artistId) return;
+    setPreviewCubeDecor(null);
     let active = true;
 
     // Prefetch /worldmap so exiting the room is instant
@@ -602,7 +604,7 @@ export default function GalleryPage() {
     <div className="relative w-full h-screen pt-16 overflow-hidden bg-[#e4e4e7]">
       {/* 3D Gallery / User Cube View (Memoized) */}
       <WhiteCube3D
-        artist={artist}
+        artist={previewCubeDecor ? { ...artist, cubeDecor: previewCubeDecor } : artist}
         onSelectArtwork={setSelectedArtwork}
         selectedArtwork={selectedArtwork}
         sponsorships={sponsorships}
@@ -916,10 +918,14 @@ export default function GalleryPage() {
       {/* Artist Studio Modal */}
       <ArtistStudioModal
         isOpen={isStudioOpen}
-        onClose={() => setIsStudioOpen(false)}
+        onClose={() => {
+          setPreviewCubeDecor(null);
+          setIsStudioOpen(false);
+        }}
         targetArtistId={artist.id}
         initialTab={studioInitialTab}
         onArtistUpdated={(updated) => setArtist(updated)}
+        onPreviewCubeDecor={setPreviewCubeDecor}
       />
 
       {/* Character Profile Modal */}

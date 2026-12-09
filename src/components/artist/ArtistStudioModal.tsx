@@ -29,6 +29,7 @@ interface ArtistStudioModalProps {
   targetArtistId?: string;
   initialTab?: 'artworks' | 'shop' | 'location';
   onArtistUpdated?: (updatedArtist: Artist) => void;
+  onPreviewCubeDecor?: (previewDecor: CubeDecorConfig | null) => void;
 }
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
@@ -42,12 +43,15 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   targetArtistId,
   initialTab = 'artworks',
   onArtistUpdated,
+  onPreviewCubeDecor,
 }) => {
   const router = useRouter();
   const { user, updateProfile, playSfx } = useUser();
 
   const [studioTab, setStudioTab] = useState<'artworks' | 'shop' | 'location'>('shop');
   const [shopCategory, setShopCategory] = useState<CubeDecorCategory>('wallpaper');
+  const [previewDecor, setPreviewDecor] = useState<CubeDecorConfig | null>(null);
+  const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
   const [myArtist, setMyArtist] = useState<Artist | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
@@ -98,10 +102,18 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setPreviewDecor(null);
+      setIsPreviewCollapsed(false);
+      onPreviewCubeDecor?.(null);
+      return;
+    }
     const currentUser = userRef.current;
     setNotice(null);
     setErrorNotice(null);
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
     setEditingArtworkId(null);
     setDeleteConfirmArtId(null);
     let cancelled = false;
@@ -785,6 +797,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     }
 
     const normalized = normalizeCubeDecor(nextDecor);
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
     const nextCoins = costToDeduct > 0 ? currentCoins - costToDeduct : currentCoins;
     const updatedArtist: Artist = {
       ...myArtist,
@@ -863,8 +878,178 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       ...DEFAULT_CUBE_DECOR,
       ownedItems: activeCubeDecor.ownedItems,
     };
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
     persistCubeDecorChange(nextDecor, '✨ 기본 화이트큐브 스타일로 초기화했습니다. (구매한 아이템은 그대로 보유됩니다)');
   };
+
+  const canPreviewIn3D = Boolean(onPreviewCubeDecor && myArtist);
+
+  const getPreviewItemSummary = (draft: CubeDecorConfig | null) => {
+    if (!draft) {
+      return { unownedItems: [] as CubeDecorItem[], changedItems: [] as CubeDecorItem[], totalCost: 0 };
+    }
+    const ownedSet = new Set(activeCubeDecor.ownedItems);
+    const activeIdsInDraft = Array.from(
+      new Set([draft.wallpaper, draft.floor, draft.lighting, ...draft.interior, ...draft.props])
+    );
+    const unownedItems = activeIdsInDraft
+      .map((id) => CUBE_DECOR_ITEMS.find((it) => it.id === id))
+      .filter((it): it is CubeDecorItem => Boolean(it && it.cost > 0 && !ownedSet.has(it.id)));
+
+    const changedIds: string[] = [];
+    if (draft.wallpaper !== activeCubeDecor.wallpaper) changedIds.push(draft.wallpaper);
+    if (draft.floor !== activeCubeDecor.floor) changedIds.push(draft.floor);
+    if (draft.lighting !== activeCubeDecor.lighting) changedIds.push(draft.lighting);
+    draft.interior.forEach((id) => {
+      if (!activeCubeDecor.interior.includes(id)) changedIds.push(id);
+    });
+    draft.props.forEach((id) => {
+      if (!activeCubeDecor.props.includes(id)) changedIds.push(id);
+    });
+    const changedItems = changedIds
+      .map((id) => CUBE_DECOR_ITEMS.find((it) => it.id === id))
+      .filter((it): it is CubeDecorItem => Boolean(it));
+
+    const totalCost = unownedItems.reduce((sum, it) => sum + it.cost, 0);
+    return { unownedItems, changedItems, totalCost };
+  };
+
+  const previewSummary = getPreviewItemSummary(previewDecor);
+
+  const handlePreviewCubeDecorItem = (item: CubeDecorItem) => {
+    if (!canPreviewIn3D) return;
+    const base = previewDecor || activeCubeDecor;
+    const isMulti = item.category === 'interior' || item.category === 'props';
+    const nextPreview: CubeDecorConfig = normalizeCubeDecor({
+      ...base,
+      ...(item.category === 'wallpaper' ? { wallpaper: item.id } : {}),
+      ...(item.category === 'floor' ? { floor: item.id } : {}),
+      ...(item.category === 'lighting' ? { lighting: item.id } : {}),
+      ...(isMulti
+        ? {
+            [item.category]: Array.from(
+              new Set([...(item.category === 'interior' ? base.interior : base.props), item.id])
+            ),
+          }
+        : {}),
+      ownedItems: activeCubeDecor.ownedItems,
+    });
+    setErrorNotice(null);
+    setPreviewDecor(nextPreview);
+    setIsPreviewCollapsed(true);
+    onPreviewCubeDecor?.(nextPreview);
+    playSfx('click');
+  };
+
+  const handleCancelCubePreview = () => {
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
+    playSfx('click');
+  };
+
+  const handleCommitCubePreview = () => {
+    if (!previewDecor || !user) return;
+    const { unownedItems, changedItems, totalCost } = getPreviewItemSummary(previewDecor);
+    const currentCoins = typeof user.coins === 'number' ? user.coins : 0;
+    if (totalCost > 0 && currentCoins < totalCost) {
+      setIsPreviewCollapsed(false);
+      setErrorNotice(
+        `포인트가 부족합니다! (보유: 🪙 ${currentCoins.toLocaleString()} P / 필요: 🪙 ${totalCost.toLocaleString()} P · 다른 큐브에 방명록을 남기면 포인트를 받을 수 있어요)`
+      );
+      return;
+    }
+    const nextOwned = Array.from(
+      new Set([...activeCubeDecor.ownedItems, ...unownedItems.map((it) => it.id)])
+    );
+    const finalDecor = normalizeCubeDecor({
+      ...previewDecor,
+      ownedItems: nextOwned,
+    });
+    const label =
+      unownedItems.length > 0
+        ? unownedItems.length === 1
+          ? `${unownedItems[0].emoji} '${unownedItems[0].name}'을(를) 구매하여 적용했습니다! (-${totalCost.toLocaleString()} P)`
+          : `✨ 미리보기 중인 아이템 ${unownedItems.length}종을 구매하여 적용했습니다! (-${totalCost.toLocaleString()} P)`
+        : changedItems.length > 0
+        ? `✨ 미리보기 중인 스타일을 내 큐브에 적용했습니다!`
+        : `✨ 현재 큐브 스타일을 확정했습니다!`;
+
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
+    persistCubeDecorChange(finalDecor, label, totalCost);
+  };
+
+  const handleSafeClose = () => {
+    setPreviewDecor(null);
+    setIsPreviewCollapsed(false);
+    onPreviewCubeDecor?.(null);
+    playSfx('click');
+    onClose();
+  };
+
+  // Collapsed Floating Top Mini-Bar for Unobstructed 360° 3D Cube Preview
+  if (isPreviewCollapsed && previewDecor) {
+    const previewItemsLabel =
+      previewSummary.changedItems.length === 0
+        ? '미리보기 중'
+        : previewSummary.changedItems.length === 1
+        ? `${previewSummary.changedItems[0].emoji} ${previewSummary.changedItems[0].name}`
+        : `${previewSummary.changedItems[0].emoji} ${previewSummary.changedItems[0].name} 외 ${previewSummary.changedItems.length - 1}종`;
+    const canAffordAll = (user?.coins ?? 0) >= previewSummary.totalCost;
+
+    return (
+      <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
+        <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900">
+          <div className="flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+              👁️ 미리보기
+            </span>
+            <span className="font-bold text-[#4a3525] max-w-[180px] truncate">{previewItemsLabel}</span>
+            <span className="text-[10px] text-[#8c735e] hidden sm:inline">(드래그·이동 가능)</span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCommitCubePreview}
+              className={`px-3 py-1.5 rounded-xl font-bold text-[11px] transition-all active:scale-95 shadow-xs ${
+                previewSummary.totalCost > 0
+                  ? canAffordAll
+                    ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6]'
+                    : 'bg-rose-100 text-rose-700 border border-rose-300'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              }`}
+            >
+              {previewSummary.totalCost > 0
+                ? `구매 및 확정 (🪙 ${previewSummary.totalCost.toLocaleString()} P)`
+                : '이대로 적용하기'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                setIsPreviewCollapsed(false);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px] transition-all active:scale-95"
+            >
+              🛍️ 샵 열기
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelCubePreview}
+              className="px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px] transition-all active:scale-95"
+            >
+              ↺ 원래대로
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-fadeIn">
@@ -916,10 +1101,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
               </div>
             )}
             <button
-              onClick={() => {
-                playSfx('click');
-                onClose();
-              }}
+              onClick={handleSafeClose}
               className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5"
             >
               ✕
@@ -1136,6 +1318,49 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       </span>
                     </div>
 
+                    {/* Active Preview Banner inside Shop Modal */}
+                    {previewDecor && canPreviewIn3D && (
+                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-amber-900 font-semibold">
+                          👁️ <strong>미리보기 적용 중</strong>{' '}
+                          {previewSummary.changedItems.length > 0
+                            ? `(${previewSummary.changedItems.map((i) => i.name).join(', ')})`
+                            : ''}
+                          {previewSummary.totalCost > 0
+                            ? ` · 미보유 합계 🪙 ${previewSummary.totalCost.toLocaleString()} P`
+                            : ''}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx('click');
+                              setIsPreviewCollapsed(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100"
+                          >
+                            👁️ 3D 전체화면 보기
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCommitCubePreview}
+                            className="px-2.5 py-1 rounded-lg bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-bold"
+                          >
+                            {previewSummary.totalCost > 0
+                              ? `일괄 구매 (🪙 ${previewSummary.totalCost.toLocaleString()} P)`
+                              : '적용하기'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelCubePreview}
+                            className="px-2 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-[11px] font-semibold"
+                          >
+                            ↺ 취소
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Item Shop Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {filteredItems.map((item) => {
@@ -1143,12 +1368,26 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                         const equipped = isItemEquipped(item);
                         const isMulti = item.category === 'interior' || item.category === 'props';
                         const canAfford = (user?.coins ?? 0) >= item.cost;
+                        const isPreviewingThis = Boolean(
+                          previewDecor &&
+                            (item.category === 'wallpaper'
+                              ? previewDecor.wallpaper === item.id && activeCubeDecor.wallpaper !== item.id
+                              : item.category === 'floor'
+                              ? previewDecor.floor === item.id && activeCubeDecor.floor !== item.id
+                              : item.category === 'lighting'
+                              ? previewDecor.lighting === item.id && activeCubeDecor.lighting !== item.id
+                              : item.category === 'interior'
+                              ? previewDecor.interior.includes(item.id) && !activeCubeDecor.interior.includes(item.id)
+                              : previewDecor.props.includes(item.id) && !activeCubeDecor.props.includes(item.id))
+                        );
 
                         return (
                           <div
                             key={item.id}
                             className={`rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${
-                              equipped
+                              isPreviewingThis
+                                ? 'border-amber-500 ring-2 ring-amber-400/30 shadow-sm'
+                                : equipped
                                 ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
                                 : 'border-[#e3d2b9] hover:border-[#b08968]'
                             }`}
@@ -1162,7 +1401,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                 <span className="text-2xl drop-shadow-sm bg-white/75 backdrop-blur-[2px] w-10 h-10 rounded-full flex items-center justify-center border border-white/80">
                                   {item.emoji}
                                 </span>
-                                {equipped ? (
+                                {isPreviewingThis ? (
+                                  <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">
+                                    👁️ 미리보기
+                                  </span>
+                                ) : equipped ? (
                                   <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">
                                     장착 중 ✓
                                   </span>
@@ -1185,32 +1428,44 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                               </p>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={!isMulti && equipped}
-                              onClick={() => handleCubeDecorItemAction(item)}
-                              className={`w-full py-2 px-2.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
-                                equipped
+                            <div className="flex items-center gap-1.5">
+                              {canPreviewIn3D && !equipped && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewCubeDecorItem(item)}
+                                  title="구매 전 실제 내 3D 큐브에서 미리 보기"
+                                  className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0"
+                                >
+                                  👁️ 미리보기
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={!isMulti && equipped}
+                                onClick={() => handleCubeDecorItemAction(item)}
+                                className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
+                                  equipped
+                                    ? isMulti
+                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                    : owned
+                                    ? 'bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525]'
+                                    : canAfford
+                                    ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs'
+                                    : 'bg-stone-200 text-stone-500 hover:bg-stone-300'
+                                }`}
+                              >
+                                {equipped
                                   ? isMulti
-                                    ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
-                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                    ? '배치 해제'
+                                    : '현재 장착 중 ✓'
                                   : owned
-                                  ? 'bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525]'
-                                  : canAfford
-                                  ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs'
-                                  : 'bg-stone-200 text-stone-500 hover:bg-stone-300'
-                              }`}
-                            >
-                              {equipped
-                                ? isMulti
-                                  ? '배치 해제'
-                                  : '현재 장착 중 ✓'
-                                : owned
-                                ? isMulti
-                                  ? '큐브에 배치하기'
-                                  : '적용하기'
-                                : `구매하기 (🪙 ${item.cost.toLocaleString()} P)`}
-                            </button>
+                                  ? isMulti
+                                    ? '배치하기'
+                                    : '적용하기'
+                                  : `구매 (${item.cost.toLocaleString()}P)`}
+                              </button>
+                            </div>
                           </div>
                         );
                       })}

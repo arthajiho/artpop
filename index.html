@@ -488,8 +488,14 @@
       </div>
     </section>
 
-    <!-- GLOBAL ALWAYS-VISIBLE TOP-RIGHT HUD (Search, Random User/Artist Rooms, Friends List) -->
+    <!-- GLOBAL ALWAYS-VISIBLE TOP-RIGHT HUD (Ranking, Search, Random User/Artist Rooms, Friends List) -->
     <div id="globalRightNavHud" class="hidden absolute top-4 right-6 z-30 flex-col items-end gap-2 pointer-events-auto select-none">
+      <button type="button" id="btnGlobalRanking" onclick="event.stopPropagation(); openMonthlyRankingModal()" class="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-white text-xs font-bold shadow-sm active:scale-95 border border-amber-300/60">
+        <span>🏆</span>
+        <span>랭킹</span>
+        <span class="text-[10px] font-medium text-amber-100">· 이달의 작가 / 후원자</span>
+      </button>
+
       <div class="relative w-64 sm:w-72">
         <div class="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
           <span class="text-stone-400 text-sm">🔍</span>
@@ -636,6 +642,22 @@
     <!-- 3. VIEW: COZY GALLERY WITH WHITE WALLS, GRAY FLOOR, WHITE CEILING & TRACK LIGHTS -->
     <section id="viewGallery" class="hidden absolute inset-0 bg-[#e4e4e7] select-none">
       <div id="threeCanvasContainer" class="w-full h-full cursor-grab"></div>
+
+      <!-- Floating Top Mini-Bar for Unobstructed 360° 3D Cube Decor Preview -->
+      <div id="cubeDecorPreviewBar" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
+        <div class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">👁️ 미리보기</span>
+            <span id="cubePreviewBarLabel" class="font-bold text-[#4a3525] max-w-[180px] truncate">미리보기 중</span>
+            <span class="text-[10px] text-[#8c735e] hidden sm:inline">(드래그·이동 가능)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="cubePreviewBarCommitBtn" onclick="handleCommitCubePreviewHtml()" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] transition-all active:scale-95 shadow-xs">구매 및 확정</button>
+            <button type="button" onclick="expandCubeShopFromPreviewHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px] transition-all active:scale-95">🛍️ 샵 열기</button>
+            <button type="button" onclick="handleCancelCubePreviewHtml()" class="px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px] transition-all active:scale-95">↺ 원래대로</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Gallery Header Tag (Top Left: Artist Name & Gallery Name + Owner Settings Button Directly Underneath) -->
       <div class="absolute top-5 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
@@ -1162,6 +1184,14 @@
               <span id="cubeShopCategoryHint" class="text-[11px] font-semibold text-[#6b5038]"></span>
               <span id="cubeShopCategoryCount" class="text-[10px] text-[#8c735e]"></span>
             </div>
+            <div id="cubeShopPreviewBanner" class="hidden p-3 rounded-2xl bg-amber-50 border border-amber-300 flex-wrap items-center justify-between gap-2">
+              <div id="cubeShopPreviewBannerText" class="text-[11px] text-amber-900 font-semibold"></div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="collapseCubeShopToPreviewHtml()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">👁️ 3D 전체화면 보기</button>
+                <button type="button" id="cubeShopPreviewBannerCommitBtn" onclick="handleCommitCubePreviewHtml()" class="px-2.5 py-1 rounded-lg bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-bold">적용하기</button>
+                <button type="button" onclick="handleCancelCubePreviewHtml()" class="px-2 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-[11px] font-semibold">↺ 취소</button>
+              </div>
+            </div>
             <div id="cubeShopItemsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
           </div>
 
@@ -1306,6 +1336,45 @@
   </div>
 
   <!-- MODAL: FRIENDS LIST moved inline under #btnWorldMapFriends inside #globalRightNavHud -->
+
+  <!-- MODAL: MONTHLY RANKINGS (이달의 작가 · 이달의 후원자) -->
+  <div id="modalMonthlyRanking" onclick="closeMonthlyRankingModal()" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn">
+    <div onclick="event.stopPropagation()" class="w-full max-w-md max-h-[82vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
+      <div class="px-5 py-4 bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border-b border-[#e3d2b9] flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center text-lg shadow-sm">🏆</div>
+          <div>
+            <h3 id="monthlyRankingTitle" class="text-sm font-bold text-[#4a3525]">이달의 랭킹</h3>
+            <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 집계</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="refreshMonthlyRankingModal()" title="새로고침" class="p-1.5 rounded-lg text-[#7c4f24] hover:bg-black/5 text-xs font-bold">↻</button>
+          <button type="button" onclick="closeMonthlyRankingModal()" class="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5 text-sm leading-none">✕</button>
+        </div>
+      </div>
+
+      <div class="px-5 pt-3.5 pb-2">
+        <div class="flex rounded-2xl bg-[#efe6d8] p-1 gap-1 text-xs font-bold">
+          <button type="button" id="rankingTabBtnArtists" onclick="switchMonthlyRankingTab('artists')" class="flex-1 py-2 rounded-xl bg-white text-[#4a3525] shadow-xs transition-all flex items-center justify-center gap-1.5">
+            <span>🎨</span>
+            <span>이달의 작가</span>
+          </button>
+          <button type="button" id="rankingTabBtnSponsors" onclick="switchMonthlyRankingTab('sponsors')" class="flex-1 py-2 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5">
+            <span>💎</span>
+            <span>이달의 후원자</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="monthlyRankingBody" class="flex-1 overflow-y-auto px-5 py-2.5 space-y-2 text-xs"></div>
+
+      <div class="px-5 py-3 bg-[#f5efe6] border-t border-[#e3d2b9] flex items-center justify-between text-[11px] text-[#8c735e]">
+        <span>※ 매월 1일 자동으로 새로운 집계가 시작됩니다.</span>
+        <button type="button" onclick="closeMonthlyRankingModal()" class="px-3.5 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold">닫기</button>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL: CHARACTER PROFILE INTRODUCTION (캐릭터 기본 정보 & 프로필 소개 창) -->
   <div id="modalCharProfile" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fadeIn">
@@ -6087,6 +6156,12 @@
         clearTimeout(gSponsorExpiryTimer);
         gSponsorExpiryTimer = null;
       }
+      gPreviewCubeDecor = null;
+      const pvBarOnLeave = document.getElementById('cubeDecorPreviewBar');
+      if (pvBarOnLeave) {
+        pvBarOnLeave.classList.add('hidden');
+        pvBarOnLeave.classList.remove('flex');
+      }
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
         if (prevEl) prevEl.style.display = 'none';
@@ -9083,6 +9158,7 @@
     let gRebuildArtworksFn = null;
     let gSponsorExpiryTimer = null;
     let gDecorObstacles = [];
+    let gPreviewCubeDecor = null;
     let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
@@ -9336,6 +9412,12 @@
       }
       selectedMapBuildingId = null;
       selectedMapBuildingPos = null;
+      gPreviewCubeDecor = null;
+      const pvBarOnEnter = document.getElementById('cubeDecorPreviewBar');
+      if (pvBarOnEnter) {
+        pvBarOnEnter.classList.add('hidden');
+        pvBarOnEnter.classList.remove('flex');
+      }
       currentArtist = targetArtist;
       if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
         sbVisitedGalleriesInSession.add(currentArtist.id);
@@ -10834,7 +10916,14 @@
       const isCafe = Boolean(artist.isCafe);
       const isPlaza = Boolean(artist.isPlaza);
       const isCustomCube = !isPlaza && !isCafe;
-      const activeDecor = isCustomCube ? sbNormalizeCubeDecor(artist.cubeDecor) : null;
+      const usePreviewDecor = Boolean(
+        isCustomCube &&
+        gPreviewCubeDecor &&
+        currentUser &&
+        currentUser.artistId &&
+        sbNormalizeArtistUuid(currentUser.artistId) === sbNormalizeArtistUuid(artist.id)
+      );
+      const activeDecor = isCustomCube ? sbNormalizeCubeDecor(usePreviewDecor ? gPreviewCubeDecor : artist.cubeDecor) : null;
       const cubeLightTheme = isCustomCube && activeDecor ? getCubeLightingThemeHtml(activeDecor.lighting) : null;
       const customWallSpec = isCustomCube && activeDecor ? createCubeWallMaterialsHtml(activeDecor.wallpaper) : null;
       gDecorObstacles = [];
@@ -14710,12 +14799,180 @@
         }
       }
 
+      hideCubeDecorPreviewBarHtml();
       document.getElementById('modalArtistStudio').classList.remove('hidden');
+    }
+
+    function hideCubeDecorPreviewBarHtml() {
+      const bar = document.getElementById('cubeDecorPreviewBar');
+      if (bar) {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+      }
+    }
+
+    function clearCubeDecorPreviewStateHtml(rerender3D = true) {
+      const hadPreview = Boolean(gPreviewCubeDecor);
+      gPreviewCubeDecor = null;
+      hideCubeDecorPreviewBarHtml();
+      if (
+        hadPreview &&
+        rerender3D &&
+        currentArtist &&
+        !document.getElementById('viewGallery')?.classList.contains('hidden')
+      ) {
+        init3DGallery(currentArtist, true);
+      }
+    }
+
+    function canPreviewCubeDecorIn3DHtml() {
+      const myArt = getMyOwnedArtist();
+      return Boolean(
+        myArt &&
+        currentArtist &&
+        sbNormalizeArtistUuid(currentArtist.id) === sbNormalizeArtistUuid(myArt.id) &&
+        !document.getElementById('viewGallery')?.classList.contains('hidden')
+      );
+    }
+
+    function getCubePreviewSummaryHtml(draft) {
+      if (!draft) return { unownedItems: [], changedItems: [], totalCost: 0 };
+      const saved = getActiveCubeDecorHtml();
+      const ownedSet = new Set(saved.ownedItems);
+      const activeIds = Array.from(new Set([draft.wallpaper, draft.floor, draft.lighting, ...draft.interior, ...draft.props]));
+      const unownedItems = activeIds
+        .map(id => CUBE_DECOR_ITEMS.find(it => it.id === id))
+        .filter(it => it && it.cost > 0 && !ownedSet.has(it.id));
+
+      const changedIds = [];
+      if (draft.wallpaper !== saved.wallpaper) changedIds.push(draft.wallpaper);
+      if (draft.floor !== saved.floor) changedIds.push(draft.floor);
+      if (draft.lighting !== saved.lighting) changedIds.push(draft.lighting);
+      draft.interior.forEach(id => { if (!saved.interior.includes(id)) changedIds.push(id); });
+      draft.props.forEach(id => { if (!saved.props.includes(id)) changedIds.push(id); });
+      const changedItems = changedIds
+        .map(id => CUBE_DECOR_ITEMS.find(it => it.id === id))
+        .filter(Boolean);
+
+      const totalCost = unownedItems.reduce((sum, it) => sum + it.cost, 0);
+      return { unownedItems, changedItems, totalCost };
+    }
+
+    function renderCubeDecorPreviewBarHtml() {
+      const bar = document.getElementById('cubeDecorPreviewBar');
+      if (!bar || !gPreviewCubeDecor) {
+        hideCubeDecorPreviewBarHtml();
+        return;
+      }
+      const summary = getCubePreviewSummaryHtml(gPreviewCubeDecor);
+      const labelEl = document.getElementById('cubePreviewBarLabel');
+      const commitBtn = document.getElementById('cubePreviewBarCommitBtn');
+      const labelText =
+        summary.changedItems.length === 0
+          ? '미리보기 중'
+          : summary.changedItems.length === 1
+          ? `${summary.changedItems[0].emoji} ${summary.changedItems[0].name}`
+          : `${summary.changedItems[0].emoji} ${summary.changedItems[0].name} 외 ${summary.changedItems.length - 1}종`;
+      if (labelEl) labelEl.innerText = labelText;
+      if (commitBtn) {
+        const canAfford = (currentUser?.coins ?? 0) >= summary.totalCost;
+        commitBtn.innerText = summary.totalCost > 0
+          ? `구매 및 확정 (🪙 ${summary.totalCost.toLocaleString()} P)`
+          : '이대로 적용하기';
+        commitBtn.className = `px-3 py-1.5 rounded-xl font-bold text-[11px] transition-all active:scale-95 shadow-xs ${
+          summary.totalCost > 0
+            ? (canAfford ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6]' : 'bg-rose-100 text-rose-700 border border-rose-300')
+            : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+        }`;
+      }
+      bar.classList.remove('hidden');
+      bar.classList.add('flex');
+    }
+
+    function handlePreviewCubeDecorItemHtml(itemId) {
+      if (!canPreviewCubeDecorIn3DHtml()) return;
+      const item = CUBE_DECOR_ITEMS.find(i => i.id === itemId);
+      if (!item) return;
+      const saved = getActiveCubeDecorHtml();
+      const base = gPreviewCubeDecor || saved;
+      const isMulti = item.category === 'interior' || item.category === 'props';
+      gPreviewCubeDecor = sbNormalizeCubeDecor({
+        ...base,
+        ...(item.category === 'wallpaper' ? { wallpaper: item.id } : {}),
+        ...(item.category === 'floor' ? { floor: item.id } : {}),
+        ...(item.category === 'lighting' ? { lighting: item.id } : {}),
+        ...(isMulti
+          ? { [item.category]: Array.from(new Set([...(item.category === 'interior' ? base.interior : base.props), item.id])) }
+          : {}),
+        ownedItems: saved.ownedItems
+      });
+      playTone('click');
+      document.getElementById('modalArtistStudio')?.classList.add('hidden');
+      renderCubeDecorPreviewBarHtml();
+      if (currentArtist) {
+        init3DGallery(currentArtist, true);
+      }
+    }
+
+    function expandCubeShopFromPreviewHtml() {
+      playTone('click');
+      hideCubeDecorPreviewBarHtml();
+      document.getElementById('modalArtistStudio')?.classList.remove('hidden');
+      renderCubeDecorShopHtml();
+    }
+
+    function collapseCubeShopToPreviewHtml() {
+      if (!gPreviewCubeDecor) return;
+      playTone('click');
+      document.getElementById('modalArtistStudio')?.classList.add('hidden');
+      renderCubeDecorPreviewBarHtml();
+    }
+
+    function handleCancelCubePreviewHtml() {
+      playTone('click');
+      clearCubeDecorPreviewStateHtml(true);
+      document.getElementById('modalArtistStudio')?.classList.remove('hidden');
+      renderCubeDecorShopHtml();
+    }
+
+    function handleCommitCubePreviewHtml() {
+      if (!gPreviewCubeDecor || !currentUser) return;
+      const saved = getActiveCubeDecorHtml();
+      const summary = getCubePreviewSummaryHtml(gPreviewCubeDecor);
+      const curCoins = typeof currentUser.coins === 'number' ? currentUser.coins : 0;
+      if (summary.totalCost > 0 && curCoins < summary.totalCost) {
+        hideCubeDecorPreviewBarHtml();
+        document.getElementById('modalArtistStudio')?.classList.remove('hidden');
+        const errEl = document.getElementById('studioErrorNotice');
+        if (errEl) {
+          errEl.innerText = `포인트가 부족합니다! (보유: 🪙 ${curCoins.toLocaleString()} P / 필요: 🪙 ${summary.totalCost.toLocaleString()} P · 다른 큐브에 방명록을 남기면 포인트를 받을 수 있어요)`;
+          errEl.classList.remove('hidden');
+        }
+        renderCubeDecorShopHtml();
+        return;
+      }
+
+      const finalDecor = sbNormalizeCubeDecor({
+        ...gPreviewCubeDecor,
+        ownedItems: Array.from(new Set([...saved.ownedItems, ...summary.unownedItems.map(it => it.id)]))
+      });
+      const msg =
+        summary.unownedItems.length > 0
+          ? (summary.unownedItems.length === 1
+            ? `${summary.unownedItems[0].emoji} '${summary.unownedItems[0].name}'을(를) 구매하여 적용했습니다! (-${summary.totalCost.toLocaleString()} P)`
+            : `✨ 미리보기 중인 아이템 ${summary.unownedItems.length}종을 구매하여 적용했습니다! (-${summary.totalCost.toLocaleString()} P)`)
+          : '✨ 미리보기 중인 스타일을 내 큐브에 적용했습니다!';
+
+      gPreviewCubeDecor = null;
+      hideCubeDecorPreviewBarHtml();
+      document.getElementById('modalArtistStudio')?.classList.remove('hidden');
+      persistCubeDecorChangeHtml(finalDecor, msg, summary.totalCost);
     }
 
     function closeArtistStudioModal() {
       playTone('click');
       revokeStudioPendingBlobUrl();
+      clearCubeDecorPreviewStateHtml(true);
       document.getElementById('modalArtistStudio').classList.add('hidden');
     }
 
@@ -14789,6 +15046,8 @@
       }
 
       const normalized = sbNormalizeCubeDecor(nextDecor);
+      gPreviewCubeDecor = null;
+      hideCubeDecorPreviewBarHtml();
       if (costToDeduct > 0) {
         currentUser.coins = curCoins - costToDeduct;
       }
@@ -14892,6 +15151,28 @@
       if (hintEl) hintEl.innerText = `${activeCat.emoji} ${activeCat.label} — ${activeCat.hint}`;
       if (countEl) countEl.innerText = `총 ${items.length}종`;
 
+      const canPreview = canPreviewCubeDecorIn3DHtml();
+      const pvBanner = document.getElementById('cubeShopPreviewBanner');
+      if (pvBanner) {
+        if (gPreviewCubeDecor && canPreview) {
+          const summary = getCubePreviewSummaryHtml(gPreviewCubeDecor);
+          const pvText = document.getElementById('cubeShopPreviewBannerText');
+          const pvCommit = document.getElementById('cubeShopPreviewBannerCommitBtn');
+          if (pvText) {
+            const names = summary.changedItems.map(i => i.name).join(', ');
+            pvText.innerHTML = `👁️ <strong>미리보기 적용 중</strong>${names ? ` (${escapeRankingHtml(names)})` : ''}${summary.totalCost > 0 ? ` · 미보유 합계 🪙 ${summary.totalCost.toLocaleString()} P` : ''}`;
+          }
+          if (pvCommit) {
+            pvCommit.innerText = summary.totalCost > 0 ? `일괄 구매 (🪙 ${summary.totalCost.toLocaleString()} P)` : '적용하기';
+          }
+          pvBanner.classList.remove('hidden');
+          pvBanner.classList.add('flex');
+        } else {
+          pvBanner.classList.add('hidden');
+          pvBanner.classList.remove('flex');
+        }
+      }
+
       grid.innerHTML = items.map(item => {
         const owned = decor.ownedItems.includes(item.id) || item.cost === 0;
         const equipped =
@@ -14902,8 +15183,18 @@
           decor.props.includes(item.id);
         const isMulti = item.category === 'interior' || item.category === 'props';
         const canAfford = coins >= item.cost;
+        const isPreviewingThis = Boolean(
+          gPreviewCubeDecor &&
+            (item.category === 'wallpaper' ? (gPreviewCubeDecor.wallpaper === item.id && decor.wallpaper !== item.id) :
+             item.category === 'floor' ? (gPreviewCubeDecor.floor === item.id && decor.floor !== item.id) :
+             item.category === 'lighting' ? (gPreviewCubeDecor.lighting === item.id && decor.lighting !== item.id) :
+             item.category === 'interior' ? (gPreviewCubeDecor.interior.includes(item.id) && !decor.interior.includes(item.id)) :
+             (gPreviewCubeDecor.props.includes(item.id) && !decor.props.includes(item.id)))
+        );
 
-        const badgeHtml = equipped
+        const badgeHtml = isPreviewingThis
+          ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">👁️ 미리보기</span>`
+          : equipped
           ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">장착 중 ✓</span>`
           : owned
           ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-stone-800/80 text-white text-[10px] font-semibold">보유 중</span>`
@@ -14920,11 +15211,15 @@
         const btnLabel = equipped
           ? (isMulti ? '배치 해제' : '현재 장착 중 ✓')
           : owned
-          ? (isMulti ? '큐브에 배치하기' : '적용하기')
-          : `구매하기 (🪙 ${item.cost.toLocaleString()} P)`;
+          ? (isMulti ? '배치하기' : '적용하기')
+          : `구매 (${item.cost.toLocaleString()}P)`;
+
+        const previewBtnHtml = (canPreview && !equipped)
+          ? `<button type="button" onclick="handlePreviewCubeDecorItemHtml('${item.id}')" title="구매 전 실제 내 3D 큐브에서 미리 보기" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">👁️ 미리보기</button>`
+          : '';
 
         return `
-          <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
+          <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${isPreviewingThis ? 'border-amber-500 ring-2 ring-amber-400/30 shadow-sm' : equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
             <div>
               <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${item.swatch}">
                 <span class="text-2xl drop-shadow-sm bg-white/75 w-10 h-10 rounded-full flex items-center justify-center border border-white/80">${item.emoji}</span>
@@ -14933,9 +15228,12 @@
               <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug">${item.name}</h4>
               <p class="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">${item.description}</p>
             </div>
-            <button type="button" ${!isMulti && equipped ? 'disabled' : ''} onclick="handleCubeDecorItemActionHtml('${item.id}')" class="w-full py-2 px-2.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${btnClass}">
-              ${btnLabel}
-            </button>
+            <div class="flex items-center gap-1.5">
+              ${previewBtnHtml}
+              <button type="button" ${!isMulti && equipped ? 'disabled' : ''} onclick="handleCubeDecorItemActionHtml('${item.id}')" class="flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${btnClass}">
+                ${btnLabel}
+              </button>
+            </div>
           </div>
         `;
       }).join('');
@@ -16015,6 +16313,308 @@
         friendsData = { followers: [], following: [] };
       }
       sbHydrateUserFollows();
+    }
+
+    // ================= MONTHLY RANKINGS (이달의 작가 · 이달의 후원자) =================
+    const SB_SPONSOR_DIAMOND_COSTS = {
+      postit: 10, coffee: 50, bouquet: 100, teddy: 200,
+      pot: 300, monstera: 400, paint: 500, wreath: 1000, guestbook: 0
+    };
+    let monthlyRankingTab = 'artists';
+    let monthlyRankingData = { monthLabel: '', artists: [], sponsors: [] };
+
+    function escapeRankingHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function sbFetchMonthlyRankings() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const monthIdx = now.getMonth();
+      const monthStartMs = new Date(year, monthIdx, 1, 0, 0, 0, 0).getTime();
+      const monthStartIso = new Date(monthStartMs).toISOString();
+      const monthLabel = `${year}년 ${monthIdx + 1}월`;
+
+      const artistById = new Map();
+      (artists || []).forEach(a => {
+        if (a && a.id) artistById.set(sbNormalizeArtistUuid(a.id), a);
+      });
+
+      const recordById = new Map();
+      const ingestMap = (src) => {
+        if (!src || typeof src !== 'object') return;
+        Object.keys(src).forEach(aidKey => {
+          const list = src[aidKey];
+          if (!Array.isArray(list)) return;
+          const normAid = sbNormalizeArtistUuid(aidKey);
+          list.forEach(rec => {
+            if (!rec || !rec.id) return;
+            const kind = String(rec.type || rec.itemType || 'bouquet');
+            if (kind === 'guestbook') return;
+            const ts = sbGetSponsorshipTimestampMs(rec);
+            if (ts === null || ts < monthStartMs) return;
+            recordById.set(String(rec.id), {
+              artistId: normAid,
+              senderNickname: String(rec.sender || rec.senderNickname || '관람객').trim() || '관람객',
+              itemType: kind
+            });
+          });
+        });
+      };
+      ingestMap(sponsorships);
+      ingestMap(sbReadUnsyncedSponsorshipsMap());
+
+      if (sbClient) {
+        try {
+          if (sbInFlightSponsorshipInserts.size > 0) {
+            const pending = [];
+            sbInFlightSponsorshipInserts.forEach(s => s.forEach(p => pending.push(p)));
+            if (pending.length > 0) await Promise.allSettled(pending);
+          }
+          const { data, error } = await sbClient
+            .from('sponsorships')
+            .select('id, artist_id, sender_nickname, item_type, created_at')
+            .gte('created_at', monthStartIso)
+            .neq('item_type', 'guestbook')
+            .order('created_at', { ascending: false })
+            .limit(2000);
+          if (!error && Array.isArray(data)) {
+            data.forEach(row => {
+              if (!row || !row.id || !row.artist_id) return;
+              const kind = String(row.item_type || 'bouquet');
+              if (kind === 'guestbook') return;
+              recordById.set(String(row.id), {
+                artistId: sbNormalizeArtistUuid(row.artist_id),
+                senderNickname: String(row.sender_nickname || '관람객').trim() || '관람객',
+                itemType: kind
+              });
+            });
+          }
+        } catch (e) {
+          console.warn('[ArtPop] Monthly ranking fetch error:', e);
+        }
+      }
+
+      const artistAgg = new Map();
+      const sponsorAgg = new Map();
+      recordById.forEach(rec => {
+        const cost = SB_SPONSOR_DIAMOND_COSTS[rec.itemType] ?? 0;
+        if (cost <= 0) return;
+
+        const matchedArtist = artistById.get(rec.artistId);
+        if (matchedArtist && !matchedArtist.isUserRoom && !matchedArtist.isCafe && !matchedArtist.isPlaza) {
+          let aEntry = artistAgg.get(matchedArtist.id);
+          if (!aEntry) {
+            aEntry = { totalDiamonds: 0, giftCount: 0, sponsors: new Set() };
+            artistAgg.set(matchedArtist.id, aEntry);
+          }
+          aEntry.totalDiamonds += cost;
+          aEntry.giftCount += 1;
+          aEntry.sponsors.add(rec.senderNickname.toLowerCase());
+        }
+
+        const nickKey = rec.senderNickname.toLowerCase();
+        let sEntry = sponsorAgg.get(nickKey);
+        if (!sEntry) {
+          sEntry = { nickname: rec.senderNickname, totalDiamonds: 0, giftCount: 0, artists: new Set() };
+          sponsorAgg.set(nickKey, sEntry);
+        }
+        sEntry.totalDiamonds += cost;
+        sEntry.giftCount += 1;
+        sEntry.artists.add(rec.artistId);
+      });
+
+      const rankedArtists = Array.from(artistAgg.entries())
+        .map(([aid, st]) => {
+          const a = artistById.get(aid);
+          return {
+            artistId: aid,
+            name: a ? (a.nickname || a.name) : '작가',
+            buildingName: a ? a.buildingName : '작가 갤러리',
+            totalDiamonds: st.totalDiamonds,
+            giftCount: st.giftCount,
+            uniqueSponsors: st.sponsors.size,
+            visitors: a ? Number(a.visitors || 0) : 0
+          };
+        })
+        .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount || b.visitors - a.visitors)
+        .slice(0, 10);
+
+      const rankedSponsors = Array.from(sponsorAgg.values())
+        .map(s => ({
+          nickname: s.nickname,
+          totalDiamonds: s.totalDiamonds,
+          giftCount: s.giftCount,
+          supportedArtists: s.artists.size
+        }))
+        .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
+        .slice(0, 10);
+
+      return { monthLabel, artists: rankedArtists, sponsors: rankedSponsors };
+    }
+
+    function openMonthlyRankingModal() {
+      playTone('click');
+      const modal = document.getElementById('modalMonthlyRanking');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      refreshMonthlyRankingModal();
+    }
+
+    function closeMonthlyRankingModal() {
+      playTone('click');
+      document.getElementById('modalMonthlyRanking')?.classList.add('hidden');
+    }
+
+    function switchMonthlyRankingTab(tab) {
+      playTone('click');
+      monthlyRankingTab = tab;
+      const btnA = document.getElementById('rankingTabBtnArtists');
+      const btnS = document.getElementById('rankingTabBtnSponsors');
+      if (btnA && btnS) {
+        if (tab === 'artists') {
+          btnA.className = 'flex-1 py-2 rounded-xl bg-white text-[#4a3525] shadow-xs transition-all flex items-center justify-center gap-1.5';
+          btnS.className = 'flex-1 py-2 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5';
+        } else {
+          btnS.className = 'flex-1 py-2 rounded-xl bg-white text-[#4a3525] shadow-xs transition-all flex items-center justify-center gap-1.5';
+          btnA.className = 'flex-1 py-2 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5';
+        }
+      }
+      renderMonthlyRankingBody();
+    }
+
+    async function refreshMonthlyRankingModal() {
+      const body = document.getElementById('monthlyRankingBody');
+      const titleEl = document.getElementById('monthlyRankingTitle');
+      const now = new Date();
+      if (titleEl) titleEl.innerText = `${now.getFullYear()}년 ${now.getMonth() + 1}월 랭킹`;
+      if (body) {
+        body.innerHTML = `
+          <div class="py-12 text-center text-[#8c735e]">
+            <div class="w-6 h-6 border-2 border-amber-200 border-t-amber-600 rounded-full animate-spin mx-auto mb-2.5"></div>
+            <p>이번 달 랭킹을 집계하고 있습니다...</p>
+          </div>
+        `;
+      }
+      monthlyRankingData = await sbFetchMonthlyRankings();
+      if (titleEl && monthlyRankingData.monthLabel) {
+        titleEl.innerText = `${monthlyRankingData.monthLabel} 랭킹`;
+      }
+      renderMonthlyRankingBody();
+    }
+
+    function visitRankedArtistHtml(idx) {
+      const entry = monthlyRankingData.artists[idx];
+      if (!entry) return;
+      closeMonthlyRankingModal();
+      enterGallery(entry.artistId);
+    }
+
+    function openRankedSponsorProfileHtml(idx) {
+      const entry = monthlyRankingData.sponsors[idx];
+      if (!entry) return;
+      closeMonthlyRankingModal();
+      const nick = entry.nickname;
+      if (currentUser && (currentUser.nickname === nick || currentUser.name === nick)) {
+        openMyOwnCharProfileModal();
+        return;
+      }
+      const matched = artists.find(a => a.nickname === nick || a.name === nick);
+      if (matched) {
+        openCharProfileModal(matched);
+      } else {
+        openCharProfileModal({
+          id: nick,
+          name: nick,
+          nickname: nick,
+          buildingName: `${nick}의 큐브`,
+          isUserRoom: true,
+          bio: '',
+          statement: '방문을 환영합니다!'
+        });
+      }
+    }
+
+    function renderMonthlyRankingBody() {
+      const body = document.getElementById('monthlyRankingBody');
+      if (!body) return;
+      const medals = ['🥇', '🥈', '🥉'];
+      const cardStyle = (idx) => {
+        if (idx === 0) return 'bg-gradient-to-r from-amber-50 via-yellow-50/80 to-white border-amber-300 shadow-xs';
+        if (idx === 1) return 'bg-gradient-to-r from-stone-100/90 via-stone-50 to-white border-stone-300';
+        if (idx === 2) return 'bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-white border-orange-200';
+        return 'bg-white border-[#e8ded1] hover:border-[#c8b39a]';
+      };
+
+      if (monthlyRankingTab === 'artists') {
+        const list = monthlyRankingData.artists || [];
+        if (list.length === 0) {
+          body.innerHTML = `
+            <div class="py-12 text-center space-y-1.5">
+              <div class="text-3xl">🎨</div>
+              <p class="font-bold text-[#5c4330]">이번 달 아직 집계된 작가 후원이 없습니다.</p>
+              <p class="text-[11px] text-[#8c735e]">작가님들의 갤러리에 첫 응원을 선물해보세요!</p>
+            </div>
+          `;
+          return;
+        }
+        body.innerHTML = list.map((entry, idx) => `
+          <button type="button" onclick="visitRankedArtistHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
+                ${idx < 3 ? medals[idx] : idx + 1}
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
+                  <span>${escapeRankingHtml(entry.name)} 작가</span>
+                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold">TOP 1</span>' : ''}
+                </div>
+                <div class="text-[11px] text-[#8c735e] truncate">
+                  ${escapeRankingHtml(entry.buildingName)} · 후원 ${entry.giftCount}건 · 팬 ${entry.uniqueSponsors}명
+                </div>
+              </div>
+            </div>
+            <div class="text-right flex-shrink-0">
+              <div class="font-extrabold text-amber-700 text-xs">💎 ${entry.totalDiamonds.toLocaleString()} D</div>
+              <div class="text-[10px] text-[#8c735e] mt-0.5">입장 ➔</div>
+            </div>
+          </button>
+        `).join('');
+      } else {
+        const list = monthlyRankingData.sponsors || [];
+        if (list.length === 0) {
+          body.innerHTML = `
+            <div class="py-12 text-center space-y-1.5">
+              <div class="text-3xl">💎</div>
+              <p class="font-bold text-[#5c4330]">이번 달 아직 후원자가 없습니다.</p>
+              <p class="text-[11px] text-[#8c735e]">이달의 첫 번째 후원왕 주인공이 되어보세요!</p>
+            </div>
+          `;
+          return;
+        }
+        body.innerHTML = list.map((entry, idx) => `
+          <button type="button" onclick="openRankedSponsorProfileHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
+                ${idx < 3 ? medals[idx] : idx + 1}
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
+                  <span>${escapeRankingHtml(entry.nickname)} 님</span>
+                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold">후원왕</span>' : ''}
+                </div>
+                <div class="text-[11px] text-[#8c735e] truncate">
+                  총 ${entry.giftCount}회 후원 · 응원한 공간 ${entry.supportedArtists}곳
+                </div>
+              </div>
+            </div>
+            <div class="text-right flex-shrink-0">
+              <div class="font-extrabold text-rose-600 text-xs">💎 ${entry.totalDiamonds.toLocaleString()} D</div>
+              <div class="text-[10px] text-[#8c735e] mt-0.5">프로필 보기</div>
+            </div>
+          </button>
+        `).join('');
+      }
     }
 
     function openFriendsModal() {

@@ -15,6 +15,7 @@ import {
   CharacterProfileModal,
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
+import { MonthlyRankingModal } from '@/components/worldmap/MonthlyRankingModal';
 
 export interface FriendEntry {
   id: string;
@@ -48,8 +49,9 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     onEnterRandomUserRoom,
     onEnterRandomArtistRoom,
   }) => {
-    const { user } = useUser();
+    const { user, playSfx } = useUser();
     const [searchTerm, setSearchTerm] = useState('');
+    const [isRankingOpen, setIsRankingOpen] = useState(false);
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
     const [friendsTab, setFriendsTab] = useState<'followers' | 'following'>('followers');
     const [friendsData, setFriendsData] = useState<{ followers: FriendEntry[]; following: FriendEntry[] }>(
@@ -169,6 +171,20 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     return (
       <>
         <div className="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              playSfx('click');
+              setIsRankingOpen(true);
+            }}
+            className="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-white text-xs font-bold shadow-sm active:scale-95 border border-amber-300/60"
+          >
+            <span>🏆</span>
+            <span>랭킹</span>
+            <span className="text-[10px] font-medium text-amber-100">· 이달의 작가 / 후원자</span>
+          </button>
+
           <div className="relative w-64 sm:w-72">
             <div className="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
               <span className="text-stone-400 text-sm">🔍</span>
@@ -428,6 +444,41 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
             handleVisitFriend(targetId);
           }}
           onClose={() => setSelectedCharProfile(null)}
+        />
+
+        <MonthlyRankingModal
+          isOpen={isRankingOpen}
+          onClose={() => setIsRankingOpen(false)}
+          artists={artists}
+          onVisitArtist={(targetArtist) => onEnterGallery(targetArtist)}
+          onSelectSponsorNickname={(nickname) => {
+            const matched = artists.find(
+              (a) => a.nickname === nickname || a.name === nickname
+            );
+            if (matched) {
+              setSelectedCharProfile({
+                id: matched.id,
+                userId: matched.userId,
+                name: matched.nickname || matched.name,
+                buildingName: matched.buildingName,
+                isUserRoom: Boolean(matched.isUserRoom),
+                isSelf: Boolean(user && (user.artistId === matched.id || user.nickname === nickname)),
+                bio: matched.bio,
+                statement: matched.statement,
+                characterCustom: matched.characterCustom,
+              });
+            } else {
+              setSelectedCharProfile({
+                id: nickname,
+                name: nickname,
+                buildingName: `${nickname}의 큐브`,
+                isUserRoom: true,
+                isSelf: Boolean(user && user.nickname === nickname),
+                bio: '',
+                statement: '방문을 환영합니다!',
+              });
+            }
+          }}
         />
       </>
     );
