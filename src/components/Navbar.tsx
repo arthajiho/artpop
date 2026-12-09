@@ -633,6 +633,7 @@ export const Navbar: React.FC = React.memo(() => {
           isOpen={isStudioOpen}
           onClose={() => setIsStudioOpen(false)}
           targetArtistId={user.artistId}
+          initialTab="shop"
         />
       )}
     </>

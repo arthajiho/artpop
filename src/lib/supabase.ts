@@ -1,6 +1,7 @@
 import { createClient, RealtimeChannel } from '@supabase/supabase-js';
-import { Artist, Artwork, CharacterCustom, SponsorshipRecord, SponsorItemType, UserProfile } from '@/types';
+import { Artist, Artwork, CharacterCustom, CubeDecorConfig, SponsorshipRecord, SponsorItemType, UserProfile } from '@/types';
 import { INITIAL_ARTISTS, INITIAL_SPONSORSHIPS } from './mockData';
+import { normalizeCubeDecor } from './cubeDecorCatalog';
 
 const rawSupabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '')
   .trim()
@@ -1043,6 +1044,39 @@ const PUBLIC_ARTIST_SELECT_COLUMNS =
 const PUBLIC_PROFILE_CUBE_SELECT_COLUMNS =
   'id, user_id, name, nickname, cube_id, building_name, character_custom, bio, statement, created_at';
 
+function extractCleanCharacterCustom(raw: any): CharacterCustom | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  if (!raw.gender && !raw.hairStyle && !raw.skinColor && !raw.eyeShape) return undefined;
+  return {
+    gender: raw.gender === 'male' ? 'male' : 'female',
+    hairStyle: raw.hairStyle || 'bob',
+    skinColor: raw.skinColor || 'cream',
+    eyeShape: raw.eyeShape || 'lucid',
+  };
+}
+
+function extractCubeDecorFromRow(row: Record<string, any>): CubeDecorConfig | undefined {
+  const raw =
+    (row?.cube_decor && typeof row.cube_decor === 'object' ? row.cube_decor : null) ||
+    (row?.character_custom && typeof row.character_custom === 'object' && row.character_custom._cubeDecor
+      ? row.character_custom._cubeDecor
+      : null);
+  return raw ? normalizeCubeDecor(raw) : undefined;
+}
+
+function packCharacterCustomWithDecor(
+  characterCustom?: CharacterCustom | null,
+  cubeDecor?: CubeDecorConfig | null
+): Record<string, any> | null {
+  const cleanChar = extractCleanCharacterCustom(characterCustom);
+  const normDecor = cubeDecor ? normalizeCubeDecor(cubeDecor) : undefined;
+  if (!cleanChar && !normDecor) return null;
+  return {
+    ...(cleanChar || {}),
+    ...(normDecor ? { _cubeDecor: normDecor } : {}),
+  };
+}
+
 function rowToProfile(row: Record<string, any>): UserProfile {
   const rawCubeId = row.cube_id || '';
   return {
@@ -1058,7 +1092,8 @@ function rowToProfile(row: Record<string, any>): UserProfile {
     buildingName: String(row.building_name || ''),
     bio: String(row.bio || ''),
     statement: String(row.statement || ''),
-    characterCustom: row.character_custom || undefined,
+    characterCustom: extractCleanCharacterCustom(row.character_custom),
+    cubeDecor: extractCubeDecorFromRow(row),
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
@@ -1085,7 +1120,8 @@ function artistRowToProfile(row: Record<string, any>): UserProfile {
     },
     attachmentName: String(row.attachment_name || ''),
     attachmentSize: String(row.attachment_size || ''),
-    characterCustom: row.character_custom || undefined,
+    characterCustom: extractCleanCharacterCustom(row.character_custom),
+    cubeDecor: extractCubeDecorFromRow(row),
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
@@ -1103,7 +1139,7 @@ function profileToRow(u: UserProfile) {
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
     cube_id: u.artistId ? normalizeArtistUuid(u.artistId) : null,
     building_name: u.buildingName || `${displayNick}의 큐브`,
-    character_custom: u.characterCustom || null,
+    character_custom: packCharacterCustomWithDecor(u.characterCustom, u.cubeDecor),
     bio: u.bio || '',
     statement: u.statement || '',
     updated_at: new Date().toISOString(),
@@ -1180,7 +1216,7 @@ function artistMemberToRow(u: UserProfile, options?: { omitIdIfMissing?: boolean
     phone: u.phone || '',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    character_custom: u.characterCustom || null,
+    character_custom: packCharacterCustomWithDecor(u.characterCustom, u.cubeDecor),
     bio: u.bio || '',
     statement: u.statement || '',
     artist_field: u.artistField || '',
@@ -1216,7 +1252,7 @@ function artistMemberToUpdatePatch(u: UserProfile) {
     phone: u.phone || '',
     coins: typeof u.coins === 'number' ? u.coins : 2000,
     diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    character_custom: u.characterCustom || null,
+    character_custom: packCharacterCustomWithDecor(u.characterCustom, u.cubeDecor),
     bio: u.bio || '',
     statement: u.statement || '',
     artist_field: u.artistField || '',
@@ -1327,7 +1363,8 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
       youtube: String(row.youtube || ''),
       homepage: String(row.homepage || ''),
     },
-    characterCustom: row.character_custom || undefined,
+    characterCustom: extractCleanCharacterCustom(row.character_custom),
+    cubeDecor: extractCubeDecorFromRow(row),
     themeColor: normalizeArtistRoofColor(row.theme_color),
     buildingType,
     buildingName: String(row.building_name || `${row.nickname || row.name || ''}의 갤러리`),
@@ -1356,7 +1393,8 @@ function profileRowToUserRoom(row: Record<string, any>): Artist {
     avatar: '🏠',
     bio: String(row.bio ?? ''),
     statement: String(row.statement || '방문을 환영합니다!'),
-    characterCustom: row.character_custom || undefined,
+    characterCustom: extractCleanCharacterCustom(row.character_custom),
+    cubeDecor: extractCubeDecorFromRow(row),
     themeColor: 'auto',
     buildingType: 'atelier1',
     buildingName: String(row.building_name || `${displayNick}의 큐브`),
@@ -1373,7 +1411,8 @@ function profileRowToUserRoom(row: Record<string, any>): Artist {
 
 function artistToRow(artist: Artist) {
   const resolvedId = normalizeArtistUuid(artist.id);
-  return {
+  const packedCustom = packCharacterCustomWithDecor(artist.characterCustom, artist.cubeDecor);
+  const row: Record<string, any> = {
     id: resolvedId,
     name: artist.name,
     nickname: artist.nickname || artist.name,
@@ -1393,6 +1432,10 @@ function artistToRow(artist: Artist) {
     pos_y: artist.coordinates?.y ?? 50,
     visitor_count: artist.visitorCount ?? 0,
   };
+  if (packedCustom) {
+    row.character_custom = packedCustom;
+  }
+  return row;
 }
 
 function formatSupabaseTime(iso?: string): string {
@@ -2044,7 +2087,9 @@ export async function updateProfileInSupabase(
     if (partial.phone !== undefined) patch.phone = partial.phone;
     if (partial.coins !== undefined) patch.coins = partial.coins;
     if (partial.diamonds !== undefined) patch.diamonds = partial.diamonds;
-    if (partial.characterCustom !== undefined) patch.character_custom = partial.characterCustom;
+    if (partial.characterCustom !== undefined || partial.cubeDecor !== undefined) {
+      patch.character_custom = packCharacterCustomWithDecor(partial.characterCustom, partial.cubeDecor);
+    }
     if (partial.buildingName !== undefined) patch.building_name = partial.buildingName;
     if (partial.bio !== undefined) patch.bio = partial.bio;
     if (partial.statement !== undefined) patch.statement = partial.statement;
@@ -2349,6 +2394,7 @@ export async function fetchArtistsFromSupabase(
             }
             if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
             if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
+            if (!base.cubeDecor && localMatch.cubeDecor) base.cubeDecor = localMatch.cubeDecor;
           }
           return base;
         })
@@ -2542,6 +2588,7 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
         }
         if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
         if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
+        if (!base.cubeDecor && localMatch.cubeDecor) base.cubeDecor = localMatch.cubeDecor;
       }
       memorySingleArtistCache.set(base.id, base);
       const nextList = localList.some((a) => a.id === base!.id)
@@ -2598,7 +2645,7 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
       isUserRoom: true,
       bio: String(row.bio ?? ''),
       statement: String(row.statement || '방문을 환영합니다!'),
-      characterCustom: row.character_custom || undefined,
+      characterCustom: extractCleanCharacterCustom(row.character_custom),
     };
   };
 
@@ -2612,7 +2659,7 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
       isUserRoom: false,
       bio: String(row.bio ?? ''),
       statement: String(row.statement ?? ''),
-      characterCustom: row.character_custom || undefined,
+      characterCustom: extractCleanCharacterCustom(row.character_custom),
     };
   };
 
@@ -2734,7 +2781,8 @@ function hasArtistVisualChanged(cached: Artist | undefined, row: Record<string, 
     Number(row.pos_y ?? 50) !== Number(cached.coordinates?.y ?? 50) ||
     String(row.bio ?? '') !== (cached.bio ?? '') ||
     String(row.statement ?? '') !== (cached.statement ?? '') ||
-    JSON.stringify(row.character_custom || null) !== JSON.stringify(cached.characterCustom || null)
+    JSON.stringify(extractCleanCharacterCustom(row.character_custom) || null) !== JSON.stringify(cached.characterCustom || null) ||
+    JSON.stringify(extractCubeDecorFromRow(row) || null) !== JSON.stringify(cached.cubeDecor || null)
   );
 }
 

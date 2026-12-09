@@ -482,7 +482,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return updatedUsers;
     });
     // 상태 업데이터 외부에서 1회만 호출 (React StrictMode 이중 DB 쓰기 방지)
-    updateProfileInSupabase(prevUser.id, updated, Boolean(updatedUser.isArtist), prevUser.pw);
+    const supabasePatch: Partial<UserProfile> = {
+      ...updated,
+      ...(updated.characterCustom !== undefined || updated.cubeDecor !== undefined
+        ? {
+            characterCustom: updatedUser.characterCustom,
+            cubeDecor: updatedUser.cubeDecor,
+          }
+        : {}),
+    };
+    updateProfileInSupabase(prevUser.id, supabasePatch, Boolean(updatedUser.isArtist), prevUser.pw);
   }, []);
 
   const broadcastCharacterLogout = useCallback((prevUser: UserProfile | null) => {

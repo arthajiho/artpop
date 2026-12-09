@@ -45,7 +45,7 @@ interface GalleryHeaderBadgeProps {
   artist: Artist;
   isOwner: boolean;
   isArtistUser: boolean;
-  onOpenStudio: (tab?: 'artworks' | 'location') => void;
+  onOpenStudio: (tab?: 'artworks' | 'shop' | 'location') => void;
 }
 
 const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
@@ -69,7 +69,7 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
           <div className="flex flex-col items-start gap-1.5">
             <button
               type="button"
-              onClick={() => onOpenStudio('location')}
+              onClick={() => onOpenStudio('shop')}
               className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95"
             >
               <span>{isRegularOwner ? '🏠' : '🎨'}</span>
@@ -250,7 +250,7 @@ export default function GalleryPage() {
   const [posterEditStatement, setPosterEditStatement] = useState('');
   const [isExitConfirmOpen, setIsExitConfirmOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
-  const [studioInitialTab, setStudioInitialTab] = useState<'artworks' | 'location'>('artworks');
+  const [studioInitialTab, setStudioInitialTab] = useState<'artworks' | 'shop' | 'location'>('artworks');
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
   const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
   const [latestChat, setLatestChat] = useState<{ id: number; text: string } | null>(null);
@@ -532,7 +532,7 @@ export default function GalleryPage() {
   }, [playSfx]);
 
   const handleOpenStudioBtn = useCallback(
-    (tab: 'artworks' | 'location' = 'artworks') => {
+    (tab: 'artworks' | 'shop' | 'location' = 'shop') => {
       playSfx('click');
       setStudioInitialTab(tab);
       setIsStudioOpen(true);

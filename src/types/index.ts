@@ -21,6 +21,29 @@ export interface CharacterCustom {
   eyeShape: CharacterEyeShape;
 }
 
+export type CubeDecorCategory = 'wallpaper' | 'floor' | 'lighting' | 'interior' | 'props';
+
+export interface CubeDecorConfig {
+  wallpaper: string;
+  floor: string;
+  lighting: string;
+  interior: string[];
+  props: string[];
+  ownedItems: string[];
+}
+
+export interface CubeDecorItem {
+  id: string;
+  category: CubeDecorCategory;
+  name: string;
+  emoji: string;
+  cost: number; // 포인트 (P)
+  description: string;
+  swatch: string; // CSS color/gradient for shop preview
+  accent?: string;
+  isDefault?: boolean;
+}
+
 export interface ArtistSnsLinks {
   instagram?: string;
   youtube?: string;
@@ -47,6 +70,7 @@ export interface UserProfile {
   attachmentName?: string;
   attachmentSize?: string;
   characterCustom?: CharacterCustom;
+  cubeDecor?: CubeDecorConfig;
   createdAt: string;
 }
 
@@ -88,6 +112,7 @@ export interface Artist {
   snsLinks?: ArtistSnsLinks;
   portfolioUrl?: string;
   characterCustom?: CharacterCustom;
+  cubeDecor?: CubeDecorConfig;
   themeColor: string;
   buildingType: string;
   buildingName: string;

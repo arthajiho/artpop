@@ -18,6 +18,14 @@ import {
   stepPeerMotionState,
 } from '@/lib/supabase';
 import { disposeObject3D } from '@/lib/threeCleanup';
+import { normalizeCubeDecor } from '@/lib/cubeDecorCatalog';
+import {
+  buildCubeDecor3DGroup,
+  createCubeFloorMaterial,
+  createCubeWallMaterials,
+  DecorCollisionRect,
+  getCubeLightingTheme,
+} from '@/lib/cubeDecor3D';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
@@ -129,6 +137,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         isUserRoom: Boolean(artist.isUserRoom),
         isCafe: Boolean(artist.isCafe),
         isPlaza: Boolean(artist.isPlaza),
+        cubeDecor: artist.cubeDecor || null,
       }),
     [
       artist.id,
@@ -141,6 +150,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       artist.isUserRoom,
       artist.isCafe,
       artist.isPlaza,
+      artist.cubeDecor,
     ]
   );
   const artworksVisualKey = useMemo(
@@ -219,6 +229,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     const isUserRoom = Boolean(artist.isUserRoom);
     const isCafe = Boolean(artist.isCafe);
+    const isCustomCube = !isPlaza && !isCafe;
+    const activeDecor = isCustomCube ? normalizeCubeDecor(artist.cubeDecor) : null;
+    const cubeLightTheme = isCustomCube && activeDecor ? getCubeLightingTheme(activeDecor.lighting) : null;
+    const customWallSpec = isCustomCube && activeDecor ? createCubeWallMaterials(activeDecor.wallpaper) : null;
+    const decorObstacles: DecorCollisionRect[] = [];
 
     // Match Three.js r128 (index.html) exact linear color tone & bright gallery walls
     THREE.ColorManagement.enabled = false;
@@ -226,7 +241,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // 1. Scene
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(
-      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : 0xeeede6
+      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6
     );
 
     // 2. Camera
@@ -245,22 +260,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     // 4. Lighting (Exact index.html r128 intensities * Math.PI for r169 BRDF parity)
     const ambientLight = new THREE.AmbientLight(
-      isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : 0xfff5e3,
-      (isPlaza ? 0.68 : isCafe ? 0.80 : 0.61) * Math.PI
+      isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : cubeLightTheme ? cubeLightTheme.ambientColor : 0xfff5e3,
+      (isPlaza ? 0.68 : isCafe ? 0.80 : cubeLightTheme ? cubeLightTheme.ambientIntensity : 0.61) * Math.PI
     );
     scene.add(ambientLight);
 
     const ceilingLight = new THREE.HemisphereLight(
-      isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : 0xfff5e3,
-      isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : 0x9ca3af,
-      (isPlaza ? 0.30 : isCafe ? 0.42 : 0.275) * Math.PI
+      isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : cubeLightTheme ? cubeLightTheme.hemiSky : 0xfff5e3,
+      isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : cubeLightTheme ? cubeLightTheme.hemiGround : 0x9ca3af,
+      (isPlaza ? 0.30 : isCafe ? 0.42 : cubeLightTheme ? cubeLightTheme.hemiIntensity : 0.275) * Math.PI
     );
     ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
     scene.add(ceilingLight);
 
     const sunDirLight = new THREE.DirectionalLight(
-      isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : 0xfff5e3,
-      (isPlaza ? 0.52 : isCafe ? 0.46 : 0.36) * Math.PI
+      isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : cubeLightTheme ? cubeLightTheme.dirColor : 0xfff5e3,
+      (isPlaza ? 0.52 : isCafe ? 0.46 : cubeLightTheme ? cubeLightTheme.dirIntensity : 0.36) * Math.PI
     );
     // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
     if (!isPlaza && !isCafe) {
@@ -302,63 +317,75 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         [-spotOff, 0, -GW / 2, 0],
       ];
       symWallSpots.forEach(([sx, sz, tx, tz]) => {
-        const wallSpot = new THREE.SpotLight(0xfff5e3, 0.23 * Math.PI, 8.5, Math.PI / 3.0, 0.75, 1.2);
+        const wallSpot = new THREE.SpotLight(
+          cubeLightTheme ? cubeLightTheme.spotColor : 0xfff5e3,
+          (cubeLightTheme ? cubeLightTheme.spotWallIntensity : 0.23) * Math.PI,
+          8.5,
+          Math.PI / 3.0,
+          0.75,
+          1.2
+        );
         wallSpot.position.set(sx, GH - 0.05, sz);
         wallSpot.target.position.set(tx, 1.5, tz);
         scene.add(wallSpot);
         scene.add(wallSpot.target);
       });
 
-      const spotCenterPlinth = new THREE.SpotLight(0xfff5e3, 0.38 * Math.PI, 6.5, Math.PI / 5, 0.75, 1.2);
+      const spotCenterPlinth = new THREE.SpotLight(
+        cubeLightTheme ? cubeLightTheme.spotColor : 0xfff5e3,
+        (cubeLightTheme ? cubeLightTheme.spotCenterIntensity : 0.38) * Math.PI,
+        6.5,
+        Math.PI / 5,
+        0.75,
+        1.2
+      );
       spotCenterPlinth.position.set(0, GH - 0.05, 0);
       spotCenterPlinth.target.position.set(0, 0.2, 0);
       scene.add(spotCenterPlinth);
       scene.add(spotCenterPlinth.target);
     }
 
-    // 5. ARCHITECTURE (Clean Light-Gray Floor & 20% Paler Unified Ivory Gallery Walls/Ceiling)
-    const floorCanvas = document.createElement('canvas');
-    floorCanvas.width = 512; floorCanvas.height = 512;
-    const fCtx = floorCanvas.getContext('2d')!;
-    if (isPlaza) {
-      fCtx.fillStyle = '#c4c9d1';
-      fCtx.fillRect(0, 0, 512, 512);
-    } else if (isCafe) {
-      fCtx.fillStyle = '#b57c4a';
-      fCtx.fillRect(0, 0, 512, 512);
-      for (let py = 0; py < 512; py += 64) {
-        const row = py / 64;
-        for (let px = 0; px < 512; px += 128) {
-          const offsetX = row % 2 === 0 ? 0 : 64;
-          const xPos = (px + offsetX) % 512;
-          fCtx.fillStyle = (row + px / 128) % 2 === 0 ? '#b57c4a' : '#a36c3d';
-          fCtx.fillRect(xPos, py, 126, 62);
-          fCtx.strokeStyle = '#784b25';
-          fCtx.lineWidth = 2;
-          fCtx.strokeRect(xPos, py, 126, 62);
+    // 5. ARCHITECTURE (Custom Cube Decor Floor / Walls / Ceiling for Artist & User Cubes)
+    let floorMat: THREE.MeshStandardMaterial;
+    if (isCustomCube && activeDecor) {
+      floorMat = createCubeFloorMaterial(activeDecor.floor);
+    } else {
+      const floorCanvas = document.createElement('canvas');
+      floorCanvas.width = 512; floorCanvas.height = 512;
+      const fCtx = floorCanvas.getContext('2d')!;
+      if (isPlaza) {
+        fCtx.fillStyle = '#c4c9d1';
+        fCtx.fillRect(0, 0, 512, 512);
+      } else {
+        fCtx.fillStyle = '#b57c4a';
+        fCtx.fillRect(0, 0, 512, 512);
+        for (let py = 0; py < 512; py += 64) {
+          const row = py / 64;
+          for (let px = 0; px < 512; px += 128) {
+            const offsetX = row % 2 === 0 ? 0 : 64;
+            const xPos = (px + offsetX) % 512;
+            fCtx.fillStyle = (row + px / 128) % 2 === 0 ? '#b57c4a' : '#a36c3d';
+            fCtx.fillRect(xPos, py, 126, 62);
+            fCtx.strokeStyle = '#784b25';
+            fCtx.lineWidth = 2;
+            fCtx.strokeRect(xPos, py, 126, 62);
+          }
         }
       }
-    } else {
-      // Solid medium-gray floor (갤러리 및 일반 유저 큐브 동일한 회색 단색 바닥)
-      fCtx.fillStyle = '#9ca3af';
-      fCtx.fillRect(0, 0, 512, 512);
+
+      const floorTexture = new THREE.CanvasTexture(floorCanvas);
+      floorTexture.wrapS = THREE.RepeatWrapping;
+      floorTexture.wrapT = THREE.RepeatWrapping;
+      floorTexture.repeat.set(isPlaza ? 6 : 4, isPlaza ? 6 : 4);
+
+      floorMat = new THREE.MeshStandardMaterial({
+        map: floorTexture,
+        roughness: isPlaza ? 0.75 : 0.48,
+        metalness: 0.04,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+      });
     }
-
-    const floorTexture = new THREE.CanvasTexture(floorCanvas);
-    floorTexture.wrapS = THREE.RepeatWrapping;
-    floorTexture.wrapT = THREE.RepeatWrapping;
-    floorTexture.repeat.set(
-      isPlaza ? 6 : isCafe ? 4 : 1,
-      isPlaza ? 6 : isCafe ? 4 : 1
-    );
-
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: floorTexture,
-      roughness: isPlaza ? 0.75 : isCafe ? 0.48 : 0.54,
-      metalness: isPlaza || isCafe ? 0.04 : 0.02,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-    });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -388,14 +415,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       addBoundaryLine(edgeT, GH, edgeT, GW / 2 - edgeT / 2, GH / 2, GD / 2 - edgeT / 2);
     }
 
-    // 5% Darker Unified Wall & Ceiling Material across all 4 walls (North, South, East, West)
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: isPlaza ? 0xcdd2d9 : isCafe ? 0xf5ede0 : 0xeeede6,
-      roughness: 0.90,
-      metalness: 0.0,
-      emissive: isPlaza || isCafe ? 0x000000 : 0xeeede6,
-      emissiveIntensity: isPlaza || isCafe ? 0 : 0.14,
-    });
+    const wallMat = customWallSpec
+      ? customWallSpec.wallMat
+      : new THREE.MeshStandardMaterial({
+          color: isPlaza ? 0xcdd2d9 : 0xf5ede0,
+          roughness: 0.90,
+          metalness: 0.0,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
+        });
     const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
     wallN.position.set(0, GH / 2, -GD / 2);
     wallN.receiveShadow = true;
@@ -419,16 +447,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     wallW.receiveShadow = true;
     scene.add(wallW);
 
-    const ceilMat = new THREE.MeshStandardMaterial({
-      color: isPlaza ? 0xc4cad2 : isCafe ? 0xfbf7f0 : 0xeeede6,
-      roughness: 0.92,
-      emissive: isPlaza || isCafe ? 0x000000 : 0xeeede6,
-      emissiveIntensity: isPlaza || isCafe ? 0 : 0.14,
-    });
+    const ceilMat = customWallSpec
+      ? customWallSpec.ceilMat
+      : new THREE.MeshStandardMaterial({
+          color: isPlaza ? 0xc4cad2 : 0xfbf7f0,
+          roughness: 0.92,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
+        });
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), ceilMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = GH;
     scene.add(ceiling);
+
+    // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props
+    if (isCustomCube && activeDecor) {
+      const decorBuilt = buildCubeDecor3DGroup(activeDecor, GW, GD, GH);
+      scene.add(decorBuilt.group);
+      decorObstacles.push(...decorBuilt.obstacles);
+    }
 
     if (isPlaza) {
       // === WIDE, SPACIOUS EMPTY 2-STORY ARCHITECTURAL SPACE IN SOFT LIGHT-GRAY TONE (더 넓고 차분한 연한 그레이톤 2층 빈 공간) ===
@@ -902,21 +939,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const trackSpan = GW - 1.90; // 4.10m square perimeter track
       const halfTrack = trackSpan * 0.5; // 2.05m
       const railSilverMat = new THREE.MeshStandardMaterial({
-        color: 0xe3dfd7,
-        metalness: 0.06,
-        roughness: 0.58,
+        color: cubeLightTheme ? cubeLightTheme.railColor : 0xe3dfd7,
+        metalness: cubeLightTheme && cubeLightTheme.railColor === 0xc29a5b ? 0.55 : 0.08,
+        roughness: 0.52,
       });
       const canWhiteMat = new THREE.MeshStandardMaterial({
-        color: 0xe8e4dc,
-        roughness: 0.54,
-        metalness: 0.05,
+        color: cubeLightTheme ? cubeLightTheme.canColor : 0xe8e4dc,
+        roughness: 0.50,
+        metalness: cubeLightTheme && cubeLightTheme.canColor === 0xb68b4c ? 0.5 : 0.06,
       });
       const lensGlowMat = new THREE.MeshBasicMaterial({
-        color: 0xfff5e3,
+        color: cubeLightTheme ? cubeLightTheme.lensColor : 0xfff5e3,
       });
       const bezelGlowMat = new THREE.MeshStandardMaterial({
-        color: 0xfff0d4,
-        emissive: 0xffe4b8,
+        color: cubeLightTheme ? cubeLightTheme.lensColor : 0xfff0d4,
+        emissive: cubeLightTheme ? cubeLightTheme.bezelEmissive : 0xffe4b8,
         emissiveIntensity: 0.90,
         roughness: 0.2,
       });
@@ -2516,150 +2553,201 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         west: [],
       };
       const wallFloorCounts: Record<'north' | 'east' | 'south' | 'west', number> = { north: 0, east: 0, south: 0, west: 0 };
-      const usedFloorSlots: Record<'north' | 'east' | 'south' | 'west', Set<string>> = {
-        north: new Set(),
-        east: new Set(),
-        south: new Set(),
-        west: new Set(),
+      const placedFloorCoords: Array<{ x: number; z: number; radius: number }> = [];
+
+      const getPropFootprintRadius = (propType: string): number => {
+        if (propType === 'wreath') return 0.34;
+        if (propType === 'monstera') return 0.24;
+        if (propType === 'teddy') return 0.23;
+        return 0.21;
       };
 
-      // Spacious non-overlapping 2-row staggered slot allocator (62cm spacing on N/S, 60cm W, 58cm E)
-      // Items start cleanly centered near their sponsored artwork and never clip each other on Row 0/1.
-      const allocateFloorPropPos = (
-        wall: 'north' | 'east' | 'south' | 'west',
-        preferredU: number
-      ): { px: number; pz: number; row: number; slotIdx: number } => {
-        const slotIdx = wallFloorCounts[wall]++;
-        const used = usedFloorSlots[wall];
-        const isNS = wall === 'north' || wall === 'south';
-        const uMin = isNS ? -(GW / 2 - 0.50) : wall === 'east' ? -0.95 : -(GD / 2 - 0.55);
-        const uMax = isNS ? GW / 2 - 0.50 : GD / 2 - 0.50;
-        const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+      const isBlockedByDecorFurniture = (x: number, z: number, radius: number): boolean => {
+        if (Math.hypot(x - pbX, z - pbZ) < 0.58 + radius) return true;
+        for (let i = 0; i < decorObstacles.length; i++) {
+          const ob = decorObstacles[i];
+          if (x >= ob.minX - radius && x <= ob.maxX + radius && z >= ob.minZ - radius && z <= ob.maxZ + radius) {
+            return true;
+          }
+        }
+        return false;
+      };
 
-        const rowDefs = [
-          { row: 0, wallDist: 0.42, offset: 0 },
-          { row: 1, wallDist: 0.90, offset: step * 0.5 },
-          { row: 2, wallDist: 0.66, offset: step * 0.25 },
-          { row: 3, wallDist: 1.12, offset: step * 0.75 },
+      // Maximize non-overlapping placement across target wall -> other walls before allowing graceful crowded overlap!
+      const allocateFloorPropPos = (
+        primaryWall: 'north' | 'east' | 'south' | 'west',
+        preferredU: number,
+        propType: string
+      ): { px: number; pz: number; wall: 'north' | 'east' | 'south' | 'west'; row: number; slotIdx: number } => {
+        const radius = getPropFootprintRadius(propType);
+        const wallOrder: Array<'north' | 'east' | 'south' | 'west'> = [
+          primaryWall,
+          ...(['north', 'west', 'south', 'east'] as const).filter((w) => w !== primaryWall),
         ];
 
-        const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(preferredU) ? preferredU : 0));
-        for (let r = 0; r < rowDefs.length; r++) {
-          const def = rowDefs[r];
-          const candidates: Array<{ key: string; u: number; dist: number }> = [];
+        const buildWallRowCandidates = (
+          wall: 'north' | 'east' | 'south' | 'west',
+          rows: Array<{ row: number; wallDist: number; offsetFactor: number }>,
+          prefU: number
+        ) => {
+          const isNS = wall === 'north' || wall === 'south';
+          const uMin = isNS ? -(GW / 2 - 0.48) : wall === 'east' ? -0.95 : -(GD / 2 - 0.52);
+          const uMax = isNS ? GW / 2 - 0.48 : GD / 2 - 0.48;
+          const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+          const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(prefU) ? prefU : 0));
           const span = Math.max(0, uMax - uMin);
-          const count = Math.max(1, Math.floor((span - def.offset) / step) + 1);
-          const actualSpan = (count - 1) * step;
-          const startU = uMin + (span - actualSpan) * 0.5;
-          for (let c = 0; c < count; c++) {
-            const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
-            const key = `${def.row}:${c}`;
-            if (!used.has(key)) {
-              candidates.push({ key, u: uVal, dist: Math.abs(uVal - clampedPref) });
+          const list: Array<{ x: number; z: number; row: number; dist: number; wall: 'north' | 'east' | 'south' | 'west' }> = [];
+
+          for (let r = 0; r < rows.length; r++) {
+            const def = rows[r];
+            const offset = step * def.offsetFactor;
+            const count = Math.max(1, Math.floor((span - offset) / step) + 1);
+            const actualSpan = (count - 1) * step;
+            const startU = uMin + (span - actualSpan) * 0.5;
+            for (let c = 0; c < count; c++) {
+              const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
+              const px = isNS ? uVal : (wall === 'east' ? 1 : -1) * (GW / 2 - def.wallDist);
+              const pz = isNS ? (wall === 'north' ? -GD / 2 + def.wallDist : GD / 2 - def.wallDist) : uVal;
+              list.push({ x: px, z: pz, row: def.row, dist: Math.abs(uVal - clampedPref), wall });
             }
           }
-          if (candidates.length > 0) {
-            candidates.sort((a, b) => a.dist - b.dist);
-            const chosen = candidates[0];
-            used.add(chosen.key);
-            if (isNS) {
-              return {
-                px: chosen.u,
-                pz: wall === 'north' ? -GD / 2 + def.wallDist : GD / 2 - def.wallDist,
-                row: def.row,
-                slotIdx,
-              };
+          return list;
+        };
+
+        const fitsAt = (x: number, z: number, padScale: number, padExtra: number, checkFurniture: boolean) => {
+          if (checkFurniture && isBlockedByDecorFurniture(x, z, radius * 0.85)) return false;
+          for (let i = 0; i < placedFloorCoords.length; i++) {
+            const other = placedFloorCoords[i];
+            const minD = (radius + other.radius) * padScale + padExtra;
+            if (Math.hypot(x - other.x, z - other.z) < minD) return false;
+          }
+          return true;
+        };
+
+        const spaciousRows = [
+          { row: 0, wallDist: 0.42, offsetFactor: 0 },
+          { row: 1, wallDist: 0.94, offsetFactor: 0.5 },
+        ];
+        const denseRows = [
+          { row: 2, wallDist: 0.68, offsetFactor: 0.25 },
+          { row: 3, wallDist: 1.18, offsetFactor: 0.75 },
+        ];
+
+        // Phase 1 & 2: Strict zero-overlap on target wall first, then spill cleanly to other walls' spacious rows
+        for (let wi = 0; wi < wallOrder.length; wi++) {
+          const w = wallOrder[wi];
+          const pref = wi === 0 ? preferredU : 0;
+          for (let r = 0; r < spaciousRows.length; r++) {
+            const cands = buildWallRowCandidates(w, [spaciousRows[r]], pref).sort((a, b) => a.dist - b.dist);
+            for (let i = 0; i < cands.length; i++) {
+              const c = cands[i];
+              if (fitsAt(c.x, c.z, 1.0, 0.12, true)) {
+                placedFloorCoords.push({ x: c.x, z: c.z, radius });
+                const slotIdx = wallFloorCounts[w]++;
+                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
+              }
             }
-            const sign = wall === 'east' ? 1 : -1;
-            return {
-              px: sign * (GW / 2 - def.wallDist),
-              pz: chosen.u,
-              row: def.row,
-              slotIdx,
-            };
           }
         }
 
-        // Ultra-high overflow fallback (>30 active 48h gifts on a single wall)
-        const span = Math.max(0.5, uMax - uMin);
-        const frac = ((slotIdx * 0.6180339887) % 1);
-        const uFallback = uMin + frac * span;
-        const wallDist = 0.44 + (slotIdx % 4) * 0.21;
-        if (isNS) {
-          return {
-            px: uFallback,
-            pz: wall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist,
-            row: 4,
-            slotIdx,
-          };
+        // Phase 3: Still non-clipping tight fit (spacious rows -> dense rows across walls) once room gets busy
+        for (let wi = 0; wi < wallOrder.length; wi++) {
+          const w = wallOrder[wi];
+          const pref = wi === 0 ? preferredU : 0;
+          const allRows = [...spaciousRows, ...denseRows];
+          for (let r = 0; r < allRows.length; r++) {
+            const cands = buildWallRowCandidates(w, [allRows[r]], pref).sort((a, b) => a.dist - b.dist);
+            for (let i = 0; i < cands.length; i++) {
+              const c = cands[i];
+              if (fitsAt(c.x, c.z, 0.72, 0.02, false)) {
+                placedFloorCoords.push({ x: c.x, z: c.z, radius });
+                const slotIdx = wallFloorCounts[w]++;
+                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
+              }
+            }
+          }
         }
-        return {
-          px: (wall === 'east' ? 1 : -1) * (GW / 2 - wallDist),
-          pz: uFallback,
-          row: 4,
-          slotIdx,
-        };
+
+        // Phase 4: Graceful festive overlap once the cube has ~80+ active gifts
+        const slotIdx = wallFloorCounts[primaryWall]++;
+        const isNS = primaryWall === 'north' || primaryWall === 'south';
+        const uMin = isNS ? -(GW / 2 - 0.45) : primaryWall === 'east' ? -0.95 : -(GD / 2 - 0.48);
+        const uMax = isNS ? GW / 2 - 0.45 : GD / 2 - 0.45;
+        const span = Math.max(0.5, uMax - uMin);
+        const frac = (slotIdx * 0.6180339887) % 1;
+        const uFallback = uMin + frac * span;
+        const wallDist = 0.38 + (slotIdx % 4) * 0.24;
+        const px = isNS ? uFallback : (primaryWall === 'east' ? 1 : -1) * (GW / 2 - wallDist);
+        const pz = isNS ? (primaryWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist) : uFallback;
+        placedFloorCoords.push({ x: px, z: pz, radius });
+        return { px, pz, wall: primaryWall, row: 4, slotIdx };
       };
 
       const findNonOverlappingPostitPos = (
-        wall: 'north' | 'east' | 'south' | 'west',
+        primaryWall: 'north' | 'east' | 'south' | 'west',
         slotIdx: number,
         preferredU: number
-      ): { u: number; y: number } => {
-        const obstacles = wallObstacleRects[wall];
-        const placed = placedPostitCoords[wall];
-        const isBlockedByObstacle = (u: number, y: number): boolean => {
-          for (let i = 0; i < obstacles.length; i++) {
-            const ob = obstacles[i];
-            if (u >= ob.uMin && u <= ob.uMax && y >= ob.yMin && y <= ob.yMax) {
-              return true;
-            }
-          }
-          return false;
-        };
-        const isBlockedByPostit = (u: number, y: number): boolean => {
-          for (let i = 0; i < placed.length; i++) {
-            if (Math.abs(u - placed[i].u) < 0.175 && Math.abs(y - placed[i].y) < 0.175) {
-              return true;
-            }
-          }
-          return false;
-        };
-
+      ): { wall: 'north' | 'east' | 'south' | 'west'; u: number; y: number } => {
+        const wallOrder: Array<'north' | 'east' | 'south' | 'west'> = [
+          primaryWall,
+          ...(['north', 'west', 'south', 'east'] as const).filter((w) => w !== primaryWall),
+        ];
         const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
-        const maxPostitU = Math.max(1.2, (wall === 'north' || wall === 'south' ? GW : GD) * 0.5 - 0.36);
-        const candidateU: number[] = [];
-        for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
-          candidateU.push(Number(u.toFixed(2)));
-        }
 
-        const validCandidates: Array<{ u: number; y: number; score: number }> = [];
-        for (let yi = 0; yi < candidateY.length; yi++) {
-          const cy = candidateY[yi];
-          for (let ui = 0; ui < candidateU.length; ui++) {
-            const cu = candidateU[ui];
-            if (!isBlockedByObstacle(cu, cy)) {
-              const distU = Math.abs(cu - preferredU);
-              const distY = Math.abs(cy - 1.62) * 0.45;
-              validCandidates.push({ u: cu, y: cy, score: distU + distY });
+        const getWallCandidates = (wall: 'north' | 'east' | 'south' | 'west', prefU: number) => {
+          const obstacles = wallObstacleRects[wall];
+          const isBlockedByObstacle = (u: number, y: number): boolean => {
+            for (let i = 0; i < obstacles.length; i++) {
+              const ob = obstacles[i];
+              if (u >= ob.uMin && u <= ob.uMax && y >= ob.yMin && y <= ob.yMax) return true;
+            }
+            return false;
+          };
+          const maxPostitU = Math.max(1.2, (wall === 'north' || wall === 'south' ? GW : GD) * 0.5 - 0.36);
+          const valid: Array<{ u: number; y: number; score: number }> = [];
+          for (let yi = 0; yi < candidateY.length; yi++) {
+            const cy = candidateY[yi];
+            for (let u = -maxPostitU; u <= maxPostitU + 0.001; u += 0.18) {
+              const cu = Number(u.toFixed(2));
+              if (!isBlockedByObstacle(cu, cy)) {
+                valid.push({ u: cu, y: cy, score: Math.abs(cu - prefU) + Math.abs(cy - 1.62) * 0.45 });
+              }
+            }
+          }
+          valid.sort((a, b) => a.score - b.score);
+          return valid;
+        };
+
+        // Try strict non-overlap on target wall first, then spill over to other walls before overlapping
+        for (let wi = 0; wi < wallOrder.length; wi++) {
+          const w = wallOrder[wi];
+          const placed = placedPostitCoords[w];
+          const valid = getWallCandidates(w, wi === 0 ? preferredU : 0);
+          for (let i = 0; i < valid.length; i++) {
+            const c = valid[i];
+            let overlaps = false;
+            for (let pi = 0; pi < placed.length; pi++) {
+              if (Math.abs(c.u - placed[pi].u) < 0.175 && Math.abs(c.y - placed[pi].y) < 0.175) {
+                overlaps = true;
+                break;
+              }
+            }
+            if (!overlaps) {
+              placed.push({ u: c.u, y: c.y });
+              return { wall: w, u: c.u, y: c.y };
             }
           }
         }
-        validCandidates.sort((a, b) => a.score - b.score);
 
-        for (let i = 0; i < validCandidates.length; i++) {
-          const c = validCandidates[i];
-          if (!isBlockedByPostit(c.u, c.y)) {
-            placed.push({ u: c.u, y: c.y });
-            return { u: c.u, y: c.y };
-          }
+        // Crowded graceful overlap fallback on target wall
+        const fallbackList = getWallCandidates(primaryWall, preferredU);
+        if (fallbackList.length > 0) {
+          const fb = fallbackList[slotIdx % fallbackList.length];
+          const jitterU = (((slotIdx * 13) % 7) - 3) * 0.014;
+          const jitterY = (((slotIdx * 17) % 7) - 3) * 0.014;
+          return { wall: primaryWall, u: fb.u + jitterU, y: fb.y + jitterY };
         }
-
-        if (validCandidates.length > 0) {
-          const fallback = validCandidates[slotIdx % validCandidates.length];
-          return { u: fallback.u, y: fallback.y };
-        }
-        return { u: -2.55, y: 2.85 };
+        return { wall: primaryWall, u: -2.55, y: 2.85 };
       };
 
       orderedSponsorships.forEach((prop: any, idx: number) => {
@@ -2685,7 +2773,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               : matchedArt !== undefined
               ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
               : ((wIdx % 5) - 2) * 0.9;
-          const { u, y: py } = findNonOverlappingPostitPos(targetWall, wIdx, preferredU);
+          const { wall: postitWall, u, y: py } = findNonOverlappingPostitPos(targetWall, wIdx, preferredU);
 
           const postitGroup = createWallMountedPostitMesh(
             prop,
@@ -2695,13 +2783,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           );
 
           const wallDepthBump = 0.025 + (wIdx % 3) * 0.002;
-          if (targetWall === 'north') {
+          if (postitWall === 'north') {
             postitGroup.position.set(u, py, -GD / 2 + wallDepthBump);
             postitGroup.rotation.y = 0;
-          } else if (targetWall === 'east') {
+          } else if (postitWall === 'east') {
             postitGroup.position.set(GW / 2 - wallDepthBump, py, u);
             postitGroup.rotation.y = -Math.PI / 2;
-          } else if (targetWall === 'south') {
+          } else if (postitWall === 'south') {
             postitGroup.position.set(-u, py, GD / 2 - wallDepthBump);
             postitGroup.rotation.y = Math.PI;
           } else {
@@ -2819,19 +2907,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             : typeof prop.wallPos === 'number' && Number.isFinite(prop.wallPos)
             ? prop.wallPos * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
             : 0;
-        const { px, pz, row: floorRow, slotIdx: wallSlotIdx } = allocateFloorPropPos(targetWall, preferredFloorU);
+        const {
+          px,
+          pz,
+          wall: placedWall,
+          row: floorRow,
+          slotIdx: wallSlotIdx,
+        } = allocateFloorPropPos(targetWall, preferredFloorU, propType);
         pTag.position.y = baseTagY + (wallSlotIdx % 2) * 0.08 + (floorRow % 2) * 0.05;
         propGroup.add(pTag);
         propTagMeshes.push(pTag);
 
         propGroup.position.set(px, 0, pz);
-        // 후원 상품이 항상 해당 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
+        // 후원 상품이 항상 배치된 벽면을 등지고 정면(전시장 안쪽)을 바라보도록 회전
         propGroup.rotation.y =
-          targetWall === 'east'
+          placedWall === 'east'
             ? -Math.PI / 2
-            : targetWall === 'west'
+            : placedWall === 'west'
             ? Math.PI / 2
-            : targetWall === 'south'
+            : placedWall === 'south'
             ? Math.PI
             : 0;
 
@@ -3003,6 +3097,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         { minX: 1.25, maxX: 2.65, minZ: 0.25, maxZ: 1.45 },      // 카페 테이블 3 (라운지)
         { minX: 1.50, maxX: 2.40, minZ: -2.95, maxZ: -2.18 }     // 북동쪽 스피커 & 몬스테라 화분
       );
+    } else if (decorObstacles.length > 0) {
+      obstacleBoxes.push(...decorObstacles);
     }
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number): boolean => {

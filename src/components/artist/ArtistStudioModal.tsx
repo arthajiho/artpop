@@ -2,8 +2,14 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Artist, Artwork } from '@/types';
+import { Artist, Artwork, CubeDecorCategory, CubeDecorConfig, CubeDecorItem } from '@/types';
 import { useUser } from '@/context/UserContext';
+import {
+  CUBE_DECOR_CATEGORIES,
+  CUBE_DECOR_ITEMS,
+  DEFAULT_CUBE_DECOR,
+  normalizeCubeDecor,
+} from '@/lib/cubeDecorCatalog';
 import {
   fetchSingleArtistFromSupabase,
   getCachedSingleArtist,
@@ -21,7 +27,7 @@ interface ArtistStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   targetArtistId?: string;
-  initialTab?: 'artworks' | 'location';
+  initialTab?: 'artworks' | 'shop' | 'location';
   onArtistUpdated?: (updatedArtist: Artist) => void;
 }
 
@@ -40,7 +46,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const router = useRouter();
   const { user, updateProfile, playSfx } = useUser();
 
-  const [studioTab, setStudioTab] = useState<'artworks' | 'location'>('artworks');
+  const [studioTab, setStudioTab] = useState<'artworks' | 'shop' | 'location'>('shop');
+  const [shopCategory, setShopCategory] = useState<CubeDecorCategory>('wallpaper');
   const [myArtist, setMyArtist] = useState<Artist | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
@@ -128,7 +135,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       setArtWall(firstOpenWall);
       setArtWallPos(0);
       if (found.isUserRoom || !currentUser?.isArtist) {
-        setStudioTab('location');
+        setStudioTab(initialTab === 'location' ? 'location' : 'shop');
       } else {
         setStudioTab(initialTab);
       }
@@ -760,14 +767,119 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     playSfx('gift');
   };
 
+  const activeCubeDecor: CubeDecorConfig = normalizeCubeDecor(myArtist?.cubeDecor || user?.cubeDecor);
+
+  const persistCubeDecorChange = (
+    nextDecor: CubeDecorConfig,
+    message: string,
+    costToDeduct = 0
+  ) => {
+    if (!myArtist || !user) return;
+    setErrorNotice(null);
+    const currentCoins = typeof user.coins === 'number' ? user.coins : 0;
+    if (costToDeduct > 0 && currentCoins < costToDeduct) {
+      setErrorNotice(
+        `포인트가 부족합니다! (보유: 🪙 ${currentCoins.toLocaleString()} P / 필요: 🪙 ${costToDeduct.toLocaleString()} P · 다른 큐브에 방명록을 남기면 포인트를 받을 수 있어요)`
+      );
+      return;
+    }
+
+    const normalized = normalizeCubeDecor(nextDecor);
+    const nextCoins = costToDeduct > 0 ? currentCoins - costToDeduct : currentCoins;
+    const updatedArtist: Artist = {
+      ...myArtist,
+      characterCustom: myArtist.characterCustom || user.characterCustom,
+      cubeDecor: normalized,
+    };
+
+    // Atomic profile update (deducts coins + persists cubeDecor to profiles or artists in Supabase)
+    updateProfile({
+      ...(costToDeduct > 0 ? { coins: nextCoins } : {}),
+      cubeDecor: normalized,
+    });
+
+    // Update local artists list & notify live 3D gallery view immediately
+    commitArtistChanges(updatedArtist, message, { skipSupabase: true });
+    if (!updatedArtist.isUserRoom) {
+      upsertArtistMetaToSupabase(updatedArtist);
+    }
+    playSfx(costToDeduct > 0 ? 'gift' : 'click');
+  };
+
+  const handleCubeDecorItemAction = (item: CubeDecorItem) => {
+    const owned = activeCubeDecor.ownedItems.includes(item.id) || item.cost === 0;
+    const isMulti = item.category === 'interior' || item.category === 'props';
+
+    if (!owned) {
+      const nextOwned = Array.from(new Set([...activeCubeDecor.ownedItems, item.id]));
+      const nextDecor: CubeDecorConfig = {
+        ...activeCubeDecor,
+        ownedItems: nextOwned,
+        ...(item.category === 'wallpaper' ? { wallpaper: item.id } : {}),
+        ...(item.category === 'floor' ? { floor: item.id } : {}),
+        ...(item.category === 'lighting' ? { lighting: item.id } : {}),
+        ...(item.category === 'interior'
+          ? { interior: Array.from(new Set([...activeCubeDecor.interior, item.id])) }
+          : {}),
+        ...(item.category === 'props'
+          ? { props: Array.from(new Set([...activeCubeDecor.props, item.id])) }
+          : {}),
+      };
+      persistCubeDecorChange(
+        nextDecor,
+        `${item.emoji} '${item.name}'을(를) 구매하여 내 큐브에 바로 적용했습니다! (-${item.cost.toLocaleString()} P)`,
+        item.cost
+      );
+      return;
+    }
+
+    if (isMulti) {
+      const list = item.category === 'interior' ? activeCubeDecor.interior : activeCubeDecor.props;
+      const isEquipped = list.includes(item.id);
+      const nextList = isEquipped ? list.filter((id) => id !== item.id) : [...list, item.id];
+      const nextDecor: CubeDecorConfig = {
+        ...activeCubeDecor,
+        [item.category]: nextList,
+      };
+      persistCubeDecorChange(
+        nextDecor,
+        isEquipped
+          ? `${item.emoji} '${item.name}' 배치를 해제했습니다. (보유 목록에 보관됨)`
+          : `${item.emoji} '${item.name}'을(를) 내 큐브에 배치했습니다!`
+      );
+      return;
+    }
+
+    // Single-slot owned item (wallpaper / floor / lighting)
+    const nextDecor: CubeDecorConfig = {
+      ...activeCubeDecor,
+      [item.category]: item.id,
+    };
+    persistCubeDecorChange(nextDecor, `${item.emoji} '${item.name}' 스타일이 내 큐브에 적용되었습니다!`);
+  };
+
+  const handleResetCubeDecor = () => {
+    const nextDecor: CubeDecorConfig = {
+      ...DEFAULT_CUBE_DECOR,
+      ownedItems: activeCubeDecor.ownedItems,
+    };
+    persistCubeDecorChange(nextDecor, '✨ 기본 화이트큐브 스타일로 초기화했습니다. (구매한 아이템은 그대로 보유됩니다)');
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-fadeIn">
-      <div className="relative w-full max-w-2xl max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-lg border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
+      <div className={`relative w-full ${studioTab === 'shop' ? 'max-w-3xl' : 'max-w-2xl'} max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-lg border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900`}>
         {/* Header */}
         <div className="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center text-lg shadow">
-              {isRegularCubeOwner ? '🏠' : myArtist && studioTab === 'artworks' ? '🖼️' : '🎨'}
+              {myArtist && studioTab === 'shop'
+                ? '🛍️'
+                : isRegularCubeOwner
+                ? '🏠'
+                : myArtist && studioTab === 'artworks'
+                ? '🖼️'
+                : '🎨'}
             </div>
             <div>
               <h2 className="text-base font-bold text-[#4a3525]">
@@ -784,7 +896,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
               {!(myArtist && !isRegularCubeOwner && studioTab === 'artworks') && (
                 <p className="text-[11px] text-[#8c735e]">
                   {myArtist
-                    ? isRegularCubeOwner
+                    ? studioTab === 'shop'
+                      ? '벽지·바닥·조명·인테리어·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.'
+                      : isRegularCubeOwner
                       ? '내 큐브 이름과 프로필·환영 인사말을 관리하세요.'
                       : '갤러리 이름, 프로필 및 전시 서문을 설정하세요.'
                     : isRegularCubeOwner
@@ -794,15 +908,23 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
               )}
             </div>
           </div>
-          <button
-            onClick={() => {
-              playSfx('click');
-              onClose();
-            }}
-            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2">
+            {myArtist && user && studioTab !== 'artworks' && (
+              <div className="px-3 py-1.5 rounded-full bg-amber-100/90 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-1">
+                <span>🪙</span>
+                <span>{(user.coins ?? 0).toLocaleString()} P</span>
+              </div>
+            )}
+            <button
+              onClick={() => {
+                playSfx('click');
+                onClose();
+              }}
+              className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -881,12 +1003,221 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
             </form>
           ) : (
             <>
-              {/* Notice for regular user rooms only (내 갤러리 설정 / 작품 등록은 좌측 상단에서 개별 진입) */}
-              {isRegularCubeOwner && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
-                  🏠 일반 회원 마이룸(내 큐브) 모드입니다. 큐브 소개 및 인사말 설정이 가능하며, 작품 전시 및 로드맵 노출은 작가 가입 회원 전용입니다.
+              {/* 내 큐브 설정 탭 바: 작가 & 일반 유저 모두 큐브 꾸미기 아이템 샵 + 기본 정보 설정 이용 가능 */}
+              {studioTab !== 'artworks' && (
+                <div className="flex rounded-2xl bg-[#efe6d8] p-1.5 gap-1.5 font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setNotice(null);
+                      setErrorNotice(null);
+                      setStudioTab('shop');
+                    }}
+                    className={`flex-1 py-2.5 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                      studioTab === 'shop'
+                        ? 'bg-white text-[#4a3525] shadow-sm'
+                        : 'text-[#8c735e] hover:text-[#4a3525]'
+                    }`}
+                  >
+                    <span>🛍️</span>
+                    <span>큐브 꾸미기 샵</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setNotice(null);
+                      setErrorNotice(null);
+                      setStudioTab('location');
+                    }}
+                    className={`flex-1 py-2.5 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+                      studioTab === 'location'
+                        ? 'bg-white text-[#4a3525] shadow-sm'
+                        : 'text-[#8c735e] hover:text-[#4a3525]'
+                    }`}
+                  >
+                    <span>⚙️</span>
+                    <span>{isRegularCubeOwner ? '큐브 기본 정보' : '갤러리 기본 정보'}</span>
+                  </button>
                 </div>
               )}
+
+              {/* Notice for regular user rooms only on info tab */}
+              {isRegularCubeOwner && studioTab === 'location' && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                  🏠 일반 회원 마이룸(내 큐브) 모드입니다. 큐브 꾸미기 샵과 소개·인사말 설정이 가능하며, 작품 전시 및 로드맵 노출은 작가 가입 회원 전용입니다.
+                </div>
+              )}
+
+              {/* TAB: CUBE DECOR ITEM SHOP (벽지 · 바닥 · 조명 · 인테리어 · 소품) */}
+              {studioTab === 'shop' && (() => {
+                const activeCatMeta =
+                  CUBE_DECOR_CATEGORIES.find((c) => c.id === shopCategory) || CUBE_DECOR_CATEGORIES[0];
+                const filteredItems = CUBE_DECOR_ITEMS.filter((it) => it.category === shopCategory);
+                const equippedCountByCat = (cat: CubeDecorCategory) => {
+                  if (cat === 'interior') return activeCubeDecor.interior.length;
+                  if (cat === 'props') return activeCubeDecor.props.length;
+                  return 1;
+                };
+                const isItemEquipped = (item: CubeDecorItem) => {
+                  if (item.category === 'wallpaper') return activeCubeDecor.wallpaper === item.id;
+                  if (item.category === 'floor') return activeCubeDecor.floor === item.id;
+                  if (item.category === 'lighting') return activeCubeDecor.lighting === item.id;
+                  if (item.category === 'interior') return activeCubeDecor.interior.includes(item.id);
+                  return activeCubeDecor.props.includes(item.id);
+                };
+
+                return (
+                  <div className="space-y-4">
+                    {/* Shop Summary & Reset Bar */}
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border border-[#e3d2b9] flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-[#4a3525] flex items-center gap-1.5">
+                          <span>✨ 나만의 큐브 인테리어 샵</span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/90 border border-[#dfd1bc] text-[10px] text-[#7c4f24]">
+                            보유 {activeCubeDecor.ownedItems.length}종
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#7b624d]">
+                          구매한 아이템은 영구 보유되며 언제든 무료로 교체·배치 해제할 수 있습니다. (가구 {activeCubeDecor.interior.length}개 · 소품 {activeCubeDecor.props.length}개 배치 중)
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleResetCubeDecor}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95"
+                      >
+                        ↺ 기본 스타일 초기화
+                      </button>
+                    </div>
+
+                    {/* 5 Category Filter Tabs */}
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {CUBE_DECOR_CATEGORIES.map((cat) => {
+                        const isActive = shopCategory === cat.id;
+                        const eqCount = equippedCountByCat(cat.id);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              playSfx('click');
+                              setShopCategory(cat.id);
+                            }}
+                            className={`py-2 px-1.5 rounded-xl border text-center transition-all flex flex-col items-center gap-0.5 ${
+                              isActive
+                                ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-sm'
+                                : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-[#b08968] hover:bg-[#faf6f0]'
+                            }`}
+                          >
+                            <span className="text-base leading-none">{cat.emoji}</span>
+                            <span className="text-[11px] font-bold">{cat.label}</span>
+                            {cat.multiSelect && eqCount > 0 && (
+                              <span
+                                className={`text-[9px] px-1.5 rounded-full font-bold ${
+                                  isActive ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {eqCount}개 배치
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-[#6b5038]">
+                        {activeCatMeta.emoji} {activeCatMeta.label} — {activeCatMeta.hint}
+                      </span>
+                      <span className="text-[10px] text-[#8c735e]">
+                        총 {filteredItems.length}종
+                      </span>
+                    </div>
+
+                    {/* Item Shop Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {filteredItems.map((item) => {
+                        const owned = activeCubeDecor.ownedItems.includes(item.id) || item.cost === 0;
+                        const equipped = isItemEquipped(item);
+                        const isMulti = item.category === 'interior' || item.category === 'props';
+                        const canAfford = (user?.coins ?? 0) >= item.cost;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${
+                              equipped
+                                ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
+                                : 'border-[#e3d2b9] hover:border-[#b08968]'
+                            }`}
+                          >
+                            <div>
+                              {/* Visual Swatch Banner */}
+                              <div
+                                className="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner"
+                                style={{ background: item.swatch }}
+                              >
+                                <span className="text-2xl drop-shadow-sm bg-white/75 backdrop-blur-[2px] w-10 h-10 rounded-full flex items-center justify-center border border-white/80">
+                                  {item.emoji}
+                                </span>
+                                {equipped ? (
+                                  <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">
+                                    장착 중 ✓
+                                  </span>
+                                ) : owned ? (
+                                  <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-stone-800/80 text-white text-[10px] font-semibold">
+                                    보유 중
+                                  </span>
+                                ) : (
+                                  <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">
+                                    🪙 {item.cost.toLocaleString()} P
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4 className="font-bold text-[#3f2c1e] text-xs leading-snug">
+                                {item.name}
+                              </h4>
+                              <p className="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">
+                                {item.description}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!isMulti && equipped}
+                              onClick={() => handleCubeDecorItemAction(item)}
+                              className={`w-full py-2 px-2.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
+                                equipped
+                                  ? isMulti
+                                    ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                  : owned
+                                  ? 'bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525]'
+                                  : canAfford
+                                  ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs'
+                                  : 'bg-stone-200 text-stone-500 hover:bg-stone-300'
+                              }`}
+                            >
+                              {equipped
+                                ? isMulti
+                                  ? '배치 해제'
+                                  : '현재 장착 중 ✓'
+                                : owned
+                                ? isMulti
+                                  ? '큐브에 배치하기'
+                                  : '적용하기'
+                                : `구매하기 (🪙 ${item.cost.toLocaleString()} P)`}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* TAB 1: ARTWORKS & 4-WALL ELEVATION (Artist Only) */}
               {!isRegularCubeOwner && studioTab === 'artworks' && (() => {
@@ -1251,7 +1582,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
               })()}
 
               {/* TAB 2: GALLERY / USER CUBE INFO */}
-              {(studioTab === 'location' || isRegularCubeOwner) && (
+              {studioTab === 'location' && (
                 <form onSubmit={handleSaveGalleryInfo} className="p-4 rounded-2xl bg-white border border-[#e3d2b9] space-y-3.5">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
