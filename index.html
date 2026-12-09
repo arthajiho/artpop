@@ -15021,12 +15021,23 @@
       return Array.from(map.values());
     }
 
+    const sbInFlightFollowMutations = new Set();
+
+    function sbNormalizeFollowKeyId(raw) {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return '';
+      return sbIsUuid(trimmed) ? trimmed.toLowerCase() : trimmed;
+    }
+
     async function sbFetchSocialListsForMember(params) {
       if (!sbClient || !params) return null;
       const uid = String(params.userId || '').trim();
-      const sid = params.spaceId && params.spaceId !== '__SELF__' ? String(params.spaceId).trim() : '';
+      const sid = params.spaceId && params.spaceId !== '__SELF__' ? sbNormalizeFollowKeyId(params.spaceId) : '';
       if (!uid && !sid) return null;
       try {
+        if (sbInFlightFollowMutations.size > 0) {
+          await Promise.allSettled(Array.from(sbInFlightFollowMutations));
+        }
         const followerFilters = [];
         if (sid) followerFilters.push(`target_id.eq.${sid}`);
         if (uid) {
@@ -15041,16 +15052,20 @@
             ? sbClient.from('follows').select('*').or(followerFilters.join(',')).order('created_at', { ascending: false })
             : Promise.resolve({ data: [], error: null })
         ]);
-        if (followingRes.error || followersRes.error) return null;
+        if (followingRes.error || followersRes.error) {
+          if (followingRes.error) console.warn('[ArtPop] follows (following) fetch error:', followingRes.error.message);
+          if (followersRes.error) console.warn('[ArtPop] follows (followers) fetch error:', followersRes.error.message);
+          return null;
+        }
         const following = dedupeSocialList((followingRes.data || []).map(row => ({
-          id: String(row.target_id || row.target_user_id || ''),
+          id: sbNormalizeFollowKeyId(row.target_id || row.target_user_id || ''),
           userId: row.target_user_id ? String(row.target_user_id) : undefined,
           name: String(row.target_nickname || row.target_user_id || '회원'),
           buildingName: String(row.target_building_name || `${row.target_nickname || '회원'}의 ${row.target_is_user_room ? '큐브' : '갤러리'}`),
           isUserRoom: Boolean(row.target_is_user_room)
         })));
         const followers = dedupeSocialList((followersRes.data || []).map(row => ({
-          id: String(row.follower_space_id || row.follower_user_id || ''),
+          id: sbNormalizeFollowKeyId(row.follower_space_id || row.follower_user_id || ''),
           userId: row.follower_user_id ? String(row.follower_user_id) : undefined,
           name: String(row.follower_nickname || row.follower_user_id || '회원'),
           buildingName: String(row.follower_building_name || `${row.follower_nickname || '회원'}의 ${row.follower_is_user_room ? '큐브' : '갤러리'}`),
@@ -15177,7 +15192,7 @@
         (friendsData.followers || []).find(f => f.id === friendId) ||
         (friendsData.following || []).find(f => f.id === friendId) ||
         artists.find(a => a.id === friendId || a.userId === friendId);
-      const cleanTargetId = String((target && target.id) || friendId || '').trim();
+      const cleanTargetId = sbNormalizeFollowKeyId((target && target.id) || friendId || '');
       const cleanTargetUserId = String((target && target.userId) || '').trim();
       const cleanTargetName = String((target && (target.nickname || target.name)) || '회원').trim();
       const cleanIsRoom = Boolean(target ? target.isUserRoom : true);
@@ -15210,34 +15225,51 @@
       renderFriendsList();
 
       if (sbClient && currentUser.id && (cleanTargetId || cleanTargetUserId)) {
-        try {
-          if (existsInFollowing) {
-            const tasks = [];
-            if (cleanTargetId) {
-              tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_id', cleanTargetId));
+        const mutationPromise = (async () => {
+          try {
+            if (existsInFollowing) {
+              const tasks = [];
+              if (cleanTargetId) {
+                tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_id', cleanTargetId));
+              }
+              if (cleanTargetUserId) {
+                tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_user_id', cleanTargetUserId));
+              }
+              const results = await Promise.all(tasks);
+              results.forEach((res) => {
+                if (res && res.error) console.warn('[ArtPop] follows delete error:', res.error.code, res.error.message);
+              });
+            } else {
+              const actorNick = currentUser.nickname || currentUser.name || currentUser.id;
+              const actorSpaceId = currentUser.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : currentUser.id;
+              const actorBldg = currentUser.buildingName || `${actorNick}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`;
+              // UPDATE 권한/RLS 없이 INSERT 권한만으로 저장되도록 순수 INSERT 사용 (23505 중복은 정상 처리)
+              const { error } = await sbClient.from('follows').insert([{
+                follower_user_id: currentUser.id,
+                follower_space_id: actorSpaceId,
+                follower_nickname: actorNick,
+                follower_building_name: actorBldg,
+                follower_is_user_room: !currentUser.isArtist,
+                target_id: cleanTargetId || cleanTargetUserId,
+                target_user_id: cleanTargetUserId,
+                target_nickname: cleanTargetName,
+                target_building_name: cleanTargetBldg,
+                target_is_user_room: cleanIsRoom
+              }]);
+              if (error && error.code !== '23505') {
+                console.warn('[ArtPop] follows insert error:', error.code, error.message);
+              }
             }
-            if (cleanTargetUserId) {
-              tasks.push(sbClient.from('follows').delete().eq('follower_user_id', currentUser.id).eq('target_user_id', cleanTargetUserId));
-            }
-            await Promise.all(tasks);
-          } else {
-            const actorNick = currentUser.nickname || currentUser.name || currentUser.id;
-            const actorSpaceId = currentUser.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : currentUser.id;
-            const actorBldg = currentUser.buildingName || `${actorNick}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`;
-            await sbClient.from('follows').upsert([{
-              follower_user_id: currentUser.id,
-              follower_space_id: actorSpaceId,
-              follower_nickname: actorNick,
-              follower_building_name: actorBldg,
-              follower_is_user_room: !currentUser.isArtist,
-              target_id: cleanTargetId || cleanTargetUserId,
-              target_user_id: cleanTargetUserId,
-              target_nickname: cleanTargetName,
-              target_building_name: cleanTargetBldg,
-              target_is_user_room: cleanIsRoom
-            }], { onConflict: 'follower_user_id,target_id' });
+          } catch (e) {
+            console.warn('[ArtPop] follows mutation exception:', e);
           }
-        } catch (e) {}
+        })();
+        sbInFlightFollowMutations.add(mutationPromise);
+        try {
+          await mutationPromise;
+        } finally {
+          sbInFlightFollowMutations.delete(mutationPromise);
+        }
       }
     }
 

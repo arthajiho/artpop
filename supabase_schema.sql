@@ -1318,8 +1318,7 @@ CREATE INDEX IF NOT EXISTS idx_follows_target_user_id
 
 -- 6. Data API 권한 명시적 부여 (보안 강화: account_auth 직접 접근 차단, artist_applications는 INSERT 전용)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships TO anon, authenticated;
-GRANT SELECT, INSERT, DELETE ON public.follows TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.artists, public.artworks, public.sponsorships, public.follows TO anon, authenticated;
 REVOKE ALL ON public.account_auth FROM anon, authenticated;
 REVOKE ALL ON public.artist_applications FROM anon, authenticated;
 GRANT INSERT ON public.artist_applications TO anon, authenticated;
@@ -1385,9 +1384,11 @@ CREATE POLICY "Allow public delete on sponsorships" ON public.sponsorships FOR D
 -- follows 정책
 DROP POLICY IF EXISTS "Allow public read on follows" ON public.follows;
 DROP POLICY IF EXISTS "Allow public insert on follows" ON public.follows;
+DROP POLICY IF EXISTS "Allow public update on follows" ON public.follows;
 DROP POLICY IF EXISTS "Allow public delete on follows" ON public.follows;
 CREATE POLICY "Allow public read on follows" ON public.follows FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "Allow public insert on follows" ON public.follows FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "Allow public update on follows" ON public.follows FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public delete on follows" ON public.follows FOR DELETE TO anon, authenticated USING (true);
 
 -- artist_applications 정책 (보안: 신청 INSERT 전용 · 조회/수정/삭제는 관리자 대시보드에서만 가능)

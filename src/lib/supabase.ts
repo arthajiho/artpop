@@ -3588,15 +3588,30 @@ function dedupeSocialEntries(list: SocialFriendEntry[]): SocialFriendEntry[] {
   return Array.from(map.values());
 }
 
+const inFlightFollowMutations = new Set<Promise<void>>();
+
+function normalizeFollowKeyId(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  return isUuid(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
 export async function fetchSocialListsForMemberFromSupabase(params: {
   userId?: string;
   spaceId?: string;
 }): Promise<UserSocialLists | null> {
   if (!supabase) return null;
   const uid = String(params.userId || '').trim();
-  const sid = params.spaceId && params.spaceId !== '__SELF__' ? String(params.spaceId).trim() : '';
+  const sid =
+    params.spaceId && params.spaceId !== '__SELF__'
+      ? normalizeFollowKeyId(params.spaceId)
+      : '';
   if (!uid && !sid) return null;
   try {
+    if (inFlightFollowMutations.size > 0) {
+      await Promise.allSettled(Array.from(inFlightFollowMutations));
+    }
+
     const followerFilters: string[] = [];
     if (sid) followerFilters.push(`target_id.eq.${sid}`);
     if (uid) {
@@ -3614,12 +3629,14 @@ export async function fetchSocialListsForMemberFromSupabase(params: {
     ]);
 
     if (followingRes.error || followersRes.error) {
+      if (followingRes.error) console.warn('Supabase follows (following) fetch error:', followingRes.error.message);
+      if (followersRes.error) console.warn('Supabase follows (followers) fetch error:', followersRes.error.message);
       return null;
     }
 
     const following: SocialFriendEntry[] = dedupeSocialEntries(
       (followingRes.data || []).map((row: any) => ({
-        id: String(row.target_id || row.target_user_id || ''),
+        id: normalizeFollowKeyId(row.target_id || row.target_user_id || ''),
         userId: row.target_user_id ? String(row.target_user_id) : undefined,
         name: String(row.target_nickname || row.target_user_id || '회원'),
         buildingName: String(
@@ -3631,7 +3648,7 @@ export async function fetchSocialListsForMemberFromSupabase(params: {
 
     const followers: SocialFriendEntry[] = dedupeSocialEntries(
       (followersRes.data || []).map((row: any) => ({
-        id: String(row.follower_space_id || row.follower_user_id || ''),
+        id: normalizeFollowKeyId(row.follower_space_id || row.follower_user_id || ''),
         userId: row.follower_user_id ? String(row.follower_user_id) : undefined,
         name: String(row.follower_nickname || row.follower_user_id || '회원'),
         buildingName: String(
@@ -3654,7 +3671,7 @@ export async function toggleFollowInSupabase(
 ): Promise<{ isFollowing: boolean; lists: UserSocialLists }> {
   const current = getStoredUserSocialLists(actor.id);
   const alreadyFollowing = isTargetInFollowingList(current.following, target);
-  const cleanTargetId = String(target.id || target.userId || '').trim();
+  const cleanTargetId = normalizeFollowKeyId(target.id || target.userId || '');
   const cleanTargetUserId = String(target.userId || '').trim();
   const cleanTargetName = String(target.name || '회원').trim();
   const cleanTargetBuilding = String(
@@ -3686,30 +3703,33 @@ export async function toggleFollowInSupabase(
     followers: current.followers,
     following: nextFollowing,
   };
-  saveStoredUserSocialLists(actor.id, nextLists);
 
   if (supabase && actor.id && (cleanTargetId || cleanTargetUserId)) {
-    try {
-      if (alreadyFollowing) {
-        const tasks: PromiseLike<any>[] = [];
-        if (cleanTargetId) {
-          tasks.push(
-            supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_id', cleanTargetId)
-          );
-        }
-        if (cleanTargetUserId) {
-          tasks.push(
-            supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_user_id', cleanTargetUserId)
-          );
-        }
-        await Promise.all(tasks);
-      } else {
-        const actorNick = actor.nickname || actor.name || actor.id;
-        const actorSpaceId = actor.artistId ? normalizeArtistUuid(actor.artistId) : actor.id;
-        const actorBuilding =
-          actor.buildingName || `${actorNick}의 ${actor.isArtist ? '갤러리' : '큐브'}`;
-        await supabase.from('follows').upsert(
-          [
+    const mutationPromise = (async () => {
+      try {
+        if (alreadyFollowing) {
+          const tasks: PromiseLike<{ error: any }>[] = [];
+          if (cleanTargetId) {
+            tasks.push(
+              supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_id', cleanTargetId)
+            );
+          }
+          if (cleanTargetUserId) {
+            tasks.push(
+              supabase.from('follows').delete().eq('follower_user_id', actor.id).eq('target_user_id', cleanTargetUserId)
+            );
+          }
+          const results = await Promise.all(tasks);
+          results.forEach((res) => {
+            if (res?.error) console.warn('Supabase follows delete error:', res.error.code, res.error.message);
+          });
+        } else {
+          const actorNick = actor.nickname || actor.name || actor.id;
+          const actorSpaceId = actor.artistId ? normalizeArtistUuid(actor.artistId) : actor.id;
+          const actorBuilding =
+            actor.buildingName || `${actorNick}의 ${actor.isArtist ? '갤러리' : '큐브'}`;
+          // Use pure INSERT (ignoring 23505 duplicate) so UPDATE privilege/RLS is never required
+          const { error } = await supabase.from('follows').insert([
             {
               follower_user_id: actor.id,
               follower_space_id: actorSpaceId,
@@ -3722,13 +3742,28 @@ export async function toggleFollowInSupabase(
               target_building_name: cleanTargetBuilding,
               target_is_user_room: Boolean(target.isUserRoom),
             },
-          ],
-          { onConflict: 'follower_user_id,target_id' }
-        );
+          ]);
+          if (error && error.code !== '23505') {
+            console.warn('Supabase follows insert error:', error.code, error.message);
+          }
+        }
+      } catch (err) {
+        console.warn('Supabase follows mutation exception:', err);
       }
-    } catch {}
+    })();
+
+    inFlightFollowMutations.add(mutationPromise);
+    // Persist optimistic local cache immediately for snappy UI, while fetch waits on inFlightFollowMutations
+    saveStoredUserSocialLists(actor.id, nextLists);
+    try {
+      await mutationPromise;
+    } finally {
+      inFlightFollowMutations.delete(mutationPromise);
+    }
+    return { isFollowing: !alreadyFollowing, lists: nextLists };
   }
 
+  saveStoredUserSocialLists(actor.id, nextLists);
   return { isFollowing: !alreadyFollowing, lists: nextLists };
 }
 
