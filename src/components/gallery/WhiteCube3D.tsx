@@ -1677,6 +1677,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks)) {
         const textureLoader = new THREE.TextureLoader();
+        textureLoader.setCrossOrigin('anonymous');
         const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
         const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
         const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth

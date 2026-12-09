@@ -1400,6 +1400,33 @@ DROP POLICY IF EXISTS "Allow public update on artist_applications" ON public.art
 DROP POLICY IF EXISTS "Allow public delete on artist_applications" ON public.artist_applications;
 CREATE POLICY "Allow public insert on artist_applications" ON public.artist_applications FOR INSERT TO anon, authenticated WITH CHECK (status = 'pending');
 
+-- 7-B. Supabase Storage 버킷 ('artworks') 및 객체 RLS 정책 (작품 WebP 이미지 업로드·교체·삭제)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('artworks', 'artworks', true, 2097152, ARRAY['image/webp'])
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 2097152,
+  allowed_mime_types = ARRAY['image/webp'];
+
+DROP POLICY IF EXISTS "Allow public read on artworks bucket" ON storage.objects;
+DROP POLICY IF EXISTS "Allow public insert on artworks bucket" ON storage.objects;
+DROP POLICY IF EXISTS "Allow public update on artworks bucket" ON storage.objects;
+DROP POLICY IF EXISTS "Allow public delete on artworks bucket" ON storage.objects;
+
+CREATE POLICY "Allow public read on artworks bucket"
+  ON storage.objects FOR SELECT TO anon, authenticated
+  USING (bucket_id = 'artworks');
+CREATE POLICY "Allow public insert on artworks bucket"
+  ON storage.objects FOR INSERT TO anon, authenticated
+  WITH CHECK (bucket_id = 'artworks');
+CREATE POLICY "Allow public update on artworks bucket"
+  ON storage.objects FOR UPDATE TO anon, authenticated
+  USING (bucket_id = 'artworks')
+  WITH CHECK (bucket_id = 'artworks');
+CREATE POLICY "Allow public delete on artworks bucket"
+  ON storage.objects FOR DELETE TO anon, authenticated
+  USING (bucket_id = 'artworks');
+
 -- 8. Supabase Realtime 실시간 구독 활성화 (profiles, artists, artworks, sponsorships)
 DO $$
 BEGIN

@@ -20,8 +20,16 @@ import {
   upsertArtistToSupabase,
   upsertArtworkToSupabase,
   deleteArtworkFromSupabase,
+  uploadArtworkWebpToSupabaseStorage,
+  deleteArtworkImageFromSupabaseStorage,
   generateUuid,
 } from '@/lib/supabase';
+import {
+  ARTWORK_UPLOAD_HELPER_TEXT,
+  formatFileSizeKb,
+  optimizeArtworkImageToWebp,
+  validateArtworkImageFile,
+} from '@/lib/imageOptimizer';
 
 interface ArtistStudioModalProps {
   isOpen: boolean;
@@ -32,9 +40,6 @@ interface ArtistStudioModalProps {
   onPreviewCubeDecor?: (previewDecor: CubeDecorConfig | null) => void;
 }
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
-const ALLOWED_ARTWORK_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const ALLOWED_ARTWORK_EXT_REGEX = /\.(jpe?g|png|webp)$/i;
 const MAX_ARTWORKS_PER_WALL = 2;
 
 export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
@@ -56,6 +61,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [isSubmittingArtwork, setIsSubmittingArtwork] = useState(false);
+  const [isOptimizingArtwork, setIsOptimizingArtwork] = useState(false);
 
   // Create artist profile form (for visitors converting to artists)
   const [newGalBuilding, setNewGalBuilding] = useState('');
@@ -65,6 +71,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
   // Add / Edit artwork form state
   const modalBodyRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingBlobUrlRef = useRef<string | null>(null);
   const userRef = useRef(user);
   userRef.current = user;
@@ -78,6 +85,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [artDesc, setArtDesc] = useState('');
   const [artImgUrl, setArtImgUrl] = useState('');
   const [artFileName, setArtFileName] = useState('');
+  const [pendingArtworkFile, setPendingArtworkFile] = useState<File | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
   const [artWall, setArtWall] = useState<'north' | 'east' | 'south' | 'west'>('north');
   const [artWallPos, setArtWallPos] = useState<number>(0);
 
@@ -93,6 +102,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       URL.revokeObjectURL(pendingBlobUrlRef.current);
       pendingBlobUrlRef.current = null;
     }
+    setPendingPreviewUrl('');
   };
 
   useEffect(() => {
@@ -116,6 +126,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     onPreviewCubeDecor?.(null);
     setEditingArtworkId(null);
     setDeleteConfirmArtId(null);
+    setPendingArtworkFile(null);
+    revokePendingBlobUrl();
+    setIsOptimizingArtwork(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     let cancelled = false;
     const allArtists = getStoredArtists();
     const resolvedId = targetArtistId || currentUser?.artistId;
@@ -343,97 +357,46 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     return { ok: true, u: candidates[0] };
   };
 
-  const compressArtworkImageFile = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const readRawDataUrl = () => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') resolve(reader.result);
-          else reject(new Error('이미지 파일을 읽지 못했습니다.'));
-        };
-        reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
-        reader.readAsDataURL(file);
-      };
-
-      // 350KB 이하 소용량 파일은 원본 유지
-      if (file.size <= 350 * 1024) {
-        readRawDataUrl();
-        return;
-      }
-
-      const tmpUrl = URL.createObjectURL(file);
-      const img = new window.Image();
-      img.onload = () => {
-        try {
-          const encodeResized = (maxDim: number, quality: number): string => {
-            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-            const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
-            const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
-            const canvas = document.createElement('canvas');
-            canvas.width = targetW;
-            canvas.height = targetH;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) throw new Error('Canvas not supported');
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            const webp = canvas.toDataURL('image/webp', quality);
-            if (webp.startsWith('data:image/webp')) return webp;
-            return canvas.toDataURL('image/jpeg', quality);
-          };
-
-          let dataUrl = encodeResized(1600, 0.84);
-          if (dataUrl.length > 900_000) {
-            dataUrl = encodeResized(1280, 0.76);
-          }
-          resolve(dataUrl);
-        } catch (err) {
-          if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
-          else reject(err);
-        } finally {
-          URL.revokeObjectURL(tmpUrl);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(tmpUrl);
-        if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
-        else reject(new Error('이미지를 변환할 수 없는 형식입니다. JPG, PNG, WebP 이미지를 선택해주세요.'));
-      };
-      img.src = tmpUrl;
-    });
-
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const isAllowedType =
-      ALLOWED_ARTWORK_MIME_TYPES.has((file.type || '').toLowerCase()) ||
-      ALLOWED_ARTWORK_EXT_REGEX.test(file.name || '');
-    if (!isAllowedType) {
+    const validation = validateArtworkImageFile(file);
+    if (!validation.ok) {
+      const msg =
+        validation.message || 'JPG, PNG, WebP 형식 및 장당 최대 10MB 이하 파일만 업로드할 수 있습니다.';
       setNotice(null);
-      setErrorNotice('JPG, PNG, WebP 형식의 이미지 파일만 업로드할 수 있습니다.');
-      e.target.value = '';
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setNotice(null);
-      setErrorNotice('파일 용량은 10MB 이하(JPG, PNG, WebP)만 업로드할 수 있습니다.');
+      setErrorNotice(msg);
+      window.alert(msg);
       e.target.value = '';
       return;
     }
     setErrorNotice(null);
-    setArtFileName(`${file.name} (최적화 중...)`);
+    setIsOptimizingArtwork(true);
+    setPendingArtworkFile(null);
     revokePendingBlobUrl();
+    setArtFileName(`${file.name} (WebP 최적화 중...)`);
     try {
-      const optimizedDataUrl = await compressArtworkImageFile(file);
-      setArtImgUrl(optimizedDataUrl);
-      setArtFileName(file.name);
+      const optimized = await optimizeArtworkImageToWebp(file);
+      const previewUrl = URL.createObjectURL(optimized.file);
+      pendingBlobUrlRef.current = previewUrl;
+      setPendingPreviewUrl(previewUrl);
+      setPendingArtworkFile(optimized.file);
+      setArtFileName(
+        `${optimized.file.name} (${formatFileSizeKb(optimized.optimizedBytes)} WebP 최적화 완료)`
+      );
     } catch (err) {
-      setArtImgUrl('');
+      setPendingArtworkFile(null);
+      revokePendingBlobUrl();
       setArtFileName('');
-      setErrorNotice(
+      const msg =
         err instanceof Error
           ? err.message
-          : '이미지 파일 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.'
-      );
+          : '이미지 파일 WebP 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.';
+      setErrorNotice(msg);
+      window.alert(msg);
       e.target.value = '';
+    } finally {
+      setIsOptimizingArtwork(false);
     }
   };
 
@@ -491,12 +454,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     );
   };
 
-  const resetArtworkForm = (artistRef: Artist | null = myArtist, options?: { keepPendingBlob?: boolean }) => {
-    if (!options?.keepPendingBlob) {
-      revokePendingBlobUrl();
-    } else {
-      pendingBlobUrlRef.current = null;
-    }
+  const resetArtworkForm = (artistRef: Artist | null = myArtist) => {
+    revokePendingBlobUrl();
+    setPendingArtworkFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     const nextWall = pickNextAvailableWall(artistRef);
     const resolved = resolveNonOverlappingU(artistRef, nextWall, 0, 1.2, null);
     setEditingArtworkId(null);
@@ -517,6 +478,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     playSfx('click');
     setNotice(null);
     setErrorNotice(null);
+    revokePendingBlobUrl();
+    setPendingArtworkFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setEditingArtworkId(aw.id);
     setArtTitle(aw.title || '');
     setArtYear(aw.year || '');
@@ -536,7 +500,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
   const handleAddArtwork = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!myArtist || isSubmittingArtwork) return;
+    if (!myArtist || isSubmittingArtwork || isOptimizingArtwork) return;
     setErrorNotice(null);
 
     const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
@@ -547,12 +511,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     }
 
     const cleanImg = artImgUrl.trim();
-    if (!cleanImg) {
+    if (!pendingArtworkFile && !cleanImg) {
       setNotice(null);
       setErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
       return;
     }
-    if (cleanImg.toLowerCase().startsWith('blob:')) {
+    if (!pendingArtworkFile && cleanImg.toLowerCase().startsWith('blob:')) {
       setNotice(null);
       setErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
       return;
@@ -579,72 +543,126 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     const cleanYear = artYear.trim();
     const cleanMedium = artMedium.trim();
     const cleanDesc = artDesc.trim();
-
-    if (editingArtworkId) {
-      const updated: Artist = {
-        ...myArtist,
-        artworks: myArtist.artworks.map((aw) =>
-          aw.id === editingArtworkId
-            ? {
-                ...aw,
-                title: cleanTitle,
-                year: cleanYear,
-                medium: cleanMedium,
-                dimensions: `${wCm} x ${hCm} cm`,
-                description: cleanDesc,
-                imageUrl: cleanImg,
-                wall: safeWall,
-                wallPosition: safePos,
-                widthMeter,
-                heightMeter,
-              }
-            : aw
-        ),
-      };
-      commitArtistChanges(updated, cleanTitle ? `'${cleanTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!');
-      const editedAw = updated.artworks.find((aw) => aw.id === editingArtworkId);
-      if (editedAw) await upsertArtworkToSupabase(editedAw);
-      resetArtworkForm(updated, { keepPendingBlob: true });
-      playSfx('gift');
-      return;
-    }
-
-    const newArtwork: Artwork = {
-      id: `art-${Date.now()}`,
-      artistId: myArtist.id,
-      title: cleanTitle,
-      year: cleanYear,
-      medium: cleanMedium,
-      dimensions: `${wCm} x ${hCm} cm`,
-      description: cleanDesc,
-      imageUrl: cleanImg,
-      wall: safeWall,
-      wallPosition: safePos,
-      widthMeter,
-      heightMeter,
-      sponsorshipCount: { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
-    };
-
-    const updated: Artist = {
-      ...myArtist,
-      artworks: [...myArtist.artworks, newArtwork],
-    };
+    const targetArtworkId = editingArtworkId || `art-${Date.now()}`;
 
     setIsSubmittingArtwork(true);
+    let uploadedPublicUrl: string | null = null;
     try {
-      // 1. 반드시 Supabase DB에 작가(FK) 및 신규 작품 데이터를 먼저 정상 저장
+      let finalImageUrl = cleanImg;
+      if (pendingArtworkFile) {
+        if (!isSupabaseConfigured) {
+          setNotice(null);
+          setErrorNotice('Supabase Storage가 연결되지 않아 이미지를 업로드할 수 없습니다. 환경 설정을 확인해주세요.');
+          return;
+        }
+        const uploadRes = await uploadArtworkWebpToSupabaseStorage(
+          myArtist.id,
+          pendingArtworkFile,
+          targetArtworkId
+        );
+        if (!uploadRes.ok || !uploadRes.publicUrl) {
+          setNotice(null);
+          setErrorNotice(uploadRes.error || 'WebP 작품 이미지를 Supabase Storage에 업로드하지 못했습니다.');
+          return;
+        }
+        uploadedPublicUrl = uploadRes.publicUrl;
+        finalImageUrl = uploadRes.publicUrl;
+      }
+
+      if (editingArtworkId) {
+        const prevArtwork = myArtist.artworks.find((aw) => aw.id === editingArtworkId);
+        const previousImageUrl = prevArtwork?.imageUrl || '';
+        const updated: Artist = {
+          ...myArtist,
+          artworks: myArtist.artworks.map((aw) =>
+            aw.id === editingArtworkId
+              ? {
+                  ...aw,
+                  title: cleanTitle,
+                  year: cleanYear,
+                  medium: cleanMedium,
+                  dimensions: `${wCm} x ${hCm} cm`,
+                  description: cleanDesc,
+                  imageUrl: finalImageUrl,
+                  wall: safeWall,
+                  wallPosition: safePos,
+                  widthMeter,
+                  heightMeter,
+                }
+              : aw
+          ),
+        };
+        const editedAw = updated.artworks.find((aw) => aw.id === editingArtworkId);
+        if (isSupabaseConfigured && editedAw) {
+          const saveRes = await upsertArtworkToSupabase(editedAw);
+          if (!saveRes.ok) {
+            if (uploadedPublicUrl) {
+              await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+            }
+            setNotice(null);
+            setErrorNotice(saveRes.error || '작품 수정 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+            return;
+          }
+        }
+        // 새 이미지로 교체 완료 후 Supabase Storage에 남아 있던 기존 이미지 파일 자동 정리
+        if (previousImageUrl && previousImageUrl !== finalImageUrl) {
+          void deleteArtworkImageFromSupabaseStorage(previousImageUrl);
+        }
+        commitArtistChanges(
+          updated,
+          cleanTitle ? `'${cleanTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!',
+          { skipSupabase: true }
+        );
+        resetArtworkForm(updated);
+        playSfx('gift');
+        return;
+      }
+
+      const newArtwork: Artwork = {
+        id: targetArtworkId,
+        artistId: myArtist.id,
+        title: cleanTitle,
+        year: cleanYear,
+        medium: cleanMedium,
+        dimensions: `${wCm} x ${hCm} cm`,
+        description: cleanDesc,
+        imageUrl: finalImageUrl,
+        wall: safeWall,
+        wallPosition: safePos,
+        widthMeter,
+        heightMeter,
+        sponsorshipCount: { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
+      };
+
+      const updated: Artist = {
+        ...myArtist,
+        artworks: [...myArtist.artworks, newArtwork],
+      };
+
+      // 1. 반드시 Supabase DB에 작가(FK) 및 신규 작품(Storage URL) 데이터를 먼저 정상 저장
       let isSavedToSupabase = false;
       if (isSupabaseConfigured) {
         const artistSaveRes = await upsertArtistMetaToSupabase(updated);
-        if (artistSaveRes.ok) {
-          const artworkSaveRes = await upsertArtworkToSupabase(newArtwork);
-          isSavedToSupabase = artworkSaveRes.ok;
-          if (!artworkSaveRes.ok) {
-            console.warn('Supabase 신규 작품 저장 실패:', artworkSaveRes.error);
+        if (!artistSaveRes.ok) {
+          if (uploadedPublicUrl) {
+            await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
           }
-        } else {
           console.warn('Supabase 작가 정보 저장 실패:', artistSaveRes.error);
+          setNotice(null);
+          setErrorNotice(artistSaveRes.error || '작가 정보 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+          return;
         }
+        const artworkSaveRes = await upsertArtworkToSupabase(newArtwork);
+        if (!artworkSaveRes.ok) {
+          if (uploadedPublicUrl) {
+            await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+          }
+          console.warn('Supabase 신규 작품 저장 실패:', artworkSaveRes.error);
+          setNotice(null);
+          setErrorNotice(artworkSaveRes.error || '신규 작품 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+          return;
+        }
+        isSavedToSupabase = true;
       }
 
       commitArtistChanges(
@@ -652,7 +670,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         cleanTitle ? `'${cleanTitle}' 작품이 갤러리에 걸렸습니다!` : '작품이 갤러리에 걸렸습니다!',
         { skipSupabase: true }
       );
-      resetArtworkForm(updated, { keepPendingBlob: true });
+      resetArtworkForm(updated);
       playSfx('gift');
 
       // 2. Supabase DB 정상 저장 완료 직후 관리자 알림 메일 발송 (지연/실패해도 작품 등록 유지)
@@ -721,6 +739,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
   const handleDeleteArtwork = (artworkId: string) => {
     if (!myArtist) return;
+    const deletedArtwork = myArtist.artworks.find((aw) => aw.id === artworkId);
     const updated: Artist = {
       ...myArtist,
       artworks: myArtist.artworks.filter((aw) => aw.id !== artworkId),
@@ -729,7 +748,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       resetArtworkForm(updated);
     }
     setDeleteConfirmArtId(null);
-    deleteArtworkFromSupabase(artworkId);
+    void deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl);
     commitArtistChanges(updated, '작품이 전시 목록에서 삭제되었습니다.');
     playSfx('click');
   };
@@ -1586,17 +1605,26 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                           value={artFileName || artImgUrl}
                           onChange={(e) => {
                             setArtFileName('');
+                            setPendingArtworkFile(null);
+                            revokePendingBlobUrl();
+                            if (fileInputRef.current) fileInputRef.current.value = '';
                             setArtImgUrl(e.target.value);
                           }}
-                          placeholder="이미지 파일 선택 또는 이미지 URL 입력 · 10MB 이하(JPG, PNG, WebP)"
+                          placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)"
                           className="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
                         <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                           📁 파일 선택
-                          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} className="hidden" />
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                            onChange={handleFileChange}
+                            className="hidden"
+                          />
                         </label>
                       </div>
-                      <p className="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 10MB 이하(JPG, PNG, WebP)만 첨부 가능합니다.</p>
+                      <p className="text-[10px] text-[#8c735e]">{ARTWORK_UPLOAD_HELPER_TEXT}</p>
                     </div>
 
                     {/* 4-Wall Interior Elevation View */}
@@ -1752,8 +1780,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                         : 'border-[#7c4f24] ring-2 ring-[#d97706]/40'
                                     }`}
                                   >
-                                    {artImgUrl ? (
-                                      <img src={artImgUrl} alt="" className="w-full h-full object-cover" />
+                                    {pendingPreviewUrl || artImgUrl ? (
+                                      <img src={pendingPreviewUrl || artImgUrl} alt="" className="w-full h-full object-cover" />
                                     ) : (
                                       <div className="w-full h-full bg-[#efe6d8]" />
                                     )}
@@ -1771,11 +1799,15 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
                     <button
                       type="submit"
-                      disabled={isSubmittingArtwork}
+                      disabled={isSubmittingArtwork || isOptimizingArtwork}
                       className="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold shadow"
                     >
-                      {isSubmittingArtwork
-                        ? '작품 등록 중...'
+                      {isOptimizingArtwork
+                        ? '이미지 WebP 최적화 중...'
+                        : isSubmittingArtwork
+                        ? editingArtworkId
+                          ? '작품 수정 저장 중...'
+                          : '작품 업로드 및 등록 중...'
                         : editingArtworkId
                         ? '작품 수정 저장'
                         : '작품 갤러리에 걸기'}

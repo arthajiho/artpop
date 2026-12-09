@@ -17,6 +17,8 @@
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <!-- Supabase JS v2 CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Browser Image Compression CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.js"></script>
 
   <style>
     @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
@@ -1220,13 +1222,13 @@
               <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
-                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 · 10MB 이하(JPG, PNG, WebP)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; studioPendingWebpFile=null; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                     📁 파일 선택
-                    <input type="file" id="stArtFile" accept="image/jpeg,image/png,image/webp" onchange="handleStudioArtFile(event)" class="hidden" />
+                    <input type="file" id="stArtFile" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onchange="handleStudioArtFile(event)" class="hidden" />
                   </label>
                 </div>
-                <p class="text-[10px] text-[#8c735e]">※ 이미지 파일 용량은 10MB 이하(JPG, PNG, WebP)만 첨부 가능합니다.</p>
+                <p class="text-[10px] text-[#8c735e]">JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)</p>
               </div>
 
               <!-- 4-Wall Interior Elevation View -->
@@ -3451,12 +3453,155 @@
       }
     }
 
-    async function sbDeleteArtwork(artworkId) {
+    const SB_ARTWORK_STORAGE_BUCKET = 'artworks';
+
+    function sbExtractArtworkStoragePathFromUrl(imageUrl) {
+      const raw = String(imageUrl || '').trim();
+      if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return null;
+      try {
+        const parsed = new URL(raw);
+        if (SUPABASE_URL) {
+          const configuredHost = new URL(SUPABASE_URL).hostname.toLowerCase();
+          if (parsed.hostname.toLowerCase() !== configuredHost) return null;
+        }
+        const markers = [
+          `/storage/v1/object/public/${SB_ARTWORK_STORAGE_BUCKET}/`,
+          `/storage/v1/object/authenticated/${SB_ARTWORK_STORAGE_BUCKET}/`,
+          `/storage/v1/object/sign/${SB_ARTWORK_STORAGE_BUCKET}/`
+        ];
+        for (let i = 0; i < markers.length; i++) {
+          const idx = parsed.pathname.indexOf(markers[i]);
+          if (idx !== -1) {
+            const encodedPath = parsed.pathname.slice(idx + markers[i].length).replace(/^\/+/, '');
+            if (!encodedPath) return null;
+            return encodedPath
+              .split('/')
+              .map(seg => {
+                try { return decodeURIComponent(seg); } catch (e) { return seg; }
+              })
+              .join('/');
+          }
+        }
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function sbUploadArtworkWebpToStorage(artistId, webpFile, artworkId) {
+      if (!sbClient) {
+        return { ok: false, error: 'Supabase가 설정되지 않아 이미지를 업로드할 수 없습니다.' };
+      }
+      const normType = (webpFile?.type || '').toLowerCase();
+      const isWebp = normType === 'image/webp' || /\.webp$/i.test(webpFile?.name || '');
+      if (!isWebp) {
+        return { ok: false, error: 'WebP 형식으로 변환된 이미지 파일만 Storage에 업로드할 수 있습니다.' };
+      }
+      const resolvedAid = sbNormalizeArtistUuid(artistId || sbGenerateUuid());
+      const safeArtKey = String(artworkId || sbGenerateUuid()).replace(/[^a-zA-Z0-9_-]/g, '') || 'art';
+      const randSuffix = Math.random().toString(36).slice(2, 8);
+      const storagePath = `${resolvedAid}/${safeArtKey}-${Date.now()}-${randSuffix}.webp`;
+
+      try {
+        const payload = (webpFile.type === 'image/webp' && /\.webp$/i.test(webpFile.name || ''))
+          ? webpFile
+          : new File([webpFile], `${safeArtKey}.webp`, { type: 'image/webp' });
+        const { data, error } = await sbClient.storage
+          .from(SB_ARTWORK_STORAGE_BUCKET)
+          .upload(storagePath, payload, {
+            contentType: 'image/webp',
+            cacheControl: '31536000',
+            upsert: false
+          });
+        if (error) {
+          console.warn('[ArtPop] Storage artwork upload error:', error.message);
+          const lower = (error.message || '').toLowerCase();
+          if (lower.includes('bucket') && lower.includes('not found')) {
+            return { ok: false, error: "Supabase Storage에 'artworks' 버킷이 없습니다. supabase_schema.sql의 Storage 버킷 SQL을 실행해주세요." };
+          }
+          if (lower.includes('row-level security') || lower.includes('policy')) {
+            return { ok: false, error: "Supabase Storage 'artworks' 버킷 업로드 권한(RLS 정책)을 확인해주세요." };
+          }
+          return { ok: false, error: `이미지 업로드 실패: ${error.message}` };
+        }
+        const finalPath = data?.path || storagePath;
+        const { data: pubData } = sbClient.storage
+          .from(SB_ARTWORK_STORAGE_BUCKET)
+          .getPublicUrl(finalPath);
+        const publicUrl = pubData?.publicUrl || '';
+        if (!publicUrl) {
+          return { ok: false, error: '업로드된 이미지의 공개 URL을 가져오지 못했습니다.' };
+        }
+        return { ok: true, publicUrl, storagePath: finalPath };
+      } catch (err) {
+        console.warn('[ArtPop] Storage artwork upload exception:', err);
+        return { ok: false, error: err?.message || '이미지 업로드 중 오류가 발생했습니다.' };
+      }
+    }
+
+    async function sbDeleteArtworkImageFromStorage(imageUrl) {
+      const storagePath = sbExtractArtworkStoragePathFromUrl(imageUrl);
+      if (!storagePath || !sbClient) return { ok: true };
+      try {
+        const { error } = await sbClient.storage
+          .from(SB_ARTWORK_STORAGE_BUCKET)
+          .remove([storagePath]);
+        if (error) {
+          console.warn('[ArtPop] Storage artwork delete error:', error.message, storagePath);
+          return { ok: false, error: error.message };
+        }
+        return { ok: true, deletedPath: storagePath };
+      } catch (e) {
+        return { ok: false, error: e?.message || 'Unknown error' };
+      }
+    }
+
+    async function sbUpsertSingleArtwork(artistObj, aw) {
+      if (!sbClient || !artistObj?.id || artistObj.isUserRoom || !aw?.id) {
+        return { ok: true };
+      }
+      if (String(aw.imageUrl || '').trim().toLowerCase().startsWith('blob:')) {
+        return { ok: false, error: '임시 브라우저 blob URL은 DB에 저장할 수 없습니다.' };
+      }
+      try {
+        const { error: artistErr } = await sbClient
+          .from('artists')
+          .upsert([sbArtistToRow(artistObj)], { onConflict: 'id' });
+        if (artistErr) {
+          console.warn('[ArtPop] artist upsert error:', artistErr.message);
+          return { ok: false, error: artistErr.message };
+        }
+        const { error: awErr } = await sbClient
+          .from('artworks')
+          .upsert([sbArtworkToRow(artistObj.id, aw)], { onConflict: 'id' });
+        if (awErr) {
+          console.warn('[ArtPop] artwork upsert error:', awErr.message);
+          return { ok: false, error: awErr.message };
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e?.message || '작품 DB 저장 중 오류가 발생했습니다.' };
+      }
+    }
+
+    async function sbDeleteArtwork(artworkId, existingImageUrl = '') {
       if (!artworkId) return;
       // 작품이 삭제되더라도 후원 시 작성된 방명록·응원 기록은 삭제하지 않고 영구 보관합니다.
       if (!sbClient) return;
       try {
-        await sbClient.from('artworks').delete().eq('id', artworkId);
+        let targetImageUrl = existingImageUrl || '';
+        if (!targetImageUrl) {
+          const { data: existingRow } = await sbClient
+            .from('artworks')
+            .select('image_url')
+            .eq('id', artworkId)
+            .maybeSingle();
+          if (existingRow?.image_url) targetImageUrl = String(existingRow.image_url);
+        }
+        const { error: delErr } = await sbClient.from('artworks').delete().eq('id', artworkId);
+        if (!delErr && targetImageUrl) {
+          await sbDeleteArtworkImageFromStorage(targetImageUrl);
+        }
       } catch (e) {}
     }
 
@@ -12229,6 +12374,7 @@
         updatePosterArtworkCount(artworksList.length);
 
         const texLoader = new THREE.TextureLoader();
+        texLoader.setCrossOrigin('anonymous');
         if (!isUserRoom && !isCafe && !isPlaza && artworksList.length > 0) {
           const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
           const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
@@ -15296,9 +15442,9 @@
       enterGallery(newArtistId);
     }
 
-    function syncStudioChanges(myArt) {
+    function syncStudioChanges(myArt, skipSupabase = false) {
       saveArtistsData();
-      if (!myArt.isUserRoom) {
+      if (!skipSupabase && !myArt.isUserRoom) {
         sbUpsertArtist(myArt);
       }
       if (currentUser && currentUser.artistId === myArt.id) {
@@ -15321,6 +15467,10 @@
     const STUDIO_CUBE_W = 6.0;
     const STUDIO_CUBE_H = 3.0;
     const STUDIO_MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+    const STUDIO_MAX_OPTIMIZED_MB = 0.35; // 350KB
+    const STUDIO_MAX_OPTIMIZED_BYTES = Math.round(STUDIO_MAX_OPTIMIZED_MB * 1024 * 1024);
+    const STUDIO_MAX_LONGEST_EDGE_PX = 2048;
+    const STUDIO_WEBP_INITIAL_QUALITY = 0.82;
     const STUDIO_ALLOWED_ARTWORK_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
     const STUDIO_ALLOWED_ARTWORK_EXT_REGEX = /\.(jpe?g|png|webp)$/i;
     const STUDIO_MAX_PER_WALL = 2;
@@ -15329,6 +15479,22 @@
     let studioArtFileName = '';
     let studioArtUploadedImgUrl = '';
     let studioPendingBlobUrl = null;
+    let studioPendingWebpFile = null;
+    let studioIsOptimizingArt = false;
+    let studioIsSubmittingArt = false;
+
+    function updateStudioArtworkSubmitButtonState() {
+      const submitBtn = document.getElementById('stArtSubmitBtn');
+      if (!submitBtn) return;
+      submitBtn.disabled = Boolean(studioIsOptimizingArt || studioIsSubmittingArt);
+      if (studioIsOptimizingArt) {
+        submitBtn.innerText = '이미지 WebP 최적화 중...';
+      } else if (studioIsSubmittingArt) {
+        submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장 중...' : '작품 업로드 및 등록 중...';
+      } else {
+        submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장' : '작품 갤러리에 걸기';
+      }
+    }
 
     function revokeStudioPendingBlobUrl() {
       if (studioPendingBlobUrl) {
@@ -15338,6 +15504,9 @@
     }
 
     function getStudioCurrentImgUrl() {
+      if (studioPendingBlobUrl) {
+        return studioPendingBlobUrl;
+      }
       if (studioArtFileName && studioArtUploadedImgUrl) {
         return studioArtUploadedImgUrl;
       }
@@ -15429,12 +15598,13 @@
       studioEditingArtworkId = null;
       studioArtFileName = '';
       studioArtUploadedImgUrl = '';
+      studioPendingWebpFile = null;
+      studioIsOptimizingArt = false;
       const heading = document.getElementById('stArtFormHeading');
       if (heading) heading.innerText = '+ 새 작품 등록하기';
       const cancelBtn = document.getElementById('stArtCancelEditBtn');
       if (cancelBtn) cancelBtn.classList.add('hidden');
-      const submitBtn = document.getElementById('stArtSubmitBtn');
-      if (submitBtn) submitBtn.innerText = '작품 갤러리에 걸기';
+      updateStudioArtworkSubmitButtonState();
       const myArt = getMyOwnedArtist();
       const nextWall = pickNextAvailableStudioWall(myArt);
       const initSpot = resolveNonOverlappingStudioU(myArt, nextWall, 0, 1.2, null);
@@ -15465,9 +15635,13 @@
       playTone('click');
       document.getElementById('studioNotice')?.classList.add('hidden');
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
+      revokeStudioPendingBlobUrl();
+      studioPendingWebpFile = null;
       studioEditingArtworkId = aw.id;
       studioArtFileName = '';
       studioArtUploadedImgUrl = '';
+      const fileInput = document.getElementById('stArtFile');
+      if (fileInput) fileInput.value = '';
       document.getElementById('stArtTitle').value = aw.title || '';
       document.getElementById('stArtYear').value = aw.year || '';
       document.getElementById('stArtMedium').value = aw.medium || '';
@@ -15486,8 +15660,7 @@
       if (heading) heading.innerText = '작품 정보 수정하기';
       const cancelBtn = document.getElementById('stArtCancelEditBtn');
       if (cancelBtn) cancelBtn.classList.remove('hidden');
-      const submitBtn = document.getElementById('stArtSubmitBtn');
-      if (submitBtn) submitBtn.innerText = '작품 수정 저장';
+      updateStudioArtworkSubmitButtonState();
 
       renderStudioArtworkList();
       renderStudio4WallElevation();
@@ -15627,58 +15800,105 @@
       renderStudio4WallElevation();
     }
 
-    function compressStudioArtworkImageFile(file) {
-      return new Promise((resolve, reject) => {
-        const readRawDataUrl = () => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') resolve(reader.result);
-            else reject(new Error('이미지 파일을 읽지 못했습니다.'));
-          };
-          reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
-          reader.readAsDataURL(file);
-        };
-        if (file.size <= 350 * 1024) {
-          readRawDataUrl();
-          return;
-        }
-        const tmpUrl = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const encodeResized = (maxDim, quality) => {
-              const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-              const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
-              const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
-              const canvas = document.createElement('canvas');
-              canvas.width = targetW;
-              canvas.height = targetH;
-              const ctx = canvas.getContext('2d');
-              if (!ctx) throw new Error('Canvas not supported');
-              ctx.drawImage(img, 0, 0, targetW, targetH);
-              const webp = canvas.toDataURL('image/webp', quality);
-              if (webp.startsWith('data:image/webp')) return webp;
-              return canvas.toDataURL('image/jpeg', quality);
-            };
-            let dataUrl = encodeResized(1600, 0.84);
-            if (dataUrl.length > 900000) {
-              dataUrl = encodeResized(1280, 0.76);
-            }
-            resolve(dataUrl);
-          } catch (err) {
-            if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
-            else reject(err);
-          } finally {
-            URL.revokeObjectURL(tmpUrl);
-          }
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(tmpUrl);
-          if (file.size <= 2 * 1024 * 1024) readRawDataUrl();
-          else reject(new Error('이미지를 변환할 수 없는 형식입니다. JPG, PNG, WebP 이미지를 선택해주세요.'));
-        };
-        img.src = tmpUrl;
+    function studioToWebpFileName(originalName) {
+      const trimmed = (originalName || 'artwork').trim();
+      const base = trimmed.replace(/\.[^.]+$/, '') || 'artwork';
+      return `${base}.webp`;
+    }
+
+    function studioInferAllowedMimeType(file) {
+      const mime = (file?.type || '').toLowerCase();
+      if (STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has(mime)) return mime;
+      const name = (file?.name || '').toLowerCase();
+      if (name.endsWith('.png')) return 'image/png';
+      if (name.endsWith('.webp')) return 'image/webp';
+      return 'image/jpeg';
+    }
+
+    function studioEncodeCanvasToWebpBlob(img, targetW, targetH, quality) {
+      return new Promise((resolve) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(null); return; }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        canvas.toBlob((blob) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(blob && blob.type === 'image/webp' ? blob : null);
+        }, 'image/webp', quality);
       });
+    }
+
+    async function ensureStudioWebpWithinBudget(blob, webpFileName) {
+      if (blob && blob.type === 'image/webp' && blob.size <= STUDIO_MAX_OPTIMIZED_BYTES) {
+        return new File([blob], webpFileName, { type: 'image/webp', lastModified: Date.now() });
+      }
+      const tmpUrl = URL.createObjectURL(blob);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('이미지를 불러오지 못했습니다.'));
+          el.src = tmpUrl;
+        });
+        const natW = img.naturalWidth || 1;
+        const natH = img.naturalHeight || 1;
+        const baseScale = Math.min(1, STUDIO_MAX_LONGEST_EDGE_PX / Math.max(natW, natH));
+        let targetW = Math.max(1, Math.round(natW * baseScale));
+        let targetH = Math.max(1, Math.round(natH * baseScale));
+        let quality = STUDIO_WEBP_INITIAL_QUALITY;
+        let bestBlob = null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const candidate = await studioEncodeCanvasToWebpBlob(img, targetW, targetH, quality);
+          if (!candidate) break;
+          bestBlob = candidate;
+          if (candidate.size <= STUDIO_MAX_OPTIMIZED_BYTES) {
+            return new File([candidate], webpFileName, { type: 'image/webp', lastModified: Date.now() });
+          }
+          if (quality > 0.45) {
+            quality = Number((quality - 0.08).toFixed(2));
+          } else {
+            targetW = Math.max(320, Math.round(targetW * 0.88));
+            targetH = Math.max(320, Math.round(targetH * 0.88));
+            quality = 0.72;
+          }
+        }
+        if (bestBlob && bestBlob.type === 'image/webp') {
+          return new File([bestBlob], webpFileName, { type: 'image/webp', lastModified: Date.now() });
+        }
+        if (blob && blob.type === 'image/webp') {
+          return new File([blob], webpFileName, { type: 'image/webp', lastModified: Date.now() });
+        }
+        throw new Error('현재 브라우저에서 WebP 이미지 변환을 지원하지 않습니다.');
+      } finally {
+        URL.revokeObjectURL(tmpUrl);
+      }
+    }
+
+    async function optimizeStudioArtworkImageToWebp(rawFile) {
+      const webpFileName = studioToWebpFileName(rawFile.name);
+      const normMime = studioInferAllowedMimeType(rawFile);
+      const inputFile = (rawFile.type && STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has(rawFile.type.toLowerCase()))
+        ? rawFile
+        : new File([rawFile], rawFile.name || 'artwork', { type: normMime, lastModified: rawFile.lastModified || Date.now() });
+
+      let compressedBlob = inputFile;
+      if (typeof window.imageCompression === 'function') {
+        compressedBlob = await window.imageCompression(inputFile, {
+          maxSizeMB: STUDIO_MAX_OPTIMIZED_MB,
+          maxWidthOrHeight: STUDIO_MAX_LONGEST_EDGE_PX,
+          useWebWorker: true,
+          fileType: 'image/webp',
+          initialQuality: STUDIO_WEBP_INITIAL_QUALITY,
+          maxIteration: 16,
+          alwaysKeepResolution: false,
+          preserveExif: false
+        });
+      }
+      return ensureStudioWebpWithinBudget(compressedBlob, webpFileName);
     }
 
     async function handleStudioArtFile(e) {
@@ -15688,36 +15908,55 @@
         STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has((file.type || '').toLowerCase()) ||
         STUDIO_ALLOWED_ARTWORK_EXT_REGEX.test(file.name || '');
       if (!isAllowedType) {
-        showStudioErrorNotice('JPG, PNG, WebP 형식의 이미지 파일만 업로드할 수 있습니다.');
+        const msg = 'JPG, PNG, WebP 형식의 이미지 파일만 업로드할 수 있습니다.';
+        showStudioErrorNotice(msg);
+        alert(msg);
         e.target.value = '';
         return;
       }
       if (file.size > STUDIO_MAX_UPLOAD_BYTES) {
-        showStudioErrorNotice('파일 용량은 10MB 이하(JPG, PNG, WebP)만 업로드할 수 있습니다.');
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+        const msg = `파일 크기가 제한을 초과했습니다 (${sizeMb}MB). 장당 최대 10MB 이하의 JPG, PNG, WebP 파일만 업로드할 수 있습니다.`;
+        showStudioErrorNotice(msg);
+        alert(msg);
         e.target.value = '';
         return;
       }
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
-      studioArtFileName = file.name;
+      studioIsOptimizingArt = true;
+      studioPendingWebpFile = null;
+      studioArtUploadedImgUrl = '';
       revokeStudioPendingBlobUrl();
+      updateStudioArtworkSubmitButtonState();
       const urlInput = document.getElementById('stArtImgUrl');
-      if (urlInput) urlInput.value = `${file.name} (최적화 중...)`;
+      if (urlInput) urlInput.value = `${file.name} (WebP 최적화 중...)`;
       try {
-        const optimizedDataUrl = await compressStudioArtworkImageFile(file);
-        studioArtUploadedImgUrl = optimizedDataUrl;
-        if (urlInput) urlInput.value = file.name;
+        const webpFile = await optimizeStudioArtworkImageToWebp(file);
+        studioPendingWebpFile = webpFile;
+        studioArtFileName = webpFile.name;
+        studioPendingBlobUrl = URL.createObjectURL(webpFile);
+        const kbLabel = `${Math.max(1, Math.round(webpFile.size / 1024))}KB`;
+        if (urlInput) urlInput.value = `${webpFile.name} (${kbLabel} WebP 최적화 완료)`;
         renderStudio4WallElevation();
       } catch (err) {
+        studioPendingWebpFile = null;
         studioArtUploadedImgUrl = '';
         studioArtFileName = '';
+        revokeStudioPendingBlobUrl();
         if (urlInput) urlInput.value = '';
-        showStudioErrorNotice(err?.message || '이미지 파일 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.');
+        const msg = err?.message || '이미지 파일 WebP 최적화에 실패했습니다. JPG, PNG, WebP 이미지를 선택해주세요.';
+        showStudioErrorNotice(msg);
+        alert(msg);
         e.target.value = '';
+      } finally {
+        studioIsOptimizingArt = false;
+        updateStudioArtworkSubmitButtonState();
       }
     }
 
-    function handleStudioAddArtwork(e) {
+    async function handleStudioAddArtwork(e) {
       e.preventDefault();
+      if (studioIsOptimizingArt || studioIsSubmittingArt) return;
       const myArt = getMyOwnedArtist();
       if (!myArt) return;
       if (!currentUser || !currentUser.isArtist || myArt.isUserRoom) {
@@ -15731,12 +15970,12 @@
         return;
       }
 
-      const nextImg = getStudioCurrentImgUrl();
-      if (!nextImg) {
+      const manualImgUrl = studioPendingWebpFile ? '' : (document.getElementById('stArtImgUrl')?.value || '').trim();
+      if (!studioPendingWebpFile && !manualImgUrl) {
         showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
         return;
       }
-      if (nextImg.toLowerCase().startsWith('blob:')) {
+      if (!studioPendingWebpFile && manualImgUrl.toLowerCase().startsWith('blob:')) {
         showStudioErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
         return;
       }
@@ -15759,52 +15998,95 @@
       const nextYear = document.getElementById('stArtYear').value.trim();
       const nextMedium = document.getElementById('stArtMedium').value.trim();
       const nextDesc = document.getElementById('stArtDesc').value.trim();
+      const targetArtId = studioEditingArtworkId || ('art-' + Date.now());
 
-      if (studioEditingArtworkId) {
-        const target = myArt.artworks.find(item => item.id === studioEditingArtworkId);
-        if (target) {
-          target.title = nextTitle;
-          target.year = nextYear;
-          target.medium = nextMedium;
-          target.dimensions = `${wCm} x ${hCm} cm`;
-          target.desc = nextDesc;
-          target.imageUrl = nextImg;
-          target.wall = wall;
-          target.wallPos = wallPos;
-          target.w = w;
-          target.h = h;
+      studioIsSubmittingArt = true;
+      updateStudioArtworkSubmitButtonState();
+      let uploadedPublicUrl = null;
+      try {
+        let finalImgUrl = manualImgUrl;
+        if (studioPendingWebpFile) {
+          const uploadRes = await sbUploadArtworkWebpToStorage(myArt.id, studioPendingWebpFile, targetArtId);
+          if (!uploadRes.ok || !uploadRes.publicUrl) {
+            showStudioErrorNotice(uploadRes.error || 'WebP 작품 이미지를 Supabase Storage에 업로드하지 못했습니다.');
+            return;
+          }
+          uploadedPublicUrl = uploadRes.publicUrl;
+          finalImgUrl = uploadRes.publicUrl;
         }
-        syncStudioChanges(myArt);
-        cancelEditStudioArtwork(true, true);
+
+        if (studioEditingArtworkId) {
+          const target = myArt.artworks.find(item => item.id === studioEditingArtworkId);
+          const previousImageUrl = target?.imageUrl || '';
+          const updatedAw = target
+            ? {
+                ...target,
+                title: nextTitle,
+                year: nextYear,
+                medium: nextMedium,
+                dimensions: `${wCm} x ${hCm} cm`,
+                desc: nextDesc,
+                imageUrl: finalImgUrl,
+                wall,
+                wallPos,
+                w,
+                h
+              }
+            : null;
+          if (updatedAw) {
+            const saveRes = await sbUpsertSingleArtwork(myArt, updatedAw);
+            if (!saveRes.ok) {
+              if (uploadedPublicUrl) await sbDeleteArtworkImageFromStorage(uploadedPublicUrl);
+              showStudioErrorNotice(saveRes.error || '작품 수정 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+              return;
+            }
+            Object.assign(target, updatedAw);
+          }
+          if (previousImageUrl && previousImageUrl !== finalImgUrl) {
+            sbDeleteArtworkImageFromStorage(previousImageUrl);
+          }
+          syncStudioChanges(myArt, true);
+          cancelEditStudioArtwork(true, false);
+          renderStudioArtworkList();
+          renderStudio4WallElevation();
+          playTone('gift');
+          showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!');
+          return;
+        }
+
+        const newAw = {
+          id: targetArtId,
+          title: nextTitle,
+          year: nextYear,
+          medium: nextMedium,
+          dimensions: `${wCm} x ${hCm} cm`,
+          desc: nextDesc,
+          imageUrl: finalImgUrl,
+          wall,
+          wallPos,
+          w,
+          h,
+          sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+        };
+
+        const saveRes = await sbUpsertSingleArtwork(myArt, newAw);
+        if (!saveRes.ok) {
+          if (uploadedPublicUrl) await sbDeleteArtworkImageFromStorage(uploadedPublicUrl);
+          showStudioErrorNotice(saveRes.error || '작품 등록 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+          return;
+        }
+
+        myArt.artworks.push(newAw);
+        syncStudioChanges(myArt, true);
+        cancelEditStudioArtwork(true, false);
         renderStudioArtworkList();
         renderStudio4WallElevation();
         playTone('gift');
-        showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 수정되었습니다!` : '작품이 수정되었습니다!');
-        return;
+        showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 갤러리에 걸렸습니다!` : '작품이 갤러리에 걸렸습니다!');
+      } finally {
+        studioIsSubmittingArt = false;
+        updateStudioArtworkSubmitButtonState();
       }
-
-      const newAw = {
-        id: 'art-' + Date.now(),
-        title: nextTitle,
-        year: nextYear,
-        medium: nextMedium,
-        dimensions: `${wCm} x ${hCm} cm`,
-        desc: nextDesc,
-        imageUrl: nextImg,
-        wall,
-        wallPos,
-        w,
-        h,
-        sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
-      };
-
-      myArt.artworks.push(newAw);
-      syncStudioChanges(myArt);
-      cancelEditStudioArtwork(true, true);
-      renderStudioArtworkList();
-      renderStudio4WallElevation();
-      playTone('gift');
-      showStudioNotice(nextTitle ? `'${nextTitle}' 작품이 갤러리에 걸렸습니다!` : '작품이 갤러리에 걸렸습니다!');
     }
 
     function openDeleteStudioArtworkConfirm(artId) {
@@ -15826,8 +16108,9 @@
       if (!artId) return;
       const myArt = getMyOwnedArtist();
       if (!myArt) return;
+      const targetArt = myArt.artworks.find(item => item.id === artId);
       myArt.artworks = myArt.artworks.filter(item => item.id !== artId);
-      sbDeleteArtwork(artId);
+      sbDeleteArtwork(artId, targetArt?.imageUrl || '');
       if (studioEditingArtworkId === artId) {
         cancelEditStudioArtwork(true);
       }

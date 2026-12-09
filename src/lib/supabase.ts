@@ -2483,6 +2483,153 @@ export async function upsertArtistToSupabase(
   }
 }
 
+export const ARTWORK_STORAGE_BUCKET = 'artworks';
+
+/**
+ * Supabase Storage 'artworks' 버킷의 공개 URL에서 버킷 내부 파일 경로를 추출합니다.
+ * 외부 URL이나 레거시 data:/blob: URL이면 null을 반환합니다.
+ */
+export function extractArtworkStoragePathFromUrl(imageUrl?: string | null): string | null {
+  const raw = String(imageUrl || '').trim();
+  if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return null;
+  try {
+    const parsed = new URL(raw);
+    if (rawSupabaseUrl) {
+      const configuredHost = new URL(rawSupabaseUrl).hostname.toLowerCase();
+      if (parsed.hostname.toLowerCase() !== configuredHost) return null;
+    }
+    const markers = [
+      `/storage/v1/object/public/${ARTWORK_STORAGE_BUCKET}/`,
+      `/storage/v1/object/authenticated/${ARTWORK_STORAGE_BUCKET}/`,
+      `/storage/v1/object/sign/${ARTWORK_STORAGE_BUCKET}/`,
+    ];
+    for (const marker of markers) {
+      const idx = parsed.pathname.indexOf(marker);
+      if (idx !== -1) {
+        const encodedPath = parsed.pathname.slice(idx + marker.length).replace(/^\/+/, '');
+        if (!encodedPath) return null;
+        return encodedPath
+          .split('/')
+          .map((seg) => {
+            try {
+              return decodeURIComponent(seg);
+            } catch {
+              return seg;
+            }
+          })
+          .join('/');
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 브라우저에서 WebP로 최적화 완료된 작품 이미지를 Supabase Storage('artworks' 버킷)에 업로드하고
+ * 영구 공개 URL을 반환합니다.
+ */
+export async function uploadArtworkWebpToSupabaseStorage(
+  artistId: string,
+  webpFile: File,
+  artworkId?: string
+): Promise<{ ok: boolean; publicUrl?: string; storagePath?: string; error?: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase가 설정되지 않아 작품 이미지를 업로드할 수 없습니다.' };
+  }
+  const normalizedType = (webpFile.type || '').toLowerCase();
+  const isWebp = normalizedType === 'image/webp' || /\.webp$/i.test(webpFile.name || '');
+  if (!isWebp) {
+    return { ok: false, error: 'WebP 형식으로 변환된 이미지 파일만 Storage에 업로드할 수 있습니다.' };
+  }
+
+  const resolvedArtistId = normalizeArtistUuid(artistId || generateUuid());
+  const safeArtKey = String(artworkId || generateUuid()).replace(/[^a-zA-Z0-9_-]/g, '') || 'art';
+  const randSuffix = Math.random().toString(36).slice(2, 8);
+  const storagePath = `${resolvedArtistId}/${safeArtKey}-${Date.now()}-${randSuffix}.webp`;
+
+  try {
+    const uploadPayload =
+      webpFile.type === 'image/webp' && /\.webp$/i.test(webpFile.name)
+        ? webpFile
+        : new File([webpFile], `${safeArtKey}.webp`, { type: 'image/webp' });
+
+    const { data, error } = await supabase.storage
+      .from(ARTWORK_STORAGE_BUCKET)
+      .upload(storagePath, uploadPayload, {
+        contentType: 'image/webp',
+        cacheControl: '31536000',
+        upsert: false,
+      });
+
+    if (error) {
+      console.warn('Supabase Storage artwork upload error:', error.message);
+      const lowerMsg = (error.message || '').toLowerCase();
+      if (lowerMsg.includes('bucket') && lowerMsg.includes('not found')) {
+        return {
+          ok: false,
+          error: "Supabase Storage에 'artworks' 버킷이 없습니다. supabase_schema.sql의 Storage 버킷 SQL을 실행해주세요.",
+        };
+      }
+      if (lowerMsg.includes('row-level security') || lowerMsg.includes('policy')) {
+        return {
+          ok: false,
+          error: "Supabase Storage 'artworks' 버킷 업로드 권한(RLS 정책)을 확인해주세요.",
+        };
+      }
+      return { ok: false, error: `이미지 업로드 실패: ${error.message}` };
+    }
+
+    const finalPath = data?.path || storagePath;
+    const { data: publicUrlData } = supabase.storage
+      .from(ARTWORK_STORAGE_BUCKET)
+      .getPublicUrl(finalPath);
+
+    const publicUrl = publicUrlData?.publicUrl || '';
+    if (!publicUrl) {
+      return { ok: false, error: '업로드된 이미지의 공개 URL을 생성하지 못했습니다.' };
+    }
+    return { ok: true, publicUrl, storagePath: finalPath };
+  } catch (err) {
+    console.warn('Supabase Storage artwork upload exception:', err);
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : '이미지 업로드 중 알 수 없는 오류가 발생했습니다.',
+    };
+  }
+}
+
+/**
+ * Supabase Storage('artworks' 버킷)에 저장된 기존 작품 이미지를 삭제합니다.
+ * 버킷 경로가 아닌 URL(레거시 Base64/외부 링크)은 조용히 무시합니다.
+ */
+export async function deleteArtworkImageFromSupabaseStorage(
+  imageUrl?: string | null
+): Promise<{ ok: boolean; deletedPath?: string; error?: string }> {
+  const storagePath = extractArtworkStoragePathFromUrl(imageUrl);
+  if (!storagePath) return { ok: true };
+  if (!supabase) return { ok: false, error: 'Supabase not configured' };
+
+  try {
+    const { error } = await supabase.storage
+      .from(ARTWORK_STORAGE_BUCKET)
+      .remove([storagePath]);
+    if (error) {
+      console.warn('Supabase Storage artwork delete error:', error.message, storagePath);
+      return { ok: false, deletedPath: storagePath, error: error.message };
+    }
+    return { ok: true, deletedPath: storagePath };
+  } catch (err) {
+    console.warn('Supabase Storage artwork delete exception:', err);
+    return {
+      ok: false,
+      deletedPath: storagePath,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    };
+  }
+}
+
 export async function upsertArtworkToSupabase(
   artwork: Artwork
 ): Promise<{ ok: boolean; error?: string }> {
@@ -2505,13 +2652,33 @@ export async function upsertArtworkToSupabase(
   }
 }
 
-export async function deleteArtworkFromSupabase(artworkId: string): Promise<void> {
+export async function deleteArtworkFromSupabase(
+  artworkId: string,
+  existingImageUrl?: string
+): Promise<void> {
   if (!artworkId) return;
   // 작가가 게시한 작품을 삭제해도 후원 시 남긴 방명록/후원 기록(sponsorships)은 삭제하지 않고 영구 보존
   if (!supabase) return;
   try {
+    let targetImageUrl = existingImageUrl || '';
+    if (!targetImageUrl) {
+      const { data: existingRow } = await supabase
+        .from('artworks')
+        .select('image_url')
+        .eq('id', artworkId)
+        .maybeSingle();
+      if (existingRow?.image_url) {
+        targetImageUrl = String(existingRow.image_url);
+      }
+    }
     const { error: awErr } = await supabase.from('artworks').delete().eq('id', artworkId);
-    if (awErr) console.warn('Supabase artwork delete error:', awErr.message);
+    if (awErr) {
+      console.warn('Supabase artwork delete error:', awErr.message);
+      return;
+    }
+    if (targetImageUrl) {
+      await deleteArtworkImageFromSupabaseStorage(targetImageUrl);
+    }
   } catch {}
 }
 
