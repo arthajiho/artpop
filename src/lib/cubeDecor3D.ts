@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { CubeDecorConfig } from '@/types';
-import { normalizeCubeDecor } from './cubeDecorCatalog';
+import {
+  computeDecorObstacleRect,
+  normalizeCubeDecor,
+  resolveDecorPlacement,
+} from './cubeDecorCatalog';
 
 export interface CubeWallStyleSpec {
   wallMat: THREE.MeshStandardMaterial;
@@ -516,15 +520,43 @@ export function createCubeWallMaterials(wallpaperId: string): CubeWallStyleSpec 
   };
 }
 
+export function applyCubeDecorPlacements(
+  itemRoots: Map<string, THREE.Group>,
+  rawDecor: Partial<CubeDecorConfig> | null | undefined,
+  GW: number,
+  GD: number,
+  GH: number
+): DecorCollisionRect[] {
+  const decor = normalizeCubeDecor(rawDecor);
+  const obstacles: DecorCollisionRect[] = [];
+  itemRoots.forEach((root, itemId) => {
+    const p = resolveDecorPlacement(decor, itemId, GW, GD, GH);
+    root.position.set(p.x, p.y ?? 0, p.z);
+    root.rotation.y = p.rotY || 0;
+    const rect = computeDecorObstacleRect(itemId, p);
+    if (rect) obstacles.push(rect);
+  });
+  return obstacles;
+}
+
 export function buildCubeDecor3DGroup(
   rawDecor: Partial<CubeDecorConfig> | null | undefined,
   GW: number,
   GD: number,
   GH: number
-): { group: THREE.Group; obstacles: DecorCollisionRect[] } {
+): { group: THREE.Group; obstacles: DecorCollisionRect[]; itemRoots: Map<string, THREE.Group> } {
   const decor = normalizeCubeDecor(rawDecor);
   const group = new THREE.Group();
-  const obstacles: DecorCollisionRect[] = [];
+  const itemRoots = new Map<string, THREE.Group>();
+
+  const registerDecorItem = (itemId: string, root: THREE.Group) => {
+    root.userData.decorItemId = itemId;
+    root.traverse((obj) => {
+      obj.userData.decorItemId = itemId;
+    });
+    itemRoots.set(itemId, root);
+    group.add(root);
+  };
 
   const oakMat = new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.58 });
   const walnutMat = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.52 });
@@ -601,6 +633,7 @@ export function buildCubeDecor3DGroup(
 
   // 1) Woven Round Rug (walkable flat under center)
   if (hasInterior('round_rug')) {
+    const rugGroup = new THREE.Group();
     const rugCv = document.createElement('canvas');
     rugCv.width = 512;
     rugCv.height = 512;
@@ -627,14 +660,13 @@ export function buildCubeDecor3DGroup(
     );
     rug.position.set(0, 0.006, 0);
     rug.receiveShadow = true;
-    group.add(rug);
+    rugGroup.add(rug);
+    registerDecorItem('round_rug', rugGroup);
   }
 
-  // 2) Wooden Gallery Bench at (-1.25, 0, 1.15)
+  // 2) Wooden Gallery Bench
   if (hasInterior('gallery_bench')) {
     const bench = new THREE.Group();
-    bench.position.set(-1.25, 0, 1.15);
-    bench.rotation.y = 0.25;
     for (let s = -1; s <= 1; s++) {
       const slat = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.045, 0.11), oakMat);
       slat.position.set(0, 0.42, s * 0.13);
@@ -648,15 +680,12 @@ export function buildCubeDecor3DGroup(
       leg.castShadow = true;
       bench.add(leg);
     });
-    group.add(bench);
-    obstacles.push({ minX: -1.82, maxX: -0.68, minZ: 0.85, maxZ: 1.48 });
+    registerDecorItem('gallery_bench', bench);
   }
 
-  // 3) Cozy Boucle Lounge Sofa at (-1.92, 0, 2.18)
+  // 3) Cozy Boucle Lounge Sofa
   if (hasInterior('cozy_sofa')) {
     const sofa = new THREE.Group();
-    sofa.position.set(-1.92, 0, 2.18);
-    sofa.rotation.y = Math.PI * 0.82;
     const base = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.24, 0.66), creamFabricMat);
     base.position.y = 0.22;
     base.castShadow = true;
@@ -695,15 +724,12 @@ export function buildCubeDecor3DGroup(
     cushion2.position.set(0.32, 0.43, -0.10);
     cushion2.rotation.z = -0.12;
     sofa.add(cushion2);
-    group.add(sofa);
-    obstacles.push({ minX: -2.62, maxX: -1.18, minZ: 1.66, maxZ: 2.75 });
+    registerDecorItem('cozy_sofa', sofa);
   }
 
-  // 4) Mini Art-Book Shelf at (1.55, 0, 2.48)
+  // 4) Mini Art-Book Shelf
   if (hasInterior('wood_bookshelf')) {
     const shelf = new THREE.Group();
-    shelf.position.set(1.55, 0, 2.48);
-    shelf.rotation.y = Math.PI;
     const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.18, 0.34), oakMat);
     frameL.position.set(-0.42, 0.59, 0);
     frameL.castShadow = true;
@@ -730,14 +756,12 @@ export function buildCubeDecor3DGroup(
         shelf.add(book);
       }
     });
-    group.add(shelf);
-    obstacles.push({ minX: 1.05, maxX: 2.05, minZ: 2.22, maxZ: 2.75 });
+    registerDecorItem('wood_bookshelf', shelf);
   }
 
-  // 5) Lounge Tea Table & Chair Set at (-1.62, 0, -1.52)
+  // 5) Lounge Tea Table & Chair Set
   if (hasInterior('coffee_table')) {
     const tbl = new THREE.Group();
-    tbl.position.set(-1.62, 0, -1.52);
     const top = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.04, 24), oakMat);
     top.position.y = 0.56;
     top.castShadow = true;
@@ -777,15 +801,12 @@ export function buildCubeDecor3DGroup(
       chair.add(leg);
     });
     tbl.add(chair);
-    group.add(tbl);
-    obstacles.push({ minX: -2.12, maxX: -0.90, minZ: -2.02, maxZ: -0.92 });
+    registerDecorItem('coffee_table', tbl);
   }
 
-  // 6) Artist Wooden Easel at (1.50, 0, -2.18) (well left of East exit door)
+  // 6) Artist Wooden Easel
   if (hasInterior('easel_canvas')) {
     const easel = new THREE.Group();
-    easel.position.set(1.50, 0, -2.18);
-    easel.rotation.y = -0.42;
     const legL = new THREE.Mesh(new THREE.BoxGeometry(0.042, 1.56, 0.042), oakMat);
     legL.position.set(-0.26, 0.76, 0.06);
     legL.rotation.set(-0.14, 0, -0.14);
@@ -828,15 +849,12 @@ export function buildCubeDecor3DGroup(
     canvasMesh.rotation.x = -0.14;
     canvasMesh.castShadow = true;
     easel.add(canvasMesh);
-    group.add(easel);
-    obstacles.push({ minX: 1.12, maxX: 1.88, minZ: -2.56, maxZ: -1.80 });
+    registerDecorItem('easel_canvas', easel);
   }
 
-  // 7) Sunlit Arched Window on East Wall south corner (x = GW/2 - 0.02, z = 2.15 — never collides with artworks/door/poster!)
+  // 7) Sunlit Arched Window (Wall-mounted)
   if (hasInterior('arched_window')) {
     const win = new THREE.Group();
-    win.position.set(GW * 0.5 - 0.02, 1.64, 2.15);
-    win.rotation.y = -Math.PI / 2;
     const winCv = document.createElement('canvas');
     winCv.width = 256;
     winCv.height = 384;
@@ -876,17 +894,15 @@ export function buildCubeDecor3DGroup(
     const sill = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.045, 0.12), oakMat);
     sill.position.set(0, -0.66, 0.04);
     win.add(sill);
-    group.add(win);
+    registerDecorItem('arched_window', win);
   }
 
   // ================= DECORATIVE PROPS =================
   const hasProp = (id: string) => decor.props.includes(id);
 
-  // 1) Brass Arched Floor Lamp at (-2.52, 0, 2.52) with warm point light
+  // 1) Brass Arched Floor Lamp with warm point light
   if (hasProp('floor_lamp')) {
     const lamp = new THREE.Group();
-    lamp.position.set(-2.52, 0, 2.52);
-    lamp.rotation.y = Math.PI * 0.25;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.04, 18), marbleMat);
     base.position.y = 0.02;
     lamp.add(base);
@@ -913,13 +929,12 @@ export function buildCubeDecor3DGroup(
     const lampLight = new THREE.PointLight(0xffd28a, 0.38 * Math.PI, 4.8, 1.4);
     lampLight.position.set(0, 1.44, 0.32);
     lamp.add(lampLight);
-    group.add(lamp);
+    registerDecorItem('floor_lamp', lamp);
   }
 
-  // 2) Tall Olive Tree in Terracotta Pot at (-2.46, 0, -2.46)
+  // 2) Tall Olive Tree in Terracotta Pot
   if (hasProp('olive_tree')) {
     const tree = new THREE.Group();
-    tree.position.set(-2.46, 0, -2.46);
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 16), terracottaMat);
     pot.position.y = 0.18;
     pot.castShadow = true;
@@ -942,15 +957,12 @@ export function buildCubeDecor3DGroup(
       foliage.castShadow = true;
       tree.add(foliage);
     });
-    group.add(tree);
-    obstacles.push({ minX: -2.78, maxX: -2.14, minZ: -2.78, maxZ: -2.14 });
+    registerDecorItem('olive_tree', tree);
   }
 
-  // 3) Vintage LP Turntable Console at (0.62, 0, 2.50)
+  // 3) Vintage LP Turntable Console
   if (hasProp('vinyl_turntable')) {
     const lp = new THREE.Group();
-    lp.position.set(0.62, 0, 2.50);
-    lp.rotation.y = Math.PI;
     const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.36), walnutMat);
     cabinet.position.y = 0.36;
     cabinet.castShadow = true;
@@ -984,14 +996,12 @@ export function buildCubeDecor3DGroup(
     tonearm.position.set(0.12, 0.72, -0.02);
     tonearm.rotation.y = 0.35;
     lp.add(tonearm);
-    group.add(lp);
-    obstacles.push({ minX: 0.24, maxX: 1.00, minZ: 2.24, maxZ: 2.78 });
+    registerDecorItem('vinyl_turntable', lp);
   }
 
-  // 4) Modern Art Sculpture Pedestal at (1.65, 0, -0.35)
+  // 4) Modern Art Sculpture Pedestal
   if (hasProp('sculpture_bust')) {
     const sc = new THREE.Group();
-    sc.position.set(1.65, 0, -0.35);
     const ped = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.78, 0.38), marbleMat);
     ped.position.y = 0.39;
     ped.castShadow = true;
@@ -1004,14 +1014,12 @@ export function buildCubeDecor3DGroup(
     knot.position.y = 1.02;
     knot.castShadow = true;
     sc.add(knot);
-    group.add(sc);
-    obstacles.push({ minX: 1.38, maxX: 1.92, minZ: -0.62, maxZ: -0.08 });
+    registerDecorItem('sculpture_bust', sc);
   }
 
-  // 5) Cozy Cat Tower & Cushion at (-2.52, 0, 0.45)
+  // 5) Cozy Cat Tower & Cushion
   if (hasProp('cat_cushion')) {
     const cat = new THREE.Group();
-    cat.position.set(-2.52, 0, 0.45);
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.46), oakMat);
     base.position.y = 0.025;
     cat.add(base);
@@ -1031,14 +1039,12 @@ export function buildCubeDecor3DGroup(
     topBed.position.set(-0.08, 0.76, -0.08);
     topBed.castShadow = true;
     cat.add(topBed);
-    group.add(cat);
-    obstacles.push({ minX: -2.82, maxX: -2.22, minZ: 0.16, maxZ: 0.74 });
+    registerDecorItem('cat_cushion', cat);
   }
 
-  // 6) Ceramic Vase Trio on Low North Accent Plinth at (0.65, 0, -2.52)
+  // 6) Ceramic Vase Trio on Low Accent Plinth
   if (hasProp('ceramic_vases')) {
     const vt = new THREE.Group();
-    vt.position.set(0.65, 0, -2.52);
     const stand = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.26, 0.30), oakMat);
     stand.position.y = 0.13;
     stand.castShadow = true;
@@ -1055,11 +1061,12 @@ export function buildCubeDecor3DGroup(
     );
     v3.position.set(0.17, 0.34, -0.02);
     vt.add(v3);
-    group.add(vt);
+    registerDecorItem('ceramic_vases', vt);
   }
 
-  // 7) Glowing ART POP Neon Mood Sign on South Wall Upper Header (0, 2.58, GD/2 - 0.03)
+  // 7) Glowing ART POP Neon Mood Sign (Wall-mounted)
   if (hasProp('neon_art_sign')) {
+    const signGroup = new THREE.Group();
     const signCv = document.createElement('canvas');
     signCv.width = 512;
     signCv.height = 128;
@@ -1083,10 +1090,11 @@ export function buildCubeDecor3DGroup(
       new THREE.BoxGeometry(1.18, 0.29, 0.035),
       new THREE.MeshBasicMaterial({ map: signTex })
     );
-    signMesh.position.set(0, Math.min(GH - 0.36, 2.58), GD * 0.5 - 0.03);
-    signMesh.rotation.y = Math.PI;
-    group.add(signMesh);
+    signGroup.add(signMesh);
+    registerDecorItem('neon_art_sign', signGroup);
   }
 
-  return { group, obstacles };
+  const obstacles = applyCubeDecorPlacements(itemRoots, decor, GW, GD, GH);
+
+  return { group, obstacles, itemRoots };
 }

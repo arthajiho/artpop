@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { Artist, Artwork } from '@/types';
+import { Artist, Artwork, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall } from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
@@ -18,8 +18,14 @@ import {
   stepPeerMotionState,
 } from '@/lib/supabase';
 import { disposeObject3D } from '@/lib/threeCleanup';
-import { normalizeCubeDecor } from '@/lib/cubeDecorCatalog';
 import {
+  clampDecorPlacement,
+  DECOR_PLACEMENT_SPECS,
+  normalizeCubeDecor,
+  resolveDecorPlacement,
+} from '@/lib/cubeDecorCatalog';
+import {
+  applyCubeDecorPlacements,
   buildCubeDecor3DGroup,
   createCubeFloorMaterial,
   createCubeWallMaterials,
@@ -40,6 +46,10 @@ interface WhiteCube3DProps {
   onExitGallery?: () => void;
   onOpenStatement?: () => void;
   chatMessage?: { id: number; text: string } | null;
+  isDecorPlacementMode?: boolean;
+  selectedDecorItemId?: string | null;
+  onSelectDecorItem?: (itemId: string | null) => void;
+  onMoveDecorItem?: (itemId: string, placement: CubeDecorPlacement) => void;
 }
 
 const normalizeMoveKey = (e: KeyboardEvent): string => {
@@ -74,6 +84,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   onExitGallery,
   onOpenStatement,
   chatMessage,
+  isDecorPlacementMode = false,
+  selectedDecorItemId = null,
+  onSelectDecorItem,
+  onMoveDecorItem,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const { user, isGuest, playSfx } = useUser();
@@ -90,6 +104,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
+    onSelectDecorItem,
+    onMoveDecorItem,
     playSfx,
   });
   useEffect(() => {
@@ -99,9 +115,31 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onOpenGuestbook,
       onExitGallery,
       onOpenStatement,
+      onSelectDecorItem,
+      onMoveDecorItem,
       playSfx,
     };
-  }, [onSelectArtwork, onSelectSponsorProp, onOpenGuestbook, onExitGallery, onOpenStatement, playSfx]);
+  }, [
+    onSelectArtwork,
+    onSelectSponsorProp,
+    onOpenGuestbook,
+    onExitGallery,
+    onOpenStatement,
+    onSelectDecorItem,
+    onMoveDecorItem,
+    playSfx,
+  ]);
+
+  const placementModeRef = useRef({
+    active: Boolean(isDecorPlacementMode),
+    selectedId: selectedDecorItemId || null,
+  });
+  placementModeRef.current = {
+    active: Boolean(isDecorPlacementMode),
+    selectedId: selectedDecorItemId || null,
+  };
+  const applyDecorPlacementsRef = useRef<((decor?: Partial<CubeDecorConfig> | null) => void) | null>(null);
+  const syncPlacementVisualsRef = useRef<(() => void) | null>(null);
 
   const clickableObjectsRef = useRef<{ mesh: THREE.Mesh; type: 'artwork' | 'prop' | 'guestbook' | 'door' | 'poster' | 'character'; data: any }[]>([]);
   const isMouseDownRef = useRef(false);
@@ -123,7 +161,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   latestSponsorshipsRef.current = sponsorships;
   const rebuildDynamicContentRef = useRef<((curArtist: Artist, curSponsorships: any[], contentKey: string) => void) | null>(null);
 
-  // Split base room key from artworks/sponsorships so hydrating artworks & gifts NEVER tears down WebGL or Realtime!
+  const normalizedDecorForKeys = useMemo(
+    () => (artist.cubeDecor ? normalizeCubeDecor(artist.cubeDecor) : null),
+    [artist.cubeDecor]
+  );
+
+  // Split base room key from artworks/sponsorships AND decor placements so dragging furniture NEVER tears down WebGL or Realtime!
   const roomBaseVisualKey = useMemo(
     () =>
       JSON.stringify({
@@ -137,7 +180,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         isUserRoom: Boolean(artist.isUserRoom),
         isCafe: Boolean(artist.isCafe),
         isPlaza: Boolean(artist.isPlaza),
-        cubeDecor: artist.cubeDecor || null,
+        cubeDecorBase: normalizedDecorForKeys
+          ? {
+              wallpaper: normalizedDecorForKeys.wallpaper,
+              floor: normalizedDecorForKeys.floor,
+              lighting: normalizedDecorForKeys.lighting,
+              interior: normalizedDecorForKeys.interior,
+              props: normalizedDecorForKeys.props,
+            }
+          : null,
       }),
     [
       artist.id,
@@ -150,8 +201,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       artist.isUserRoom,
       artist.isCafe,
       artist.isPlaza,
-      artist.cubeDecor,
+      normalizedDecorForKeys?.wallpaper,
+      normalizedDecorForKeys?.floor,
+      normalizedDecorForKeys?.lighting,
+      normalizedDecorForKeys?.interior?.join(','),
+      normalizedDecorForKeys?.props?.join(','),
     ]
+  );
+  const decorPlacementsVisualKey = useMemo(
+    () => JSON.stringify(normalizedDecorForKeys?.placements || null),
+    [normalizedDecorForKeys?.placements]
   );
   const artworksVisualKey = useMemo(
     () =>
@@ -427,25 +486,31 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
     wallN.position.set(0, GH / 2, -GD / 2);
     wallN.receiveShadow = true;
+    wallN.userData.wallId = 'north';
     scene.add(wallN);
 
     const wallS = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
     wallS.rotation.y = Math.PI;
     wallS.position.set(0, GH / 2, GD / 2);
     wallS.receiveShadow = true;
+    wallS.userData.wallId = 'south';
     scene.add(wallS);
 
     const wallE = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
     wallE.rotation.y = -Math.PI / 2;
     wallE.position.set(GW / 2, GH / 2, 0);
     wallE.receiveShadow = true;
+    wallE.userData.wallId = 'east';
     scene.add(wallE);
 
     const wallW = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
     wallW.rotation.y = Math.PI / 2;
     wallW.position.set(-GW / 2, GH / 2, 0);
     wallW.receiveShadow = true;
+    wallW.userData.wallId = 'west';
     scene.add(wallW);
+
+    const roomWallMeshes: THREE.Mesh[] = [wallN, wallS, wallE, wallW];
 
     const ceilMat = customWallSpec
       ? customWallSpec.ceilMat
@@ -460,12 +525,106 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     ceiling.position.y = GH;
     scene.add(ceiling);
 
-    // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props
+    // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props + Live Direct Placement Guides
+    let decorItemRoots = new Map<string, THREE.Group>();
+    const decorPickMeshes: THREE.Object3D[] = [];
     if (isCustomCube && activeDecor) {
       const decorBuilt = buildCubeDecor3DGroup(activeDecor, GW, GD, GH);
       scene.add(decorBuilt.group);
       decorObstacles.push(...decorBuilt.obstacles);
+      decorItemRoots = decorBuilt.itemRoots;
+      decorItemRoots.forEach((root) => {
+        root.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            decorPickMeshes.push(obj);
+          }
+        });
+      });
     }
+
+    // Placement Mode Guides (Floor Grid + Golden Floor Selection Ring with Direction Arrow + Wall Selection Frame)
+    const placementGrid = new THREE.GridHelper(GW - 0.16, 12, 0xd97706, 0xcab9a3);
+    placementGrid.position.set(0, 0.015, 0);
+    if (Array.isArray(placementGrid.material)) {
+      placementGrid.material.forEach((m) => {
+        m.transparent = true;
+        m.opacity = 0.34;
+      });
+    } else {
+      placementGrid.material.transparent = true;
+      placementGrid.material.opacity = 0.34;
+    }
+    placementGrid.visible = false;
+    scene.add(placementGrid);
+
+    const floorSelectGroup = new THREE.Group();
+    const floorRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const floorRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.0, 44), floorRingMat);
+    floorRingMesh.rotation.x = -Math.PI / 2;
+    floorRingMesh.position.y = 0.024;
+    floorSelectGroup.add(floorRingMesh);
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 0.22);
+    arrowShape.lineTo(-0.13, 0);
+    arrowShape.lineTo(0.13, 0);
+    arrowShape.closePath();
+    const arrowMesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(arrowShape),
+      new THREE.MeshBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+    );
+    arrowMesh.rotation.x = Math.PI / 2;
+    arrowMesh.position.set(0, 0.026, 1.02);
+    floorSelectGroup.add(arrowMesh);
+    floorSelectGroup.visible = false;
+    scene.add(floorSelectGroup);
+
+    const wallSelectMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 });
+    const wallSelectFrame = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 0.14)),
+      wallSelectMat
+    );
+    wallSelectFrame.visible = false;
+    scene.add(wallSelectFrame);
+
+    const syncPlacementVisuals = () => {
+      const modeActive = Boolean(placementModeRef.current.active && isCustomCube);
+      placementGrid.visible = modeActive;
+      if (!modeActive) {
+        floorSelectGroup.visible = false;
+        wallSelectFrame.visible = false;
+        return;
+      }
+      const selId = placementModeRef.current.selectedId;
+      const root = selId ? decorItemRoots.get(selId) : undefined;
+      const spec = selId ? DECOR_PLACEMENT_SPECS[selId] : undefined;
+      if (!root || !spec) {
+        floorSelectGroup.visible = false;
+        wallSelectFrame.visible = false;
+        return;
+      }
+      if (spec.kind === 'wall') {
+        floorSelectGroup.visible = false;
+        wallSelectFrame.visible = true;
+        wallSelectFrame.position.copy(root.position);
+        wallSelectFrame.rotation.y = root.rotation.y;
+        wallSelectFrame.scale.set((spec.wallWidth || 0.9) + 0.08, (spec.wallHeight || 0.5) + 0.08, 1);
+      } else {
+        wallSelectFrame.visible = false;
+        floorSelectGroup.visible = true;
+        floorSelectGroup.position.set(root.position.x, 0, root.position.z);
+        floorSelectGroup.rotation.y = root.rotation.y;
+        const r = Math.max(0.32, spec.ringRadius || 0.55);
+        floorSelectGroup.scale.set(r, 1, r);
+      }
+    };
+    syncPlacementVisualsRef.current = syncPlacementVisuals;
+    syncPlacementVisuals();
 
     if (isPlaza) {
       // === WIDE, SPACIOUS EMPTY 2-STORY ARCHITECTURAL SPACE IN SOFT LIGHT-GRAY TONE (더 넓고 차분한 연한 그레이톤 2층 빈 공간) ===
@@ -2948,28 +3107,140 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     rebuildDynamicContentRef.current = rebuildDynamicContent;
     rebuildDynamicContent(latestArtistRef.current, latestSponsorshipsRef.current, latestDynamicKeyRef.current);
 
-    // 9. Controls Handlers
+    // 9. Controls Handlers (including 3D Direct Furniture/Prop Drag & Click-to-Place Mode)
     const raycaster = new THREE.Raycaster();
     const hoverRaycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
+    const floorDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const floorHitPoint = new THREE.Vector3();
     let mouseDownPos = { x: 0, y: 0 };
     let dragDistance = 0;
     let isPointerDownOnCanvas = false;
     let lastHoverCheckTime = 0;
+    let draggingDecorItemId: string | null = null;
+    let dragDecorOffset = { x: 0, z: 0 };
+    let lastDraggedPlacement: CubeDecorPlacement | null = null;
+
+    const getDecorItemIdFromObject = (obj: THREE.Object3D | null): string | null => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (typeof cur.userData?.decorItemId === 'string') {
+          return cur.userData.decorItemId;
+        }
+        cur = cur.parent;
+      }
+      return null;
+    };
+
+    const setMouseNdcFromClient = (clientX: number, clientY: number): boolean => {
+      const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      return true;
+    };
+
+    const computeDecorPlacementFromRay = (
+      itemId: string,
+      applyOffset: boolean
+    ): CubeDecorPlacement | null => {
+      const spec = DECOR_PLACEMENT_SPECS[itemId];
+      const root = decorItemRoots.get(itemId);
+      if (!spec || !root) return null;
+      if (spec.kind === 'wall') {
+        const wallHits = raycaster.intersectObjects(roomWallMeshes, false);
+        if (wallHits.length === 0) return null;
+        const hit = wallHits[0];
+        const wallId = (hit.object.userData?.wallId || 'north') as CubeDecorWall;
+        return clampDecorPlacement(
+          itemId,
+          { x: hit.point.x, y: hit.point.y, z: hit.point.z, wall: wallId },
+          GW,
+          GD,
+          GH
+        );
+      }
+      if (!raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) return null;
+      const targetX = applyOffset ? floorHitPoint.x + dragDecorOffset.x : floorHitPoint.x;
+      const targetZ = applyOffset ? floorHitPoint.z + dragDecorOffset.z : floorHitPoint.z;
+      return clampDecorPlacement(
+        itemId,
+        { x: targetX, y: 0, z: targetZ, rotY: root.rotation.y },
+        GW,
+        GD,
+        GH
+      );
+    };
+
+    const applySingleItemLiveTransform = (itemId: string, p: CubeDecorPlacement) => {
+      const root = decorItemRoots.get(itemId);
+      if (!root) return;
+      root.position.set(p.x, p.y ?? 0, p.z);
+      root.rotation.y = p.rotY || 0;
+      syncPlacementVisuals();
+    };
 
     const handlePointerDown = (e: MouseEvent) => {
       if (document.activeElement instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
         document.activeElement.blur();
       }
-      isMouseDownRef.current = true;
-      isPointerDownOnCanvas = true;
       dragDistance = 0;
       mouseDownPos = { x: e.clientX, y: e.clientY };
       prevMousePosRef.current = { x: e.clientX, y: e.clientY };
+
+      if (placementModeRef.current.active && isCustomCube && decorPickMeshes.length > 0 && e.button === 0) {
+        if (setMouseNdcFromClient(e.clientX, e.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const decorHits = raycaster.intersectObjects(decorPickMeshes, false);
+          if (decorHits.length > 0) {
+            const hitId = getDecorItemIdFromObject(decorHits[0].object);
+            if (hitId) {
+              const root = decorItemRoots.get(hitId);
+              const spec = DECOR_PLACEMENT_SPECS[hitId];
+              if (root && spec) {
+                draggingDecorItemId = hitId;
+                lastDraggedPlacement = null;
+                placementModeRef.current.selectedId = hitId;
+                callbacksRef.current.onSelectDecorItem?.(hitId);
+                callbacksRef.current.playSfx('click');
+                if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+                  dragDecorOffset = {
+                    x: root.position.x - floorHitPoint.x,
+                    z: root.position.z - floorHitPoint.z,
+                  };
+                } else {
+                  dragDecorOffset = { x: 0, z: 0 };
+                }
+                syncPlacementVisuals();
+                isMouseDownRef.current = false;
+                isPointerDownOnCanvas = false;
+                container.style.cursor = 'move';
+                return;
+              }
+            }
+          }
+        }
+      }
+
+      isMouseDownRef.current = true;
+      isPointerDownOnCanvas = true;
       container.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (e: MouseEvent) => {
+      if (draggingDecorItemId && placementModeRef.current.active && isCustomCube) {
+        if (setMouseNdcFromClient(e.clientX, e.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const nextP = computeDecorPlacementFromRay(draggingDecorItemId, true);
+          if (nextP) {
+            lastDraggedPlacement = nextP;
+            applySingleItemLiveTransform(draggingDecorItemId, nextP);
+          }
+        }
+        container.style.cursor = 'move';
+        return;
+      }
+
       if (isMouseDownRef.current) {
         const deltaX = e.clientX - prevMousePosRef.current.x;
         const deltaY = e.clientY - prevMousePosRef.current.y;
@@ -2984,7 +3255,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const now = performance.now();
       if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
       lastHoverCheckTime = now;
-      if (clickableObjectsRef.current.length === 0) return;
 
       const rect = container.getBoundingClientRect();
       if (
@@ -2996,6 +3266,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         hoverRaycaster.setFromCamera(mouse, camera);
+
+        if (placementModeRef.current.active && isCustomCube) {
+          const dHits = decorPickMeshes.length > 0 ? hoverRaycaster.intersectObjects(decorPickMeshes, false) : [];
+          container.style.cursor = dHits.length > 0 ? 'move' : placementModeRef.current.selectedId ? 'crosshair' : 'grab';
+          return;
+        }
+
+        if (clickableObjectsRef.current.length === 0) return;
         const targets = clickableObjectsRef.current.map((o) => o.mesh);
         const hits = hoverRaycaster.intersectObjects(targets, false);
         container.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
@@ -3016,6 +3294,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handlePointerUp = (e: MouseEvent) => {
+      if (draggingDecorItemId) {
+        const movedId = draggingDecorItemId;
+        const finalP = lastDraggedPlacement;
+        draggingDecorItemId = null;
+        lastDraggedPlacement = null;
+        container.style.cursor = 'grab';
+        if (finalP) {
+          callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
+        }
+        return;
+      }
+
       const wasClick =
         isPointerDownOnCanvas &&
         dragDistance <= 5 &&
@@ -3031,8 +3321,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const rect = container.getBoundingClientRect();
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
       raycaster.setFromCamera(mouse, camera);
+
+      // In Placement Mode, clicking on empty floor/wall moves the currently selected item right to that spot!
+      if (placementModeRef.current.active && isCustomCube) {
+        const selId = placementModeRef.current.selectedId;
+        if (selId && decorItemRoots.has(selId)) {
+          const nextP = computeDecorPlacementFromRay(selId, false);
+          if (nextP) {
+            applySingleItemLiveTransform(selId, nextP);
+            callbacksRef.current.onMoveDecorItem?.(selId, nextP);
+            callbacksRef.current.playSfx('click');
+          }
+        }
+        return;
+      }
+
       const targets = clickableObjectsRef.current.map((o) => o.mesh);
       const intersects = raycaster.intersectObjects(targets);
 
@@ -3055,6 +3359,60 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           }
           return;
         }
+      }
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (!placementModeRef.current.active || !isCustomCube || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (!setMouseNdcFromClient(t.clientX, t.clientY)) return;
+      raycaster.setFromCamera(mouse, camera);
+      const decorHits = decorPickMeshes.length > 0 ? raycaster.intersectObjects(decorPickMeshes, false) : [];
+      if (decorHits.length > 0) {
+        const hitId = getDecorItemIdFromObject(decorHits[0].object);
+        const root = hitId ? decorItemRoots.get(hitId) : undefined;
+        const spec = hitId ? DECOR_PLACEMENT_SPECS[hitId] : undefined;
+        if (hitId && root && spec) {
+          e.preventDefault();
+          draggingDecorItemId = hitId;
+          lastDraggedPlacement = null;
+          placementModeRef.current.selectedId = hitId;
+          callbacksRef.current.onSelectDecorItem?.(hitId);
+          if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+            dragDecorOffset = {
+              x: root.position.x - floorHitPoint.x,
+              z: root.position.z - floorHitPoint.z,
+            };
+          } else {
+            dragDecorOffset = { x: 0, z: 0 };
+          }
+          syncPlacementVisuals();
+        }
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!draggingDecorItemId || e.touches.length !== 1) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      if (setMouseNdcFromClient(t.clientX, t.clientY)) {
+        raycaster.setFromCamera(mouse, camera);
+        const nextP = computeDecorPlacementFromRay(draggingDecorItemId, true);
+        if (nextP) {
+          lastDraggedPlacement = nextP;
+          applySingleItemLiveTransform(draggingDecorItemId, nextP);
+        }
+      }
+    };
+
+    const handleTouchEnd = () => {
+      if (!draggingDecorItemId) return;
+      const movedId = draggingDecorItemId;
+      const finalP = lastDraggedPlacement;
+      draggingDecorItemId = null;
+      lastDraggedPlacement = null;
+      if (finalP) {
+        callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
       }
     };
 
@@ -3098,9 +3456,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         { minX: 1.25, maxX: 2.65, minZ: 0.25, maxZ: 1.45 },      // 카페 테이블 3 (라운지)
         { minX: 1.50, maxX: 2.40, minZ: -2.95, maxZ: -2.18 }     // 북동쪽 스피커 & 몬스테라 화분
       );
-    } else if (decorObstacles.length > 0) {
+    }
+    const staticObstacleCount = obstacleBoxes.length;
+    if (!isCafe && decorObstacles.length > 0) {
       obstacleBoxes.push(...decorObstacles);
     }
+
+    applyDecorPlacementsRef.current = (nextDecor) => {
+      if (!isCustomCube || decorItemRoots.size === 0) return;
+      const nextObstacles = applyCubeDecorPlacements(decorItemRoots, nextDecor, GW, GD, GH);
+      decorObstacles.length = 0;
+      decorObstacles.push(...nextObstacles);
+      obstacleBoxes.length = staticObstacleCount;
+      obstacleBoxes.push(...nextObstacles);
+      syncPlacementVisuals();
+    };
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number): boolean => {
       if (isPlaza) {
@@ -3211,6 +3581,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     container.addEventListener('mousedown', handlePointerDown);
     container.addEventListener('wheel', handleWheel, { passive: false });
+    container.addEventListener('touchstart', handleTouchStart, { passive: false });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleTouchEnd);
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('mouseup', handlePointerUp);
     window.addEventListener('keydown', handleKeyDown);
@@ -3228,6 +3601,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (document.hidden) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       idleTime += dt;
+
+      if (floorSelectGroup.visible) {
+        floorRingMat.opacity = 0.65 + Math.sin(idleTime * 5.0) * 0.25;
+      }
 
       if (jumpY > 0 || jumpVel > 0) {
         jumpY += jumpVel * dt;
@@ -3461,8 +3838,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       clickableObjectsRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
+      applyDecorPlacementsRef.current = null;
+      syncPlacementVisualsRef.current = null;
       container.removeEventListener('mousedown', handlePointerDown);
       container.removeEventListener('wheel', handleWheel);
+      container.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('mouseup', handlePointerUp);
       window.removeEventListener('keydown', handleKeyDown);
@@ -3479,6 +3861,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   useEffect(() => {
     rebuildDynamicContentRef.current?.(latestArtistRef.current, latestSponsorshipsRef.current, dynamicContentKey);
   }, [dynamicContentKey]);
+
+  // Incrementally update custom furniture/prop placements in-place at 60fps without tearing down WebGL!
+  useEffect(() => {
+    applyDecorPlacementsRef.current?.(latestArtistRef.current.cubeDecor);
+  }, [decorPlacementsVisualKey]);
+
+  // Toggle placement grid & selection ring visibility instantaneously
+  useEffect(() => {
+    syncPlacementVisualsRef.current?.();
+  }, [isDecorPlacementMode, selectedDecorItemId]);
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">

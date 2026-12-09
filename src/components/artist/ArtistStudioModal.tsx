@@ -38,6 +38,7 @@ interface ArtistStudioModalProps {
   initialTab?: 'artworks' | 'shop' | 'location';
   onArtistUpdated?: (updatedArtist: Artist) => void;
   onPreviewCubeDecor?: (previewDecor: CubeDecorConfig | null) => void;
+  onStartDecorPlacement?: (initialItemId?: string) => void;
 }
 
 const MAX_ARTWORKS_PER_WALL = 2;
@@ -49,6 +50,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   initialTab = 'artworks',
   onArtistUpdated,
   onPreviewCubeDecor,
+  onStartDecorPlacement,
 }) => {
   const router = useRouter();
   const { user, updateProfile, playSfx } = useUser();
@@ -1284,13 +1286,31 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                           구매한 아이템은 영구 보유되며 언제든 무료로 교체·배치 해제할 수 있습니다. (가구 {activeCubeDecor.interior.length}개 · 소품 {activeCubeDecor.props.length}개 배치 중)
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleResetCubeDecor}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95"
-                      >
-                        ↺ 기본 스타일 초기화
-                      </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {onStartDecorPlacement &&
+                          activeCubeDecor.interior.length + activeCubeDecor.props.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPreviewDecor(null);
+                                setIsPreviewCollapsed(false);
+                                onPreviewCubeDecor?.(null);
+                                playSfx('click');
+                                onStartDecorPlacement();
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95"
+                            >
+                              📐 3D 직접 배치
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          onClick={handleResetCubeDecor}
+                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95"
+                        >
+                          ↺ 기본 스타일 초기화
+                        </button>
+                      </div>
                     </div>
 
                     {/* 5 Category Filter Tabs */}
@@ -1448,6 +1468,22 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             </div>
 
                             <div className="flex items-center gap-1.5">
+                              {onStartDecorPlacement && isMulti && equipped && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewDecor(null);
+                                    setIsPreviewCollapsed(false);
+                                    onPreviewCubeDecor?.(null);
+                                    playSfx('click');
+                                    onStartDecorPlacement(item.id);
+                                  }}
+                                  title="3D 큐브에서 이 아이템 위치·방향 직접 이동"
+                                  className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0"
+                                >
+                                  📍 이동
+                                </button>
+                              )}
                               {canPreviewIn3D && !equipped && (
                                 <button
                                   type="button"

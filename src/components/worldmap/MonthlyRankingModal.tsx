@@ -90,7 +90,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                 {rankings.monthLabel} 랭킹
               </h3>
               <p className="text-[11px] text-[#8c735e]">
-                이달의 실시간 후원 기록 기준 집계
+                이달의 실시간 후원 기록 기준 TOP 3 (1~3등)
               </p>
             </div>
           </div>
@@ -170,7 +170,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                 <p className="text-[11px] text-[#8c735e]">작가님들의 갤러리에 첫 응원을 선물해보세요!</p>
               </div>
             ) : (
-              rankings.artists.map((entry, idx) => (
+              rankings.artists.slice(0, 3).map((entry, idx) => (
                 <button
                   key={entry.artistId}
                   type="button"
@@ -179,16 +179,22 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
-                      {idx < 3 ? RANK_BADGES[idx] : idx + 1}
+                      {RANK_BADGES[idx] || idx + 1}
                     </div>
                     <div className="min-w-0">
                       <div className="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
                         <span>{entry.name} 작가</span>
-                        {idx === 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold">
-                            TOP 1
-                          </span>
-                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                            idx === 0
+                              ? 'bg-amber-500 text-white'
+                              : idx === 1
+                              ? 'bg-stone-500 text-white'
+                              : 'bg-orange-400 text-white'
+                          }`}
+                        >
+                          {idx + 1}등
+                        </span>
                       </div>
                       <div className="text-[11px] text-[#8c735e] truncate">
                         {entry.buildingName} · 후원 {entry.giftCount}건 · 팬 {entry.uniqueSponsors}명
@@ -211,7 +217,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
               <p className="text-[11px] text-[#8c735e]">이달의 첫 번째 후원왕 주인공이 되어보세요!</p>
             </div>
           ) : (
-            rankings.sponsors.map((entry, idx) => (
+            rankings.sponsors.slice(0, 3).map((entry, idx) => (
               <button
                 key={`${entry.nickname}-${idx}`}
                 type="button"
@@ -226,16 +232,22 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
-                    {idx < 3 ? RANK_BADGES[idx] : idx + 1}
+                    {RANK_BADGES[idx] || idx + 1}
                   </div>
                   <div className="min-w-0">
                     <div className="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
                       <span>{entry.nickname} 님</span>
-                      {idx === 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold">
-                          후원왕
-                        </span>
-                      )}
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                          idx === 0
+                            ? 'bg-rose-500 text-white'
+                            : idx === 1
+                            ? 'bg-stone-500 text-white'
+                            : 'bg-orange-400 text-white'
+                        }`}
+                      >
+                        {idx === 0 ? '1등 · 후원왕' : `${idx + 1}등`}
+                      </span>
                     </div>
                     <div className="text-[11px] text-[#8c735e] truncate">
                       총 {entry.giftCount}회 후원 · 응원한 공간 {entry.supportedArtists}곳

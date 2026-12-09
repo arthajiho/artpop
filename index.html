@@ -661,6 +661,27 @@
         </div>
       </div>
 
+      <!-- Placement Saved Toast -->
+      <div id="cubeDecorPlacementToast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-lg animate-fadeIn pointer-events-none"></div>
+
+      <!-- Floating Top-Center 3D Direct Furniture/Prop Placement Control Bar -->
+      <div id="cubeDecorPlacementBar" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
+        <div class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">📐 직접 배치 모드</span>
+              <span class="text-[11px] text-[#6b5038] font-medium">가구·소품을 3D에서 직접 드래그하거나 바닥·벽을 클릭해 배치 (빈 곳 드래그: 시점 회전)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">🛍️ 샵</button>
+              <button type="button" onclick="saveDecorPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] shadow-xs">💾 배치 저장</button>
+              <button type="button" onclick="cancelDecorPlacementModeHtml()" class="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]">취소</button>
+            </div>
+          </div>
+          <div id="cubeDecorPlacementBarBody" class="space-y-2"></div>
+        </div>
+      </div>
+
       <!-- Gallery Header Tag (Top Left: Artist Name & Gallery Name + Owner Settings Button Directly Underneath) -->
       <div class="absolute top-5 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
@@ -672,6 +693,10 @@
         <button id="btnGalleryStudio" onclick="openArtistStudioModal('shop')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95">
           <span id="btnGalleryStudioIcon">🎨</span>
           <span id="btnGalleryStudioText">내 큐브 설정</span>
+        </button>
+        <button id="btnGalleryDecorPlacement" onclick="toggleDecorPlacementModeHtml()" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-[#faf6f0] text-[#4a3525] border border-[#d8c7b3] text-xs font-semibold shadow-sm active:scale-95 transition-all">
+          <span>📐</span>
+          <span id="btnGalleryDecorPlacementText">가구·소품 배치</span>
         </button>
         <button id="btnGalleryAddArtwork" onclick="openArtistStudioModal('artworks')" class="hidden pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-sm active:scale-95">
           <span>🖼️</span>
@@ -1177,9 +1202,14 @@
                 </div>
                 <p id="cubeShopSummaryText" class="text-[11px] text-[#7b624d]">구매한 아이템은 영구 보유되며 언제든 무료로 교체·배치 해제할 수 있습니다.</p>
               </div>
-              <button type="button" onclick="handleResetCubeDecorHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95">
-                ↺ 기본 스타일 초기화
-              </button>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" id="cubeShopStartPlacementBtn" onclick="startDecorPlacementModeHtml()" class="hidden px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95">
+                  📐 3D 직접 배치
+                </button>
+                <button type="button" onclick="handleResetCubeDecorHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95">
+                  ↺ 기본 스타일 초기화
+                </button>
+              </div>
             </div>
             <div id="cubeShopCategoryBar" class="grid grid-cols-5 gap-1.5"></div>
             <div class="flex items-center justify-between px-1">
@@ -1347,7 +1377,7 @@
           <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center text-lg shadow-sm">🏆</div>
           <div>
             <h3 id="monthlyRankingTitle" class="text-sm font-bold text-[#4a3525]">이달의 랭킹</h3>
-            <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 집계</p>
+            <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 TOP 3 (1~3등)</p>
           </div>
         </div>
         <div class="flex items-center gap-1">
@@ -2567,6 +2597,102 @@
       props: new Set(CUBE_DECOR_ITEMS.filter(i => i.category === 'props').map(i => i.id))
     };
     const ALL_VALID_DECOR_IDS = new Set(CUBE_DECOR_ITEMS.map(i => i.id));
+    const DECOR_PLACEMENT_SPECS_HTML = {
+      round_rug: { kind: 'floor', defaultX: 0, defaultY: 0, defaultZ: 0, defaultRotY: 0, halfW: 1.62, halfD: 1.62, walkable: true, ringRadius: 1.66 },
+      gallery_bench: { kind: 'floor', defaultX: -1.25, defaultY: 0, defaultZ: 1.15, defaultRotY: 0.25, halfW: 0.56, halfD: 0.24, ringRadius: 0.68 },
+      cozy_sofa: { kind: 'floor', defaultX: -1.92, defaultY: 0, defaultZ: 2.18, defaultRotY: Math.PI * 0.82, halfW: 0.68, halfD: 0.36, ringRadius: 0.82 },
+      wood_bookshelf: { kind: 'floor', defaultX: 1.55, defaultY: 0, defaultZ: 2.48, defaultRotY: Math.PI, halfW: 0.48, halfD: 0.22, ringRadius: 0.58 },
+      coffee_table: { kind: 'floor', defaultX: -1.62, defaultY: 0, defaultZ: -1.52, defaultRotY: 0, halfW: 0.62, halfD: 0.52, offsetX: 0.14, offsetZ: 0.06, ringRadius: 0.78 },
+      easel_canvas: { kind: 'floor', defaultX: 1.50, defaultY: 0, defaultZ: -2.18, defaultRotY: -0.42, halfW: 0.38, halfD: 0.38, ringRadius: 0.50 },
+      arched_window: { kind: 'wall', defaultX: 2.98, defaultY: 1.64, defaultZ: 2.15, defaultRotY: -Math.PI / 2, defaultWall: 'east', halfW: 0.48, halfD: 0.08, wallWidth: 0.96, wallHeight: 1.36, wallOffset: 0.025, walkable: true, ringRadius: 0.75 },
+      floor_lamp: { kind: 'floor', defaultX: -2.52, defaultY: 0, defaultZ: 2.52, defaultRotY: Math.PI * 0.25, halfW: 0.26, halfD: 0.34, walkable: true, ringRadius: 0.40 },
+      olive_tree: { kind: 'floor', defaultX: -2.46, defaultY: 0, defaultZ: -2.46, defaultRotY: 0, halfW: 0.32, halfD: 0.32, ringRadius: 0.42 },
+      vinyl_turntable: { kind: 'floor', defaultX: 0.62, defaultY: 0, defaultZ: 2.50, defaultRotY: Math.PI, halfW: 0.38, halfD: 0.24, ringRadius: 0.48 },
+      sculpture_bust: { kind: 'floor', defaultX: 1.65, defaultY: 0, defaultZ: -0.35, defaultRotY: 0, halfW: 0.26, halfD: 0.26, ringRadius: 0.38 },
+      cat_cushion: { kind: 'floor', defaultX: -2.52, defaultY: 0, defaultZ: 0.45, defaultRotY: 0, halfW: 0.30, halfD: 0.30, ringRadius: 0.40 },
+      ceramic_vases: { kind: 'floor', defaultX: 0.65, defaultY: 0, defaultZ: -2.52, defaultRotY: 0, halfW: 0.32, halfD: 0.20, walkable: true, ringRadius: 0.42 },
+      neon_art_sign: { kind: 'wall', defaultX: 0, defaultY: 2.58, defaultZ: 2.97, defaultRotY: Math.PI, defaultWall: 'south', halfW: 0.60, halfD: 0.05, wallWidth: 1.20, wallHeight: 0.30, wallOffset: 0.03, walkable: true, ringRadius: 0.68 }
+    };
+
+    function sbRound3(n) { return Math.round(n * 1000) / 1000; }
+
+    function sbGetDefaultDecorPlacement(id, GW = 6.0, GD = 6.0, GH = 3.0) {
+      const spec = DECOR_PLACEMENT_SPECS_HTML[id];
+      if (!spec) return { x: 0, y: 0, z: 0, rotY: 0 };
+      if (spec.kind === 'wall') {
+        const wall = spec.defaultWall || 'north';
+        const offset = spec.wallOffset ?? 0.025;
+        const clampedY = Math.max((spec.wallHeight || 0.4) * 0.5 + 0.14, Math.min(GH - (spec.wallHeight || 0.4) * 0.5 - 0.1, spec.defaultY));
+        if (wall === 'east') return { x: sbRound3(GW * 0.5 - offset), y: sbRound3(clampedY), z: sbRound3(spec.defaultZ), rotY: sbRound3(-Math.PI / 2), wall };
+        if (wall === 'west') return { x: sbRound3(-GW * 0.5 + offset), y: sbRound3(clampedY), z: sbRound3(spec.defaultZ), rotY: sbRound3(Math.PI / 2), wall };
+        if (wall === 'south') return { x: sbRound3(spec.defaultX), y: sbRound3(clampedY), z: sbRound3(GD * 0.5 - offset), rotY: sbRound3(Math.PI), wall };
+        return { x: sbRound3(spec.defaultX), y: sbRound3(clampedY), z: sbRound3(-GD * 0.5 + offset), rotY: 0, wall };
+      }
+      return { x: sbRound3(spec.defaultX), y: 0, z: sbRound3(spec.defaultZ), rotY: sbRound3(spec.defaultRotY) };
+    }
+
+    function sbClampDecorPlacement(id, raw, GW = 6.0, GD = 6.0, GH = 3.0) {
+      const spec = DECOR_PLACEMENT_SPECS_HTML[id];
+      const def = sbGetDefaultDecorPlacement(id, GW, GD, GH);
+      if (!spec || !raw || typeof raw !== 'object') return def;
+      if (spec.kind === 'wall') {
+        const wall = (raw.wall === 'north' || raw.wall === 'east' || raw.wall === 'south' || raw.wall === 'west') ? raw.wall : (def.wall || 'north');
+        const wallW = spec.wallWidth || 0.9;
+        const wallH = spec.wallHeight || 0.4;
+        const offset = spec.wallOffset ?? 0.025;
+        const span = (wall === 'north' || wall === 'south') ? GW : GD;
+        const maxU = Math.max(0.05, span * 0.5 - wallW * 0.5 - 0.1);
+        const minY = wallH * 0.5 + 0.14;
+        const maxY = Math.max(minY, GH - wallH * 0.5 - 0.1);
+        const rawY = (typeof raw.y === 'number' && Number.isFinite(raw.y)) ? raw.y : (def.y ?? 1.6);
+        const y = sbRound3(Math.max(minY, Math.min(maxY, rawY)));
+        const rawU = (wall === 'north' || wall === 'south')
+          ? ((typeof raw.x === 'number' && Number.isFinite(raw.x)) ? raw.x : 0)
+          : ((typeof raw.z === 'number' && Number.isFinite(raw.z)) ? raw.z : 0);
+        const u = sbRound3(Math.max(-maxU, Math.min(maxU, rawU)));
+        if (wall === 'east') return { x: sbRound3(GW * 0.5 - offset), y, z: u, rotY: sbRound3(-Math.PI / 2), wall };
+        if (wall === 'west') return { x: sbRound3(-GW * 0.5 + offset), y, z: u, rotY: sbRound3(Math.PI / 2), wall };
+        if (wall === 'south') return { x: u, y, z: sbRound3(GD * 0.5 - offset), rotY: sbRound3(Math.PI), wall };
+        return { x: u, y, z: sbRound3(-GD * 0.5 + offset), rotY: 0, wall };
+      }
+      const rotY = (typeof raw.rotY === 'number' && Number.isFinite(raw.rotY)) ? raw.rotY : def.rotY;
+      const c = Math.abs(Math.cos(rotY));
+      const s = Math.abs(Math.sin(rotY));
+      const extX = spec.halfW * c + spec.halfD * s;
+      const extZ = spec.halfW * s + spec.halfD * c;
+      const pad = spec.walkable ? 0.04 : 0.08;
+      const maxX = Math.max(0.05, GW * 0.5 - extX - pad);
+      const maxZ = Math.max(0.05, GD * 0.5 - extZ - pad);
+      const rawX = (typeof raw.x === 'number' && Number.isFinite(raw.x)) ? raw.x : def.x;
+      const rawZ = (typeof raw.z === 'number' && Number.isFinite(raw.z)) ? raw.z : def.z;
+      return {
+        x: sbRound3(Math.max(-maxX, Math.min(maxX, rawX))),
+        y: 0,
+        z: sbRound3(Math.max(-maxZ, Math.min(maxZ, rawZ))),
+        rotY: sbRound3(rotY)
+      };
+    }
+
+    function sbResolveDecorPlacement(decor, id, GW = 6.0, GD = 6.0, GH = 3.0) {
+      const custom = decor && decor.placements && typeof decor.placements === 'object' ? decor.placements[id] : null;
+      if (!custom) return sbGetDefaultDecorPlacement(id, GW, GD, GH);
+      return sbClampDecorPlacement(id, custom, GW, GD, GH);
+    }
+
+    function sbComputeDecorObstacleRect(id, p) {
+      const spec = DECOR_PLACEMENT_SPECS_HTML[id];
+      if (!spec || spec.kind === 'wall' || spec.walkable) return null;
+      const rotY = p.rotY || 0;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const offX = spec.offsetX || 0;
+      const offZ = spec.offsetZ || 0;
+      const cx = p.x + offX * cosR + offZ * sinR;
+      const cz = p.z - offX * sinR + offZ * cosR;
+      const extX = spec.halfW * Math.abs(cosR) + spec.halfD * Math.abs(sinR);
+      const extZ = spec.halfW * Math.abs(sinR) + spec.halfD * Math.abs(cosR);
+      return { minX: sbRound3(cx - extX), maxX: sbRound3(cx + extX), minZ: sbRound3(cz - extZ), maxZ: sbRound3(cz + extZ) };
+    }
 
     function sbNormalizeCubeDecor(raw) {
       const src = raw && typeof raw === 'object' ? raw : {};
@@ -2581,7 +2707,23 @@
           if (typeof id === 'string' && ALL_VALID_DECOR_IDS.has(id)) ownedSet.add(id);
         });
       }
-      return { wallpaper, floor, lighting, interior, props, ownedItems: Array.from(ownedSet) };
+      const placements = {};
+      if (src.placements && typeof src.placements === 'object') {
+        Object.entries(src.placements).forEach(([itemId, rawP]) => {
+          if (DECOR_PLACEMENT_SPECS_HTML[itemId] && rawP && typeof rawP === 'object') {
+            placements[itemId] = sbClampDecorPlacement(itemId, rawP);
+          }
+        });
+      }
+      return {
+        wallpaper,
+        floor,
+        lighting,
+        interior,
+        props,
+        ownedItems: Array.from(ownedSet),
+        ...(Object.keys(placements).length > 0 ? { placements } : {})
+      };
     }
 
     function sbExtractCleanCharCustom(raw) {
@@ -6302,10 +6444,18 @@
         gSponsorExpiryTimer = null;
       }
       gPreviewCubeDecor = null;
+      gDecorPlacementMode = false;
+      gPlacementDraftDecor = null;
+      gSelectedDecorItemId = null;
       const pvBarOnLeave = document.getElementById('cubeDecorPreviewBar');
       if (pvBarOnLeave) {
         pvBarOnLeave.classList.add('hidden');
         pvBarOnLeave.classList.remove('flex');
+      }
+      const plBarOnLeave = document.getElementById('cubeDecorPlacementBar');
+      if (plBarOnLeave) {
+        plBarOnLeave.classList.add('hidden');
+        plBarOnLeave.classList.remove('flex');
       }
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
@@ -6438,6 +6588,24 @@
         const galleryVisible = !document.getElementById('viewGallery')?.classList.contains('hidden');
         const worldMapVisible = !document.getElementById('viewWorldMap')?.classList.contains('hidden');
         const anyModalOpen = isAnyGalleryModalOpen();
+
+        if (galleryVisible && !anyModalOpen && gDecorPlacementMode) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelDecorPlacementModeHtml();
+            return;
+          }
+          if (e.code === 'KeyQ') {
+            e.preventDefault();
+            rotateSelectedDecorPlacementHtml(-Math.PI / 4);
+            return;
+          }
+          if (e.code === 'KeyE' || e.code === 'KeyR') {
+            e.preventDefault();
+            rotateSelectedDecorPlacementHtml(Math.PI / 4);
+            return;
+          }
+        }
 
         if ((galleryVisible || worldMapVisible) && !anyModalOpen) {
           if (e.key === 'Enter') {
@@ -9304,6 +9472,14 @@
     let gSponsorExpiryTimer = null;
     let gDecorObstacles = [];
     let gPreviewCubeDecor = null;
+    let gDecorPlacementMode = false;
+    let gPlacementDraftDecor = null;
+    let gSelectedDecorItemId = null;
+    let gDecorItemRoots = new Map();
+    let gDecorPickMeshes = [];
+    let gSyncDecorPlacementVisualsFn = null;
+    let gApplyDecorPlacementsFn = null;
+    let gPlacementToastTimer = null;
     let characterGroup;
     let guestbookLabelMesh = null;
     let charSpeechBubbleMesh = null;
@@ -9558,10 +9734,18 @@
       selectedMapBuildingId = null;
       selectedMapBuildingPos = null;
       gPreviewCubeDecor = null;
+      gDecorPlacementMode = false;
+      gPlacementDraftDecor = null;
+      gSelectedDecorItemId = null;
       const pvBarOnEnter = document.getElementById('cubeDecorPreviewBar');
       if (pvBarOnEnter) {
         pvBarOnEnter.classList.add('hidden');
         pvBarOnEnter.classList.remove('flex');
+      }
+      const plBarOnEnter = document.getElementById('cubeDecorPlacementBar');
+      if (plBarOnEnter) {
+        plBarOnEnter.classList.add('hidden');
+        plBarOnEnter.classList.remove('flex');
       }
       currentArtist = targetArtist;
       if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
@@ -9594,6 +9778,8 @@
       const studioBtn = document.getElementById('btnGalleryStudio');
       const studioBtnIcon = document.getElementById('btnGalleryStudioIcon');
       const studioBtnTxt = document.getElementById('btnGalleryStudioText');
+      const placeBtn = document.getElementById('btnGalleryDecorPlacement');
+      const placeBtnTxt = document.getElementById('btnGalleryDecorPlacementText');
       const addArtBtn = document.getElementById('btnGalleryAddArtwork');
       if (currentUser?.artistId === artistId) {
         studioBtn.classList.remove('hidden');
@@ -9601,6 +9787,13 @@
         const isRegular = !currentUser.isArtist || Boolean(currentArtist.isUserRoom);
         if (studioBtnIcon) studioBtnIcon.innerText = isRegular ? '🏠' : '🎨';
         if (studioBtnTxt) studioBtnTxt.innerText = '내 큐브 설정';
+        const showPlaceBtn = !currentArtist.isPlaza && !currentArtist.isCafe;
+        if (placeBtn) {
+          placeBtn.classList.toggle('hidden', !showPlaceBtn);
+          placeBtn.classList.toggle('flex', showPlaceBtn);
+          placeBtn.className = `${showPlaceBtn ? 'flex' : 'hidden'} pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-[#faf6f0] text-[#4a3525] border border-[#d8c7b3] text-xs font-semibold shadow-sm active:scale-95 transition-all`;
+        }
+        if (placeBtnTxt) placeBtnTxt.innerText = '가구·소품 배치';
         if (addArtBtn) {
           addArtBtn.classList.toggle('hidden', isRegular);
           addArtBtn.classList.toggle('flex', !isRegular);
@@ -9611,6 +9804,10 @@
       } else {
         studioBtn.classList.add('hidden');
         studioBtn.classList.remove('flex');
+        if (placeBtn) {
+          placeBtn.classList.add('hidden');
+          placeBtn.classList.remove('flex');
+        }
         if (addArtBtn) {
           addArtBtn.classList.add('hidden');
           addArtBtn.classList.remove('flex');
@@ -10784,10 +10981,29 @@
       return { wallMat, ceilMat, bgColor: ceilColor };
     }
 
+    function applyCubeDecorPlacementsHtml(itemRoots, rawDecor, w, d, h) {
+      const decor = sbNormalizeCubeDecor(rawDecor);
+      const obstacles = [];
+      itemRoots.forEach((root, itemId) => {
+        const p = sbResolveDecorPlacement(decor, itemId, w, d, h);
+        root.position.set(p.x, p.y ?? 0, p.z);
+        root.rotation.y = p.rotY || 0;
+        const rect = sbComputeDecorObstacleRect(itemId, p);
+        if (rect) obstacles.push(rect);
+      });
+      return obstacles;
+    }
+
     function buildCubeDecor3DGroupHtml(rawDecor, w, d, h) {
       const decor = sbNormalizeCubeDecor(rawDecor);
       const group = new THREE.Group();
-      const obstacles = [];
+      const itemRoots = new Map();
+      const registerDecorItem = (itemId, root) => {
+        root.userData.decorItemId = itemId;
+        root.traverse(obj => { obj.userData.decorItemId = itemId; });
+        itemRoots.set(itemId, root);
+        group.add(root);
+      };
       const oakMat = new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.58 });
       const walnutMat = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.52 });
       const creamFabricMat = new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.88 });
@@ -10834,6 +11050,7 @@
       const hasPrp = (id) => decor.props.includes(id);
 
       if (hasInt('round_rug')) {
+        const rugGroup = new THREE.Group();
         const rugCv = document.createElement('canvas'); rugCv.width = 512; rugCv.height = 512;
         const rCtx = rugCv.getContext('2d');
         rCtx.fillStyle = '#efe5d6'; rCtx.fillRect(0, 0, 512, 512);
@@ -10843,11 +11060,12 @@
         const rugTex = new THREE.CanvasTexture(rugCv);
         if (THREE.SRGBColorSpace) rugTex.colorSpace = THREE.SRGBColorSpace;
         const rug = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.64, 0.012, 42), new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.94 }));
-        rug.position.set(0, 0.006, 0); rug.receiveShadow = true; group.add(rug);
+        rug.position.set(0, 0.006, 0); rug.receiveShadow = true; rugGroup.add(rug);
+        registerDecorItem('round_rug', rugGroup);
       }
 
       if (hasInt('gallery_bench')) {
-        const bench = new THREE.Group(); bench.position.set(-1.25, 0, 1.15); bench.rotation.y = 0.25;
+        const bench = new THREE.Group();
         for (let s = -1; s <= 1; s++) {
           const slat = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.045, 0.11), oakMat);
           slat.position.set(0, 0.42, s * 0.13); slat.castShadow = true; slat.receiveShadow = true; bench.add(slat);
@@ -10856,12 +11074,11 @@
           const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.40, 0.36), walnutMat);
           leg.position.set(lx, 0.20, 0); leg.castShadow = true; bench.add(leg);
         });
-        group.add(bench);
-        obstacles.push({ minX: -1.82, maxX: -0.68, minZ: 0.85, maxZ: 1.48 });
+        registerDecorItem('gallery_bench', bench);
       }
 
       if (hasInt('cozy_sofa')) {
-        const sofa = new THREE.Group(); sofa.position.set(-1.92, 0, 2.18); sofa.rotation.y = Math.PI * 0.82;
+        const sofa = new THREE.Group();
         const base = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.24, 0.66), creamFabricMat); base.position.y = 0.22; base.castShadow = true; sofa.add(base);
         const back = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.46, 0.16), creamFabricMat); back.position.set(0, 0.50, -0.25); back.castShadow = true; sofa.add(back);
         [-0.60, 0.60].forEach(ax => { const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.64), creamFabricMat); arm.position.set(ax, 0.38, 0); arm.castShadow = true; sofa.add(arm); });
@@ -10870,12 +11087,11 @@
         });
         const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.10), terracottaMat); c1.position.set(-0.34, 0.44, -0.10); c1.rotation.z = 0.14; sofa.add(c1);
         const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.10), new THREE.MeshStandardMaterial({ color: 0x8ea48b, roughness: 0.88 })); c2.position.set(0.32, 0.43, -0.10); c2.rotation.z = -0.12; sofa.add(c2);
-        group.add(sofa);
-        obstacles.push({ minX: -2.62, maxX: -1.18, minZ: 1.66, maxZ: 2.75 });
+        registerDecorItem('cozy_sofa', sofa);
       }
 
       if (hasInt('wood_bookshelf')) {
-        const shelf = new THREE.Group(); shelf.position.set(1.55, 0, 2.48); shelf.rotation.y = Math.PI;
+        const shelf = new THREE.Group();
         const fL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.18, 0.34), oakMat); fL.position.set(-0.42, 0.59, 0); fL.castShadow = true; shelf.add(fL);
         const fR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.18, 0.34), oakMat); fR.position.set(0.42, 0.59, 0); fR.castShadow = true; shelf.add(fR);
         [0.08, 0.44, 0.80, 1.16].forEach(sy => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.036, 0.34), oakMat); b.position.set(0, sy, 0); b.castShadow = true; shelf.add(b); });
@@ -10887,12 +11103,11 @@
             bk.position.set(-0.28 + bi * 0.095, by + bh * 0.5, 0); shelf.add(bk);
           }
         });
-        group.add(shelf);
-        obstacles.push({ minX: 1.05, maxX: 2.05, minZ: 2.22, maxZ: 2.75 });
+        registerDecorItem('wood_bookshelf', shelf);
       }
 
       if (hasInt('coffee_table')) {
-        const tbl = new THREE.Group(); tbl.position.set(-1.62, 0, -1.52);
+        const tbl = new THREE.Group();
         const top = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.04, 24), oakMat); top.position.y = 0.56; top.castShadow = true; tbl.add(top);
         const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.54, 14), walnutMat); stem.position.y = 0.27; tbl.add(stem);
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.03, 18), walnutMat); base.position.y = 0.015; tbl.add(base);
@@ -10901,12 +11116,12 @@
         const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.20, 0.045, 16), creamFabricMat); seat.position.y = 0.42; chair.add(seat);
         const cBack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.04), oakMat); cBack.position.set(0, 0.60, -0.17); chair.add(cBack);
         [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]].forEach(([cx, cz]) => { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.014, 0.42, 8), walnutMat); leg.position.set(cx, 0.21, cz); chair.add(leg); });
-        tbl.add(chair); group.add(tbl);
-        obstacles.push({ minX: -2.12, maxX: -0.90, minZ: -2.02, maxZ: -0.92 });
+        tbl.add(chair);
+        registerDecorItem('coffee_table', tbl);
       }
 
       if (hasInt('easel_canvas')) {
-        const easel = new THREE.Group(); easel.position.set(1.50, 0, -2.18); easel.rotation.y = -0.42;
+        const easel = new THREE.Group();
         const lL = new THREE.Mesh(new THREE.BoxGeometry(0.042, 1.56, 0.042), oakMat); lL.position.set(-0.26, 0.76, 0.06); lL.rotation.set(-0.14, 0, -0.14); lL.castShadow = true; easel.add(lL);
         const lR = new THREE.Mesh(new THREE.BoxGeometry(0.042, 1.56, 0.042), oakMat); lR.position.set(0.26, 0.76, 0.06); lR.rotation.set(-0.14, 0, 0.14); lR.castShadow = true; easel.add(lR);
         const lB = new THREE.Mesh(new THREE.BoxGeometry(0.042, 1.52, 0.042), oakMat); lB.position.set(0, 0.74, -0.26); lB.rotation.x = 0.28; easel.add(lB);
@@ -10921,12 +11136,11 @@
         if (THREE.SRGBColorSpace) aTex.colorSpace = THREE.SRGBColorSpace;
         const cMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.70, 0.03), new THREE.MeshStandardMaterial({ map: aTex, roughness: 0.65 }));
         cMesh.position.set(0, 1.09, 0.05); cMesh.rotation.x = -0.14; cMesh.castShadow = true; easel.add(cMesh);
-        group.add(easel);
-        obstacles.push({ minX: 1.12, maxX: 1.88, minZ: -2.56, maxZ: -1.80 });
+        registerDecorItem('easel_canvas', easel);
       }
 
       if (hasInt('arched_window')) {
-        const win = new THREE.Group(); win.position.set(w * 0.5 - 0.02, 1.64, 2.15); win.rotation.y = -Math.PI / 2;
+        const win = new THREE.Group();
         const wCv = document.createElement('canvas'); wCv.width = 256; wCv.height = 384;
         const wCtx = wCv.getContext('2d');
         const sky = wCtx.createLinearGradient(0, 0, 0, 384);
@@ -10941,22 +11155,22 @@
         const barV = new THREE.Mesh(new THREE.BoxGeometry(0.036, 1.22, 0.032), oakMat); barV.position.z = 0.032; win.add(barV);
         const barH = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.036, 0.032), oakMat); barH.position.set(0, 0.12, 0.032); win.add(barH);
         const sill = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.045, 0.12), oakMat); sill.position.set(0, -0.66, 0.04); win.add(sill);
-        group.add(win);
+        registerDecorItem('arched_window', win);
       }
 
       if (hasPrp('floor_lamp')) {
-        const lamp = new THREE.Group(); lamp.position.set(-2.52, 0, 2.52); lamp.rotation.y = Math.PI * 0.25;
+        const lamp = new THREE.Group();
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.04, 18), marbleMat); base.position.y = 0.02; lamp.add(base);
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 1.62, 10), brassMat); pole.position.y = 0.83; pole.castShadow = true; lamp.add(pole);
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.38, 10), brassMat); arm.position.set(0, 1.66, 0.16); arm.rotation.x = Math.PI * 0.42; lamp.add(arm);
         const shade = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.22, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0xfff5db, emissive: 0xffd17a, emissiveIntensity: 0.72, side: THREE.DoubleSide, roughness: 0.35 }));
         shade.position.set(0, 1.56, 0.32); lamp.add(shade);
         const lampLight = new THREE.PointLight(0xffd28a, 0.40, 4.8); lampLight.position.set(0, 1.44, 0.32); lamp.add(lampLight);
-        group.add(lamp);
+        registerDecorItem('floor_lamp', lamp);
       }
 
       if (hasPrp('olive_tree')) {
-        const tree = new THREE.Group(); tree.position.set(-2.46, 0, -2.46);
+        const tree = new THREE.Group();
         const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 16), terracottaMat); pot.position.y = 0.18; pot.castShadow = true; tree.add(pot);
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.042, 0.96, 10), walnutMat); trunk.position.y = 0.78; trunk.castShadow = true; tree.add(trunk);
         const lm1 = new THREE.MeshStandardMaterial({ color: 0x5c7c54, roughness: 0.78 });
@@ -10964,51 +11178,48 @@
         [[0, 1.32, 0, 0.28, lm1], [-0.18, 1.18, 0.12, 0.20, lm2], [0.19, 1.22, -0.08, 0.21, lm1], [0.06, 1.52, 0.08, 0.19, lm2], [-0.12, 1.44, -0.14, 0.18, lm1]].forEach(([lx, ly, lz, lr, lm]) => {
           const fol = new THREE.Mesh(new THREE.SphereGeometry(lr, 12, 10), lm); fol.position.set(lx, ly, lz); fol.castShadow = true; tree.add(fol);
         });
-        group.add(tree);
-        obstacles.push({ minX: -2.78, maxX: -2.14, minZ: -2.78, maxZ: -2.14 });
+        registerDecorItem('olive_tree', tree);
       }
 
       if (hasPrp('vinyl_turntable')) {
-        const lp = new THREE.Group(); lp.position.set(0.62, 0, 2.50); lp.rotation.y = Math.PI;
+        const lp = new THREE.Group();
         const cab = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.36), walnutMat); cab.position.y = 0.36; cab.castShadow = true; lp.add(cab);
         [[-0.28, -0.12], [0.28, -0.12], [-0.28, 0.12], [0.28, 0.12]].forEach(([lx, lz]) => { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, 0.10, 8), brassMat); lg.position.set(lx, 0.05, lz); lp.add(lg); });
         const deck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.32), oakMat); deck.position.set(0, 0.67, 0); lp.add(deck);
         const vinyl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.01, 20), new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.25, metalness: 0.3 })); vinyl.position.set(-0.04, 0.706, 0); lp.add(vinyl);
         const lbl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 14), new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.5 })); lbl.position.set(-0.04, 0.708, 0); lp.add(lbl);
         const tone = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.18), brassMat); tone.position.set(0.12, 0.72, -0.02); tone.rotation.y = 0.35; lp.add(tone);
-        group.add(lp);
-        obstacles.push({ minX: 0.24, maxX: 1.00, minZ: 2.24, maxZ: 2.78 });
+        registerDecorItem('vinyl_turntable', lp);
       }
 
       if (hasPrp('sculpture_bust')) {
-        const sc = new THREE.Group(); sc.position.set(1.65, 0, -0.35);
+        const sc = new THREE.Group();
         const ped = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.78, 0.38), marbleMat); ped.position.y = 0.39; ped.castShadow = true; sc.add(ped);
         const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.14, 0.042, 48, 12), new THREE.MeshStandardMaterial({ color: 0xd9c29c, metalness: 0.45, roughness: 0.28 }));
         knot.position.y = 1.02; knot.castShadow = true; sc.add(knot);
-        group.add(sc);
-        obstacles.push({ minX: 1.38, maxX: 1.92, minZ: -0.62, maxZ: -0.08 });
+        registerDecorItem('sculpture_bust', sc);
       }
 
       if (hasPrp('cat_cushion')) {
-        const cat = new THREE.Group(); cat.position.set(-2.52, 0, 0.45);
+        const cat = new THREE.Group();
         const base = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.46), oakMat); base.position.y = 0.025; cat.add(base);
         const cush = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.08, 18), new THREE.MeshStandardMaterial({ color: 0xf4c8a4, roughness: 0.9 })); cush.position.set(0, 0.09, 0.05); cat.add(cush);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.68, 12), new THREE.MeshStandardMaterial({ color: 0xd4b996, roughness: 0.95 })); post.position.set(-0.08, 0.39, -0.08); cat.add(post);
         const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.07, 16), creamFabricMat); bed.position.set(-0.08, 0.76, -0.08); bed.castShadow = true; cat.add(bed);
-        group.add(cat);
-        obstacles.push({ minX: -2.82, maxX: -2.22, minZ: 0.16, maxZ: 0.74 });
+        registerDecorItem('cat_cushion', cat);
       }
 
       if (hasPrp('ceramic_vases')) {
-        const vt = new THREE.Group(); vt.position.set(0.65, 0, -2.52);
+        const vt = new THREE.Group();
         const stand = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.26, 0.30), oakMat); stand.position.y = 0.13; stand.castShadow = true; vt.add(stand);
         const v1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.28, 14), terracottaMat); v1.position.set(-0.15, 0.40, 0); vt.add(v1);
         const v2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.20, 14), creamFabricMat); v2.position.set(0.02, 0.36, 0.03); vt.add(v2);
         const v3 = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 12), new THREE.MeshStandardMaterial({ color: 0x7c9885, roughness: 0.65 })); v3.position.set(0.17, 0.34, -0.02); vt.add(v3);
-        group.add(vt);
+        registerDecorItem('ceramic_vases', vt);
       }
 
       if (hasPrp('neon_art_sign')) {
+        const signGroup = new THREE.Group();
         const sCv = document.createElement('canvas'); sCv.width = 512; sCv.height = 128;
         const sCtx = sCv.getContext('2d');
         sCtx.fillStyle = '#1f1827'; sCtx.roundRect(10, 10, 492, 108, 22); sCtx.fill();
@@ -11019,11 +11230,12 @@
         const sTex = new THREE.CanvasTexture(sCv);
         if (THREE.SRGBColorSpace) sTex.colorSpace = THREE.SRGBColorSpace;
         const sMesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.29, 0.035), new THREE.MeshBasicMaterial({ map: sTex }));
-        sMesh.position.set(0, Math.min(h - 0.36, 2.58), d * 0.5 - 0.03); sMesh.rotation.y = Math.PI;
-        group.add(sMesh);
+        signGroup.add(sMesh);
+        registerDecorItem('neon_art_sign', signGroup);
       }
 
-      return { group, obstacles };
+      const obstacles = applyCubeDecorPlacementsHtml(itemRoots, decor, w, d, h);
+      return { group, obstacles, itemRoots };
     }
 
     function init3DGallery(artist, preserveView = false) {
@@ -11267,25 +11479,31 @@
       const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
       wallN.position.set(0, GH / 2, -GD / 2);
       wallN.receiveShadow = true;
+      wallN.userData.wallId = 'north';
       gScene.add(wallN);
 
       const wallS = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
       wallS.rotation.y = Math.PI;
       wallS.position.set(0, GH / 2, GD / 2);
       wallS.receiveShadow = true;
+      wallS.userData.wallId = 'south';
       gScene.add(wallS);
 
       const wallE = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
       wallE.rotation.y = -Math.PI / 2;
       wallE.position.set(GW / 2, GH / 2, 0);
       wallE.receiveShadow = true;
+      wallE.userData.wallId = 'east';
       gScene.add(wallE);
 
       const wallW = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), wallMat);
       wallW.rotation.y = Math.PI / 2;
       wallW.position.set(-GW / 2, GH / 2, 0);
       wallW.receiveShadow = true;
+      wallW.userData.wallId = 'west';
       gScene.add(wallW);
+
+      const roomWallMeshes = [wallN, wallS, wallE, wallW];
 
       const ceilMat = customWallSpec
         ? customWallSpec.ceilMat
@@ -11300,11 +11518,97 @@
       ceiling.position.y = GH;
       gScene.add(ceiling);
 
+      gDecorItemRoots = new Map();
+      gDecorPickMeshes = [];
       if (isCustomCube && activeDecor) {
         const decorBuilt = buildCubeDecor3DGroupHtml(activeDecor, GW, GD, GH);
         gScene.add(decorBuilt.group);
         gDecorObstacles = decorBuilt.obstacles;
+        gDecorItemRoots = decorBuilt.itemRoots;
+        gDecorItemRoots.forEach(root => {
+          root.traverse(obj => {
+            if (obj.isMesh) gDecorPickMeshes.push(obj);
+          });
+        });
       }
+
+      const placementGrid = new THREE.GridHelper(GW - 0.16, 12, 0xd97706, 0xcab9a3);
+      placementGrid.position.set(0, 0.015, 0);
+      if (Array.isArray(placementGrid.material)) {
+        placementGrid.material.forEach(m => { m.transparent = true; m.opacity = 0.34; });
+      } else if (placementGrid.material) {
+        placementGrid.material.transparent = true;
+        placementGrid.material.opacity = 0.34;
+      }
+      placementGrid.visible = false;
+      gScene.add(placementGrid);
+
+      const floorSelectGroup = new THREE.Group();
+      const floorRingMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const floorRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.0, 44), floorRingMat);
+      floorRingMesh.rotation.x = -Math.PI / 2;
+      floorRingMesh.position.y = 0.024;
+      floorSelectGroup.add(floorRingMesh);
+      const arrowShape = new THREE.Shape();
+      arrowShape.moveTo(0, 0.22);
+      arrowShape.lineTo(-0.13, 0);
+      arrowShape.lineTo(0.13, 0);
+      arrowShape.closePath();
+      const arrowMesh = new THREE.Mesh(
+        new THREE.ShapeGeometry(arrowShape),
+        new THREE.MeshBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+      );
+      arrowMesh.rotation.x = Math.PI / 2;
+      arrowMesh.position.set(0, 0.026, 1.02);
+      floorSelectGroup.add(arrowMesh);
+      floorSelectGroup.visible = false;
+      gScene.add(floorSelectGroup);
+
+      const wallSelectFrame = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 0.14)),
+        new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 })
+      );
+      wallSelectFrame.visible = false;
+      gScene.add(wallSelectFrame);
+
+      gSyncDecorPlacementVisualsFn = () => {
+        const modeActive = Boolean(gDecorPlacementMode && isCustomCube);
+        placementGrid.visible = modeActive;
+        if (!modeActive) {
+          floorSelectGroup.visible = false;
+          wallSelectFrame.visible = false;
+          return;
+        }
+        const selId = gSelectedDecorItemId;
+        const root = selId ? gDecorItemRoots.get(selId) : null;
+        const spec = selId ? DECOR_PLACEMENT_SPECS_HTML[selId] : null;
+        if (!root || !spec) {
+          floorSelectGroup.visible = false;
+          wallSelectFrame.visible = false;
+          return;
+        }
+        if (spec.kind === 'wall') {
+          floorSelectGroup.visible = false;
+          wallSelectFrame.visible = true;
+          wallSelectFrame.position.copy(root.position);
+          wallSelectFrame.rotation.y = root.rotation.y;
+          wallSelectFrame.scale.set((spec.wallWidth || 0.9) + 0.08, (spec.wallHeight || 0.5) + 0.08, 1);
+        } else {
+          wallSelectFrame.visible = false;
+          floorSelectGroup.visible = true;
+          floorSelectGroup.position.set(root.position.x, 0, root.position.z);
+          floorSelectGroup.rotation.y = root.rotation.y;
+          const r = Math.max(0.32, spec.ringRadius || 0.55);
+          floorSelectGroup.scale.set(r, 1, r);
+        }
+      };
+      gSyncDecorPlacementVisualsFn();
 
       if (isPlaza) {
         // === WIDE, SPACIOUS EMPTY 2-STORY ARCHITECTURAL SPACE IN SOFT LIGHT-GRAY TONE (더 넓고 차분한 연한 그레이톤 2층 빈 공간) ===
@@ -12540,21 +12844,137 @@
         renderGallerySponsoredProps();
       }
 
-      // 9. CONTROLS
+      // 9. CONTROLS (including 3D Direct Furniture/Prop Drag & Click-to-Place)
+      const raycaster = new THREE.Raycaster();
+      const mouseVec = new THREE.Vector2();
+      const floorDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const floorHitPoint = new THREE.Vector3();
       let mouseDownPos = { x: 0, y: 0 };
       let dragDistance = 0;
+      let draggingDecorId = null;
+      let dragDecorOffset = { x: 0, z: 0 };
+      let lastDraggedPlacement = null;
+
+      const getDecorItemIdFromObj = (obj) => {
+        let cur = obj;
+        while (cur) {
+          if (typeof cur.userData?.decorItemId === 'string') return cur.userData.decorItemId;
+          cur = cur.parent;
+        }
+        return null;
+      };
+
+      const setMouseVecFromClient = (cx, cy) => {
+        const rect = container.getBoundingClientRect();
+        if (!rect.width || !rect.height) return false;
+        mouseVec.x = ((cx - rect.left) / rect.width) * 2 - 1;
+        mouseVec.y = -((cy - rect.top) / rect.height) * 2 + 1;
+        return true;
+      };
+
+      const computeDecorPlacementFromRayHtml = (itemId, applyOffset) => {
+        const spec = DECOR_PLACEMENT_SPECS_HTML[itemId];
+        const root = gDecorItemRoots.get(itemId);
+        if (!spec || !root) return null;
+        if (spec.kind === 'wall') {
+          const wHits = raycaster.intersectObjects(roomWallMeshes, false);
+          if (wHits.length === 0) return null;
+          const hit = wHits[0];
+          const wallId = hit.object.userData?.wallId || 'north';
+          return sbClampDecorPlacement(itemId, { x: hit.point.x, y: hit.point.y, z: hit.point.z, wall: wallId }, GW, GD, GH);
+        }
+        if (!raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) return null;
+        const tx = applyOffset ? floorHitPoint.x + dragDecorOffset.x : floorHitPoint.x;
+        const tz = applyOffset ? floorHitPoint.z + dragDecorOffset.z : floorHitPoint.z;
+        return sbClampDecorPlacement(itemId, { x: tx, y: 0, z: tz, rotY: root.rotation.y }, GW, GD, GH);
+      };
+
+      const commitDraftDecorPlacementHtml = (itemId, p) => {
+        if (!gPlacementDraftDecor) return;
+        gPlacementDraftDecor = sbNormalizeCubeDecor({
+          ...gPlacementDraftDecor,
+          placements: { ...(gPlacementDraftDecor.placements || {}), [itemId]: p }
+        });
+        if (typeof gApplyDecorPlacementsFn === 'function') {
+          gApplyDecorPlacementsFn(gPlacementDraftDecor);
+        }
+        renderDecorPlacementBarHtml();
+      };
 
       container.onmousedown = (e) => {
         if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
           document.activeElement.blur();
         }
-        isMouseDown = true;
         dragDistance = 0;
         mouseDownPos = { x: e.clientX, y: e.clientY };
         prevMouse = { x: e.clientX, y: e.clientY };
+
+        if (gDecorPlacementMode && isCustomCube && gDecorPickMeshes.length > 0 && e.button === 0) {
+          if (setMouseVecFromClient(e.clientX, e.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const dHits = raycaster.intersectObjects(gDecorPickMeshes, false);
+            if (dHits.length > 0) {
+              const hitId = getDecorItemIdFromObj(dHits[0].object);
+              const root = hitId ? gDecorItemRoots.get(hitId) : null;
+              const spec = hitId ? DECOR_PLACEMENT_SPECS_HTML[hitId] : null;
+              if (hitId && root && spec) {
+                draggingDecorId = hitId;
+                lastDraggedPlacement = null;
+                gSelectedDecorItemId = hitId;
+                playTone('click');
+                if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+                  dragDecorOffset = { x: root.position.x - floorHitPoint.x, z: root.position.z - floorHitPoint.z };
+                } else {
+                  dragDecorOffset = { x: 0, z: 0 };
+                }
+                if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+                renderDecorPlacementBarHtml();
+                isMouseDown = false;
+                container.style.cursor = 'move';
+                return;
+              }
+            }
+          }
+        }
+
+        isMouseDown = true;
+        container.style.cursor = 'grabbing';
       };
-      window.onmouseup = () => { isMouseDown = false; };
+
+      window.onmouseup = () => {
+        if (draggingDecorId) {
+          const movedId = draggingDecorId;
+          const finalP = lastDraggedPlacement;
+          draggingDecorId = null;
+          lastDraggedPlacement = null;
+          container.style.cursor = 'grab';
+          if (finalP) {
+            commitDraftDecorPlacementHtml(movedId, finalP);
+          }
+          return;
+        }
+        isMouseDown = false;
+        container.style.cursor = 'grab';
+      };
+
       window.onmousemove = (e) => {
+        if (draggingDecorId && gDecorPlacementMode && isCustomCube) {
+          if (setMouseVecFromClient(e.clientX, e.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const nextP = computeDecorPlacementFromRayHtml(draggingDecorId, true);
+            if (nextP) {
+              lastDraggedPlacement = nextP;
+              const root = gDecorItemRoots.get(draggingDecorId);
+              if (root) {
+                root.position.set(nextP.x, nextP.y ?? 0, nextP.z);
+                root.rotation.y = nextP.rotY || 0;
+                if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+              }
+            }
+          }
+          container.style.cursor = 'move';
+          return;
+        }
         if (!isMouseDown) return;
         const dx = e.clientX - prevMouse.x;
         const dy = e.clientY - prevMouse.y;
@@ -12563,6 +12983,58 @@
 
         cameraOrbit.yaw -= dx * 0.006;
         cameraOrbit.pitch = Math.max(-1.15, Math.min(0.8, cameraOrbit.pitch + dy * 0.0055));
+      };
+
+      container.ontouchstart = (e) => {
+        if (!gDecorPlacementMode || !isCustomCube || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (!setMouseVecFromClient(t.clientX, t.clientY)) return;
+        raycaster.setFromCamera(mouseVec, gCamera);
+        const dHits = gDecorPickMeshes.length > 0 ? raycaster.intersectObjects(gDecorPickMeshes, false) : [];
+        if (dHits.length > 0) {
+          const hitId = getDecorItemIdFromObj(dHits[0].object);
+          const root = hitId ? gDecorItemRoots.get(hitId) : null;
+          const spec = hitId ? DECOR_PLACEMENT_SPECS_HTML[hitId] : null;
+          if (hitId && root && spec) {
+            e.preventDefault();
+            draggingDecorId = hitId;
+            lastDraggedPlacement = null;
+            gSelectedDecorItemId = hitId;
+            if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+              dragDecorOffset = { x: root.position.x - floorHitPoint.x, z: root.position.z - floorHitPoint.z };
+            } else {
+              dragDecorOffset = { x: 0, z: 0 };
+            }
+            if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+            renderDecorPlacementBarHtml();
+          }
+        }
+      };
+      container.ontouchmove = (e) => {
+        if (!draggingDecorId || e.touches.length !== 1) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        if (setMouseVecFromClient(t.clientX, t.clientY)) {
+          raycaster.setFromCamera(mouseVec, gCamera);
+          const nextP = computeDecorPlacementFromRayHtml(draggingDecorId, true);
+          if (nextP) {
+            lastDraggedPlacement = nextP;
+            const root = gDecorItemRoots.get(draggingDecorId);
+            if (root) {
+              root.position.set(nextP.x, nextP.y ?? 0, nextP.z);
+              root.rotation.y = nextP.rotY || 0;
+              if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+            }
+          }
+        }
+      };
+      container.ontouchend = () => {
+        if (!draggingDecorId) return;
+        const movedId = draggingDecorId;
+        const finalP = lastDraggedPlacement;
+        draggingDecorId = null;
+        lastDraggedPlacement = null;
+        if (finalP) commitDraftDecorPlacementHtml(movedId, finalP);
       };
 
       if (window._galleryWheelFn) {
@@ -12576,19 +13048,24 @@
       };
       container.addEventListener('wheel', window._galleryWheelFn, { passive: false });
 
-      // Raycasting for Clicks (ignore when dragging camera)
-      const raycaster = new THREE.Raycaster();
-      const mouseVec = new THREE.Vector2();
-
       container.onclick = (e) => {
         if (dragDistance > 5 || Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y) > 5) {
           return;
         }
-        const rect = container.getBoundingClientRect();
-        mouseVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        mouseVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
+        if (!setMouseVecFromClient(e.clientX, e.clientY)) return;
         raycaster.setFromCamera(mouseVec, gCamera);
+
+        if (gDecorPlacementMode && isCustomCube) {
+          if (gSelectedDecorItemId && gDecorItemRoots.has(gSelectedDecorItemId)) {
+            const nextP = computeDecorPlacementFromRayHtml(gSelectedDecorItemId, false);
+            if (nextP) {
+              commitDraftDecorPlacementHtml(gSelectedDecorItemId, nextP);
+              playTone('click');
+            }
+          }
+          return;
+        }
+
         const allTargets = clickableMeshes.map(m => m.mesh);
         const hits = raycaster.intersectObjects(allTargets);
 
@@ -12660,9 +13137,20 @@
           { minX: 1.25, maxX: 2.65, minZ: 0.25, maxZ: 1.45 },      // 카페 테이블 3 (라운지)
           { minX: 1.50, maxX: 2.40, minZ: -2.95, maxZ: -2.18 }     // 북동쪽 스피커 & 몬스테라 화분
         );
-      } else if (Array.isArray(gDecorObstacles) && gDecorObstacles.length > 0) {
+      }
+      const staticObstacleCount = obstacleBoxes.length;
+      if (!isCafe && Array.isArray(gDecorObstacles) && gDecorObstacles.length > 0) {
         obstacleBoxes.push(...gDecorObstacles);
       }
+
+      gApplyDecorPlacementsFn = (nextDecor) => {
+        if (!isCustomCube || gDecorItemRoots.size === 0) return;
+        const nextObs = applyCubeDecorPlacementsHtml(gDecorItemRoots, nextDecor, GW, GD, GH);
+        gDecorObstacles = nextObs;
+        obstacleBoxes.length = staticObstacleCount;
+        obstacleBoxes.push(...nextObs);
+        if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+      };
 
       function isPositionBlocked(nx, nz, curX, curZ) {
         if (isPlaza) {
@@ -12732,6 +13220,9 @@
           if (document.hidden) return;
           const dt = Math.min(clock.getDelta(), 0.05);
           idleTime += dt;
+          if (floorSelectGroup.visible) {
+            floorRingMat.opacity = 0.65 + Math.sin(idleTime * 5.0) * 0.25;
+          }
 
           // Spacebar jump physics
           if (jumpY > 0 || jumpVel > 0) {
@@ -14778,6 +15269,9 @@
 
     function openArtistStudioModal(initialTab = 'artworks') {
       if (!currentUser) return;
+      if (gDecorPlacementMode) {
+        cancelDecorPlacementModeHtml(true);
+      }
       playTone('click');
       document.getElementById('studioNotice').classList.add('hidden');
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
@@ -15256,6 +15750,236 @@
       );
     }
 
+    function showDecorPlacementToastHtml(msg) {
+      const el = document.getElementById('cubeDecorPlacementToast');
+      if (!el) return;
+      el.innerText = `✨ ${msg}`;
+      el.classList.remove('hidden');
+      if (gPlacementToastTimer) clearTimeout(gPlacementToastTimer);
+      gPlacementToastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        gPlacementToastTimer = null;
+      }, 2600);
+    }
+
+    function updateGalleryPlacementButtonStyleHtml() {
+      const btn = document.getElementById('btnGalleryDecorPlacement');
+      const txt = document.getElementById('btnGalleryDecorPlacementText');
+      if (!btn || !txt) return;
+      if (btn.classList.contains('hidden')) return;
+      if (gDecorPlacementMode) {
+        btn.className = 'flex pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white ring-2 ring-emerald-300/60 text-xs font-semibold shadow-sm active:scale-95 transition-all';
+        txt.innerText = '배치 모드 종료';
+      } else {
+        btn.className = 'flex pointer-events-auto items-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-[#faf6f0] text-[#4a3525] border border-[#d8c7b3] text-xs font-semibold shadow-sm active:scale-95 transition-all';
+        txt.innerText = '가구·소품 배치';
+      }
+    }
+
+    function renderDecorPlacementBarHtml() {
+      const bar = document.getElementById('cubeDecorPlacementBar');
+      const body = document.getElementById('cubeDecorPlacementBarBody');
+      if (!bar || !body) return;
+      if (!gDecorPlacementMode || !gPlacementDraftDecor) {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+        updateGalleryPlacementButtonStyleHtml();
+        return;
+      }
+      bar.classList.remove('hidden');
+      bar.classList.add('flex');
+      updateGalleryPlacementButtonStyleHtml();
+
+      const equippedIds = [...gPlacementDraftDecor.interior, ...gPlacementDraftDecor.props];
+      if (equippedIds.length === 0) {
+        body.innerHTML = `
+          <div class="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+            <span>아직 큐브에 배치된 인테리어 가구나 소품이 없습니다. 꾸미기 샵에서 아이템을 먼저 배치해보세요!</span>
+            <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex-shrink-0">🛍️ 샵 열기</button>
+          </div>
+        `;
+        return;
+      }
+
+      const pillsHtml = equippedIds.map(itemId => {
+        const meta = CUBE_DECOR_ITEMS.find(i => i.id === itemId);
+        if (!meta) return '';
+        const isSel = gSelectedDecorItemId === itemId;
+        return `
+          <button type="button" onclick="selectDecorPlacementItemHtml('${itemId}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-all flex items-center gap-1 ${isSel ? 'bg-amber-500 text-white border-amber-600 shadow-xs' : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-amber-400'}">
+            <span>${meta.emoji}</span>
+            <span>${meta.name}</span>
+          </button>
+        `;
+      }).join('');
+
+      let controlsHtml = '';
+      if (gSelectedDecorItemId && DECOR_PLACEMENT_SPECS_HTML[gSelectedDecorItemId]) {
+        const spec = DECOR_PLACEMENT_SPECS_HTML[gSelectedDecorItemId];
+        const meta = CUBE_DECOR_ITEMS.find(i => i.id === gSelectedDecorItemId);
+        const curP = sbResolveDecorPlacement(gPlacementDraftDecor, gSelectedDecorItemId, GW, GD, GH);
+        if (meta) {
+          if (spec.kind === 'wall') {
+            const wallButtons = [
+              ['north', '북벽'],
+              ['east', '동벽'],
+              ['south', '남벽'],
+              ['west', '서벽']
+            ].map(([wid, lbl]) => {
+              const active = curP.wall === wid;
+              return `<button type="button" onclick="moveSelectedWallDecorHtml('${wid}', 0)" class="px-2 py-1 rounded-lg text-[11px] font-bold border ${active ? 'bg-[#7c4f24] text-white border-[#7c4f24]' : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'}">${lbl}</button>`;
+            }).join('');
+            controlsHtml = `
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e8ded1]">
+                <span class="text-[11px] font-bold text-[#4a3525]">선택: ${meta.emoji} ${meta.name}</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${wallButtons}
+                  <button type="button" onclick="moveSelectedWallDecorHtml(null, 0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">▲ 위로</button>
+                  <button type="button" onclick="moveSelectedWallDecorHtml(null, -0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">▼ 아래로</button>
+                  <button type="button" onclick="resetSelectedDecorPlacementHtml()" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px]">↺ 기본 위치</button>
+                </div>
+              </div>
+            `;
+          } else {
+            controlsHtml = `
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e8ded1]">
+                <span class="text-[11px] font-bold text-[#4a3525]">선택: ${meta.emoji} ${meta.name}</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" onclick="rotateSelectedDecorPlacementHtml(-Math.PI / 4)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">⟲ -45° (Q)</button>
+                  <button type="button" onclick="rotateSelectedDecorPlacementHtml(Math.PI / 4)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">⟳ +45° (R)</button>
+                  <button type="button" onclick="resetSelectedDecorPlacementHtml()" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px]">↺ 기본 위치</button>
+                </div>
+              </div>
+            `;
+          }
+        }
+      }
+
+      body.innerHTML = `
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">${pillsHtml}</div>
+        ${controlsHtml}
+      `;
+    }
+
+    function startDecorPlacementModeHtml(initialItemId) {
+      if (!currentArtist || !currentUser || currentUser.artistId !== currentArtist.id || currentArtist.isCafe || currentArtist.isPlaza) return;
+      clearCubeDecorPreviewStateHtml(true);
+      document.getElementById('modalArtistStudio')?.classList.add('hidden');
+      const baseDecor = sbNormalizeCubeDecor(currentArtist.cubeDecor || currentUser.cubeDecor);
+      const equippedIds = [...baseDecor.interior, ...baseDecor.props];
+      gPlacementDraftDecor = baseDecor;
+      gDecorPlacementMode = true;
+      gSelectedDecorItemId = (initialItemId && equippedIds.includes(initialItemId)) ? initialItemId : (equippedIds[0] || null);
+      playTone('click');
+      if (typeof gApplyDecorPlacementsFn === 'function') gApplyDecorPlacementsFn(gPlacementDraftDecor);
+      if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+      renderDecorPlacementBarHtml();
+    }
+
+    function cancelDecorPlacementModeHtml(silent = false) {
+      if (!gDecorPlacementMode) return;
+      gDecorPlacementMode = false;
+      gPlacementDraftDecor = null;
+      gSelectedDecorItemId = null;
+      if (currentArtist && typeof gApplyDecorPlacementsFn === 'function') {
+        gApplyDecorPlacementsFn(sbNormalizeCubeDecor(currentArtist.cubeDecor || currentUser?.cubeDecor));
+      }
+      if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+      renderDecorPlacementBarHtml();
+      if (!silent) playTone('click');
+    }
+
+    function toggleDecorPlacementModeHtml() {
+      if (gDecorPlacementMode) {
+        cancelDecorPlacementModeHtml();
+      } else {
+        startDecorPlacementModeHtml();
+      }
+    }
+
+    function selectDecorPlacementItemHtml(itemId) {
+      if (!gDecorPlacementMode) return;
+      playTone('click');
+      gSelectedDecorItemId = itemId;
+      if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+      renderDecorPlacementBarHtml();
+    }
+
+    function rotateSelectedDecorPlacementHtml(deltaRad) {
+      if (!gDecorPlacementMode || !gPlacementDraftDecor || !gSelectedDecorItemId) return;
+      const spec = DECOR_PLACEMENT_SPECS_HTML[gSelectedDecorItemId];
+      if (!spec || spec.kind === 'wall') return;
+      const cur = sbResolveDecorPlacement(gPlacementDraftDecor, gSelectedDecorItemId, GW, GD, GH);
+      const nextP = sbClampDecorPlacement(gSelectedDecorItemId, { ...cur, rotY: cur.rotY + deltaRad }, GW, GD, GH);
+      gPlacementDraftDecor = sbNormalizeCubeDecor({
+        ...gPlacementDraftDecor,
+        placements: { ...(gPlacementDraftDecor.placements || {}), [gSelectedDecorItemId]: nextP }
+      });
+      if (typeof gApplyDecorPlacementsFn === 'function') gApplyDecorPlacementsFn(gPlacementDraftDecor);
+      playTone('click');
+      renderDecorPlacementBarHtml();
+    }
+
+    function moveSelectedWallDecorHtml(nextWall, deltaY = 0) {
+      if (!gDecorPlacementMode || !gPlacementDraftDecor || !gSelectedDecorItemId) return;
+      const spec = DECOR_PLACEMENT_SPECS_HTML[gSelectedDecorItemId];
+      if (!spec || spec.kind !== 'wall') return;
+      const cur = sbResolveDecorPlacement(gPlacementDraftDecor, gSelectedDecorItemId, GW, GD, GH);
+      const wall = nextWall || cur.wall || spec.defaultWall || 'north';
+      const curU = (cur.wall === 'east' || cur.wall === 'west') ? cur.z : cur.x;
+      const nextP = sbClampDecorPlacement(gSelectedDecorItemId, {
+        wall,
+        x: (wall === 'north' || wall === 'south') ? curU : cur.x,
+        z: (wall === 'east' || wall === 'west') ? curU : cur.z,
+        y: (cur.y ?? spec.defaultY) + deltaY
+      }, GW, GD, GH);
+      gPlacementDraftDecor = sbNormalizeCubeDecor({
+        ...gPlacementDraftDecor,
+        placements: { ...(gPlacementDraftDecor.placements || {}), [gSelectedDecorItemId]: nextP }
+      });
+      if (typeof gApplyDecorPlacementsFn === 'function') gApplyDecorPlacementsFn(gPlacementDraftDecor);
+      playTone('click');
+      renderDecorPlacementBarHtml();
+    }
+
+    function resetSelectedDecorPlacementHtml() {
+      if (!gDecorPlacementMode || !gPlacementDraftDecor || !gSelectedDecorItemId) return;
+      const def = sbGetDefaultDecorPlacement(gSelectedDecorItemId, GW, GD, GH);
+      gPlacementDraftDecor = sbNormalizeCubeDecor({
+        ...gPlacementDraftDecor,
+        placements: { ...(gPlacementDraftDecor.placements || {}), [gSelectedDecorItemId]: def }
+      });
+      if (typeof gApplyDecorPlacementsFn === 'function') gApplyDecorPlacementsFn(gPlacementDraftDecor);
+      playTone('click');
+      renderDecorPlacementBarHtml();
+    }
+
+    function saveDecorPlacementModeHtml() {
+      if (!gDecorPlacementMode || !gPlacementDraftDecor || !currentUser) return;
+      const myArt = getMyOwnedArtist();
+      if (!myArt) return;
+      const finalDecor = sbNormalizeCubeDecor(gPlacementDraftDecor);
+      currentUser.cubeDecor = finalDecor;
+      myArt.characterCustom = myArt.characterCustom || currentUser.characterCustom;
+      myArt.cubeDecor = finalDecor;
+      if (currentArtist && currentArtist.id === myArt.id) {
+        currentArtist.cubeDecor = finalDecor;
+      }
+      gDecorPlacementMode = false;
+      gPlacementDraftDecor = null;
+      gSelectedDecorItemId = null;
+      saveArtistsData();
+      saveCurrentUserData();
+      if (!myArt.isUserRoom) {
+        sbUpsertArtist(myArt);
+      }
+      if (typeof gApplyDecorPlacementsFn === 'function') gApplyDecorPlacementsFn(finalDecor);
+      if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+      renderDecorPlacementBarHtml();
+      playTone('gift');
+      showDecorPlacementToastHtml('가구·소품 배치가 저장되었습니다!');
+    }
+
     function handleResetCubeDecorHtml() {
       const decor = getActiveCubeDecorHtml();
       persistCubeDecorChangeHtml(
@@ -15273,6 +15997,9 @@
       const coins = currentUser ? (currentUser.coins ?? 0) : 0;
       const ownedBadge = document.getElementById('cubeShopOwnedBadge');
       const summaryEl = document.getElementById('cubeShopSummaryText');
+      const startPlaceBtn = document.getElementById('cubeShopStartPlacementBtn');
+      const canPlace3D = canPreviewCubeDecorIn3DHtml() && (decor.interior.length + decor.props.length > 0);
+      if (startPlaceBtn) startPlaceBtn.classList.toggle('hidden', !canPlace3D);
       if (ownedBadge) ownedBadge.innerText = `보유 ${decor.ownedItems.length}종`;
       if (summaryEl) {
         summaryEl.innerText = `구매한 아이템은 영구 보유되며 언제든 무료로 교체·배치 해제할 수 있습니다. (가구 ${decor.interior.length}개 · 소품 ${decor.props.length}개 배치 중)`;
@@ -15360,6 +16087,10 @@
           ? (isMulti ? '배치하기' : '적용하기')
           : `구매 (${item.cost.toLocaleString()}P)`;
 
+        const moveBtnHtml = (canPreview && isMulti && equipped)
+          ? `<button type="button" onclick="startDecorPlacementModeHtml('${item.id}')" title="3D 큐브에서 이 아이템 위치·방향 직접 이동" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">📍 이동</button>`
+          : '';
+
         const previewBtnHtml = (canPreview && !equipped)
           ? `<button type="button" onclick="handlePreviewCubeDecorItemHtml('${item.id}')" title="구매 전 실제 내 3D 큐브에서 미리 보기" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">👁️ 미리보기</button>`
           : '';
@@ -15375,6 +16106,7 @@
               <p class="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">${item.description}</p>
             </div>
             <div class="flex items-center gap-1.5">
+              ${moveBtnHtml}
               ${previewBtnHtml}
               <button type="button" ${!isMulti && equipped ? 'disabled' : ''} onclick="handleCubeDecorItemActionHtml('${item.id}')" class="flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${btnClass}">
                 ${btnLabel}
@@ -16721,7 +17453,7 @@
           };
         })
         .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount || b.visitors - a.visitors)
-        .slice(0, 10);
+        .slice(0, 3);
 
       const rankedSponsors = Array.from(sponsorAgg.values())
         .map(s => ({
@@ -16731,7 +17463,7 @@
           supportedArtists: s.artists.size
         }))
         .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
-        .slice(0, 10);
+        .slice(0, 3);
 
       return { monthLabel, artists: rankedArtists, sponsors: rankedSponsors };
     }
@@ -16830,7 +17562,7 @@
       };
 
       if (monthlyRankingTab === 'artists') {
-        const list = monthlyRankingData.artists || [];
+        const list = (monthlyRankingData.artists || []).slice(0, 3);
         if (list.length === 0) {
           body.innerHTML = `
             <div class="py-12 text-center space-y-1.5">
@@ -16841,16 +17573,18 @@
           `;
           return;
         }
-        body.innerHTML = list.map((entry, idx) => `
+        body.innerHTML = list.map((entry, idx) => {
+          const badgeCls = idx === 0 ? 'bg-amber-500 text-white' : idx === 1 ? 'bg-stone-500 text-white' : 'bg-orange-400 text-white';
+          return `
           <button type="button" onclick="visitRankedArtistHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
             <div class="flex items-center gap-3 min-w-0">
               <div class="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
-                ${idx < 3 ? medals[idx] : idx + 1}
+                ${medals[idx] || idx + 1}
               </div>
               <div class="min-w-0">
                 <div class="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
                   <span>${escapeRankingHtml(entry.name)} 작가</span>
-                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold">TOP 1</span>' : ''}
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${badgeCls}">${idx + 1}등</span>
                 </div>
                 <div class="text-[11px] text-[#8c735e] truncate">
                   ${escapeRankingHtml(entry.buildingName)} · 후원 ${entry.giftCount}건 · 팬 ${entry.uniqueSponsors}명
@@ -16862,9 +17596,10 @@
               <div class="text-[10px] text-[#8c735e] mt-0.5">입장 ➔</div>
             </div>
           </button>
-        `).join('');
+        `;
+        }).join('');
       } else {
-        const list = monthlyRankingData.sponsors || [];
+        const list = (monthlyRankingData.sponsors || []).slice(0, 3);
         if (list.length === 0) {
           body.innerHTML = `
             <div class="py-12 text-center space-y-1.5">
@@ -16875,16 +17610,19 @@
           `;
           return;
         }
-        body.innerHTML = list.map((entry, idx) => `
+        body.innerHTML = list.map((entry, idx) => {
+          const badgeCls = idx === 0 ? 'bg-rose-500 text-white' : idx === 1 ? 'bg-stone-500 text-white' : 'bg-orange-400 text-white';
+          const badgeTxt = idx === 0 ? '1등 · 후원왕' : `${idx + 1}등`;
+          return `
           <button type="button" onclick="openRankedSponsorProfileHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
             <div class="flex items-center gap-3 min-w-0">
               <div class="w-8 h-8 rounded-xl bg-white/85 border border-[#e3d2b9] flex items-center justify-center font-extrabold text-sm flex-shrink-0 text-[#6b5038]">
-                ${idx < 3 ? medals[idx] : idx + 1}
+                ${medals[idx] || idx + 1}
               </div>
               <div class="min-w-0">
                 <div class="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
                   <span>${escapeRankingHtml(entry.nickname)} 님</span>
-                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold">후원왕</span>' : ''}
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${badgeCls}">${badgeTxt}</span>
                 </div>
                 <div class="text-[11px] text-[#8c735e] truncate">
                   총 ${entry.giftCount}회 후원 · 응원한 공간 ${entry.supportedArtists}곳
@@ -16896,7 +17634,8 @@
               <div class="text-[10px] text-[#8c735e] mt-0.5">프로필 보기</div>
             </div>
           </button>
-        `).join('');
+        `;
+        }).join('');
       }
     }
 

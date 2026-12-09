@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
-import { Artist, Artwork, CubeDecorConfig, SponsorshipRecord } from '@/types';
+import { Artist, Artwork, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall, SponsorshipRecord } from '@/types';
 import {
   getCachedSingleArtist,
   getStoredArtists,
@@ -13,10 +13,19 @@ import {
   fetchArtistsFromSupabase,
   fetchSingleArtistFromSupabase,
   fetchSponsorshipsFromSupabase,
+  upsertArtistMetaToSupabase,
   upsertArtistToSupabase,
   subscribeGalleryRealtime,
   normalizeArtistUuid,
 } from '@/lib/supabase';
+import {
+  clampDecorPlacement,
+  DECOR_PLACEMENT_SPECS,
+  getCubeDecorItemById,
+  getDefaultDecorPlacement,
+  normalizeCubeDecor,
+  resolveDecorPlacement,
+} from '@/lib/cubeDecorCatalog';
 import { WhiteCube3D } from '@/components/gallery/WhiteCube3D';
 import { ArtworkModal } from '@/components/gallery/ArtworkModal';
 import { GuestbookDrawer } from '@/components/gallery/GuestbookDrawer';
@@ -45,11 +54,13 @@ interface GalleryHeaderBadgeProps {
   artist: Artist;
   isOwner: boolean;
   isArtistUser: boolean;
+  isDecorPlacementMode: boolean;
   onOpenStudio: (tab?: 'artworks' | 'shop' | 'location') => void;
+  onToggleDecorPlacement: () => void;
 }
 
 const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
-  ({ artist, isOwner, isArtistUser, onOpenStudio }) => {
+  ({ artist, isOwner, isArtistUser, isDecorPlacementMode, onOpenStudio, onToggleDecorPlacement }) => {
     const isRegularOwner = artist.isUserRoom || !isArtistUser;
     const displayName = artist.nickname || artist.name;
     return (
@@ -65,7 +76,7 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
           <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
         </div>
 
-        {isOwner && (
+        {isOwner && !artist.isCafe && !artist.isPlaza && (
           <div className="flex flex-col items-start gap-1.5">
             <button
               type="button"
@@ -74,6 +85,19 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
             >
               <span>{isRegularOwner ? '🏠' : '🎨'}</span>
               <span>내 큐브 설정</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleDecorPlacement}
+              className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-sm active:scale-95 transition-all ${
+                isDecorPlacementMode
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white ring-2 ring-emerald-300/60'
+                  : 'bg-white hover:bg-[#faf6f0] text-[#4a3525] border border-[#d8c7b3]'
+              }`}
+            >
+              <span>📐</span>
+              <span>{isDecorPlacementMode ? '배치 모드 종료' : '가구·소품 배치'}</span>
             </button>
 
             {!isRegularOwner && (
@@ -252,6 +276,11 @@ export default function GalleryPage() {
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'artworks' | 'shop' | 'location'>('artworks');
   const [previewCubeDecor, setPreviewCubeDecor] = useState<CubeDecorConfig | null>(null);
+  const [isDecorPlacementMode, setIsDecorPlacementMode] = useState(false);
+  const [placementDraftDecor, setPlacementDraftDecor] = useState<CubeDecorConfig | null>(null);
+  const [selectedDecorItemId, setSelectedDecorItemId] = useState<string | null>(null);
+  const [placementToast, setPlacementToast] = useState<string | null>(null);
+  const placementToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
   const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
   const [latestChat, setLatestChat] = useState<{ id: number; text: string } | null>(null);
@@ -323,6 +352,9 @@ export default function GalleryPage() {
   useEffect(() => {
     if (!artistId) return;
     setPreviewCubeDecor(null);
+    setIsDecorPlacementMode(false);
+    setPlacementDraftDecor(null);
+    setSelectedDecorItemId(null);
     let active = true;
 
     // Prefetch /worldmap so exiting the room is instant
@@ -536,11 +568,194 @@ export default function GalleryPage() {
   const handleOpenStudioBtn = useCallback(
     (tab: 'artworks' | 'shop' | 'location' = 'shop') => {
       playSfx('click');
+      setIsDecorPlacementMode(false);
+      setPlacementDraftDecor(null);
+      setSelectedDecorItemId(null);
       setStudioInitialTab(tab);
       setIsStudioOpen(true);
     },
     [playSfx]
   );
+
+  const showPlacementToastMsg = useCallback((msg: string) => {
+    setPlacementToast(msg);
+    if (placementToastTimerRef.current) clearTimeout(placementToastTimerRef.current);
+    placementToastTimerRef.current = setTimeout(() => {
+      setPlacementToast(null);
+      placementToastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (placementToastTimerRef.current) clearTimeout(placementToastTimerRef.current);
+    };
+  }, []);
+
+  const handleStartDecorPlacement = useCallback(
+    (initialItemId?: string) => {
+      if (!artist || artist.isCafe || artist.isPlaza) return;
+      const baseDecor = normalizeCubeDecor(artist.cubeDecor || user?.cubeDecor);
+      const equippedPlaceables = [...baseDecor.interior, ...baseDecor.props];
+      setIsStudioOpen(false);
+      setPreviewCubeDecor(null);
+      setPlacementDraftDecor(baseDecor);
+      setIsDecorPlacementMode(true);
+      const pick =
+        initialItemId && equippedPlaceables.includes(initialItemId)
+          ? initialItemId
+          : equippedPlaceables[0] || null;
+      setSelectedDecorItemId(pick);
+      playSfx('click');
+    },
+    [artist, user?.cubeDecor, playSfx]
+  );
+
+  const handleCancelDecorPlacement = useCallback(() => {
+    setIsDecorPlacementMode(false);
+    setPlacementDraftDecor(null);
+    setSelectedDecorItemId(null);
+    playSfx('click');
+  }, [playSfx]);
+
+  const handleToggleDecorPlacement = useCallback(() => {
+    if (isDecorPlacementMode) {
+      handleCancelDecorPlacement();
+    } else {
+      handleStartDecorPlacement();
+    }
+  }, [isDecorPlacementMode, handleCancelDecorPlacement, handleStartDecorPlacement]);
+
+  const handleMoveDecorItem = useCallback((itemId: string, placement: CubeDecorPlacement) => {
+    setPlacementDraftDecor((prev) => {
+      if (!prev) return prev;
+      return normalizeCubeDecor({
+        ...prev,
+        placements: {
+          ...(prev.placements || {}),
+          [itemId]: placement,
+        },
+      });
+    });
+  }, []);
+
+  const handleRotateSelectedDecor = useCallback(
+    (deltaRad: number) => {
+      if (!selectedDecorItemId) return;
+      const spec = DECOR_PLACEMENT_SPECS[selectedDecorItemId];
+      if (!spec || spec.kind === 'wall') return;
+      setPlacementDraftDecor((prev) => {
+        if (!prev) return prev;
+        const cur = resolveDecorPlacement(prev, selectedDecorItemId);
+        const nextP = clampDecorPlacement(selectedDecorItemId, {
+          ...cur,
+          rotY: cur.rotY + deltaRad,
+        });
+        return normalizeCubeDecor({
+          ...prev,
+          placements: {
+            ...(prev.placements || {}),
+            [selectedDecorItemId]: nextP,
+          },
+        });
+      });
+      playSfx('click');
+    },
+    [selectedDecorItemId, playSfx]
+  );
+
+  const handleMoveSelectedWallDecor = useCallback(
+    (nextWall?: CubeDecorWall, deltaY = 0) => {
+      if (!selectedDecorItemId) return;
+      const spec = DECOR_PLACEMENT_SPECS[selectedDecorItemId];
+      if (!spec || spec.kind !== 'wall') return;
+      setPlacementDraftDecor((prev) => {
+        if (!prev) return prev;
+        const cur = resolveDecorPlacement(prev, selectedDecorItemId);
+        const wall = nextWall || cur.wall || spec.defaultWall || 'north';
+        const curU = cur.wall === 'east' || cur.wall === 'west' ? cur.z : cur.x;
+        const nextP = clampDecorPlacement(selectedDecorItemId, {
+          wall,
+          x: wall === 'north' || wall === 'south' ? curU : cur.x,
+          z: wall === 'east' || wall === 'west' ? curU : cur.z,
+          y: (cur.y ?? spec.defaultY) + deltaY,
+        });
+        return normalizeCubeDecor({
+          ...prev,
+          placements: {
+            ...(prev.placements || {}),
+            [selectedDecorItemId]: nextP,
+          },
+        });
+      });
+      playSfx('click');
+    },
+    [selectedDecorItemId, playSfx]
+  );
+
+  const handleResetSelectedDecorPlacement = useCallback(() => {
+    if (!selectedDecorItemId) return;
+    setPlacementDraftDecor((prev) => {
+      if (!prev) return prev;
+      const def = getDefaultDecorPlacement(selectedDecorItemId);
+      return normalizeCubeDecor({
+        ...prev,
+        placements: {
+          ...(prev.placements || {}),
+          [selectedDecorItemId]: def,
+        },
+      });
+    });
+    playSfx('click');
+  }, [selectedDecorItemId, playSfx]);
+
+  const handleSaveDecorPlacement = useCallback(() => {
+    if (!artist || !user || !placementDraftDecor) return;
+    const finalDecor = normalizeCubeDecor(placementDraftDecor);
+    const updatedArtist: Artist = {
+      ...artist,
+      characterCustom: artist.characterCustom || user.characterCustom,
+      cubeDecor: finalDecor,
+    };
+    const allArtists = getStoredArtists();
+    const nextArtists = allArtists.some((a) => a.id === updatedArtist.id)
+      ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
+      : [...allArtists, updatedArtist];
+    saveArtistsToStorage(nextArtists);
+    updateProfile({ cubeDecor: finalDecor });
+    if (!updatedArtist.isUserRoom) {
+      upsertArtistMetaToSupabase(updatedArtist);
+    }
+    setArtist(updatedArtist);
+    setAllArtistsList(nextArtists);
+    setIsDecorPlacementMode(false);
+    setPlacementDraftDecor(null);
+    setSelectedDecorItemId(null);
+    window.dispatchEvent(new Event('oag-artists-updated'));
+    playSfx('gift');
+    showPlacementToastMsg('가구·소품 배치가 저장되었습니다!');
+  }, [artist, user, placementDraftDecor, updateProfile, playSfx, showPlacementToastMsg]);
+
+  // Keyboard shortcuts during 3D Placement Mode (Q/E/R rotate, Escape cancel)
+  useEffect(() => {
+    if (!isDecorPlacementMode) return;
+    const onPlacementKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCancelDecorPlacement();
+      } else if (e.code === 'KeyQ') {
+        e.preventDefault();
+        handleRotateSelectedDecor(-Math.PI / 4);
+      } else if (e.code === 'KeyE' || e.code === 'KeyR') {
+        e.preventDefault();
+        handleRotateSelectedDecor(Math.PI / 4);
+      }
+    };
+    window.addEventListener('keydown', onPlacementKeyDown);
+    return () => window.removeEventListener('keydown', onPlacementKeyDown);
+  }, [isDecorPlacementMode, handleCancelDecorPlacement, handleRotateSelectedDecor]);
 
   const handleEnterRandomUserRoom = useCallback(async () => {
     let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
@@ -600,11 +815,20 @@ export default function GalleryPage() {
     );
   }
 
+  const effectiveCubeDecor = placementDraftDecor || previewCubeDecor;
+  const activePlacementDecor = placementDraftDecor || normalizeCubeDecor(artist.cubeDecor || user?.cubeDecor);
+  const equippedPlaceableIds = [...activePlacementDecor.interior, ...activePlacementDecor.props];
+  const selectedDecorSpec = selectedDecorItemId ? DECOR_PLACEMENT_SPECS[selectedDecorItemId] : null;
+  const selectedDecorItemMeta = selectedDecorItemId ? getCubeDecorItemById(selectedDecorItemId) : null;
+  const selectedDecorPlacement = selectedDecorItemId
+    ? resolveDecorPlacement(activePlacementDecor, selectedDecorItemId)
+    : null;
+
   return (
     <div className="relative w-full h-screen pt-16 overflow-hidden bg-[#e4e4e7]">
       {/* 3D Gallery / User Cube View (Memoized) */}
       <WhiteCube3D
-        artist={previewCubeDecor ? { ...artist, cubeDecor: previewCubeDecor } : artist}
+        artist={effectiveCubeDecor ? { ...artist, cubeDecor: effectiveCubeDecor } : artist}
         onSelectArtwork={setSelectedArtwork}
         selectedArtwork={selectedArtwork}
         sponsorships={sponsorships}
@@ -613,15 +837,187 @@ export default function GalleryPage() {
         onExitGallery={handleExitGallery}
         onOpenStatement={handleOpenStatement}
         chatMessage={latestChat}
+        isDecorPlacementMode={isDecorPlacementMode}
+        selectedDecorItemId={selectedDecorItemId}
+        onSelectDecorItem={setSelectedDecorItemId}
+        onMoveDecorItem={handleMoveDecorItem}
       />
 
-      {/* Top Left Gallery Header + Owner Settings Button Underneath */}
+      {/* Top Left Gallery Header + Owner Settings & Direct Placement Buttons Underneath */}
       <MemoizedGalleryHeaderBadge
         artist={artist}
         isOwner={user?.artistId === artist.id}
         isArtistUser={Boolean(user?.isArtist)}
+        isDecorPlacementMode={isDecorPlacementMode}
         onOpenStudio={handleOpenStudioBtn}
+        onToggleDecorPlacement={handleToggleDecorPlacement}
       />
+
+      {/* Placement Saved Toast */}
+      {placementToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-lg animate-fadeIn pointer-events-none">
+          ✨ {placementToast}
+        </div>
+      )}
+
+      {/* Floating Top-Center 3D Direct Furniture/Prop Placement Control Bar */}
+      {isDecorPlacementMode && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
+          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
+                  📐 직접 배치 모드
+                </span>
+                <span className="text-[11px] text-[#6b5038] font-medium">
+                  가구·소품을 3D에서 직접 드래그하거나 바닥·벽을 클릭해 배치 (빈 곳 드래그: 시점 회전)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenStudioBtn('shop')}
+                  className="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                >
+                  🛍️ 샵
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDecorPlacement}
+                  className="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] shadow-xs"
+                >
+                  💾 배치 저장
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelDecorPlacement}
+                  className="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+
+            {equippedPlaceableIds.length === 0 ? (
+              <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+                <span>아직 큐브에 배치된 인테리어 가구나 소품이 없습니다. 꾸미기 샵에서 아이템을 먼저 배치해보세요!</span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenStudioBtn('shop')}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex-shrink-0"
+                >
+                  🛍️ 샵 열기
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Selectable Equipped Furniture & Props Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {equippedPlaceableIds.map((itemId) => {
+                    const meta = getCubeDecorItemById(itemId);
+                    if (!meta) return null;
+                    const isSel = selectedDecorItemId === itemId;
+                    return (
+                      <button
+                        key={itemId}
+                        type="button"
+                        onClick={() => {
+                          playSfx('click');
+                          setSelectedDecorItemId(itemId);
+                        }}
+                        className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-all flex items-center gap-1 ${
+                          isSel
+                            ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                            : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-amber-400'
+                        }`}
+                      >
+                        <span>{meta.emoji}</span>
+                        <span>{meta.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Transform Controls for Selected Item */}
+                {selectedDecorItemId && selectedDecorSpec && selectedDecorItemMeta && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e8ded1]">
+                    <span className="text-[11px] font-bold text-[#4a3525]">
+                      선택: {selectedDecorItemMeta.emoji} {selectedDecorItemMeta.name}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedDecorSpec.kind === 'wall' ? (
+                        <>
+                          {(['north', 'east', 'south', 'west'] as const).map((w) => {
+                            const labelMap: Record<CubeDecorWall, string> = {
+                              north: '북벽',
+                              east: '동벽',
+                              south: '남벽',
+                              west: '서벽',
+                            };
+                            const isActiveWall = selectedDecorPlacement?.wall === w;
+                            return (
+                              <button
+                                key={w}
+                                type="button"
+                                onClick={() => handleMoveSelectedWallDecor(w, 0)}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                                  isActiveWall
+                                    ? 'bg-[#7c4f24] text-white border-[#7c4f24]'
+                                    : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'
+                                }`}
+                              >
+                                {labelMap[w]}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSelectedWallDecor(undefined, 0.15)}
+                            className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                          >
+                            ▲ 위로
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSelectedWallDecor(undefined, -0.15)}
+                            className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                          >
+                            ▼ 아래로
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleRotateSelectedDecor(-Math.PI / 4)}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                          >
+                            ⟲ -45° (Q)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRotateSelectedDecor(Math.PI / 4)}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                          >
+                            ⟳ +45° (R)
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleResetSelectedDecorPlacement}
+                        className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px]"
+                      >
+                        ↺ 기본 위치
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Top Right Always-Visible Navigation HUD (Search, Random Rooms, Friends List) */}
       <div className="absolute top-20 right-6 z-30 pointer-events-none">
@@ -926,6 +1322,7 @@ export default function GalleryPage() {
         initialTab={studioInitialTab}
         onArtistUpdated={(updated) => setArtist(updated)}
         onPreviewCubeDecor={setPreviewCubeDecor}
+        onStartDecorPlacement={handleStartDecorPlacement}
       />
 
       {/* Character Profile Modal */}

@@ -4201,7 +4201,7 @@ export async function fetchMonthlyRankingsFromSupabase(
         b.giftCount - a.giftCount ||
         b.visitorCount - a.visitorCount
     )
-    .slice(0, 10);
+    .slice(0, 3);
 
   const rankedSponsors: MonthlySponsorRankEntry[] = Array.from(sponsorAgg.values())
     .map((s) => ({
@@ -4211,7 +4211,7 @@ export async function fetchMonthlyRankingsFromSupabase(
       supportedArtists: s.artists.size,
     }))
     .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
-    .slice(0, 10);
+    .slice(0, 3);
 
   return {
     monthLabel,

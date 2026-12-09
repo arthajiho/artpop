@@ -23,6 +23,16 @@ export interface CharacterCustom {
 
 export type CubeDecorCategory = 'wallpaper' | 'floor' | 'lighting' | 'interior' | 'props';
 
+export type CubeDecorWall = 'north' | 'east' | 'south' | 'west';
+
+export interface CubeDecorPlacement {
+  x: number;
+  y?: number;
+  z: number;
+  rotY: number;
+  wall?: CubeDecorWall;
+}
+
 export interface CubeDecorConfig {
   wallpaper: string;
   floor: string;
@@ -30,6 +40,7 @@ export interface CubeDecorConfig {
   interior: string[];
   props: string[];
   ownedItems: string[];
+  placements?: Record<string, CubeDecorPlacement>;
 }
 
 export interface CubeDecorItem {

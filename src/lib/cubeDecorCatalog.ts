@@ -1,4 +1,328 @@
-import { CubeDecorCategory, CubeDecorConfig, CubeDecorItem } from '@/types';
+import { CubeDecorCategory, CubeDecorConfig, CubeDecorItem, CubeDecorPlacement, CubeDecorWall } from '@/types';
+
+export interface CubeDecorPlacementSpec {
+  kind: 'floor' | 'wall';
+  defaultX: number;
+  defaultY: number;
+  defaultZ: number;
+  defaultRotY: number;
+  defaultWall?: CubeDecorWall;
+  halfW: number;
+  halfD: number;
+  offsetX?: number;
+  offsetZ?: number;
+  wallWidth?: number;
+  wallHeight?: number;
+  wallOffset?: number;
+  walkable?: boolean;
+  ringRadius: number;
+}
+
+export const DECOR_PLACEMENT_SPECS: Record<string, CubeDecorPlacementSpec> = {
+  // Interior furniture (7)
+  round_rug: {
+    kind: 'floor',
+    defaultX: 0,
+    defaultY: 0,
+    defaultZ: 0,
+    defaultRotY: 0,
+    halfW: 1.62,
+    halfD: 1.62,
+    walkable: true,
+    ringRadius: 1.66,
+  },
+  gallery_bench: {
+    kind: 'floor',
+    defaultX: -1.25,
+    defaultY: 0,
+    defaultZ: 1.15,
+    defaultRotY: 0.25,
+    halfW: 0.56,
+    halfD: 0.24,
+    ringRadius: 0.68,
+  },
+  cozy_sofa: {
+    kind: 'floor',
+    defaultX: -1.92,
+    defaultY: 0,
+    defaultZ: 2.18,
+    defaultRotY: Math.PI * 0.82,
+    halfW: 0.68,
+    halfD: 0.36,
+    ringRadius: 0.82,
+  },
+  wood_bookshelf: {
+    kind: 'floor',
+    defaultX: 1.55,
+    defaultY: 0,
+    defaultZ: 2.48,
+    defaultRotY: Math.PI,
+    halfW: 0.48,
+    halfD: 0.22,
+    ringRadius: 0.58,
+  },
+  coffee_table: {
+    kind: 'floor',
+    defaultX: -1.62,
+    defaultY: 0,
+    defaultZ: -1.52,
+    defaultRotY: 0,
+    halfW: 0.62,
+    halfD: 0.52,
+    offsetX: 0.14,
+    offsetZ: 0.06,
+    ringRadius: 0.78,
+  },
+  easel_canvas: {
+    kind: 'floor',
+    defaultX: 1.50,
+    defaultY: 0,
+    defaultZ: -2.18,
+    defaultRotY: -0.42,
+    halfW: 0.38,
+    halfD: 0.38,
+    ringRadius: 0.50,
+  },
+  arched_window: {
+    kind: 'wall',
+    defaultX: 2.98,
+    defaultY: 1.64,
+    defaultZ: 2.15,
+    defaultRotY: -Math.PI / 2,
+    defaultWall: 'east',
+    halfW: 0.48,
+    halfD: 0.08,
+    wallWidth: 0.96,
+    wallHeight: 1.36,
+    wallOffset: 0.025,
+    walkable: true,
+    ringRadius: 0.75,
+  },
+  // Decorative props (7)
+  floor_lamp: {
+    kind: 'floor',
+    defaultX: -2.52,
+    defaultY: 0,
+    defaultZ: 2.52,
+    defaultRotY: Math.PI * 0.25,
+    halfW: 0.26,
+    halfD: 0.34,
+    walkable: true,
+    ringRadius: 0.40,
+  },
+  olive_tree: {
+    kind: 'floor',
+    defaultX: -2.46,
+    defaultY: 0,
+    defaultZ: -2.46,
+    defaultRotY: 0,
+    halfW: 0.32,
+    halfD: 0.32,
+    ringRadius: 0.42,
+  },
+  vinyl_turntable: {
+    kind: 'floor',
+    defaultX: 0.62,
+    defaultY: 0,
+    defaultZ: 2.50,
+    defaultRotY: Math.PI,
+    halfW: 0.38,
+    halfD: 0.24,
+    ringRadius: 0.48,
+  },
+  sculpture_bust: {
+    kind: 'floor',
+    defaultX: 1.65,
+    defaultY: 0,
+    defaultZ: -0.35,
+    defaultRotY: 0,
+    halfW: 0.26,
+    halfD: 0.26,
+    ringRadius: 0.38,
+  },
+  cat_cushion: {
+    kind: 'floor',
+    defaultX: -2.52,
+    defaultY: 0,
+    defaultZ: 0.45,
+    defaultRotY: 0,
+    halfW: 0.30,
+    halfD: 0.30,
+    ringRadius: 0.40,
+  },
+  ceramic_vases: {
+    kind: 'floor',
+    defaultX: 0.65,
+    defaultY: 0,
+    defaultZ: -2.52,
+    defaultRotY: 0,
+    halfW: 0.32,
+    halfD: 0.20,
+    walkable: true,
+    ringRadius: 0.42,
+  },
+  neon_art_sign: {
+    kind: 'wall',
+    defaultX: 0,
+    defaultY: 2.58,
+    defaultZ: 2.97,
+    defaultRotY: Math.PI,
+    defaultWall: 'south',
+    halfW: 0.60,
+    halfD: 0.05,
+    wallWidth: 1.20,
+    wallHeight: 0.30,
+    wallOffset: 0.03,
+    walkable: true,
+    ringRadius: 0.68,
+  },
+};
+
+export function isPlaceableDecorItemId(id: string): boolean {
+  return Boolean(DECOR_PLACEMENT_SPECS[id]);
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+export function getDefaultDecorPlacement(
+  id: string,
+  GW = 6.0,
+  GD = 6.0,
+  GH = 3.0
+): CubeDecorPlacement {
+  const spec = DECOR_PLACEMENT_SPECS[id];
+  if (!spec) {
+    return { x: 0, y: 0, z: 0, rotY: 0 };
+  }
+  if (spec.kind === 'wall') {
+    const wall = spec.defaultWall || 'north';
+    const offset = spec.wallOffset ?? 0.025;
+    const clampedY = Math.max(
+      (spec.wallHeight || 0.4) * 0.5 + 0.14,
+      Math.min(GH - (spec.wallHeight || 0.4) * 0.5 - 0.1, spec.defaultY)
+    );
+    if (wall === 'east') {
+      return { x: round3(GW * 0.5 - offset), y: round3(clampedY), z: round3(spec.defaultZ), rotY: round3(-Math.PI / 2), wall };
+    }
+    if (wall === 'west') {
+      return { x: round3(-GW * 0.5 + offset), y: round3(clampedY), z: round3(spec.defaultZ), rotY: round3(Math.PI / 2), wall };
+    }
+    if (wall === 'south') {
+      return { x: round3(spec.defaultX), y: round3(clampedY), z: round3(GD * 0.5 - offset), rotY: round3(Math.PI), wall };
+    }
+    return { x: round3(spec.defaultX), y: round3(clampedY), z: round3(-GD * 0.5 + offset), rotY: 0, wall };
+  }
+  return {
+    x: round3(spec.defaultX),
+    y: 0,
+    z: round3(spec.defaultZ),
+    rotY: round3(spec.defaultRotY),
+  };
+}
+
+export function clampDecorPlacement(
+  id: string,
+  raw: Partial<CubeDecorPlacement> | null | undefined,
+  GW = 6.0,
+  GD = 6.0,
+  GH = 3.0
+): CubeDecorPlacement {
+  const spec = DECOR_PLACEMENT_SPECS[id];
+  const def = getDefaultDecorPlacement(id, GW, GD, GH);
+  if (!spec || !raw || typeof raw !== 'object') return def;
+
+  if (spec.kind === 'wall') {
+    const wall: CubeDecorWall =
+      raw.wall === 'north' || raw.wall === 'east' || raw.wall === 'south' || raw.wall === 'west'
+        ? raw.wall
+        : def.wall || 'north';
+    const wallW = spec.wallWidth || 0.9;
+    const wallH = spec.wallHeight || 0.4;
+    const offset = spec.wallOffset ?? 0.025;
+    const span = wall === 'north' || wall === 'south' ? GW : GD;
+    const maxU = Math.max(0.05, span * 0.5 - wallW * 0.5 - 0.1);
+    const minY = wallH * 0.5 + 0.14;
+    const maxY = Math.max(minY, GH - wallH * 0.5 - 0.1);
+    const rawY = typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : def.y ?? 1.6;
+    const y = round3(Math.max(minY, Math.min(maxY, rawY)));
+    const rawU =
+      wall === 'north' || wall === 'south'
+        ? typeof raw.x === 'number' && Number.isFinite(raw.x)
+          ? raw.x
+          : 0
+        : typeof raw.z === 'number' && Number.isFinite(raw.z)
+        ? raw.z
+        : 0;
+    const u = round3(Math.max(-maxU, Math.min(maxU, rawU)));
+    if (wall === 'east') {
+      return { x: round3(GW * 0.5 - offset), y, z: u, rotY: round3(-Math.PI / 2), wall };
+    }
+    if (wall === 'west') {
+      return { x: round3(-GW * 0.5 + offset), y, z: u, rotY: round3(Math.PI / 2), wall };
+    }
+    if (wall === 'south') {
+      return { x: u, y, z: round3(GD * 0.5 - offset), rotY: round3(Math.PI), wall };
+    }
+    return { x: u, y, z: round3(-GD * 0.5 + offset), rotY: 0, wall };
+  }
+
+  const rotY =
+    typeof raw.rotY === 'number' && Number.isFinite(raw.rotY) ? raw.rotY : def.rotY;
+  const c = Math.abs(Math.cos(rotY));
+  const s = Math.abs(Math.sin(rotY));
+  const extX = spec.halfW * c + spec.halfD * s;
+  const extZ = spec.halfW * s + spec.halfD * c;
+  const wallPad = spec.walkable ? 0.04 : 0.08;
+  const maxX = Math.max(0.05, GW * 0.5 - extX - wallPad);
+  const maxZ = Math.max(0.05, GD * 0.5 - extZ - wallPad);
+
+  const rawX = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : def.x;
+  const rawZ = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : def.z;
+
+  return {
+    x: round3(Math.max(-maxX, Math.min(maxX, rawX))),
+    y: 0,
+    z: round3(Math.max(-maxZ, Math.min(maxZ, rawZ))),
+    rotY: round3(rotY),
+  };
+}
+
+export function resolveDecorPlacement(
+  decor: Partial<CubeDecorConfig> | null | undefined,
+  id: string,
+  GW = 6.0,
+  GD = 6.0,
+  GH = 3.0
+): CubeDecorPlacement {
+  const custom = decor?.placements && typeof decor.placements === 'object' ? decor.placements[id] : undefined;
+  if (!custom) return getDefaultDecorPlacement(id, GW, GD, GH);
+  return clampDecorPlacement(id, custom, GW, GD, GH);
+}
+
+export function computeDecorObstacleRect(
+  id: string,
+  placement: CubeDecorPlacement
+): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
+  const spec = DECOR_PLACEMENT_SPECS[id];
+  if (!spec || spec.kind === 'wall' || spec.walkable) return null;
+  const rotY = placement.rotY || 0;
+  const cosR = Math.cos(rotY);
+  const sinR = Math.sin(rotY);
+  const offX = spec.offsetX || 0;
+  const offZ = spec.offsetZ || 0;
+  const worldCenterX = placement.x + offX * cosR + offZ * sinR;
+  const worldCenterZ = placement.z - offX * sinR + offZ * cosR;
+  const extX = spec.halfW * Math.abs(cosR) + spec.halfD * Math.abs(sinR);
+  const extZ = spec.halfW * Math.abs(sinR) + spec.halfD * Math.abs(cosR);
+  return {
+    minX: round3(worldCenterX - extX),
+    maxX: round3(worldCenterX + extX),
+    minZ: round3(worldCenterZ - extZ),
+    maxZ: round3(worldCenterZ + extZ),
+  };
+}
 
 export const CUBE_DECOR_CATEGORIES: Array<{
   id: CubeDecorCategory;
@@ -405,6 +729,15 @@ export function normalizeCubeDecor(raw?: Partial<CubeDecorConfig> | null): CubeD
     });
   }
 
+  const placements: Record<string, CubeDecorPlacement> = {};
+  if (src.placements && typeof src.placements === 'object') {
+    Object.entries(src.placements).forEach(([itemId, rawP]) => {
+      if (isPlaceableDecorItemId(itemId) && rawP && typeof rawP === 'object') {
+        placements[itemId] = clampDecorPlacement(itemId, rawP);
+      }
+    });
+  }
+
   return {
     wallpaper,
     floor,
@@ -412,6 +745,7 @@ export function normalizeCubeDecor(raw?: Partial<CubeDecorConfig> | null): CubeD
     interior,
     props,
     ownedItems: Array.from(ownedSet),
+    ...(Object.keys(placements).length > 0 ? { placements } : {}),
   };
 }
 
