@@ -67,11 +67,7 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
       <div className="absolute top-20 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
           <h1 className="font-bold text-[#4a3525] text-base">
-            {artist.isPlaza || artist.isCafe
-              ? artist.name
-              : artist.isUserRoom
-              ? `${displayName} 님의 큐브`
-              : `${displayName} 작가`}
+            {artist.isPlaza || artist.isCafe ? artist.name : displayName}
           </h1>
           <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
         </div>
@@ -1168,14 +1164,14 @@ export default function GalleryPage() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    방이름
+                    큐브 이름
                   </label>
                   <input
                     type="text"
                     required
                     value={posterEditRoomName}
                     onChange={(e) => setPosterEditRoomName(e.target.value)}
-                    placeholder="방 이름을 입력하세요"
+                    placeholder="큐브 이름을 입력하세요"
                     className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1] text-[#292524] outline-none focus:border-[#7c4f24]"
                   />
                 </div>

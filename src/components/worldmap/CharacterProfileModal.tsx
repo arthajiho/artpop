@@ -523,9 +523,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 <div className="text-base font-bold text-[#4a3525] truncate">{displayTarget.name}</div>
               </div>
               <div>
-                <div className="text-[10px] text-[#8c735e] font-semibold">
-                  {isRoom ? '내 큐브 이름' : '갤러리 명칭'}
-                </div>
+                <div className="text-[10px] text-[#8c735e] font-semibold">큐브 이름</div>
                 <div className="text-xs font-bold text-stone-800 truncate">{displayTarget.buildingName}</div>
               </div>
             </div>
@@ -542,9 +540,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           </div>
 
           <div className="p-3.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-1">
-            <div className="text-[11px] font-bold text-[#7c4f24]">
-              {isRoom ? '인사말' : '인사말 · 전시 소개'}
-            </div>
+            <div className="text-[11px] font-bold text-[#7c4f24]">인사말</div>
             <p className="text-xs text-stone-700 leading-relaxed">
               {displayTarget.statement || '방문을 환영합니다!'}
             </p>
@@ -575,7 +571,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 >
                   <div>
                     <label className="block text-[10px] font-bold text-[#7c4f24] mb-1">
-                      {isRoom ? '내 큐브 이름' : '갤러리 명칭'}
+                      큐브 이름
                     </label>
                     <input
                       type="text"

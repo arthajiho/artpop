@@ -334,7 +334,7 @@ export const CUBE_DECOR_CATEGORIES: Array<{
   { id: 'wallpaper', label: '벽지', emoji: '🎨', multiSelect: false, hint: '4면 벽지와 천장 톤을 변경합니다.' },
   { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '원목·대리석·테라조 등 바닥 재질을 변경합니다.' },
   { id: 'lighting', label: '조명', emoji: '💡', multiSelect: false, hint: '조명 색감과 천장 레일·무드등을 변경합니다.' },
-  { id: 'interior', label: '인테리어', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
+  { id: 'interior', label: '가구', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
   { id: 'props', label: '소품', emoji: '🪴', multiSelect: true, hint: '감성 소품과 포인트 조명을 원하는 만큼 배치해보세요.' },
 ];
 

@@ -765,7 +765,7 @@
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="cubePreviewBarCommitBtn" onclick="handleCommitCubePreviewHtml()" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] transition-all active:scale-95 shadow-xs">구매 및 확정</button>
-            <button type="button" onclick="expandCubeShopFromPreviewHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px] transition-all active:scale-95">🛍️ 샵 열기</button>
+            <button type="button" onclick="expandCubeShopFromPreviewHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px] transition-all active:scale-95">큐브 샵 열기</button>
             <button type="button" onclick="handleCancelCubePreviewHtml()" class="px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px] transition-all active:scale-95">↺ 원래대로</button>
           </div>
         </div>
@@ -1229,10 +1229,10 @@
     <div id="studioModalCard" class="relative w-full max-w-3xl max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
       <div class="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
         <div class="flex items-center gap-2.5">
-          <div id="studioHeaderIcon" class="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center text-lg shadow">🛍️</div>
+          <div id="studioHeaderIcon" class="hidden w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] items-center justify-center text-lg shadow">🎨</div>
           <div>
             <h3 id="studioHeaderTitle" class="text-base font-bold text-[#4a3525]">내 큐브 설정</h3>
-            <p id="studioHeaderSubtitle" class="text-[11px] text-[#8c735e]">벽지·바닥·조명·인테리어·소품으로 나만의 3D 큐브를 꾸며보세요.</p>
+            <p id="studioHeaderSubtitle" class="text-[11px] text-[#8c735e]">벽지·바닥·조명·가구·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -1256,7 +1256,7 @@
               <input type="text" id="stConvArtistName" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
             </div>
             <div>
-              <label id="stConvBldgLabel" class="block font-semibold text-[#5c4330] mb-1">내 큐브 이름</label>
+              <label id="stConvBldgLabel" class="block font-semibold text-[#5c4330] mb-1">큐브 이름</label>
               <input type="text" id="stConvBuilding" required placeholder="예: 포근한 다락방 큐브" class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
             </div>
           </div>
@@ -1290,24 +1290,23 @@
           </div>
           <div id="studioTabBar" class="hidden flex rounded-2xl bg-[#efe6d8] p-1.5 gap-1.5 font-bold">
             <button type="button" id="studioTabBtnShop" onclick="switchStudioTab('shop')" class="flex-1 py-2.5 px-3 rounded-xl bg-white text-[#4a3525] shadow-sm transition-all flex items-center justify-center gap-1.5">
-              <span>🛍️</span>
-              <span>큐브 꾸미기 샵</span>
+              <span>큐브 샵</span>
             </button>
             <button type="button" id="studioTabBtnLocation" onclick="switchStudioTab('location')" class="flex-1 py-2.5 px-3 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5">
-              <span>⚙️</span>
-              <span id="studioTabBtnLocationLabel">기본 정보 설정</span>
+              <span id="studioTabBtnLocationLabel">내 큐브 창고</span>
+              <span id="studioStorageCountBadge" class="px-1.5 py-0.5 rounded-full bg-[#f5efe6] border border-[#dfd1bc] text-[10px] text-[#7c4f24]">3</span>
             </button>
             <button type="button" id="studioTabBtnArtworks" onclick="switchStudioTab('artworks')" class="hidden flex-1 py-2 rounded-lg text-[#8c735e] transition-all">
               🖼️ 작품 등록 (<span id="studioArtCount">0</span>)
             </button>
           </div>
 
-          <!-- TAB 0: CUBE DECOR ITEM SHOP (벽지 · 바닥 · 조명 · 인테리어 · 소품) -->
+          <!-- TAB 0: CUBE DECOR ITEM SHOP (벽지 · 바닥 · 조명 · 가구 · 소품) -->
           <div id="studioTabShop" class="hidden space-y-4">
             <div class="p-3.5 rounded-2xl bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border border-[#e3d2b9] flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-0.5">
                 <div class="font-bold text-[#4a3525] flex items-center gap-1.5">
-                  <span>✨ 나만의 큐브 인테리어 샵</span>
+                  <span>큐브 샵</span>
                   <span id="cubeShopOwnedBadge" class="px-2 py-0.5 rounded-full bg-white/90 border border-[#dfd1bc] text-[10px] text-[#7c4f24]">보유 3종</span>
                 </div>
                 <p id="cubeShopSummaryText" class="text-[11px] text-[#7b624d]">구매한 아이템은 영구 보유되며 언제든 무료로 교체·배치 해제할 수 있습니다.</p>
@@ -1392,70 +1391,33 @@
             </div>
           </div>
 
-          <!-- TAB 2: GALLERY / USER CUBE INFO & ROADMAP LOCATION -->
-          <form id="studioTabLocation" onsubmit="handleStudioSaveGalleryInfo(event)" class="hidden p-4 rounded-2xl bg-white border border-[#e3d2b9] space-y-3">
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label id="stGalNameLabel" class="block font-semibold text-[#5c4330] mb-1">작가 활동명</label>
-                <input type="text" id="stGalArtistName" required class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none" />
-              </div>
-              <div>
-                <label id="stGalBldgLabel" class="block font-semibold text-[#5c4330] mb-1">갤러리 건물 명칭</label>
-                <input type="text" id="stGalBuildingName" required class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none" />
-              </div>
-            </div>
-
-            <div id="studioRoofSection">
-              <label class="block font-semibold text-[#5c4330] mb-1">지붕 색상</label>
-              <input type="hidden" id="stGalRoofColor" value="#2b3c53" />
-              <div class="flex gap-2" id="studioRoofPalette">
-                <button type="button" onclick="selectStudioRoofColor('#2b3c53', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#2b3c53"></button>
-                <button type="button" onclick="selectStudioRoofColor('#2c4c3e', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#2c4c3e"></button>
-                <button type="button" onclick="selectStudioRoofColor('#5c2d24', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#5c2d24"></button>
-                <button type="button" onclick="selectStudioRoofColor('#333842', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#333842"></button>
-                <button type="button" onclick="selectStudioRoofColor('#3b2d54', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#3b2d54"></button>
-                <button type="button" onclick="selectStudioRoofColor('#6d3b47', this)" class="st-roof-btn w-6 h-6 rounded-full border-2 border-white shadow" style="background:#6d3b47"></button>
-              </div>
-            </div>
-
-            <div id="studioMapLocSection">
-              <div class="flex items-center justify-between mb-1">
-                <label class="font-semibold text-[#5c4330]">📍 로드맵 내 건물 위치 (미니맵 클릭 또는 슬라이더)</label>
-                <span id="studioCoordLabel" class="font-mono text-[11px] text-[#8c735e]">X 50% · Y 55%</span>
-              </div>
-              <input type="hidden" id="stGalMapX" value="50" />
-              <input type="hidden" id="stGalMapY" value="55" />
-              <div id="studioMiniMap" onclick="handleStudioMiniMapClick(event)" class="relative h-32 w-full rounded-xl bg-[#d8ab6b] border border-[#b48345] cursor-crosshair overflow-hidden mb-2">
-                <div class="absolute bottom-0 right-0 w-32 h-14 bg-[#4fa5e6] rounded-tl-full opacity-80 pointer-events-none"></div>
-                <div id="studioMapPin" style="left:50%; top:55%; transform:translate(-50%,-50%);" class="absolute pointer-events-none flex flex-col items-center">
-                  <div id="studioMapRoof" class="w-6 h-6 rounded-lg border-2 border-white shadow flex items-center justify-center text-xs" style="background:#2b3c53;">🏡</div>
+          <!-- TAB 2: MY CUBE STORAGE (내 큐브 창고 - 보유 중인 큐브 아이템 목록 & 바로 적용/배치) -->
+          <div id="studioTabLocation" class="hidden space-y-4">
+            <div class="p-3.5 rounded-2xl bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border border-[#e3d2b9] flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <div class="font-bold text-[#4a3525] flex items-center gap-1.5 flex-wrap">
+                  <span>내 큐브 창고</span>
+                  <span id="cubeStorageOwnedBadge" class="px-2 py-0.5 rounded-full bg-white/90 border border-[#dfd1bc] text-[10px] text-[#7c4f24]">보유 3종</span>
+                  <span id="cubeStorageEquippedBadge" class="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] text-emerald-800">적용 중 3종</span>
                 </div>
+                <p id="cubeStorageSummaryText" class="text-[11px] text-[#7b624d]">보유 중인 벽지·바닥·조명·가구·소품을 바로 적용하거나 배치 해제할 수 있습니다.</p>
               </div>
-              <div class="grid grid-cols-2 gap-3 mb-2">
-                <label class="flex items-center gap-2 text-[11px] text-[#5c4330]">
-                  <span>가로(X):</span>
-                  <input type="range" id="stGalRangeX" min="12" max="88" value="50" oninput="syncStudioMiniMapSliders()" class="flex-1 accent-[#7c4f24]" />
-                </label>
-                <label class="flex items-center gap-2 text-[11px] text-[#5c4330]">
-                  <span>세로(Y):</span>
-                  <input type="range" id="stGalRangeY" min="22" max="82" value="55" oninput="syncStudioMiniMapSliders()" class="flex-1 accent-[#7c4f24]" />
-                </label>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" id="cubeStorageStartPlacementBtn" onclick="startDecorPlacementModeHtml()" class="hidden px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95">
+                  📐 3D 직접 배치
+                </button>
+                <button type="button" onclick="handleResetCubeDecorHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95">
+                  ↺ 기본 스타일 초기화
+                </button>
               </div>
-              <button type="button" onclick="startMapRelocateMode()" class="w-full py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold text-[11px]">
-                🗺️ 실제 마을 로드맵 화면에서 클릭하여 위치 옮기기
-              </button>
             </div>
-
-            <div>
-              <label id="stGalBioLabel" class="block font-semibold text-[#5c4330] mb-1">프로필 소개 (포스터 표시)</label>
-              <textarea id="stGalBio" rows="2" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
+            <div id="cubeStorageCategoryBar" class="grid grid-cols-5 gap-1.5"></div>
+            <div class="flex items-center justify-between px-1">
+              <span id="cubeStorageCategoryHint" class="text-[11px] font-semibold text-[#6b5038]"></span>
+              <span id="cubeStorageCategoryCount" class="text-[10px] text-[#8c735e]"></span>
             </div>
-            <div>
-              <label id="stGalStatementLabel" class="block font-semibold text-[#5c4330] mb-1">전시 서문 (포스터 표시)</label>
-              <textarea id="stGalStatement" rows="2" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
-            </div>
-            <button id="studioSaveInfoBtn" type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">갤러리 정보 및 로드맵 위치 저장</button>
-          </form>
+            <div id="cubeStorageItemsWrap"></div>
+          </div>
         </div>
       </div>
 
@@ -1473,6 +1435,18 @@
       <div class="flex gap-2.5">
         <button type="button" onclick="confirmDeleteStudioArtwork()" class="flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-xs font-semibold">예</button>
         <button type="button" onclick="closeDeleteStudioArtworkConfirm()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">아니오</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CUBE SHOP PURCHASE CONFIRMATION -->
+  <div id="modalCubePurchaseConfirm" onclick="closeCubePurchaseConfirmHtml()" class="hidden fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/50">
+    <div onclick="event.stopPropagation()" class="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center text-stone-900">
+      <h3 class="text-base font-bold text-[#4e342e] mb-2">구매 하시겠습니까?</h3>
+      <p id="cubePurchaseConfirmDesc" class="text-xs text-[#7b624d] mb-5"></p>
+      <div class="flex gap-2.5">
+        <button type="button" onclick="confirmCubeDecorPurchaseHtml()" class="flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-xs font-semibold">예</button>
+        <button type="button" onclick="closeCubePurchaseConfirmHtml()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">아니오</button>
       </div>
     </div>
   </div>
@@ -1547,7 +1521,7 @@
               <div id="cpNickname" class="text-base font-bold text-[#4a3525] truncate">관람객</div>
             </div>
             <div>
-              <div id="cpSpaceLabel" class="text-[10px] text-[#8c735e] font-semibold">내 큐브 이름</div>
+              <div id="cpSpaceLabel" class="text-[10px] text-[#8c735e] font-semibold">큐브 이름</div>
               <div id="cpBuildingName" class="text-xs font-bold text-stone-800 truncate">단풍잎 다락방 큐브</div>
             </div>
           </div>
@@ -1571,7 +1545,7 @@
 
         <form id="cpEditInfoForm" onsubmit="handleSaveCharProfilePoster(event)" class="hidden p-3.5 rounded-2xl bg-white border border-[#e3d2b9] space-y-2.5">
           <div>
-            <label class="block text-[11px] font-bold text-[#5c4330] mb-1">내 큐브 이름</label>
+            <label class="block text-[11px] font-bold text-[#5c4330] mb-1">큐브 이름</label>
             <input type="text" id="cpEditBuildingName" required class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
           </div>
           <div>
@@ -2639,7 +2613,7 @@
       { id: 'wallpaper', label: '벽지', emoji: '🎨', multiSelect: false, hint: '4면 벽지와 천장 톤을 변경합니다.' },
       { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '원목·대리석·테라조 등 바닥 재질을 변경합니다.' },
       { id: 'lighting', label: '조명', emoji: '💡', multiSelect: false, hint: '조명 색감과 천장 레일·무드등을 변경합니다.' },
-      { id: 'interior', label: '인테리어', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
+      { id: 'interior', label: '가구', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
       { id: 'props', label: '소품', emoji: '🪴', multiSelect: true, hint: '감성 소품과 포인트 조명을 원하는 만큼 배치해보세요.' }
     ];
 
@@ -10157,14 +10131,14 @@
       const isCafe = Boolean(artist.isCafe);
       const isPlaza = Boolean(artist.isPlaza);
       const displayName = artist.nickname || artist.name;
-      document.getElementById('locationText').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${displayName} 님의 큐브` : `${displayName} 작가 갤러리`;
+      document.getElementById('locationText').innerText = isPlaza || isCafe ? artist.name : `${displayName} · ${artist.buildingName}`;
       const initialBox = document.getElementById('galleryArtistInitial');
       if (initialBox) {
         initialBox.innerText = isPlaza ? '' : isCafe ? '☕' : isRoom ? '🏠' : displayName.charAt(0);
         initialBox.classList.toggle('hidden', isPlaza);
         initialBox.classList.toggle('flex', !isPlaza);
       }
-      document.getElementById('galleryArtistName').innerText = isPlaza || isCafe ? artist.name : isRoom ? `${displayName} 님의 큐브` : displayName + ' 작가';
+      document.getElementById('galleryArtistName').innerText = isPlaza || isCafe ? artist.name : displayName;
       document.getElementById('galleryBuildingName').innerText = artist.buildingName;
 
       const spaceBadge = document.getElementById('gallerySpaceBadge');
@@ -15797,13 +15771,14 @@
         document.getElementById('studioFooterBar').classList.remove('flex');
 
         if (!isArtistAccount) {
-          document.getElementById('studioHeaderIcon').innerText = '🏠';
+          const iconEl = document.getElementById('studioHeaderIcon');
+          if (iconEl) { iconEl.innerText = '🏠'; iconEl.classList.remove('hidden'); iconEl.classList.add('flex'); }
           document.getElementById('studioHeaderTitle').innerText = '내 큐브 개설';
           document.getElementById('studioHeaderSubtitle').innerText = '나만의 3D 큐브(개인 방)를 개설해보세요.';
           document.getElementById('stConvTopGrid').className = 'grid grid-cols-1 gap-3';
           document.getElementById('stConvNameWrap')?.classList.add('hidden');
           document.getElementById('stConvArtistName').required = false;
-          document.getElementById('stConvBldgLabel').innerText = '내 큐브 이름';
+          document.getElementById('stConvBldgLabel').innerText = '큐브 이름';
           document.getElementById('stConvLocSection')?.classList.add('hidden');
           document.getElementById('stConvBioWrap')?.classList.remove('hidden');
           const bioLabelEl = document.getElementById('stConvBioLabel');
@@ -15816,13 +15791,14 @@
           document.getElementById('stConvArtistName').value = currentUser.nickname || currentUser.name;
           document.getElementById('stConvBuilding').value = `${currentUser.nickname}의 큐브`;
         } else {
-          document.getElementById('studioHeaderIcon').innerText = '🎨';
+          const iconEl = document.getElementById('studioHeaderIcon');
+          if (iconEl) { iconEl.innerText = '🎨'; iconEl.classList.remove('hidden'); iconEl.classList.add('flex'); }
           document.getElementById('studioHeaderTitle').innerText = '내 갤러리 개설';
           document.getElementById('studioHeaderSubtitle').innerText = '나만의 3D 작가 갤러리를 개설해보세요.';
           document.getElementById('stConvTopGrid').className = 'grid grid-cols-1 gap-3';
           document.getElementById('stConvNameWrap')?.classList.add('hidden');
           document.getElementById('stConvArtistName').required = false;
-          document.getElementById('stConvBldgLabel').innerText = '내 갤러리 이름';
+          document.getElementById('stConvBldgLabel').innerText = '큐브 이름';
           document.getElementById('stConvLocSection')?.classList.add('hidden');
           document.getElementById('stConvBioWrap')?.classList.remove('hidden');
           const bioLabelEl = document.getElementById('stConvBioLabel');
@@ -15837,38 +15813,26 @@
         }
       } else {
         const isRoomMode = !isArtistAccount || !!myArt.isUserRoom;
+        currentCubeStorageCategory = 'wallpaper';
+        closeCubePurchaseConfirmHtml(true);
         document.getElementById('studioConvertSection').classList.add('hidden');
         document.getElementById('studioMainSection').classList.remove('hidden');
         document.getElementById('studioFooterBar').classList.remove('hidden');
         document.getElementById('studioFooterBar').classList.add('flex');
-
-        document.getElementById('stGalArtistName').value = myArt.name;
-        document.getElementById('stGalBuildingName').value = myArt.buildingName;
-        document.getElementById('stGalBio').value = myArt.bio || '';
-        document.getElementById('stGalStatement').value = myArt.statement || '';
-        const rc = myArt.roofColor || (isRoomMode ? '#b45309' : '#2b3c53');
-        document.getElementById('stGalRoofColor').value = rc;
-        document.getElementById('studioMapRoof').style.backgroundColor = rc;
-        document.querySelectorAll('.st-roof-btn').forEach(b => {
-          if (b.style.backgroundColor && b.getAttribute('onclick')?.includes(rc)) {
-            b.classList.add('border-amber-500', 'scale-110');
-          } else {
-            b.classList.remove('border-amber-500', 'scale-110');
-          }
-        });
-
-        updateStudioMiniMapUI(myArt.x, myArt.y);
 
         const coinsBadge = document.getElementById('studioCoinsBadge');
         const coinsValue = document.getElementById('studioCoinsValue');
         if (coinsValue && currentUser) coinsValue.innerText = `${(currentUser.coins ?? 0).toLocaleString()} P`;
 
         if (isRoomMode) {
-          document.getElementById('studioHeaderIcon').innerText = '🛍️';
+          const iconEl = document.getElementById('studioHeaderIcon');
+          if (iconEl) { iconEl.classList.add('hidden'); iconEl.classList.remove('flex'); }
           document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 내 큐브 설정`;
           const subEl = document.getElementById('studioHeaderSubtitle');
           if (subEl) {
-            subEl.innerText = '벽지·바닥·조명·인테리어·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.';
+            subEl.innerText = initialTab === 'location'
+              ? '보유 중인 큐브 아이템을 한눈에 확인하고 바로 적용·배치하거나 해제할 수 있습니다.'
+              : '벽지·바닥·조명·가구·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.';
             subEl.classList.remove('hidden');
           }
           if (coinsBadge) {
@@ -15878,26 +15842,31 @@
           document.getElementById('studioUserCubeNotice').classList.add('hidden');
           document.getElementById('studioTabBar').classList.remove('hidden');
           const locLabel = document.getElementById('studioTabBtnLocationLabel');
-          if (locLabel) locLabel.innerText = '큐브 기본 정보';
+          if (locLabel) locLabel.innerText = '내 큐브 창고';
           document.getElementById('studioTabArtworks').classList.add('hidden');
-          document.getElementById('studioRoofSection')?.classList.add('hidden');
-          document.getElementById('studioMapLocSection')?.classList.add('hidden');
           document.getElementById('studioFooterMapBtn')?.classList.add('hidden');
-          document.getElementById('stGalNameLabel').innerText = '방주인 닉네임';
-          document.getElementById('stGalBldgLabel').innerText = '내 큐브 이름';
-          const saveBtn = document.getElementById('studioSaveInfoBtn');
-          if (saveBtn) saveBtn.innerText = '내 큐브 정보 저장';
           const footerBtn = document.getElementById('studioFooterEnterBtn');
           if (footerBtn) {
             footerBtn.innerText = '내 3D 큐브 입장하기 ➔';
             footerBtn.onclick = () => studioEnterMyGallery();
           }
           renderCubeDecorShopHtml();
+          renderCubeDecorStorageHtml();
           switchStudioTab(initialTab === 'location' ? 'location' : 'shop');
         } else {
           const isArtworksMode = initialTab === 'artworks';
           cancelEditStudioArtwork(true);
-          document.getElementById('studioHeaderIcon').innerText = isArtworksMode ? '🖼️' : '🛍️';
+          const iconEl = document.getElementById('studioHeaderIcon');
+          if (iconEl) {
+            if (isArtworksMode) {
+              iconEl.innerText = '🖼️';
+              iconEl.classList.remove('hidden');
+              iconEl.classList.add('flex');
+            } else {
+              iconEl.classList.add('hidden');
+              iconEl.classList.remove('flex');
+            }
+          }
           document.getElementById('studioHeaderTitle').innerText = isArtworksMode
             ? `${myArt.buildingName} — 작품 등록`
             : `${myArt.buildingName} — 내 큐브 설정`;
@@ -15907,7 +15876,9 @@
               subEl.innerText = '';
               subEl.classList.add('hidden');
             } else {
-              subEl.innerText = '벽지·바닥·조명·인테리어·소품으로 나만의 3D 갤러리를 꾸며보세요.';
+              subEl.innerText = initialTab === 'location'
+                ? '보유 중인 큐브 아이템을 한눈에 확인하고 바로 적용·배치하거나 해제할 수 있습니다.'
+                : '벽지·바닥·조명·가구·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.';
               subEl.classList.remove('hidden');
             }
           }
@@ -15918,14 +15889,8 @@
           document.getElementById('studioUserCubeNotice').classList.add('hidden');
           document.getElementById('studioTabBar').classList.toggle('hidden', isArtworksMode);
           const locLabel = document.getElementById('studioTabBtnLocationLabel');
-          if (locLabel) locLabel.innerText = '갤러리 기본 정보';
-          document.getElementById('studioRoofSection')?.classList.add('hidden');
-          document.getElementById('studioMapLocSection')?.classList.add('hidden');
+          if (locLabel) locLabel.innerText = '내 큐브 창고';
           document.getElementById('studioFooterMapBtn')?.classList.add('hidden');
-          document.getElementById('stGalNameLabel').innerText = '작가 활동명';
-          document.getElementById('stGalBldgLabel').innerText = '갤러리 명칭';
-          const saveBtn = document.getElementById('studioSaveInfoBtn');
-          if (saveBtn) saveBtn.innerText = '갤러리 정보 저장';
           const footerBtn = document.getElementById('studioFooterEnterBtn');
           if (footerBtn) {
             if (isArtworksMode) {
@@ -15939,6 +15904,7 @@
           renderStudioArtworkList();
           renderStudio4WallElevation();
           renderCubeDecorShopHtml();
+          renderCubeDecorStorageHtml();
           switchStudioTab(isArtworksMode ? 'artworks' : (initialTab === 'location' ? 'location' : 'shop'));
           if (sbClient && myArt.id) {
             sbHydrateSingleArtist(myArt.id).then((fresh) => {
@@ -15946,6 +15912,7 @@
               renderStudioArtworkList();
               renderStudio4WallElevation();
               renderCubeDecorShopHtml();
+              renderCubeDecorStorageHtml();
             });
           }
         }
@@ -16087,7 +16054,43 @@
       renderCubeDecorShopHtml();
     }
 
-    function handleCommitCubePreviewHtml() {
+    let pendingCubePurchaseConfirm = null;
+
+    function openCubePurchaseConfirmHtml(payload, descText) {
+      pendingCubePurchaseConfirm = payload;
+      const descEl = document.getElementById('cubePurchaseConfirmDesc');
+      if (descEl) descEl.innerText = descText || '';
+      document.getElementById('modalCubePurchaseConfirm')?.classList.remove('hidden');
+      playTone('click');
+    }
+
+    function closeCubePurchaseConfirmHtml(silent) {
+      pendingCubePurchaseConfirm = null;
+      document.getElementById('modalCubePurchaseConfirm')?.classList.add('hidden');
+      if (!silent) playTone('click');
+    }
+
+    function executePurchaseCubeDecorItemHtml(item) {
+      if (!item) return;
+      const decor = getActiveCubeDecorHtml();
+      const nextOwned = Array.from(new Set([...decor.ownedItems, item.id]));
+      const nextDecor = {
+        ...decor,
+        ownedItems: nextOwned,
+        ...(item.category === 'wallpaper' ? { wallpaper: item.id } : {}),
+        ...(item.category === 'floor' ? { floor: item.id } : {}),
+        ...(item.category === 'lighting' ? { lighting: item.id } : {}),
+        ...(item.category === 'interior' ? { interior: Array.from(new Set([...decor.interior, item.id])) } : {}),
+        ...(item.category === 'props' ? { props: Array.from(new Set([...decor.props, item.id])) } : {})
+      };
+      persistCubeDecorChangeHtml(
+        nextDecor,
+        `${item.emoji} '${item.name}'을(를) 구매하여 내 큐브에 바로 적용했습니다! (-${item.cost.toLocaleString()} P)`,
+        item.cost
+      );
+    }
+
+    function executeCommitCubePreviewHtml() {
       if (!gPreviewCubeDecor || !currentUser) return;
       const saved = getActiveCubeDecorHtml();
       const summary = getCubePreviewSummaryHtml(gPreviewCubeDecor);
@@ -16121,14 +16124,44 @@
       persistCubeDecorChangeHtml(finalDecor, msg, summary.totalCost);
     }
 
+    function handleCommitCubePreviewHtml() {
+      if (!gPreviewCubeDecor || !currentUser) return;
+      const summary = getCubePreviewSummaryHtml(gPreviewCubeDecor);
+      if (summary.totalCost > 0 && summary.unownedItems.length > 0) {
+        const label = summary.unownedItems.length === 1
+          ? summary.unownedItems[0].name
+          : `${summary.unownedItems[0].name} 외 ${summary.unownedItems.length - 1}종`;
+        openCubePurchaseConfirmHtml(
+          { kind: 'preview' },
+          `${label} · 🪙 ${summary.totalCost.toLocaleString()} P`
+        );
+        return;
+      }
+      executeCommitCubePreviewHtml();
+    }
+
+    function confirmCubeDecorPurchaseHtml() {
+      const pending = pendingCubePurchaseConfirm;
+      closeCubePurchaseConfirmHtml(true);
+      if (!pending) return;
+      if (pending.kind === 'single') {
+        const item = CUBE_DECOR_ITEMS.find(i => i.id === pending.itemId);
+        if (item) executePurchaseCubeDecorItemHtml(item);
+      } else if (pending.kind === 'preview') {
+        executeCommitCubePreviewHtml();
+      }
+    }
+
     function closeArtistStudioModal() {
       playTone('click');
       revokeStudioPendingBlobUrl();
       clearCubeDecorPreviewStateHtml(true);
+      closeCubePurchaseConfirmHtml(true);
       document.getElementById('modalArtistStudio').classList.add('hidden');
     }
 
     let currentCubeShopCategory = 'wallpaper';
+    let currentCubeStorageCategory = 'wallpaper';
 
     function switchStudioTab(tab) {
       playTone('click');
@@ -16140,11 +16173,12 @@
       const tabLoc = document.getElementById('studioTabLocation');
       const cardEl = document.getElementById('studioModalCard');
       const userNotice = document.getElementById('studioUserCubeNotice');
-      const isRoomMode = !currentUser?.isArtist || Boolean(getMyOwnedArtist()?.isUserRoom);
+      const headerIcon = document.getElementById('studioHeaderIcon');
+      const headerSub = document.getElementById('studioHeaderSubtitle');
 
       if (cardEl) {
-        cardEl.classList.toggle('max-w-3xl', tab === 'shop');
-        cardEl.classList.toggle('max-w-2xl', tab !== 'shop');
+        cardEl.classList.toggle('max-w-3xl', tab === 'shop' || tab === 'location');
+        cardEl.classList.toggle('max-w-2xl', tab !== 'shop' && tab !== 'location');
       }
       if (tab === 'shop') {
         if (btnShop) btnShop.className = 'flex-1 py-2.5 px-3 rounded-xl bg-white text-[#4a3525] shadow-sm transition-all flex items-center justify-center gap-1.5';
@@ -16153,6 +16187,11 @@
         if (tabArt) tabArt.classList.add('hidden');
         if (tabLoc) tabLoc.classList.add('hidden');
         if (userNotice) userNotice.classList.add('hidden');
+        if (headerIcon) { headerIcon.classList.add('hidden'); headerIcon.classList.remove('flex'); }
+        if (headerSub) {
+          headerSub.innerText = '벽지·바닥·조명·가구·소품으로 나만의 3D 큐브를 자유롭게 꾸며보세요.';
+          headerSub.classList.remove('hidden');
+        }
         renderCubeDecorShopHtml();
       } else if (tab === 'artworks') {
         if (btnArt) btnArt.className = 'flex-1 py-2 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all';
@@ -16161,13 +16200,20 @@
         if (tabShop) tabShop.classList.add('hidden');
         if (tabLoc) tabLoc.classList.add('hidden');
         if (userNotice) userNotice.classList.add('hidden');
+        if (headerIcon) { headerIcon.innerText = '🖼️'; headerIcon.classList.remove('hidden'); headerIcon.classList.add('flex'); }
       } else {
         if (btnLoc) btnLoc.className = 'flex-1 py-2.5 px-3 rounded-xl bg-white text-[#4a3525] shadow-sm transition-all flex items-center justify-center gap-1.5';
         if (btnShop) btnShop.className = 'flex-1 py-2.5 px-3 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5';
         if (tabLoc) tabLoc.classList.remove('hidden');
         if (tabShop) tabShop.classList.add('hidden');
         if (tabArt) tabArt.classList.add('hidden');
-        if (userNotice) userNotice.classList.toggle('hidden', !isRoomMode);
+        if (userNotice) userNotice.classList.add('hidden');
+        if (headerIcon) { headerIcon.classList.add('hidden'); headerIcon.classList.remove('flex'); }
+        if (headerSub) {
+          headerSub.innerText = '보유 중인 큐브 아이템을 한눈에 확인하고 바로 적용·배치하거나 해제할 수 있습니다.';
+          headerSub.classList.remove('hidden');
+        }
+        renderCubeDecorStorageHtml();
       }
     }
 
@@ -16180,6 +16226,17 @@
       playTone('click');
       currentCubeShopCategory = catId;
       renderCubeDecorShopHtml();
+    }
+
+    function selectCubeStorageCategoryHtml(catId) {
+      playTone('click');
+      currentCubeStorageCategory = catId || 'wallpaper';
+      renderCubeDecorStorageHtml();
+    }
+
+    function openCubeShopFromStorageHtml(catId) {
+      if (catId) currentCubeShopCategory = catId;
+      switchStudioTab('shop');
     }
 
     function persistCubeDecorChangeHtml(nextDecor, message, costToDeduct = 0) {
@@ -16215,6 +16272,7 @@
       playTone(costToDeduct > 0 ? 'gift' : 'click');
       showStudioNotice(message);
       renderCubeDecorShopHtml();
+      renderCubeDecorStorageHtml();
     }
 
     function handleCubeDecorItemActionHtml(itemId) {
@@ -16225,20 +16283,9 @@
       const isMulti = item.category === 'interior' || item.category === 'props';
 
       if (!owned) {
-        const nextOwned = Array.from(new Set([...decor.ownedItems, item.id]));
-        const nextDecor = {
-          ...decor,
-          ownedItems: nextOwned,
-          ...(item.category === 'wallpaper' ? { wallpaper: item.id } : {}),
-          ...(item.category === 'floor' ? { floor: item.id } : {}),
-          ...(item.category === 'lighting' ? { lighting: item.id } : {}),
-          ...(item.category === 'interior' ? { interior: Array.from(new Set([...decor.interior, item.id])) } : {}),
-          ...(item.category === 'props' ? { props: Array.from(new Set([...decor.props, item.id])) } : {})
-        };
-        persistCubeDecorChangeHtml(
-          nextDecor,
-          `${item.emoji} '${item.name}'을(를) 구매하여 내 큐브에 바로 적용했습니다! (-${item.cost.toLocaleString()} P)`,
-          item.cost
+        openCubePurchaseConfirmHtml(
+          { kind: 'single', itemId: item.id },
+          `${item.name} · 🪙 ${item.cost.toLocaleString()} P`
         );
         return;
       }
@@ -16521,8 +16568,7 @@
         const active = currentCubeShopCategory === cat.id;
         const eqCount = cat.id === 'interior' ? decor.interior.length : cat.id === 'props' ? decor.props.length : 1;
         return `
-          <button type="button" onclick="selectCubeShopCategoryHtml('${cat.id}')" class="py-2 px-1.5 rounded-xl border text-center transition-all flex flex-col items-center gap-0.5 ${active ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-sm' : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-[#b08968] hover:bg-[#faf6f0]'}">
-            <span class="text-base leading-none">${cat.emoji}</span>
+          <button type="button" onclick="selectCubeShopCategoryHtml('${cat.id}')" class="py-2.5 px-1.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${active ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-sm' : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-[#b08968] hover:bg-[#faf6f0]'}">
             <span class="text-[11px] font-bold">${cat.label}</span>
             ${cat.multiSelect && eqCount > 0 ? `<span class="text-[9px] px-1.5 rounded-full font-bold ${active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}">${eqCount}개 배치</span>` : ''}
           </button>
@@ -16533,7 +16579,7 @@
       const items = CUBE_DECOR_ITEMS.filter(it => it.category === currentCubeShopCategory);
       const hintEl = document.getElementById('cubeShopCategoryHint');
       const countEl = document.getElementById('cubeShopCategoryCount');
-      if (hintEl) hintEl.innerText = `${activeCat.emoji} ${activeCat.label} — ${activeCat.hint}`;
+      if (hintEl) hintEl.innerText = `${activeCat.label} — ${activeCat.hint}`;
       if (countEl) countEl.innerText = `총 ${items.length}종`;
 
       const canPreview = canPreviewCubeDecorIn3DHtml();
@@ -16627,6 +16673,119 @@
           </div>
         `;
       }).join('');
+    }
+
+    function renderCubeDecorStorageHtml() {
+      const catBar = document.getElementById('cubeStorageCategoryBar');
+      const wrap = document.getElementById('cubeStorageItemsWrap');
+      const decor = getActiveCubeDecorHtml();
+      const ownedAll = CUBE_DECOR_ITEMS.filter(it => decor.ownedItems.includes(it.id) || it.cost === 0);
+      const tabBadge = document.getElementById('studioStorageCountBadge');
+      if (tabBadge) tabBadge.innerText = String(ownedAll.length);
+      if (!catBar || !wrap) return;
+
+      const isEquippedItem = (item) =>
+        item.category === 'wallpaper' ? decor.wallpaper === item.id :
+        item.category === 'floor' ? decor.floor === item.id :
+        item.category === 'lighting' ? decor.lighting === item.id :
+        item.category === 'interior' ? decor.interior.includes(item.id) :
+        decor.props.includes(item.id);
+      const categoryLabelMap = {
+        wallpaper: '벽지',
+        floor: '바닥',
+        lighting: '조명',
+        interior: '가구',
+        props: '소품'
+      };
+
+      const equippedTotal = ownedAll.filter(isEquippedItem).length;
+      const ownedBadge = document.getElementById('cubeStorageOwnedBadge');
+      const eqBadge = document.getElementById('cubeStorageEquippedBadge');
+      const summaryEl = document.getElementById('cubeStorageSummaryText');
+      const startPlaceBtn = document.getElementById('cubeStorageStartPlacementBtn');
+      const canPlace3D = canPreviewCubeDecorIn3DHtml() && (decor.interior.length + decor.props.length > 0);
+      if (ownedBadge) ownedBadge.innerText = `보유 ${ownedAll.length}종`;
+      if (eqBadge) eqBadge.innerText = `적용 중 ${equippedTotal}종`;
+      if (summaryEl) {
+        summaryEl.innerText = `보유 중인 벽지·바닥·조명·가구·소품을 바로 적용하거나 배치 해제할 수 있습니다. (가구 ${decor.interior.length}개 · 소품 ${decor.props.length}개 배치 중)`;
+      }
+      if (startPlaceBtn) startPlaceBtn.classList.toggle('hidden', !canPlace3D);
+
+      const activeCat = CUBE_DECOR_CATEGORIES.find(c => c.id === currentCubeStorageCategory) || CUBE_DECOR_CATEGORIES[0];
+      currentCubeStorageCategory = activeCat.id;
+      catBar.innerHTML = CUBE_DECOR_CATEGORIES.map(cat => {
+        const active = currentCubeStorageCategory === cat.id;
+        const cnt = ownedAll.filter(it => it.category === cat.id).length;
+        return `
+          <button type="button" onclick="selectCubeStorageCategoryHtml('${cat.id}')" class="py-2.5 px-1.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${active ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-sm' : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-[#b08968] hover:bg-[#faf6f0]'}">
+            <span class="text-[11px] font-bold">${cat.label}</span>
+            <span class="text-[9px] px-1.5 rounded-full font-bold ${active ? 'bg-white/20 text-white' : 'bg-[#f5efe6] text-[#7c4f24]'}">${cnt}종</span>
+          </button>
+        `;
+      }).join('');
+
+      const filteredOwned = ownedAll
+        .filter(it => it.category === activeCat.id)
+        .slice()
+        .sort((a, b) => Number(isEquippedItem(b)) - Number(isEquippedItem(a)));
+
+      const hintEl = document.getElementById('cubeStorageCategoryHint');
+      const countEl = document.getElementById('cubeStorageCategoryCount');
+      if (hintEl) {
+        hintEl.innerText = `보유 중인 ${activeCat.label}`;
+      }
+      if (countEl) countEl.innerText = `보유 ${filteredOwned.length}종`;
+
+      if (filteredOwned.length === 0) {
+        wrap.innerHTML = `
+          <div class="py-12 px-4 rounded-2xl bg-white border border-dashed border-[#d8c7b3] text-center space-y-2.5">
+            <p class="text-xs font-bold text-[#4a3525]">아직 보유한 ${activeCat.label} 아이템이 없습니다.</p>
+            <p class="text-[11px] text-[#8c735e]">큐브 샵에서 마음에 드는 아이템을 구매하면 내 큐브 창고에 영구 보관됩니다.</p>
+            <button type="button" onclick="openCubeShopFromStorageHtml('${activeCat.id}')" class="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-[11px] font-bold shadow-xs transition-all">
+              <span>큐브 샵 둘러보기</span>
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const canPreview = canPreviewCubeDecorIn3DHtml();
+      wrap.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${filteredOwned.map(item => {
+        const equipped = isEquippedItem(item);
+        const isMulti = item.category === 'interior' || item.category === 'props';
+        const statusBadge = equipped
+          ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">${isMulti ? '배치 중 ✓' : '적용 중 ✓'}</span>`
+          : `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-stone-700/80 text-white text-[10px] font-semibold">보관 중</span>`;
+        const moveBtnHtml = (canPreview && isMulti && equipped)
+          ? `<button type="button" onclick="startDecorPlacementModeHtml('${item.id}')" title="3D 큐브에서 이 아이템 위치·방향 직접 이동" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">📍 이동</button>`
+          : '';
+        const btnClass = equipped
+          ? (isMulti ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default')
+          : 'bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525]';
+        const btnLabel = equipped
+          ? (isMulti ? '배치 해제' : '현재 적용 중 ✓')
+          : (isMulti ? '배치하기' : '적용하기');
+
+        return `
+          <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
+            <div>
+              <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${item.swatch}">
+                <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-white/85 text-[#5c4330] text-[9px] font-bold border border-black/5">${categoryLabelMap[item.category] || ''}</span>
+                <span class="text-2xl drop-shadow-sm bg-white/75 w-10 h-10 rounded-full flex items-center justify-center border border-white/80">${item.emoji}</span>
+                ${statusBadge}
+              </div>
+              <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug">${item.name}</h4>
+              <p class="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">${item.description}</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${moveBtnHtml}
+              <button type="button" ${!isMulti && equipped ? 'disabled' : ''} onclick="handleCubeDecorItemActionHtml('${item.id}')" class="flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${btnClass}">
+                ${btnLabel}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
     }
 
     function handleStConvMapPick(e) {
@@ -18614,12 +18773,12 @@
           : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
       }
       document.getElementById('cpNickname').innerText = displayName;
-      document.getElementById('cpSpaceLabel').innerText = isRoom ? '내 큐브 이름' : '갤러리 명칭';
+      document.getElementById('cpSpaceLabel').innerText = '큐브 이름';
       document.getElementById('cpBuildingName').innerText =
         profileObj.buildingName || `${displayName}의 ${isRoom ? '큐브' : '갤러리'}`;
       document.getElementById('cpBio').innerText =
         profileObj.bio || (isRoom ? '등록된 프로필 소개가 없습니다.' : '나만의 3D 코티지 갤러리에서 작품을 선보이는 작가입니다.');
-      document.getElementById('cpStatementLabel').innerText = isRoom ? '인사말' : '인사말 · 전시 소개';
+      document.getElementById('cpStatementLabel').innerText = '인사말';
       document.getElementById('cpStatement').innerText = profileObj.statement || '방문을 환영합니다!';
 
       const visitBtn = document.getElementById('cpVisitBtn');
