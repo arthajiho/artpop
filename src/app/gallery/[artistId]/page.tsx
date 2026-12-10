@@ -124,7 +124,7 @@ const MemoizedGalleryBottomLeftControls = React.memo<GalleryBottomLeftControlsPr
   ({ artist, onOpenRoomGift }) => {
     if (!artist.isCafe) return null;
     return (
-      <div className="absolute bottom-6 left-6 z-30 flex items-center gap-2 flex-wrap">
+      <div className="absolute bottom-[198px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
         <button
           onClick={onOpenRoomGift}
           className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm active:scale-95"
@@ -201,7 +201,7 @@ const MemoizedGalleryChatBar = React.memo<GalleryChatBarProps>(({ chatInputRef, 
   return (
     <form
       onSubmit={handleSubmit}
-      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5] w-72 sm:w-96"
+      className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]"
     >
       <span className="text-sm">💬</span>
       <input

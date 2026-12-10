@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -35,6 +35,7 @@ import {
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
+import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
 
 interface WhiteCube3DProps {
   artist: Artist;
@@ -151,10 +152,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 0.90, angle: Math.PI }
   );
   const keysPressedRef = useRef<Set<string>>(new Set());
+  const joystickVectorRef = useRef<JoystickVector>({ x: 0, y: 0 });
+  const triggerJumpRef = useRef<(() => void) | null>(null);
+  const handleMobileJump = useCallback(() => {
+    triggerJumpRef.current?.();
+  }, []);
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
-  const lastRoomIdRef = useRef<string>(artist.id);
+  const lastRoomIdRef = useRef<string>('');
   const latestArtistRef = useRef(artist);
   latestArtistRef.current = artist;
   const latestSponsorshipsRef = useRef(sponsorships);
@@ -276,10 +282,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return;
     }
 
+    const initW = container.clientWidth || window.innerWidth || 1200;
+    const initH = container.clientHeight || (window.innerHeight - 64) || 800;
+    const initAspect = initW / Math.max(1, initH);
+    const isMobileInit = initW <= 900 || initAspect < 0.95;
+
     if (lastRoomIdRef.current !== artist.id) {
       lastRoomIdRef.current = artist.id;
       cameraOrbitRef.current = artist.isPlaza
-        ? { yaw: 0, pitch: 0.24, distance: 5.4 }
+        ? isMobileInit
+          ? { yaw: 0, pitch: 0.34, distance: 6.6 }
+          : { yaw: 0, pitch: 0.24, distance: 5.4 }
+        : isMobileInit
+        ? { yaw: 0, pitch: 0.54, distance: 4.5 }
         : { yaw: 0, pitch: 0.50, distance: 3.9 };
       charPosRef.current = artist.isPlaza
         ? { x: 0.8, z: 3.6, angle: Math.PI }
@@ -303,14 +318,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6
     );
 
-    // 2. Camera (Cube entry: wider zoomed-out FOV & elevated back-wall overview)
-    const computeCameraFov = (dist: number) =>
-      isPlaza
-        ? Math.max(32, Math.min(72, 54 + (dist - 3.0) * 6))
-        : Math.max(36, Math.min(80, 56 + (dist - 2.6) * 12));
-    const aspect = container.clientWidth / container.clientHeight;
+    // 2. Camera (Cube entry: wider zoomed-out FOV & elevated back-wall overview + portrait mobile zoom-out compensation)
+    const computeCameraFov = (dist: number, curAspect: number) => {
+      const portraitBoost = curAspect < 1 ? Math.min(14, (1 - curAspect) * 26) : 0;
+      return isPlaza
+        ? Math.max(32, Math.min(84, 54 + (dist - 3.0) * 6 + portraitBoost))
+        : Math.max(36, Math.min(90, 56 + (dist - 2.6) * 12 + portraitBoost));
+    };
+    const aspect = initAspect;
     const camera = new THREE.PerspectiveCamera(
-      computeCameraFov(cameraOrbitRef.current.distance),
+      computeCameraFov(cameraOrbitRef.current.distance, aspect),
       aspect,
       0.1,
       isPlaza ? 90 : 30
@@ -3289,47 +3306,29 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
     };
 
+    const getMaxOrbitDist = () => {
+      const mobile = window.innerWidth <= 900 || camera.aspect < 0.95;
+      return isPlaza ? (mobile ? 9.0 : 7.8) : mobile ? 5.6 : 5.2;
+    };
+
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       cameraOrbitRef.current.distance = Math.max(
         1.15,
-        Math.min(isPlaza ? 7.8 : 5.2, cameraOrbitRef.current.distance + e.deltaY * 0.0022)
+        Math.min(getMaxOrbitDist(), cameraOrbitRef.current.distance + e.deltaY * 0.0022)
       );
-      camera.fov = computeCameraFov(cameraOrbitRef.current.distance);
+      camera.fov = computeCameraFov(cameraOrbitRef.current.distance, camera.aspect);
       camera.updateProjectionMatrix();
     };
 
-    const handlePointerUp = (e: MouseEvent) => {
-      if (draggingDecorItemId) {
-        const movedId = draggingDecorItemId;
-        const finalP = lastDraggedPlacement;
-        draggingDecorItemId = null;
-        lastDraggedPlacement = null;
-        container.style.cursor = 'grab';
-        if (finalP) {
-          callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
-        }
-        return;
-      }
-
-      const wasClick =
-        isPointerDownOnCanvas &&
-        dragDistance <= 5 &&
-        Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y) <= 5;
-
-      isMouseDownRef.current = false;
-      isPointerDownOnCanvas = false;
-      container.style.cursor = 'grab';
-
-      if (!wasClick) return;
-      if (e.target instanceof Node && !container.contains(e.target)) return;
-
+    const handleCanvasTapAt = (clientX: number, clientY: number) => {
       const rect = container.getBoundingClientRect();
-      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      if (rect.width <= 0 || rect.height <= 0) return;
+      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
 
-      // In Placement Mode, clicking on empty floor/wall moves the currently selected item right to that spot!
+      // In Placement Mode, clicking/tapping on empty floor/wall moves the currently selected item right to that spot!
       if (placementModeRef.current.active && isCustomCube) {
         const selId = placementModeRef.current.selectedId;
         if (selId && decorItemRoots.has(selId)) {
@@ -3363,62 +3362,206 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           } else if (hit.type === 'character') {
             window.dispatchEvent(new CustomEvent('oag-open-char-profile', { detail: hit.data }));
           }
-          return;
         }
       }
+    };
+
+    const handlePointerUp = (e: MouseEvent) => {
+      if (draggingDecorItemId) {
+        const movedId = draggingDecorItemId;
+        const finalP = lastDraggedPlacement;
+        draggingDecorItemId = null;
+        lastDraggedPlacement = null;
+        container.style.cursor = 'grab';
+        if (finalP) {
+          callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
+        }
+        return;
+      }
+
+      const wasClick =
+        isPointerDownOnCanvas &&
+        dragDistance <= 5 &&
+        Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y) <= 5;
+
+      isMouseDownRef.current = false;
+      isPointerDownOnCanvas = false;
+      container.style.cursor = 'grab';
+
+      if (!wasClick) return;
+      if (e.target instanceof Node && !container.contains(e.target)) return;
+      handleCanvasTapAt(e.clientX, e.clientY);
+    };
+
+    // Mobile Touch Controls: decor drag (in placement mode), 1-finger camera orbit, 2-finger pinch zoom & tap-to-interact
+    let activeOrbitTouchId: number | null = null;
+    let orbitTouchPrev = { x: 0, y: 0 };
+    let orbitTouchStart = { x: 0, y: 0 };
+    let orbitTouchDragDist = 0;
+    let pinchStartDist = 0;
+    let pinchStartOrbitDist = cameraOrbitRef.current.distance;
+
+    const isIgnoredCanvasTouchTarget = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(target.closest('.mobile-joystick-zone, button, input, textarea, select, a'));
     };
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (!placementModeRef.current.active || !isCustomCube || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      if (!setMouseNdcFromClient(t.clientX, t.clientY)) return;
-      raycaster.setFromCamera(mouse, camera);
-      const decorHits = decorPickMeshes.length > 0 ? raycaster.intersectObjects(decorPickMeshes, false) : [];
-      if (decorHits.length > 0) {
-        const hitId = getDecorItemIdFromObject(decorHits[0].object);
-        const root = hitId ? decorItemRoots.get(hitId) : undefined;
-        const spec = hitId ? DECOR_PLACEMENT_SPECS[hitId] : undefined;
-        if (hitId && root && spec) {
-          e.preventDefault();
-          draggingDecorItemId = hitId;
-          lastDraggedPlacement = null;
-          placementModeRef.current.selectedId = hitId;
-          callbacksRef.current.onSelectDecorItem?.(hitId);
-          if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
-            dragDecorOffset = {
-              x: root.position.x - floorHitPoint.x,
-              z: root.position.z - floorHitPoint.z,
-            };
-          } else {
-            dragDecorOffset = { x: 0, z: 0 };
-          }
-          syncPlacementVisuals();
+      if (isIgnoredCanvasTouchTarget(e.target)) return;
+      if (
+        document.activeElement instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+      ) {
+        document.activeElement.blur();
+      }
+
+      const canvasTouches: Touch[] = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        if (!isIgnoredCanvasTouchTarget(e.touches[i].target)) {
+          canvasTouches.push(e.touches[i]);
         }
       }
+
+      if (canvasTouches.length >= 2) {
+        activeOrbitTouchId = null;
+        draggingDecorItemId = null;
+        pinchStartDist = Math.hypot(
+          canvasTouches[0].clientX - canvasTouches[1].clientX,
+          canvasTouches[0].clientY - canvasTouches[1].clientY
+        );
+        pinchStartOrbitDist = cameraOrbitRef.current.distance;
+        orbitTouchDragDist = 20;
+        return;
+      }
+
+      if (canvasTouches.length !== 1) return;
+      const t = canvasTouches[0];
+
+      // 1) In Placement Mode, prioritize dragging an equipped furniture/prop item
+      if (placementModeRef.current.active && isCustomCube) {
+        if (setMouseNdcFromClient(t.clientX, t.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const decorHits = decorPickMeshes.length > 0 ? raycaster.intersectObjects(decorPickMeshes, false) : [];
+          if (decorHits.length > 0) {
+            const hitId = getDecorItemIdFromObject(decorHits[0].object);
+            const root = hitId ? decorItemRoots.get(hitId) : undefined;
+            const spec = hitId ? DECOR_PLACEMENT_SPECS[hitId] : undefined;
+            if (hitId && root && spec) {
+              e.preventDefault();
+              draggingDecorItemId = hitId;
+              lastDraggedPlacement = null;
+              placementModeRef.current.selectedId = hitId;
+              callbacksRef.current.onSelectDecorItem?.(hitId);
+              if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+                dragDecorOffset = {
+                  x: root.position.x - floorHitPoint.x,
+                  z: root.position.z - floorHitPoint.z,
+                };
+              } else {
+                dragDecorOffset = { x: 0, z: 0 };
+              }
+              syncPlacementVisuals();
+              return;
+            }
+          }
+        }
+      }
+
+      // 2) Otherwise start 1-finger camera orbit / tap tracking
+      pinchStartDist = 0;
+      activeOrbitTouchId = t.identifier;
+      orbitTouchStart = { x: t.clientX, y: t.clientY };
+      orbitTouchPrev = { x: t.clientX, y: t.clientY };
+      orbitTouchDragDist = 0;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!draggingDecorItemId || e.touches.length !== 1) return;
-      e.preventDefault();
-      const t = e.touches[0];
-      if (setMouseNdcFromClient(t.clientX, t.clientY)) {
-        raycaster.setFromCamera(mouse, camera);
-        const nextP = computeDecorPlacementFromRay(draggingDecorItemId, true);
-        if (nextP) {
-          lastDraggedPlacement = nextP;
-          applySingleItemLiveTransform(draggingDecorItemId, nextP);
+      if (draggingDecorItemId && e.touches.length === 1) {
+        e.preventDefault();
+        const t = e.touches[0];
+        if (setMouseNdcFromClient(t.clientX, t.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const nextP = computeDecorPlacementFromRay(draggingDecorItemId, true);
+          if (nextP) {
+            lastDraggedPlacement = nextP;
+            applySingleItemLiveTransform(draggingDecorItemId, nextP);
+          }
+        }
+        return;
+      }
+
+      const canvasTouches: Touch[] = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        if (!isIgnoredCanvasTouchTarget(e.touches[i].target)) {
+          canvasTouches.push(e.touches[i]);
+        }
+      }
+
+      if (canvasTouches.length >= 2 && pinchStartDist > 10) {
+        e.preventDefault();
+        const curDist = Math.hypot(
+          canvasTouches[0].clientX - canvasTouches[1].clientX,
+          canvasTouches[0].clientY - canvasTouches[1].clientY
+        );
+        const scale = pinchStartDist / Math.max(10, curDist);
+        cameraOrbitRef.current.distance = Math.max(
+          1.15,
+          Math.min(getMaxOrbitDist(), pinchStartOrbitDist * scale)
+        );
+        camera.fov = computeCameraFov(cameraOrbitRef.current.distance, camera.aspect);
+        camera.updateProjectionMatrix();
+        orbitTouchDragDist += 20;
+        return;
+      }
+
+      if (activeOrbitTouchId === null) return;
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        if (t.identifier === activeOrbitTouchId) {
+          const dx = t.clientX - orbitTouchPrev.x;
+          const dy = t.clientY - orbitTouchPrev.y;
+          orbitTouchDragDist += Math.hypot(dx, dy);
+          if (orbitTouchDragDist > 3) {
+            e.preventDefault();
+          }
+          orbitTouchPrev = { x: t.clientX, y: t.clientY };
+          cameraOrbitRef.current.yaw -= dx * 0.0065;
+          cameraOrbitRef.current.pitch = Math.max(-1.15, Math.min(0.95, cameraOrbitRef.current.pitch + dy * 0.0055));
+          break;
         }
       }
     };
 
-    const handleTouchEnd = () => {
-      if (!draggingDecorItemId) return;
-      const movedId = draggingDecorItemId;
-      const finalP = lastDraggedPlacement;
-      draggingDecorItemId = null;
-      lastDraggedPlacement = null;
-      if (finalP) {
-        callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (draggingDecorItemId) {
+        const movedId = draggingDecorItemId;
+        const finalP = lastDraggedPlacement;
+        draggingDecorItemId = null;
+        lastDraggedPlacement = null;
+        if (finalP) {
+          callbacksRef.current.onMoveDecorItem?.(movedId, finalP);
+        }
+        return;
+      }
+
+      if (pinchStartDist > 0 && e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+
+      if (activeOrbitTouchId !== null) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === activeOrbitTouchId) {
+            const totalMove = Math.hypot(t.clientX - orbitTouchStart.x, t.clientY - orbitTouchStart.y);
+            const wasTap = orbitTouchDragDist <= 10 && totalMove <= 10;
+            activeOrbitTouchId = null;
+            if (wasTap && e.type === 'touchend') {
+              e.preventDefault();
+              handleCanvasTapAt(t.clientX, t.clientY);
+            }
+            break;
+          }
+        }
       }
     };
 
@@ -3540,6 +3683,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return false;
     };
 
+    triggerJumpRef.current = () => {
+      if (jumpY <= 0.001) {
+        jumpVel = 3.5;
+        callbacksRef.current.playSfx('click');
+      }
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const targetTag = (e.target as HTMLElement | null)?.tagName;
       const activeTag = document.activeElement?.tagName;
@@ -3558,10 +3708,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           document.activeElement.blur();
         }
         e.preventDefault();
-        if (jumpY <= 0.001) {
-          jumpVel = 3.5;
-          callbacksRef.current.playSfx('click');
-        }
+        triggerJumpRef.current?.();
         return;
       }
       const normKey = normalizeMoveKey(e);
@@ -3589,7 +3736,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     container.addEventListener('wheel', handleWheel, { passive: false });
     container.addEventListener('touchstart', handleTouchStart, { passive: false });
     window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('touchend', handleTouchEnd);
+    window.addEventListener('touchend', handleTouchEnd, { passive: false });
+    window.addEventListener('touchcancel', handleTouchEnd);
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('mouseup', handlePointerUp);
     window.addEventListener('keydown', handleKeyDown);
@@ -3641,7 +3789,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       let moveDirX = 0;
       let moveDirZ = 0;
-      if (inputFwd !== 0 || inputRight !== 0) {
+      let speedScale = 1.0;
+      const joy = joystickVectorRef.current;
+      const joyMag = Math.hypot(joy.x, joy.y);
+      if (joyMag >= 0.1) {
+        const yaw = cameraOrbitRef.current.yaw;
+        const camFwdX = -Math.sin(yaw);
+        const camFwdZ = -Math.cos(yaw);
+        const camRightX = Math.cos(yaw);
+        const camRightZ = -Math.sin(yaw);
+        moveDirX = camFwdX * joy.y + camRightX * joy.x;
+        moveDirZ = camFwdZ * joy.y + camRightZ * joy.x;
+        speedScale = Math.min(1, joyMag);
+      } else if (inputFwd !== 0 || inputRight !== 0) {
         const cardinalYaw = Math.round(cameraOrbitRef.current.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
         const camFwdX = -Math.sin(cardinalYaw);
         const camFwdZ = -Math.cos(cardinalYaw);
@@ -3661,13 +3821,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         isMovingNow = true;
         const ndx = moveDirX / moveLen;
         const ndz = moveDirZ / moveLen;
+        const stepSpeed = moveSpeed * speedScale;
         const bound = GW / 2 - 0.42;
 
-        const candX = Math.max(-bound, Math.min(bound, charPosRef.current.x + ndx * moveSpeed));
+        const candX = Math.max(-bound, Math.min(bound, charPosRef.current.x + ndx * stepSpeed));
         if (!isPositionBlocked(candX, charPosRef.current.z, charPosRef.current.x, charPosRef.current.z)) {
           charPosRef.current.x = candX;
         }
-        const candZ = Math.max(-bound, Math.min(bound, charPosRef.current.z + ndz * moveSpeed));
+        const candZ = Math.max(-bound, Math.min(bound, charPosRef.current.z + ndz * stepSpeed));
         if (!isPositionBlocked(charPosRef.current.x, candZ, charPosRef.current.x, charPosRef.current.z)) {
           charPosRef.current.z = candZ;
         }
@@ -3790,6 +3951,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const nw = container.clientWidth || window.innerWidth || 1200;
         const nh = container.clientHeight || (window.innerHeight - 64) || 800;
         camera.aspect = nw / Math.max(1, nh);
+        camera.fov = computeCameraFov(cameraOrbitRef.current.distance, camera.aspect);
         camera.updateProjectionMatrix();
         renderer.setSize(nw, nh);
       };
@@ -3848,6 +4010,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       clickableObjectsRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
+      triggerJumpRef.current = null;
       applyDecorPlacementsRef.current = null;
       syncPlacementVisualsRef.current = null;
       container.removeEventListener('mousedown', handlePointerDown);
@@ -3855,6 +4018,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       container.removeEventListener('touchstart', handleTouchStart);
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
       window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('mouseup', handlePointerUp);
       window.removeEventListener('keydown', handleKeyDown);
@@ -3884,7 +4048,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">
-      <div ref={mountRef} className="w-full h-full cursor-grab" />
+      <div ref={mountRef} style={{ touchAction: 'none' }} className="w-full h-full cursor-grab" />
+      <MobileJoystickPad vectorRef={joystickVectorRef} onJump={handleMobileJump} />
     </div>
   );
 });

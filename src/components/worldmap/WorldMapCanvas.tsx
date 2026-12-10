@@ -32,6 +32,17 @@ import {
   CharacterProfileTarget,
 } from './CharacterProfileModal';
 import { MonthlyRankingModal } from './MonthlyRankingModal';
+import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
+
+const isCompactMobileViewport = () =>
+  typeof window !== 'undefined' &&
+  (window.innerWidth <= 900 || window.innerWidth < window.innerHeight * 0.95);
+
+const computeWorldMapFov = (dist: number, aspect: number) => {
+  const baseFov = 54 + (dist - 5.2) * 0.7;
+  const portraitBoost = aspect < 1 ? Math.min(18, (1 - aspect) * 32) : 0;
+  return Math.max(32, Math.min(82, baseFov + portraitBoost));
+};
 
 interface WorldMapProps {
   artists: Artist[];
@@ -780,7 +791,7 @@ const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendCh
   return (
     <form
       onSubmit={handleSubmit}
-      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-sm border border-stone-200 w-72 sm:w-96"
+      className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-stone-200"
     >
       <span className="text-sm">💬</span>
       <input
@@ -829,14 +840,15 @@ interface MiniMapProps {
 }
 
 const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoordsRef }) => (
-  <div className="absolute bottom-5 right-5 z-30 pointer-events-none select-none">
-    <div className="bg-white rounded-2xl p-2.5 shadow-sm border-2 border-[#c2955d] w-40 sm:w-44">
-      <div className="flex items-center justify-between mb-1.5 px-0.5">
-        <span className="text-[11px] font-bold text-[#4a2e16] flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse inline-block" />
-          <span>미니맵 • 현재 위치</span>
+  <div className="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+    <div className="bg-white rounded-2xl p-1.5 sm:p-2.5 shadow-sm border-2 border-[#c2955d] w-28 sm:w-44">
+      <div className="flex items-center justify-between mb-1 sm:mb-1.5 px-0.5">
+        <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] flex items-center gap-1">
+          <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse inline-block" />
+          <span className="sm:hidden">미니맵</span>
+          <span className="hidden sm:inline">미니맵 • 현재 위치</span>
         </span>
-        <span ref={miniMapCoordsRef} className="text-[10px] font-mono font-semibold text-stone-500">
+        <span ref={miniMapCoordsRef} className="text-[9px] sm:text-[10px] font-mono font-semibold text-stone-500">
           50, 55
         </span>
       </div>
@@ -895,14 +907,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const mapRef = useRef<HTMLDivElement>(null);
   const threeMapRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const joystickVectorRef = useRef<JoystickVector>({ x: 0, y: 0 });
+  const triggerJumpRef = useRef<(() => void) | null>(null);
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
   const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v1';
   const loadSavedWorldMapState = () => {
+    const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: 0, z: 3.8, angle: -0.25 },
-      orbit: { yaw: 0.0, pitch: 0.46, distance: 5.2 },
+      orbit: mobileInit
+        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.46, distance: 5.2 },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -924,7 +941,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         orbit: {
           yaw: Number.isFinite(yaw) ? yaw : fallback.orbit.yaw,
           pitch: Number.isFinite(pitch) ? Math.max(-0.65, Math.min(1.15, pitch)) : fallback.orbit.pitch,
-          distance: Number.isFinite(distance) ? Math.max(2.8, Math.min(10.4, distance)) : fallback.orbit.distance,
+          distance: Number.isFinite(distance) ? Math.max(2.8, Math.min(11.8, distance)) : fallback.orbit.distance,
         },
       };
     } catch {
@@ -1016,23 +1033,26 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const applyZoomToCamera = useCallback(
     (nextZoom: number) => {
+      const mobile = isCompactMobileViewport();
+      const baseDist = mobile ? 7.6 : 5.2;
+      const maxDist = mobile ? 11.8 : 10.4;
       const clamped = clampZoom(nextZoom);
       zoomRef.current = clamped;
       if (zoomLabelRef.current) {
         zoomLabelRef.current.textContent = `${Math.round(clamped * 100)}%`;
       }
       if (clamped <= 0.52) {
-        wmOrbitRef.current.distance = 10.4;
+        wmOrbitRef.current.distance = maxDist;
         wmOrbitRef.current.pitch = 0.78;
         wmOrbitRef.current.yaw = 0;
       } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
-        wmOrbitRef.current.distance = 5.2;
-        wmOrbitRef.current.pitch = 0.48;
+        wmOrbitRef.current.distance = baseDist;
+        wmOrbitRef.current.pitch = mobile ? 0.56 : 0.48;
       } else {
-        wmOrbitRef.current.distance = Math.max(2.8, Math.min(10.4, 5.2 / clamped));
+        wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
       }
       if (cameraRef.current) {
-        cameraRef.current.fov = Math.max(32, Math.min(72, 54 + (wmOrbitRef.current.distance - 5.2) * 0.7));
+        cameraRef.current.fov = computeWorldMapFov(wmOrbitRef.current.distance, cameraRef.current.aspect);
         cameraRef.current.updateProjectionMatrix();
       }
     },
@@ -1045,6 +1065,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     },
     [applyZoomToCamera]
   );
+
+  const handleMobileJump = useCallback(() => {
+    triggerJumpRef.current?.();
+  }, []);
 
   const handleSendChat = useCallback(
     (trimmed: string) => {
@@ -1116,14 +1140,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      wmOrbitRef.current.distance = Math.max(2.8, Math.min(10.4, wmOrbitRef.current.distance + e.deltaY * 0.0075));
-      const pct = clampZoom(5.2 / wmOrbitRef.current.distance);
+      const maxDist = isCompactMobileViewport() ? 11.8 : 10.4;
+      const baseDist = isCompactMobileViewport() ? 7.6 : 5.2;
+      wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, wmOrbitRef.current.distance + e.deltaY * 0.0075));
+      const pct = clampZoom(baseDist / wmOrbitRef.current.distance);
       zoomRef.current = pct;
       if (zoomLabelRef.current) {
         zoomLabelRef.current.textContent = `${Math.round(pct * 100)}%`;
       }
       if (cameraRef.current) {
-        cameraRef.current.fov = Math.max(32, Math.min(72, 54 + (wmOrbitRef.current.distance - 5.2) * 0.7));
+        cameraRef.current.fov = computeWorldMapFov(wmOrbitRef.current.distance, cameraRef.current.aspect);
         cameraRef.current.updateProjectionMatrix();
       }
     };
@@ -1133,7 +1159,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
   const handleMapClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!mapRef.current || dragDistRef.current > 5) return;
+      if (!mapRef.current || dragDistRef.current > 8) return;
       if (
         cameraRef.current &&
         (clickableMeshesRef.current.length > 0 || clickableCharMeshesRef.current.length > 0)
@@ -1247,8 +1273,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return Math.round(Math.min(99, Math.max(1, val)) * 10) / 10;
     };
 
-    const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, 320);
+    const camera = new THREE.PerspectiveCamera(
+      computeWorldMapFov(wmOrbitRef.current.distance, aspect),
+      aspect,
+      0.1,
+      320
+    );
     cameraRef.current = camera;
+    if (zoomLabelRef.current) {
+      const baseDist = isCompactMobileViewport() ? 7.6 : 5.2;
+      const initPct = Math.max(0.5, Math.min(1.8, baseDist / Math.max(1.2, wmOrbitRef.current.distance)));
+      zoomRef.current = Number(initPct.toFixed(3));
+      zoomLabelRef.current.textContent = `${Math.round(initPct * 100)}%`;
+    }
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(w, h);
@@ -3564,9 +3601,120 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       isPointerDown = false;
     };
 
+    // Mobile Touch Camera Orbit (1-finger) & Pinch-to-Zoom (2-finger), multi-touch safe alongside joystick
+    let activeTouchId: number | null = null;
+    let prevTouch = { x: 0, y: 0 };
+    let pinchStartDist = 0;
+    let pinchStartOrbitDist = wmOrbitRef.current.distance;
+
+    const isTouchIgnoredTarget = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(target.closest('.mobile-joystick-zone, button, input, textarea, select, a'));
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isTouchIgnoredTarget(e.target)) return;
+      if (
+        document.activeElement instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+      ) {
+        document.activeElement.blur();
+      }
+      const canvasTouches: Touch[] = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        if (!isTouchIgnoredTarget(e.touches[i].target)) {
+          canvasTouches.push(e.touches[i]);
+        }
+      }
+      if (canvasTouches.length >= 2) {
+        activeTouchId = null;
+        pinchStartDist = Math.hypot(
+          canvasTouches[0].clientX - canvasTouches[1].clientX,
+          canvasTouches[0].clientY - canvasTouches[1].clientY
+        );
+        pinchStartOrbitDist = wmOrbitRef.current.distance;
+        dragDistRef.current = 20;
+      } else if (canvasTouches.length === 1) {
+        pinchStartDist = 0;
+        activeTouchId = canvasTouches[0].identifier;
+        prevTouch = { x: canvasTouches[0].clientX, y: canvasTouches[0].clientY };
+        dragDistRef.current = 0;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const canvasTouches: Touch[] = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        if (!isTouchIgnoredTarget(e.touches[i].target)) {
+          canvasTouches.push(e.touches[i]);
+        }
+      }
+      if (canvasTouches.length >= 2 && pinchStartDist > 10) {
+        e.preventDefault();
+        const curDist = Math.hypot(
+          canvasTouches[0].clientX - canvasTouches[1].clientX,
+          canvasTouches[0].clientY - canvasTouches[1].clientY
+        );
+        const scale = pinchStartDist / Math.max(10, curDist);
+        const maxDist = isCompactMobileViewport() ? 11.8 : 10.4;
+        const baseDist = isCompactMobileViewport() ? 7.6 : 5.2;
+        wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, pinchStartOrbitDist * scale));
+        const pct = Math.max(0.5, Math.min(1.8, baseDist / wmOrbitRef.current.distance));
+        zoomRef.current = Number(pct.toFixed(3));
+        if (zoomLabelRef.current) {
+          zoomLabelRef.current.textContent = `${Math.round(pct * 100)}%`;
+        }
+        camera.fov = computeWorldMapFov(wmOrbitRef.current.distance, camera.aspect);
+        camera.updateProjectionMatrix();
+        dragDistRef.current += 20;
+        return;
+      }
+      if (activeTouchId === null) return;
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        if (t.identifier === activeTouchId) {
+          const dx = t.clientX - prevTouch.x;
+          const dy = t.clientY - prevTouch.y;
+          const step = Math.hypot(dx, dy);
+          dragDistRef.current += step;
+          if (dragDistRef.current > 3) {
+            e.preventDefault();
+          }
+          prevTouch = { x: t.clientX, y: t.clientY };
+          wmOrbitRef.current.yaw -= dx * 0.0065;
+          wmOrbitRef.current.pitch = Math.max(-0.65, Math.min(1.15, wmOrbitRef.current.pitch + dy * 0.0055));
+          break;
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinchStartDist > 0 && e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+      if (activeTouchId !== null) {
+        let stillActive = false;
+        for (let i = 0; i < e.touches.length; i++) {
+          if (e.touches[i].identifier === activeTouchId) {
+            stillActive = true;
+            break;
+          }
+        }
+        if (!stillActive) activeTouchId = null;
+      }
+    };
+
     // Immediate Set-based Keyboard Movement, Spacebar Jump & Enter Chat Focus
     let jumpY = 0;
     let jumpVel = 0;
+
+    triggerJumpRef.current = () => {
+      const curFloorY = getBenchSupportHeight(charPosRef.current.x, charPosRef.current.z, jumpY);
+      if (jumpY <= curFloorY + 0.01) {
+        jumpVel = 3.8;
+        playSfx('click');
+      }
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       const targetTag = (e.target as HTMLElement | null)?.tagName;
@@ -3592,11 +3740,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           document.activeElement.blur();
         }
         e.preventDefault();
-        const curFloorY = getBenchSupportHeight(charPosRef.current.x, charPosRef.current.z, jumpY);
-        if (jumpY <= curFloorY + 0.01) {
-          jumpVel = 3.8;
-          playSfx('click');
-        }
+        triggerJumpRef.current?.();
         return;
       }
       const normKey = normalizeMoveKey(e);
@@ -3623,6 +3767,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
 
     mapAreaEl?.addEventListener('mousedown', onMouseDown);
+    mapAreaEl?.addEventListener('touchstart', onTouchStart, { passive: true });
+    mapAreaEl?.addEventListener('touchmove', onTouchMove, { passive: false });
+    mapAreaEl?.addEventListener('touchend', onTouchEnd, { passive: true });
+    mapAreaEl?.addEventListener('touchcancel', onTouchEnd, { passive: true });
     window.addEventListener('mousemove', onMouseMove, { passive: true });
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('keydown', onKeyDown);
@@ -3640,7 +3788,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       viewH = container.clientHeight || 800;
       cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
       cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
-      camera.aspect = viewW / viewH;
+      camera.aspect = viewW / Math.max(1, viewH);
+      camera.fov = computeWorldMapFov(wmOrbitRef.current.distance, camera.aspect);
       camera.updateProjectionMatrix();
       renderer.setSize(viewW, viewH);
     };
@@ -3692,7 +3841,18 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
       let moveDirX = 0;
       let moveDirZ = 0;
-      if (inputFwd !== 0 || inputRight !== 0) {
+      let speedScale = 1.0;
+      const joy = joystickVectorRef.current;
+      const joyMag = Math.hypot(joy.x, joy.y);
+      if (joyMag >= 0.1) {
+        const camFwdX = -Math.sin(orbit.yaw);
+        const camFwdZ = -Math.cos(orbit.yaw);
+        const camRightX = Math.cos(orbit.yaw);
+        const camRightZ = -Math.sin(orbit.yaw);
+        moveDirX = camFwdX * joy.y + camRightX * joy.x;
+        moveDirZ = camFwdZ * joy.y + camRightZ * joy.x;
+        speedScale = Math.min(1, joyMag);
+      } else if (inputFwd !== 0 || inputRight !== 0) {
         // Snap movement axes to the nearest 90° cardinal direction (North/South/East/West)
         const cardinalYaw = Math.round(orbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
         const camFwdX = -Math.sin(cardinalYaw);
@@ -3713,14 +3873,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         isMovingNow = true;
         const ndx = moveDirX / moveLen;
         const ndz = moveDirZ / moveLen;
+        const stepSpeed = moveSpeed * speedScale;
         const boundX = 47.5;
         const boundZ = 41.5;
 
-        const candX = Math.max(-boundX, Math.min(boundX, cPos.x + ndx * moveSpeed));
+        const candX = Math.max(-boundX, Math.min(boundX, cPos.x + ndx * stepSpeed));
         if (!isPositionBlocked(candX, cPos.z, cPos.x, cPos.z, jumpY)) {
           cPos.x = candX;
         }
-        const candZ = Math.max(-boundZ, Math.min(boundZ, cPos.z + ndz * moveSpeed));
+        const candZ = Math.max(-boundZ, Math.min(boundZ, cPos.z + ndz * stepSpeed));
         if (!isPositionBlocked(cPos.x, candZ, cPos.x, cPos.z, jumpY)) {
           cPos.z = candZ;
         }
@@ -3953,7 +4114,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       clickableMeshesRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
+      triggerJumpRef.current = null;
       mapAreaEl?.removeEventListener('mousedown', onMouseDown);
+      mapAreaEl?.removeEventListener('touchstart', onTouchStart);
+      mapAreaEl?.removeEventListener('touchmove', onTouchMove);
+      mapAreaEl?.removeEventListener('touchend', onTouchEnd);
+      mapAreaEl?.removeEventListener('touchcancel', onTouchEnd);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('keydown', onKeyDown);
@@ -3974,7 +4140,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   return (
     <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#d8ab6b] select-none">
       {/* Top Search & Zoom HUD (Memoized & Lightweight without GPU-heavy backdrop-blur) */}
-      <div className="absolute top-4 left-6 right-6 z-20 flex flex-wrap items-start justify-between gap-2.5 pointer-events-none">
+      <div className="absolute top-3 left-3 right-3 sm:top-4 sm:left-6 sm:right-6 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <MemoizedZoomControls
           zoomLabelRef={zoomLabelRef}
           onStepZoom={handleStepZoom}
@@ -3994,6 +4160,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       <div
         ref={mapRef}
         onClick={handleMapClick}
+        style={{ touchAction: 'none' }}
         className="relative w-full h-full cursor-default overflow-hidden"
       >
         <MemoizedThreeViewport ref={threeMapRef} />
@@ -4006,6 +4173,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           onEnterGallery={handleEnterGallery}
         />
       </div>
+
+      {/* Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad */}
+      <MobileJoystickPad vectorRef={joystickVectorRef} onJump={handleMobileJump} />
 
       {/* Bottom Center: Isolated Memoized Character Chat Bar */}
       <MemoizedMapChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />

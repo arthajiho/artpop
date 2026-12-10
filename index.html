@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>온라인 아트 갤러리 | 포근한 가을 코티지 갤러리</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -656,7 +656,7 @@
     <section id="viewWorldMap" class="hidden absolute inset-0 bg-[#d8ab6b] overflow-hidden select-none">
       
       <!-- Top HUD -->
-      <div class="absolute top-4 left-6 right-6 z-20 flex flex-wrap items-start justify-between gap-2.5 pointer-events-none">
+      <div class="absolute top-3 left-3 right-3 sm:top-4 sm:left-6 sm:right-6 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <!-- Left: Zoom Controls -->
         <div class="pointer-events-auto bg-[#fffdf9] px-2.5 py-1.5 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-1.5 text-xs font-bold text-[#543b24]">
           <button type="button" onclick="event.stopPropagation(); stepWorldMapZoom(-0.12)" title="축소" class="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center transition-colors">➖</button>
@@ -677,7 +677,7 @@
       </div>
 
       <!-- Main 3D Map & Clickable Cottages Area -->
-      <div id="mapCanvasArea" class="relative w-full h-full cursor-crosshair overflow-hidden bg-[#d8ab6b]" onclick="handleMapMove(event)">
+      <div id="mapCanvasArea" style="touch-action: none;" class="relative w-full h-full cursor-crosshair overflow-hidden bg-[#d8ab6b]" onclick="handleMapMove(event)">
         <!-- Three.js 3D Autumn Cottage Village Diorama Canvas -->
         <div id="worldMapThreeContainer" class="absolute inset-0 pointer-events-none"></div>
 
@@ -690,8 +690,25 @@
         <div id="playerSprite" class="hidden" style="display: none !important;"><span id="playerSpriteName">관람객</span></div>
       </div>
 
+      <!-- Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad -->
+      <div id="wmMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[74px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
+        <div id="wmJoystickPad" role="application" aria-label="이동 조이스틱" style="touch-action: none;" class="relative w-28 h-28 rounded-full border-2 bg-[#fffaf2]/65 border-[#c7a57a]/90 flex items-center justify-center shadow-lg transition-colors">
+          <div class="absolute inset-3 rounded-full border border-[#b59164]/35 pointer-events-none"></div>
+          <span class="absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▲</span>
+          <span class="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▼</span>
+          <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">◀</span>
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▶</span>
+          <div id="wmJoystickKnob" style="transform: translate3d(0px, 0px, 0px); will-change: transform;" class="w-12 h-12 rounded-full bg-gradient-to-br from-[#9e6835] to-[#693f1a] border-2 border-[#fff7e8] shadow-md pointer-events-none flex items-center justify-center">
+            <div class="w-4 h-4 rounded-full bg-white/25"></div>
+          </div>
+        </div>
+        <button type="button" aria-label="점프" style="touch-action: none;" ontouchstart="event.preventDefault(); event.stopPropagation(); triggerMobileJumpHtml();" onclick="event.preventDefault(); event.stopPropagation(); triggerMobileJumpHtml();" class="w-11 h-11 rounded-full bg-[#fffaf2]/80 active:bg-[#7c4f24] active:text-[#fff9e6] text-[#5e3a19] border-2 border-[#c7a57a]/90 shadow-md text-[11px] font-bold flex items-center justify-center active:scale-95 transition-transform">
+          점프
+        </button>
+      </div>
+
       <!-- Bottom Center: Character Live Chat Input Bar on Village Roadmap -->
-      <form onsubmit="handleWorldMapChatSubmit(event)" class="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5] w-72 sm:w-96">
+      <form onsubmit="handleWorldMapChatSubmit(event)" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
         <span class="text-sm">💬</span>
         <input type="text" id="worldMapChatInput" maxlength="40"
           onkeydown="handleGalleryChatInputKeyDown(event)"
@@ -703,14 +720,15 @@
       </form>
 
       <!-- Bottom Right: Compact Village Mini-Map with Real-Time Player Location Indicator -->
-      <div class="absolute bottom-5 right-5 z-30 pointer-events-none select-none">
-        <div class="bg-white rounded-2xl p-2.5 shadow-sm border-2 border-[#c2955d] w-40 sm:w-44">
-          <div class="flex items-center justify-between mb-1.5 px-0.5">
-            <span class="text-[11px] font-bold text-[#4a2e16] flex items-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse inline-block"></span>
-              <span>미니맵 • 현재 위치</span>
+      <div class="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+        <div class="bg-white rounded-2xl p-1.5 sm:p-2.5 shadow-sm border-2 border-[#c2955d] w-28 sm:w-44">
+          <div class="flex items-center justify-between mb-1 sm:mb-1.5 px-0.5">
+            <span class="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] flex items-center gap-1">
+              <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse inline-block"></span>
+              <span class="sm:hidden">미니맵</span>
+              <span class="hidden sm:inline">미니맵 • 현재 위치</span>
             </span>
-            <span id="wmMiniMapCoords" class="text-[10px] font-mono font-semibold text-stone-500">50, 55</span>
+            <span id="wmMiniMapCoords" class="text-[9px] sm:text-[10px] font-mono font-semibold text-stone-500">50, 55</span>
           </div>
           <div id="wmMiniMapBoard" class="relative w-full aspect-[48/42] rounded-xl overflow-hidden bg-[#d8ab6b] border border-[#b5874c]">
             <!-- 10x10 Village Road Grid Lines -->
@@ -753,7 +771,7 @@
 
     <!-- 3. VIEW: COZY GALLERY WITH WHITE WALLS, GRAY FLOOR, WHITE CEILING & TRACK LIGHTS -->
     <section id="viewGallery" class="hidden absolute inset-0 bg-[#e4e4e7] select-none">
-      <div id="threeCanvasContainer" class="w-full h-full cursor-grab"></div>
+      <div id="threeCanvasContainer" style="touch-action: none;" class="w-full h-full cursor-grab"></div>
 
       <!-- Floating Top Mini-Bar for Unobstructed 360° 3D Cube Decor Preview -->
       <div id="cubeDecorPreviewBar" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
@@ -815,12 +833,29 @@
       </div>
 
       <!-- Action Buttons on Bottom Left (마을 로드맵으로, 전시서문, 응원 방명록 탭 제거) -->
-      <div class="absolute bottom-6 left-6 z-30 flex items-center gap-2 flex-wrap">
+      <div class="absolute bottom-[198px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
         <span id="btnStatementLabel" class="hidden" style="display: none !important;">전시 서문</span>
         <span id="guestbookCount" class="hidden" style="display: none !important;">0</span>
         <button id="btnGiftToRoomOwner" onclick="openRoomGiftModal()" class="hidden items-center gap-2 px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm active:scale-95">
           <span>📝</span>
           <span>선물 · 포스트잇 남기기</span>
+        </button>
+      </div>
+
+      <!-- Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad -->
+      <div id="gMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[74px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
+        <div id="gJoystickPad" role="application" aria-label="이동 조이스틱" style="touch-action: none;" class="relative w-28 h-28 rounded-full border-2 bg-[#fffaf2]/65 border-[#c7a57a]/90 flex items-center justify-center shadow-lg transition-colors">
+          <div class="absolute inset-3 rounded-full border border-[#b59164]/35 pointer-events-none"></div>
+          <span class="absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▲</span>
+          <span class="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▼</span>
+          <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">◀</span>
+          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▶</span>
+          <div id="gJoystickKnob" style="transform: translate3d(0px, 0px, 0px); will-change: transform;" class="w-12 h-12 rounded-full bg-gradient-to-br from-[#9e6835] to-[#693f1a] border-2 border-[#fff7e8] shadow-md pointer-events-none flex items-center justify-center">
+            <div class="w-4 h-4 rounded-full bg-white/25"></div>
+          </div>
+        </div>
+        <button type="button" aria-label="점프" style="touch-action: none;" ontouchstart="event.preventDefault(); event.stopPropagation(); triggerMobileJumpHtml();" onclick="event.preventDefault(); event.stopPropagation(); triggerMobileJumpHtml();" class="w-11 h-11 rounded-full bg-[#fffaf2]/80 active:bg-[#7c4f24] active:text-[#fff9e6] text-[#5e3a19] border-2 border-[#c7a57a]/90 shadow-md text-[11px] font-bold flex items-center justify-center active:scale-95 transition-transform">
+          점프
         </button>
       </div>
 
@@ -830,7 +865,7 @@
       </div>
 
       <!-- Bottom Center: Character Live Chat Input Bar -->
-      <form onsubmit="handleGalleryChatSubmit(event)" class="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5] w-72 sm:w-96">
+      <form onsubmit="handleGalleryChatSubmit(event)" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
         <span class="text-sm">💬</span>
         <input type="text" id="galleryChatInput" maxlength="40"
           onkeydown="handleGalleryChatInputKeyDown(event)"
@@ -6970,7 +7005,169 @@
     let wmIsPointerDown = false;
     let wmPrevMouse = { x: 0, y: 0 };
     let wmDragDist = 0;
-    let wmOrbit = { yaw: 0.0, pitch: 0.46, distance: 5.2 };
+    function isCompactMobileViewportHtml() {
+      return window.innerWidth <= 900 || window.innerWidth < window.innerHeight * 0.95;
+    }
+
+    function computeWorldMapFovHtml(dist, aspect) {
+      const baseFov = 54 + (dist - 5.2) * 0.7;
+      const portraitBoost = aspect < 1 ? Math.min(18, (1 - aspect) * 32) : 0;
+      return Math.max(32, Math.min(82, baseFov + portraitBoost));
+    }
+
+    const mobileJoystickVec = { x: 0, y: 0 };
+    let mobileJoysticksBound = false;
+
+    function triggerMobileJumpHtml() {
+      const galleryVisible = !document.getElementById('viewGallery')?.classList.contains('hidden');
+      const worldMapVisible = !document.getElementById('viewWorldMap')?.classList.contains('hidden');
+      if (galleryVisible && typeof galleryJumpTrig === 'function') {
+        galleryJumpTrig();
+      } else if (worldMapVisible && wmJumpY <= wmCurSupportY + 0.01) {
+        wmJumpVel = 3.8;
+        playTone('click');
+      }
+    }
+
+    function syncMobileJoystickVisibilityHtml() {
+      const hasTouch =
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+        'ontouchstart' in window ||
+        (navigator.maxTouchPoints || 0) > 0;
+      const show = window.innerWidth <= 900 || (hasTouch && window.innerWidth <= 1180);
+      ['wmMobileJoystickZone', 'gMobileJoystickZone'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('hidden', !show);
+        el.classList.toggle('flex', show);
+      });
+      if (!show) {
+        mobileJoystickVec.x = 0;
+        mobileJoystickVec.y = 0;
+      }
+    }
+
+    function bindSingleJoystickPadHtml(padId, knobId) {
+      const pad = document.getElementById(padId);
+      const knob = document.getElementById(knobId);
+      if (!pad || !knob) return;
+      const MAX_R = 34;
+      let activeTouchId = null;
+      let isMouseDownStick = false;
+      let center = { x: 0, y: 0 };
+
+      const setActiveStyle = (active) => {
+        pad.classList.toggle('border-[#7c4f24]', active);
+        pad.classList.toggle('bg-[#fffaf2]/80', active);
+        pad.classList.toggle('border-[#c7a57a]/90', !active);
+        pad.classList.toggle('bg-[#fffaf2]/65', !active);
+        knob.style.transition = active ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)';
+      };
+
+      const updateStick = (clientX, clientY) => {
+        const dx = clientX - center.x;
+        const dy = clientY - center.y;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(MAX_R, dist);
+        const ang = dist > 0.001 ? Math.atan2(dy, dx) : 0;
+        const kx = dist > 0.001 ? Math.cos(ang) * clamped : 0;
+        const ky = dist > 0.001 ? Math.sin(ang) * clamped : 0;
+        knob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+        const mag = clamped / MAX_R;
+        if (mag < 0.1) {
+          mobileJoystickVec.x = 0;
+          mobileJoystickVec.y = 0;
+        } else {
+          mobileJoystickVec.x = Number((kx / MAX_R).toFixed(4));
+          mobileJoystickVec.y = Number((-ky / MAX_R).toFixed(4));
+        }
+      };
+
+      const resetStick = () => {
+        activeTouchId = null;
+        isMouseDownStick = false;
+        mobileJoystickVec.x = 0;
+        mobileJoystickVec.y = 0;
+        setActiveStyle(false);
+        knob.style.transform = 'translate3d(0px, 0px, 0px)';
+      };
+
+      pad.addEventListener('touchstart', (e) => {
+        if (activeTouchId !== null) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = pad.getBoundingClientRect();
+        center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+        activeTouchId = t.identifier;
+        setActiveStyle(true);
+        updateStick(t.clientX, t.clientY);
+      }, { passive: false });
+
+      window.addEventListener('touchmove', (e) => {
+        if (activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === activeTouchId) {
+            e.preventDefault();
+            e.stopPropagation();
+            updateStick(t.clientX, t.clientY);
+            break;
+          }
+        }
+      }, { passive: false });
+
+      const onEndTouch = (e) => {
+        if (activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === activeTouchId) {
+            e.preventDefault();
+            e.stopPropagation();
+            resetStick();
+            break;
+          }
+        }
+      };
+      window.addEventListener('touchend', onEndTouch, { passive: false });
+      window.addEventListener('touchcancel', onEndTouch, { passive: false });
+
+      pad.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = pad.getBoundingClientRect();
+        center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+        isMouseDownStick = true;
+        setActiveStyle(true);
+        updateStick(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!isMouseDownStick) return;
+        e.preventDefault();
+        updateStick(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        if (!isMouseDownStick) return;
+        resetStick();
+      });
+      window.addEventListener('blur', resetStick);
+    }
+
+    function initMobileJoysticksHtml() {
+      if (!mobileJoysticksBound) {
+        mobileJoysticksBound = true;
+        bindSingleJoystickPadHtml('wmJoystickPad', 'wmJoystickKnob');
+        bindSingleJoystickPadHtml('gJoystickPad', 'gJoystickKnob');
+        window.addEventListener('resize', syncMobileJoystickVisibilityHtml);
+        window.addEventListener('orientationchange', syncMobileJoystickVisibilityHtml);
+      }
+      syncMobileJoystickVisibilityHtml();
+    }
+
+    let wmOrbit = isCompactMobileViewportHtml()
+      ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
+      : { yaw: 0.0, pitch: 0.46, distance: 5.2 };
     let wmCharPos = { x: 0, z: 3.8, angle: -0.25 };
 
     function saveWorldMapReturnState() {
@@ -7002,16 +7199,19 @@
         if (Number.isFinite(angle)) wmCharPos.angle = angle;
         if (Number.isFinite(yaw)) wmOrbit.yaw = yaw;
         if (Number.isFinite(pitch)) wmOrbit.pitch = Math.max(-0.65, Math.min(1.15, pitch));
-        if (Number.isFinite(distance)) wmOrbit.distance = Math.max(2.8, Math.min(10.4, distance));
+        if (Number.isFinite(distance)) wmOrbit.distance = Math.max(2.8, Math.min(11.8, distance));
       } catch (e) {}
     }
 
     function resetWorldMapReturnState() {
       wmCharPos = { x: 0, z: 3.8, angle: -0.25 };
-      wmOrbit = { yaw: 0.0, pitch: 0.46, distance: 5.2 };
+      wmOrbit = isCompactMobileViewportHtml()
+        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.46, distance: 5.2 };
       try { sessionStorage.removeItem(WM_RETURN_STATE_KEY); } catch (e) {}
     }
     restoreWorldMapReturnState();
+    initMobileJoysticksHtml();
     let wmJumpY = 0;
     let wmJumpVel = 0;
     let wmCurSupportY = 0;
@@ -7121,36 +7321,42 @@
 
     function applyWorldMapZoom() {
       const label = document.getElementById('mapZoomLabel');
-      const pct = Math.round(Math.max(50, Math.min(180, (5.2 / Math.max(1.2, wmOrbit.distance)) * 100)));
+      const baseDist = isCompactMobileViewportHtml() ? 7.6 : 5.2;
+      const pct = Math.round(Math.max(50, Math.min(180, (baseDist / Math.max(1.2, wmOrbit.distance)) * 100)));
       if (label) label.textContent = pct + '%';
       if (wmCamera && wmCamera.isPerspectiveCamera) {
-        wmCamera.fov = Math.max(32, Math.min(72, 54 + (wmOrbit.distance - 5.2) * 0.7));
+        wmCamera.fov = computeWorldMapFovHtml(wmOrbit.distance, wmCamera.aspect);
         wmCamera.updateProjectionMatrix();
       }
     }
 
     function setWorldMapZoom(nextZoom) {
+      const mobile = isCompactMobileViewportHtml();
+      const baseDist = mobile ? 7.6 : 5.2;
+      const maxDist = mobile ? 11.8 : 10.4;
       if (nextZoom <= 0.52) {
-        wmOrbit.distance = 10.4;
+        wmOrbit.distance = maxDist;
         wmOrbit.pitch = 0.78;
         wmOrbit.yaw = 0;
       } else if (Math.abs(nextZoom - 0.88) < 0.02) {
-        wmOrbit.distance = 5.2;
-        wmOrbit.pitch = 0.48;
+        wmOrbit.distance = baseDist;
+        wmOrbit.pitch = mobile ? 0.56 : 0.48;
       } else {
         wmZoom = Math.max(0.50, Math.min(1.60, Number(nextZoom) || 0.88));
-        wmOrbit.distance = Math.max(2.8, Math.min(10.4, 5.2 / (wmZoom / 0.88)));
+        wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
       }
       applyWorldMapZoom();
     }
 
     function stepWorldMapZoom(delta) {
-      wmOrbit.distance = Math.max(2.8, Math.min(10.4, wmOrbit.distance - delta * 3.5));
+      const maxDist = isCompactMobileViewportHtml() ? 11.8 : 10.4;
+      wmOrbit.distance = Math.max(2.8, Math.min(maxDist, wmOrbit.distance - delta * 3.5));
       applyWorldMapZoom();
     }
 
     function bindWorldMapWheel() {
       bindGlobalCharacterKeys();
+      initMobileJoysticksHtml();
       const area = document.getElementById('mapCanvasArea');
       if (!area) return;
       if (!wmWheelBound) {
@@ -7158,7 +7364,8 @@
         area.addEventListener('wheel', (e) => {
           if (document.getElementById('viewWorldMap')?.classList.contains('hidden')) return;
           e.preventDefault();
-          wmOrbit.distance = Math.max(2.8, Math.min(10.4, wmOrbit.distance + e.deltaY * 0.0075));
+          const maxDist = isCompactMobileViewportHtml() ? 11.8 : 10.4;
+          wmOrbit.distance = Math.max(2.8, Math.min(maxDist, wmOrbit.distance + e.deltaY * 0.0075));
           applyWorldMapZoom();
         }, { passive: false });
       }
@@ -7206,6 +7413,88 @@
         window.addEventListener('mouseup', () => {
           wmIsPointerDown = false;
         });
+
+        // Mobile 1-finger camera orbit & 2-finger pinch zoom (multi-touch safe alongside circular joystick)
+        let wmActiveTouchId = null;
+        let wmPrevTouch = { x: 0, y: 0 };
+        let wmPinchStartDist = 0;
+        let wmPinchStartOrbitDist = wmOrbit.distance;
+        const isWmIgnoredTouch = (target) =>
+          Boolean(target && target.closest && target.closest('.mobile-joystick-zone, button, input, textarea, select, a'));
+
+        area.addEventListener('touchstart', (e) => {
+          if (document.getElementById('viewWorldMap')?.classList.contains('hidden')) return;
+          if (isWmIgnoredTouch(e.target)) return;
+          if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+            document.activeElement.blur();
+          }
+          const canvasTouches = [];
+          for (let i = 0; i < e.touches.length; i++) {
+            if (!isWmIgnoredTouch(e.touches[i].target)) canvasTouches.push(e.touches[i]);
+          }
+          if (canvasTouches.length >= 2) {
+            wmActiveTouchId = null;
+            wmPinchStartDist = Math.hypot(
+              canvasTouches[0].clientX - canvasTouches[1].clientX,
+              canvasTouches[0].clientY - canvasTouches[1].clientY
+            );
+            wmPinchStartOrbitDist = wmOrbit.distance;
+            wmDragDist = 20;
+          } else if (canvasTouches.length === 1) {
+            wmPinchStartDist = 0;
+            wmActiveTouchId = canvasTouches[0].identifier;
+            wmPrevTouch = { x: canvasTouches[0].clientX, y: canvasTouches[0].clientY };
+            wmDragDist = 0;
+          }
+        }, { passive: true });
+
+        area.addEventListener('touchmove', (e) => {
+          if (document.getElementById('viewWorldMap')?.classList.contains('hidden')) return;
+          const canvasTouches = [];
+          for (let i = 0; i < e.touches.length; i++) {
+            if (!isWmIgnoredTouch(e.touches[i].target)) canvasTouches.push(e.touches[i]);
+          }
+          if (canvasTouches.length >= 2 && wmPinchStartDist > 10) {
+            e.preventDefault();
+            const curDist = Math.hypot(
+              canvasTouches[0].clientX - canvasTouches[1].clientX,
+              canvasTouches[0].clientY - canvasTouches[1].clientY
+            );
+            const scale = wmPinchStartDist / Math.max(10, curDist);
+            const maxDist = isCompactMobileViewportHtml() ? 11.8 : 10.4;
+            wmOrbit.distance = Math.max(2.8, Math.min(maxDist, wmPinchStartOrbitDist * scale));
+            applyWorldMapZoom();
+            wmDragDist += 20;
+            return;
+          }
+          if (wmActiveTouchId === null) return;
+          for (let i = 0; i < e.touches.length; i++) {
+            const t = e.touches[i];
+            if (t.identifier === wmActiveTouchId) {
+              const dx = t.clientX - wmPrevTouch.x;
+              const dy = t.clientY - wmPrevTouch.y;
+              wmDragDist += Math.hypot(dx, dy);
+              if (wmDragDist > 3) e.preventDefault();
+              wmPrevTouch = { x: t.clientX, y: t.clientY };
+              wmOrbit.yaw -= dx * 0.0065;
+              wmOrbit.pitch = Math.max(-0.65, Math.min(1.15, wmOrbit.pitch + dy * 0.0055));
+              break;
+            }
+          }
+        }, { passive: false });
+
+        const onWmTouchEnd = (e) => {
+          if (wmPinchStartDist > 0 && e.touches.length < 2) wmPinchStartDist = 0;
+          if (wmActiveTouchId !== null) {
+            let stillActive = false;
+            for (let i = 0; i < e.touches.length; i++) {
+              if (e.touches[i].identifier === wmActiveTouchId) { stillActive = true; break; }
+            }
+            if (!stillActive) wmActiveTouchId = null;
+          }
+        };
+        area.addEventListener('touchend', onWmTouchEnd, { passive: true });
+        area.addEventListener('touchcancel', onWmTouchEnd, { passive: true });
       }
     }
 
@@ -9363,8 +9652,9 @@
         viewH = container.clientHeight || (window.innerHeight - 64) || 800;
         cachedMiniMapW = miniBoardEl ? miniBoardEl.clientWidth : 150;
         cachedMiniMapH = miniBoardEl ? miniBoardEl.clientHeight : 131;
-        halfW = halfH * (viewW / viewH);
-        camera.aspect = viewW / viewH;
+        halfW = halfH * (viewW / Math.max(1, viewH));
+        camera.aspect = viewW / Math.max(1, viewH);
+        camera.fov = computeWorldMapFovHtml(wmOrbit.distance, camera.aspect);
         camera.updateProjectionMatrix();
         wmRenderer.setSize(viewW, viewH);
       };
@@ -9420,44 +9710,59 @@
 
           const prevWmCharX = wmCharPos.x;
           const prevWmCharZ = wmCharPos.z;
-          if (inputFwd !== 0 || inputRight !== 0) {
+          let wmMoveDirX = 0;
+          let wmMoveDirZ = 0;
+          let wmSpeedScale = 1.0;
+          const wmJoyMag = Math.hypot(mobileJoystickVec.x, mobileJoystickVec.y);
+          if (wmJoyMag >= 0.1) {
+            const camFwdX = -Math.sin(wmOrbit.yaw);
+            const camFwdZ = -Math.cos(wmOrbit.yaw);
+            const camRightX = Math.cos(wmOrbit.yaw);
+            const camRightZ = -Math.sin(wmOrbit.yaw);
+            wmMoveDirX = camFwdX * mobileJoystickVec.y + camRightX * mobileJoystickVec.x;
+            wmMoveDirZ = camFwdZ * mobileJoystickVec.y + camRightZ * mobileJoystickVec.x;
+            wmSpeedScale = Math.min(1, wmJoyMag);
+          } else if (inputFwd !== 0 || inputRight !== 0) {
             const cardinalYaw = Math.round(wmOrbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
             const camFwdX = Math.round(-Math.sin(cardinalYaw));
             const camFwdZ = Math.round(-Math.cos(cardinalYaw));
             const camRightX = Math.round(Math.cos(cardinalYaw));
             const camRightZ = Math.round(-Math.sin(cardinalYaw));
+            wmMoveDirX = camFwdX * inputFwd + camRightX * inputRight;
+            wmMoveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
+          }
 
-            const ndx = camFwdX * inputFwd + camRightX * inputRight;
-            const ndz = camFwdZ * inputFwd + camRightZ * inputRight;
+          const wmMoveLen = Math.hypot(wmMoveDirX, wmMoveDirZ);
+          if (wmMoveLen > 0) {
+            const ndx = wmMoveDirX / wmMoveLen;
+            const ndz = wmMoveDirZ / wmMoveLen;
+            const wmStepSpeed = moveSpeed * wmSpeedScale;
+            const boundX = 47.5;
+            const boundZ = 41.5;
 
-            if (ndx !== 0 || ndz !== 0) {
-              const boundX = 47.5;
-              const boundZ = 41.5;
-
-              const candX = Math.max(-boundX, Math.min(boundX, wmCharPos.x + ndx * moveSpeed));
-              if (!isWmPositionBlocked(candX, wmCharPos.z, wmCharPos.x, wmCharPos.z, wmJumpY)) {
-                wmCharPos.x = candX;
-              }
-              const candZ = Math.max(-boundZ, Math.min(boundZ, wmCharPos.z + ndz * moveSpeed));
-              if (!isWmPositionBlocked(wmCharPos.x, candZ, wmCharPos.x, wmCharPos.z, wmJumpY)) {
-                wmCharPos.z = candZ;
-              }
-
-              const targetAngle = Math.atan2(ndx, ndz);
-              let diff = targetAngle - wmCharPos.angle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
-              wmCharPos.angle += diff * Math.min(1, dt * 15);
-
-              wmWalkAnimTime += dt * 11;
-              const swing = Math.sin(wmWalkAnimTime);
-              wmCharRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
-              wmCharRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
-              wmCharRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
-              wmCharRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
-              wmCharRig.girlBodyRoot.position.y = wmJumpY + (isAirborne ? 0 : Math.abs(Math.sin(wmWalkAnimTime)) * 0.016);
-              wmCharRig.girlHeadGroup.rotation.z = swing * 0.03;
+            const candX = Math.max(-boundX, Math.min(boundX, wmCharPos.x + ndx * wmStepSpeed));
+            if (!isWmPositionBlocked(candX, wmCharPos.z, wmCharPos.x, wmCharPos.z, wmJumpY)) {
+              wmCharPos.x = candX;
             }
+            const candZ = Math.max(-boundZ, Math.min(boundZ, wmCharPos.z + ndz * wmStepSpeed));
+            if (!isWmPositionBlocked(wmCharPos.x, candZ, wmCharPos.x, wmCharPos.z, wmJumpY)) {
+              wmCharPos.z = candZ;
+            }
+
+            const targetAngle = Math.atan2(ndx, ndz);
+            let diff = targetAngle - wmCharPos.angle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            wmCharPos.angle += diff * Math.min(1, dt * 15);
+
+            wmWalkAnimTime += dt * 11;
+            const swing = Math.sin(wmWalkAnimTime);
+            wmCharRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
+            wmCharRig.rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
+            wmCharRig.leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
+            wmCharRig.rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
+            wmCharRig.girlBodyRoot.position.y = wmJumpY + (isAirborne ? 0 : Math.abs(Math.sin(wmWalkAnimTime)) * 0.016);
+            wmCharRig.girlHeadGroup.rotation.z = swing * 0.03;
           } else {
             const settle = Math.min(1, dt * 12);
             wmCharRig.leftArmGroup.rotation.x = isAirborne ? -0.72 : wmCharRig.leftArmGroup.rotation.x * (1 - settle);
@@ -9485,7 +9790,7 @@
             wmSpeechBubbleMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
           }
 
-          const wmIsMovingNow = Boolean(inputFwd !== 0 || inputRight !== 0);
+          const wmIsMovingNow = Boolean(wmMoveLen > 0);
           const wmSafeDt = Math.max(dt, 0.001);
           if (wmRealtimeSync) {
             wmRealtimeSync.sendPositionThrottled({
@@ -9847,7 +10152,7 @@
     let isRelocatingBuildingOnMap = false;
 
     function handleMapMove(e) {
-      if (wmDragDist > 5) return;
+      if (wmDragDist > 8) return;
       const rect = document.getElementById('mapCanvasArea').getBoundingClientRect();
 
       // Direct 3D Raycast on Other Characters or Village Buildings
@@ -11766,21 +12071,27 @@
       gScene.background = new THREE.Color(isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6);
 
       // 2. Camera
+      initMobileJoysticksHtml();
       const cw = container.clientWidth || window.innerWidth || 1200;
       const ch = container.clientHeight || (window.innerHeight - 64) || 800;
-      const computeGalleryCameraFov = (dist) =>
-        isPlaza
-          ? Math.max(32, Math.min(72, 54 + (dist - 3.0) * 6))
-          : Math.max(36, Math.min(80, 56 + (dist - 2.6) * 12));
+      const initAspect = cw / Math.max(1, ch);
+      const isMobileInit = cw <= 900 || initAspect < 0.95;
+      const computeGalleryCameraFov = (dist, curAspect) => {
+        const asp = curAspect || (gCamera ? gCamera.aspect : initAspect);
+        const portraitBoost = asp < 1 ? Math.min(14, (1 - asp) * 26) : 0;
+        return isPlaza
+          ? Math.max(32, Math.min(84, 54 + (dist - 3.0) * 6 + portraitBoost))
+          : Math.max(36, Math.min(90, 56 + (dist - 2.6) * 12 + portraitBoost));
+      };
       if (!preserveView) {
         cameraOrbit = isPlaza
-          ? { yaw: 0, pitch: 0.24, distance: 5.4 }
-          : { yaw: 0, pitch: 0.50, distance: 3.9 };
+          ? (isMobileInit ? { yaw: 0, pitch: 0.34, distance: 6.6 } : { yaw: 0, pitch: 0.24, distance: 5.4 })
+          : (isMobileInit ? { yaw: 0, pitch: 0.54, distance: 4.5 } : { yaw: 0, pitch: 0.50, distance: 3.9 });
         charPos = isPlaza
           ? { x: 0.8, z: 3.6, angle: Math.PI }
           : { x: 0, z: 0.90, angle: Math.PI };
       }
-      gCamera = new THREE.PerspectiveCamera(computeGalleryCameraFov(cameraOrbit.distance), cw / ch, 0.1, isPlaza ? 90 : 30);
+      gCamera = new THREE.PerspectiveCamera(computeGalleryCameraFov(cameraOrbit.distance, initAspect), initAspect, 0.1, isPlaza ? 90 : 30);
 
       // 3. Renderer (Reuse single WebGLRenderer across cube/gallery transitions for instant, lag-free switching)
       if (!gRenderer) {
@@ -13462,74 +13773,13 @@
         cameraOrbit.pitch = Math.max(-1.15, Math.min(0.95, cameraOrbit.pitch + dy * 0.0055));
       };
 
-      container.ontouchstart = (e) => {
-        if (!gDecorPlacementMode || !isCustomCube || e.touches.length !== 1) return;
-        const t = e.touches[0];
-        if (!setMouseVecFromClient(t.clientX, t.clientY)) return;
-        raycaster.setFromCamera(mouseVec, gCamera);
-        const dHits = gDecorPickMeshes.length > 0 ? raycaster.intersectObjects(gDecorPickMeshes, false) : [];
-        if (dHits.length > 0) {
-          const hitId = getDecorItemIdFromObj(dHits[0].object);
-          const root = hitId ? gDecorItemRoots.get(hitId) : null;
-          const spec = hitId ? DECOR_PLACEMENT_SPECS_HTML[hitId] : null;
-          if (hitId && root && spec) {
-            e.preventDefault();
-            draggingDecorId = hitId;
-            lastDraggedPlacement = null;
-            gSelectedDecorItemId = hitId;
-            if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
-              dragDecorOffset = { x: root.position.x - floorHitPoint.x, z: root.position.z - floorHitPoint.z };
-            } else {
-              dragDecorOffset = { x: 0, z: 0 };
-            }
-            if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
-            renderDecorPlacementBarHtml();
-          }
-        }
-      };
-      container.ontouchmove = (e) => {
-        if (!draggingDecorId || e.touches.length !== 1) return;
-        e.preventDefault();
-        const t = e.touches[0];
-        if (setMouseVecFromClient(t.clientX, t.clientY)) {
-          raycaster.setFromCamera(mouseVec, gCamera);
-          const nextP = computeDecorPlacementFromRayHtml(draggingDecorId, true);
-          if (nextP) {
-            lastDraggedPlacement = nextP;
-            const root = gDecorItemRoots.get(draggingDecorId);
-            if (root) {
-              root.position.set(nextP.x, nextP.y ?? 0, nextP.z);
-              root.rotation.y = nextP.rotY || 0;
-              if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
-            }
-          }
-        }
-      };
-      container.ontouchend = () => {
-        if (!draggingDecorId) return;
-        const movedId = draggingDecorId;
-        const finalP = lastDraggedPlacement;
-        draggingDecorId = null;
-        lastDraggedPlacement = null;
-        if (finalP) commitDraftDecorPlacementHtml(movedId, finalP);
+      const getMaxGalleryOrbitDist = () => {
+        const mobile = window.innerWidth <= 900 || (gCamera && gCamera.aspect < 0.95);
+        return isPlaza ? (mobile ? 9.0 : 7.8) : (mobile ? 5.6 : 5.2);
       };
 
-      if (window._galleryWheelFn) {
-        container.removeEventListener('wheel', window._galleryWheelFn);
-      }
-      window._galleryWheelFn = (e) => {
-        e.preventDefault();
-        cameraOrbit.distance = Math.max(1.15, Math.min(isPlaza ? 7.8 : 5.2, cameraOrbit.distance + e.deltaY * 0.0022));
-        gCamera.fov = computeGalleryCameraFov(cameraOrbit.distance);
-        gCamera.updateProjectionMatrix();
-      };
-      container.addEventListener('wheel', window._galleryWheelFn, { passive: false });
-
-      container.onclick = (e) => {
-        if (dragDistance > 5 || Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y) > 5) {
-          return;
-        }
-        if (!setMouseVecFromClient(e.clientX, e.clientY)) return;
+      const handleGalleryCanvasTapAtHtml = (clientX, clientY) => {
+        if (!setMouseVecFromClient(clientX, clientY)) return;
         raycaster.setFromCamera(mouseVec, gCamera);
 
         if (gDecorPlacementMode && isCustomCube) {
@@ -13571,6 +13821,180 @@
             }
           }
         }
+      };
+
+      if (window._galleryTouchStartFn) container.removeEventListener('touchstart', window._galleryTouchStartFn);
+      if (window._galleryTouchMoveFn) container.removeEventListener('touchmove', window._galleryTouchMoveFn);
+      if (window._galleryTouchEndFn) {
+        container.removeEventListener('touchend', window._galleryTouchEndFn);
+        container.removeEventListener('touchcancel', window._galleryTouchEndFn);
+      }
+
+      let gActiveTouchId = null;
+      let gTouchStart = { x: 0, y: 0 };
+      let gTouchPrev = { x: 0, y: 0 };
+      let gTouchDragDist = 0;
+      let gPinchStartDist = 0;
+      let gPinchStartOrbitDist = cameraOrbit.distance;
+      const isGalleryIgnoredTouch = (target) =>
+        Boolean(target && target.closest && target.closest('.mobile-joystick-zone, button, input, textarea, select, a'));
+
+      window._galleryTouchStartFn = (e) => {
+        if (isGalleryIgnoredTouch(e.target)) return;
+        if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+          document.activeElement.blur();
+        }
+        const canvasTouches = [];
+        for (let i = 0; i < e.touches.length; i++) {
+          if (!isGalleryIgnoredTouch(e.touches[i].target)) canvasTouches.push(e.touches[i]);
+        }
+        if (canvasTouches.length >= 2) {
+          gActiveTouchId = null;
+          draggingDecorId = null;
+          gPinchStartDist = Math.hypot(
+            canvasTouches[0].clientX - canvasTouches[1].clientX,
+            canvasTouches[0].clientY - canvasTouches[1].clientY
+          );
+          gPinchStartOrbitDist = cameraOrbit.distance;
+          gTouchDragDist = 20;
+          return;
+        }
+        if (canvasTouches.length !== 1) return;
+        const t = canvasTouches[0];
+
+        if (gDecorPlacementMode && isCustomCube) {
+          if (setMouseVecFromClient(t.clientX, t.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const dHits = gDecorPickMeshes.length > 0 ? raycaster.intersectObjects(gDecorPickMeshes, false) : [];
+            if (dHits.length > 0) {
+              const hitId = getDecorItemIdFromObj(dHits[0].object);
+              const root = hitId ? gDecorItemRoots.get(hitId) : null;
+              const spec = hitId ? DECOR_PLACEMENT_SPECS_HTML[hitId] : null;
+              if (hitId && root && spec) {
+                e.preventDefault();
+                draggingDecorId = hitId;
+                lastDraggedPlacement = null;
+                gSelectedDecorItemId = hitId;
+                if (spec.kind === 'floor' && raycaster.ray.intersectPlane(floorDragPlane, floorHitPoint)) {
+                  dragDecorOffset = { x: root.position.x - floorHitPoint.x, z: root.position.z - floorHitPoint.z };
+                } else {
+                  dragDecorOffset = { x: 0, z: 0 };
+                }
+                if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+                renderDecorPlacementBarHtml();
+                return;
+              }
+            }
+          }
+        }
+
+        gPinchStartDist = 0;
+        gActiveTouchId = t.identifier;
+        gTouchStart = { x: t.clientX, y: t.clientY };
+        gTouchPrev = { x: t.clientX, y: t.clientY };
+        gTouchDragDist = 0;
+      };
+
+      window._galleryTouchMoveFn = (e) => {
+        if (draggingDecorId && e.touches.length === 1) {
+          e.preventDefault();
+          const t = e.touches[0];
+          if (setMouseVecFromClient(t.clientX, t.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const nextP = computeDecorPlacementFromRayHtml(draggingDecorId, true);
+            if (nextP) {
+              lastDraggedPlacement = nextP;
+              const root = gDecorItemRoots.get(draggingDecorId);
+              if (root) {
+                root.position.set(nextP.x, nextP.y ?? 0, nextP.z);
+                root.rotation.y = nextP.rotY || 0;
+                if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+              }
+            }
+          }
+          return;
+        }
+        const canvasTouches = [];
+        for (let i = 0; i < e.touches.length; i++) {
+          if (!isGalleryIgnoredTouch(e.touches[i].target)) canvasTouches.push(e.touches[i]);
+        }
+        if (canvasTouches.length >= 2 && gPinchStartDist > 10) {
+          e.preventDefault();
+          const curDist = Math.hypot(
+            canvasTouches[0].clientX - canvasTouches[1].clientX,
+            canvasTouches[0].clientY - canvasTouches[1].clientY
+          );
+          const scale = gPinchStartDist / Math.max(10, curDist);
+          cameraOrbit.distance = Math.max(1.15, Math.min(getMaxGalleryOrbitDist(), gPinchStartOrbitDist * scale));
+          gCamera.fov = computeGalleryCameraFov(cameraOrbit.distance, gCamera.aspect);
+          gCamera.updateProjectionMatrix();
+          gTouchDragDist += 20;
+          return;
+        }
+        if (gActiveTouchId === null) return;
+        for (let i = 0; i < e.touches.length; i++) {
+          const t = e.touches[i];
+          if (t.identifier === gActiveTouchId) {
+            const dx = t.clientX - gTouchPrev.x;
+            const dy = t.clientY - gTouchPrev.y;
+            gTouchDragDist += Math.hypot(dx, dy);
+            if (gTouchDragDist > 3) e.preventDefault();
+            gTouchPrev = { x: t.clientX, y: t.clientY };
+            cameraOrbit.yaw -= dx * 0.0065;
+            cameraOrbit.pitch = Math.max(-1.15, Math.min(0.95, cameraOrbit.pitch + dy * 0.0055));
+            break;
+          }
+        }
+      };
+
+      window._galleryTouchEndFn = (e) => {
+        if (draggingDecorId) {
+          const movedId = draggingDecorId;
+          const finalP = lastDraggedPlacement;
+          draggingDecorId = null;
+          lastDraggedPlacement = null;
+          if (finalP) commitDraftDecorPlacementHtml(movedId, finalP);
+          return;
+        }
+        if (gPinchStartDist > 0 && e.touches.length < 2) gPinchStartDist = 0;
+        if (gActiveTouchId !== null) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === gActiveTouchId) {
+              const totalMove = Math.hypot(t.clientX - gTouchStart.x, t.clientY - gTouchStart.y);
+              const wasTap = gTouchDragDist <= 10 && totalMove <= 10;
+              gActiveTouchId = null;
+              if (wasTap && e.type === 'touchend') {
+                e.preventDefault();
+                handleGalleryCanvasTapAtHtml(t.clientX, t.clientY);
+              }
+              break;
+            }
+          }
+        }
+      };
+
+      container.addEventListener('touchstart', window._galleryTouchStartFn, { passive: false });
+      container.addEventListener('touchmove', window._galleryTouchMoveFn, { passive: false });
+      container.addEventListener('touchend', window._galleryTouchEndFn, { passive: false });
+      container.addEventListener('touchcancel', window._galleryTouchEndFn);
+
+      if (window._galleryWheelFn) {
+        container.removeEventListener('wheel', window._galleryWheelFn);
+      }
+      window._galleryWheelFn = (e) => {
+        e.preventDefault();
+        cameraOrbit.distance = Math.max(1.15, Math.min(getMaxGalleryOrbitDist(), cameraOrbit.distance + e.deltaY * 0.0022));
+        gCamera.fov = computeGalleryCameraFov(cameraOrbit.distance, gCamera.aspect);
+        gCamera.updateProjectionMatrix();
+      };
+      container.addEventListener('wheel', window._galleryWheelFn, { passive: false });
+
+      container.onclick = (e) => {
+        if (dragDistance > 5 || Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y) > 5) {
+          return;
+        }
+        handleGalleryCanvasTapAtHtml(e.clientX, e.clientY);
       };
 
       let jumpY = 0;
@@ -13733,44 +14157,59 @@
 
           const prevGCharX = charPos.x;
           const prevGCharZ = charPos.z;
-          if (inputFwd !== 0 || inputRight !== 0) {
+          let gMoveDirX = 0;
+          let gMoveDirZ = 0;
+          let gSpeedScale = 1.0;
+          const gJoyMag = Math.hypot(mobileJoystickVec.x, mobileJoystickVec.y);
+          if (gJoyMag >= 0.1) {
+            const camFwdX = -Math.sin(cameraOrbit.yaw);
+            const camFwdZ = -Math.cos(cameraOrbit.yaw);
+            const camRightX = Math.cos(cameraOrbit.yaw);
+            const camRightZ = -Math.sin(cameraOrbit.yaw);
+            gMoveDirX = camFwdX * mobileJoystickVec.y + camRightX * mobileJoystickVec.x;
+            gMoveDirZ = camFwdZ * mobileJoystickVec.y + camRightZ * mobileJoystickVec.x;
+            gSpeedScale = Math.min(1, gJoyMag);
+          } else if (inputFwd !== 0 || inputRight !== 0) {
             const cardinalYaw = Math.round(cameraOrbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
             const camFwdX = Math.round(-Math.sin(cardinalYaw));
             const camFwdZ = Math.round(-Math.cos(cardinalYaw));
             const camRightX = Math.round(Math.cos(cardinalYaw));
             const camRightZ = Math.round(-Math.sin(cardinalYaw));
+            gMoveDirX = camFwdX * inputFwd + camRightX * inputRight;
+            gMoveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
+          }
 
-            const ndx = camFwdX * inputFwd + camRightX * inputRight;
-            const ndz = camFwdZ * inputFwd + camRightZ * inputRight;
+          const gMoveLen = Math.hypot(gMoveDirX, gMoveDirZ);
+          if (gMoveLen > 0) {
+            const ndx = gMoveDirX / gMoveLen;
+            const ndz = gMoveDirZ / gMoveLen;
+            const gStepSpeed = moveSpeed * gSpeedScale;
+            const bound = GW / 2 - 0.42;
 
-            if (ndx !== 0 || ndz !== 0) {
-              const bound = GW / 2 - 0.42;
-
-              const candX = Math.max(-bound, Math.min(bound, charPos.x + ndx * moveSpeed));
-              if (!isPositionBlocked(candX, charPos.z, charPos.x, charPos.z)) {
-                charPos.x = candX;
-              }
-              const candZ = Math.max(-bound, Math.min(bound, charPos.z + ndz * moveSpeed));
-              if (!isPositionBlocked(charPos.x, candZ, charPos.x, charPos.z)) {
-                charPos.z = candZ;
-              }
-              charFloorY = getPlazaFloorElevation(charPos.x, charPos.z, charFloorY, jumpY);
-
-              const targetAngle = Math.atan2(ndx, ndz);
-              let diff = targetAngle - charPos.angle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
-              charPos.angle += diff * Math.min(1, dt * 14);
-
-              walkAnimTime += dt * 11;
-              const swing = Math.sin(walkAnimTime);
-              leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
-              rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
-              leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
-              rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
-              girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
-              girlHeadGroup.rotation.z = swing * 0.03;
+            const candX = Math.max(-bound, Math.min(bound, charPos.x + ndx * gStepSpeed));
+            if (!isPositionBlocked(candX, charPos.z, charPos.x, charPos.z)) {
+              charPos.x = candX;
             }
+            const candZ = Math.max(-bound, Math.min(bound, charPos.z + ndz * gStepSpeed));
+            if (!isPositionBlocked(charPos.x, candZ, charPos.x, charPos.z)) {
+              charPos.z = candZ;
+            }
+            charFloorY = getPlazaFloorElevation(charPos.x, charPos.z, charFloorY, jumpY);
+
+            const targetAngle = Math.atan2(ndx, ndz);
+            let diff = targetAngle - charPos.angle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            charPos.angle += diff * Math.min(1, dt * 14);
+
+            walkAnimTime += dt * 11;
+            const swing = Math.sin(walkAnimTime);
+            leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
+            rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
+            leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
+            rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
+            girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
+            girlHeadGroup.rotation.z = swing * 0.03;
           } else {
             const settle = Math.min(1, dt * 12);
             leftArmGroup.rotation.x = isAirborne ? -0.72 : leftArmGroup.rotation.x * (1 - settle);
@@ -13800,7 +14239,7 @@
             guestbookLabelMesh.rotation.y = cameraOrbit.yaw;
           }
 
-          const gIsMovingNow = Boolean(inputFwd !== 0 || inputRight !== 0);
+          const gIsMovingNow = Boolean(gMoveLen > 0);
           const gSafeDt = Math.max(dt, 0.001);
           if (gRealtimeSync) {
             gRealtimeSync.sendPositionThrottled({
@@ -13881,6 +14320,7 @@
         const nw = container.clientWidth || window.innerWidth || 1200;
         const nh = container.clientHeight || (window.innerHeight - 64) || 800;
         gCamera.aspect = nw / Math.max(1, nh);
+        gCamera.fov = computeGalleryCameraFov(cameraOrbit.distance, gCamera.aspect);
         gCamera.updateProjectionMatrix();
         gRenderer.setSize(nw, nh);
       };
