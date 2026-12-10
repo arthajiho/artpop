@@ -4219,3 +4219,228 @@ export async function fetchMonthlyRankingsFromSupabase(
     sponsors: rankedSponsors,
   };
 }
+
+// ================= ACCOUNT RECOVERY (아이디 찾기 / 비밀번호 재설정) =================
+export interface FoundAccountMatch {
+  userId: string;
+  nickname: string;
+  isArtist: boolean;
+}
+
+export async function findMemberIdsByNameAndPhone(
+  name: string,
+  phone: string
+): Promise<{ ok: boolean; matches: FoundAccountMatch[]; error?: string }> {
+  const cleanName = name.trim().toLowerCase();
+  const cleanPhone = phone.replace(/\D/g, '');
+  if (!cleanName || !cleanPhone) {
+    return { ok: false, matches: [], error: '성명(이름)과 핸드폰번호를 모두 입력해주세요.' };
+  }
+
+  const foundMap = new Map<string, FoundAccountMatch>();
+  const registerMatch = (uid?: string | null, nick?: string | null, isArtist = false) => {
+    const trimmed = String(uid || '').trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!foundMap.has(key)) {
+      foundMap.set(key, {
+        userId: trimmed,
+        nickname: String(nick || trimmed).trim(),
+        isArtist,
+      });
+    }
+  };
+
+  if (supabase) {
+    try {
+      const [profRes, artRes] = await Promise.all([
+        supabase.from('profiles').select('user_id, name, nickname, phone'),
+        supabase.from('artists').select('user_id, name, nickname, phone').not('user_id', 'is', null),
+      ]);
+      if (!profRes.error && Array.isArray(profRes.data)) {
+        profRes.data.forEach((row: any) => {
+          const rName = String(row.name || '').trim().toLowerCase();
+          const rPhone = String(row.phone || '').replace(/\D/g, '');
+          if (rName === cleanName && rPhone === cleanPhone) {
+            registerMatch(row.user_id, row.nickname, false);
+          }
+        });
+      }
+      if (!artRes.error && Array.isArray(artRes.data)) {
+        artRes.data.forEach((row: any) => {
+          const rName = String(row.name || '').trim().toLowerCase();
+          const rPhone = String(row.phone || '').replace(/\D/g, '');
+          if (rName === cleanName && rPhone === cleanPhone) {
+            registerMatch(row.user_id, row.nickname, true);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('findMemberIdsByNameAndPhone Supabase lookup failed:', err);
+    }
+  }
+
+  // 로컬 캐시(art_users_v5) 폴백 병합
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('art_users_v5');
+      const localUsers: UserProfile[] = raw ? JSON.parse(raw) : [];
+      localUsers.forEach((u) => {
+        const uName = String(u.name || '').trim().toLowerCase();
+        const uPhone = String(u.phone || '').replace(/\D/g, '');
+        if (uName === cleanName && uPhone === cleanPhone) {
+          registerMatch(u.id, u.nickname, Boolean(u.isArtist));
+        }
+      });
+    } catch {}
+  }
+
+  const matches = Array.from(foundMap.values());
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      matches: [],
+      error: '입력하신 이름과 핸드폰번호로 가입된 계정을 찾을 수 없습니다.',
+    };
+  }
+  return { ok: true, matches };
+}
+
+export async function verifyMemberForPasswordReset(
+  userId: string,
+  name: string,
+  phone: string
+): Promise<{ ok: boolean; matchedUserId?: string; isArtist?: boolean; error?: string }> {
+  const cleanId = userId.trim().toLowerCase();
+  const cleanName = name.trim().toLowerCase();
+  const cleanPhone = phone.replace(/\D/g, '');
+  if (!cleanId || !cleanName || !cleanPhone) {
+    return { ok: false, error: '아이디, 성명(이름), 핸드폰번호를 모두 입력해주세요.' };
+  }
+
+  if (supabase) {
+    try {
+      const [profRes, artRes] = await Promise.all([
+        supabase.from('profiles').select('user_id, name, phone'),
+        supabase.from('artists').select('user_id, name, phone').not('user_id', 'is', null),
+      ]);
+      if (!profRes.error && Array.isArray(profRes.data)) {
+        const hit = profRes.data.find(
+          (row: any) =>
+            String(row.user_id || '').trim().toLowerCase() === cleanId &&
+            String(row.name || '').trim().toLowerCase() === cleanName &&
+            String(row.phone || '').replace(/\D/g, '') === cleanPhone
+        );
+        if (hit) {
+          return { ok: true, matchedUserId: String(hit.user_id).trim(), isArtist: false };
+        }
+      }
+      if (!artRes.error && Array.isArray(artRes.data)) {
+        const hit = artRes.data.find(
+          (row: any) =>
+            String(row.user_id || '').trim().toLowerCase() === cleanId &&
+            String(row.name || '').trim().toLowerCase() === cleanName &&
+            String(row.phone || '').replace(/\D/g, '') === cleanPhone
+        );
+        if (hit) {
+          return { ok: true, matchedUserId: String(hit.user_id).trim(), isArtist: true };
+        }
+      }
+    } catch (err) {
+      console.warn('verifyMemberForPasswordReset Supabase lookup failed:', err);
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('art_users_v5');
+      const localUsers: UserProfile[] = raw ? JSON.parse(raw) : [];
+      const hit = localUsers.find(
+        (u) =>
+          String(u.id || '').trim().toLowerCase() === cleanId &&
+          String(u.name || '').trim().toLowerCase() === cleanName &&
+          String(u.phone || '').replace(/\D/g, '') === cleanPhone
+      );
+      if (hit) {
+        return { ok: true, matchedUserId: hit.id, isArtist: Boolean(hit.isArtist) };
+      }
+    } catch {}
+  }
+
+  return {
+    ok: false,
+    error: '입력하신 정보와 일치하는 회원 계정을 찾을 수 없습니다.',
+  };
+}
+
+export async function resetMemberPasswordInSupabase(
+  userId: string,
+  name: string,
+  phone: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanId = userId.trim();
+  const cleanName = name.trim();
+  const cleanPhone = phone.replace(/\D/g, '');
+  const cleanNewPw = newPassword.trim();
+
+  if (!cleanId || !cleanName || !cleanPhone || cleanNewPw.length < 4) {
+    return { ok: false, error: '새 비밀번호는 4자 이상 입력해주세요.' };
+  }
+
+  let updatedSupabase = false;
+  if (supabase) {
+    try {
+      const newHash = await hashAccountPassword(cleanId, cleanNewPw);
+      const { data, error } = await supabase.rpc('artpop_reset_password', {
+        p_username: cleanId,
+        p_name: cleanName,
+        p_phone: cleanPhone,
+        p_new_hash: newHash,
+      });
+      if (error) {
+        console.warn('Supabase artpop_reset_password RPC error:', error.code, error.message);
+        if (error.code === 'PGRST202' || error.code === '42883' || (error.message || '').includes('artpop_reset_password')) {
+          return {
+            ok: false,
+            error: '서버 비밀번호 재설정 함수(artpop_reset_password)가 아직 등록되지 않았습니다. supabase_schema.sql을 Supabase SQL Editor에서 실행해주세요.',
+          };
+        }
+        return { ok: false, error: `비밀번호 재설정 중 오류가 발생했습니다: ${error.message}` };
+      }
+      if (data === true) {
+        updatedSupabase = true;
+      } else {
+        return { ok: false, error: '본인 확인 정보가 일치하지 않아 비밀번호를 변경할 수 없습니다.' };
+      }
+    } catch (err) {
+      console.warn('resetMemberPasswordInSupabase exception:', err);
+      return { ok: false, error: '비밀번호 재설정 중 네트워크 오류가 발생했습니다.' };
+    }
+  }
+
+  // 로컬 캐시(art_users_v5) 동기화
+  let updatedLocal = false;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('art_users_v5');
+      const localUsers: UserProfile[] = raw ? JSON.parse(raw) : [];
+      const idx = localUsers.findIndex(
+        (u) =>
+          String(u.id || '').trim().toLowerCase() === cleanId.toLowerCase() &&
+          String(u.name || '').trim().toLowerCase() === cleanName.toLowerCase() &&
+          String(u.phone || '').replace(/\D/g, '') === cleanPhone
+      );
+      if (idx >= 0) {
+        localUsers[idx] = { ...localUsers[idx], pw: cleanNewPw };
+        localStorage.setItem('art_users_v5', JSON.stringify(localUsers));
+        updatedLocal = true;
+      }
+    } catch {}
+  }
+
+  if (updatedSupabase || updatedLocal) {
+    return { ok: true };
+  }
+  return { ok: false, error: '비밀번호를 재설정할 계정을 찾을 수 없습니다.' };
+}

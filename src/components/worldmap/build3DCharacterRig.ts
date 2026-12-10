@@ -719,9 +719,10 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   neck.position.set(0, 0.014, 0);
   girlHeadGroup.add(neck);
 
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112, 48, 48), faceMat);
+  const headScaleFactor = isGuestMannequin ? 0.75 : 1.0;
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112 * headScaleFactor, 48, 48), faceMat);
   headMesh.scale.set(isMaleChar ? 1.03 : 1.09, isMaleChar ? 1.00 : 0.97, 0.97);
-  headMesh.position.set(0, 0.105, 0);
+  headMesh.position.set(0, isGuestMannequin ? 0.084 : 0.105, 0);
   headMesh.rotation.y = -Math.PI / 2;
   girlHeadGroup.add(headMesh);
 
@@ -1032,7 +1033,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
       new THREE.PlaneGeometry(0.42, 0.105),
       new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
     );
-    tagMesh.position.set(0, 0.72, 0);
+    tagMesh.position.set(0, isGuestMannequin ? 0.65 : 0.72, 0);
     characterGroup.add(tagMesh);
 
     // Overhead Speech Bubble (visible for 2.5s when user sends chat)

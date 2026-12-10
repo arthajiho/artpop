@@ -173,6 +173,16 @@
           <button type="button" onclick="handleGuestLogin()" class="w-full py-3 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer">
             <span>로그인 없이 입장하기</span>
           </button>
+
+          <div class="flex items-center justify-center gap-3 pt-1 text-xs font-semibold text-[#7a624e]">
+            <button type="button" onclick="openAccountRecoveryHtml('find_id')" class="hover:text-[#4a3525] hover:underline transition-colors cursor-pointer">
+              아이디 찾기
+            </button>
+            <span class="text-[#d4c2ad]" aria-hidden="true">|</span>
+            <button type="button" onclick="openAccountRecoveryHtml('find_pw')" class="hover:text-[#4a3525] hover:underline transition-colors cursor-pointer">
+              비밀번호 찾기
+            </button>
+          </div>
         </form>
 
         <!-- FORM 2: SIGNUP (Step 1: 기본정보 입력 -> Step 2: 캐릭터 선택 탭) -->
@@ -470,6 +480,106 @@
             </button>
           </div>
         </form>
+
+        <!-- PANEL 4: ACCOUNT RECOVERY (아이디 찾기 / 비밀번호 찾기) -->
+        <div id="panelAccountRecovery" class="hidden space-y-4">
+          <div class="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold">
+            <button type="button" id="recoveryTabFindId" onclick="openAccountRecoveryHtml('find_id')" class="flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all cursor-pointer">
+              아이디 찾기
+            </button>
+            <button type="button" id="recoveryTabFindPw" onclick="openAccountRecoveryHtml('find_pw')" class="flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all cursor-pointer">
+              비밀번호 찾기
+            </button>
+          </div>
+
+          <!-- 아이디 찾기 폼 -->
+          <form id="formFindId" onsubmit="handleFindIdSubmitHtml(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">성명 (이름)</label>
+              <input type="text" id="findIdName" required placeholder="가입 시 입력한 이름을 입력하세요"
+                class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
+              <input type="tel" inputmode="tel" maxlength="13" id="findIdPhone" required placeholder="010-1234-5678 또는 01012345678"
+                oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
+                class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+            </div>
+
+            <div id="findIdError" class="hidden p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs"></div>
+            <div id="findIdResults" class="hidden space-y-2"></div>
+
+            <button type="submit" id="btnFindIdSubmit" class="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-semibold text-sm shadow-md transition-all cursor-pointer">
+              아이디 찾기
+            </button>
+          </form>
+
+          <!-- 비밀번호 찾기 폼 (1단계 본인확인 -> 2단계 비밀번호 재설정) -->
+          <div id="formFindPw" class="hidden space-y-3.5">
+            <form id="findPwStep1" onsubmit="handleFindPwVerifyHtml(event)" class="space-y-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">아이디</label>
+                <input type="text" id="findPwUserId" required placeholder="가입한 아이디를 입력하세요"
+                  class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">성명 (이름)</label>
+                <input type="text" id="findPwName" required placeholder="가입 시 입력한 이름을 입력하세요"
+                  class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
+                <input type="tel" inputmode="tel" maxlength="13" id="findPwPhone" required placeholder="010-1234-5678 또는 01012345678"
+                  oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
+                  class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+              </div>
+
+              <button type="submit" id="btnFindPwVerify" class="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-semibold text-sm shadow-md transition-all cursor-pointer">
+                본인 확인하기
+              </button>
+            </form>
+
+            <form id="findPwStep2" onsubmit="handleFindPwResetHtml(event)" class="hidden space-y-3.5">
+              <div id="findPwVerifiedBadge" class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+                <span id="findPwVerifiedText">본인 확인 완료</span>
+                <button type="button" onclick="resetFindPwStepHtml()" class="text-[11px] text-emerald-700 hover:underline font-bold cursor-pointer flex-shrink-0">
+                  다시 입력
+                </button>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">새 비밀번호</label>
+                <input type="password" id="findPwNew" required placeholder="새 비밀번호 (4자 이상)"
+                  class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">새 비밀번호 확인</label>
+                <input type="password" id="findPwNewConfirm" required placeholder="새 비밀번호를 다시 입력하세요"
+                  class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
+              </div>
+
+              <button type="submit" id="btnFindPwReset" class="w-full py-3.5 px-6 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-semibold text-sm shadow-md transition-all cursor-pointer">
+                비밀번호 재설정 완료
+              </button>
+            </form>
+
+            <div id="findPwError" class="hidden p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs"></div>
+            <div id="findPwSuccess" class="hidden p-3 rounded-2xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs space-y-2">
+              <p id="findPwSuccessMsg" class="font-semibold"></p>
+              <button type="button" onclick="applyResetPwToLoginHtml()" class="w-full py-2.5 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold text-xs shadow-xs transition-all cursor-pointer">
+                로그인하러 가기
+              </button>
+            </div>
+          </div>
+
+          <button type="button" onclick="switchAuthTab('login')" class="w-full py-2.5 px-4 rounded-xl bg-[#f5efe6] hover:bg-[#ebdcc9] text-[#5c4330] text-xs font-semibold transition-all cursor-pointer">
+            ← 로그인 화면으로 돌아가기
+          </button>
+        </div>
 
         <!-- Bottom Tab Bar: 작가등록 -->
         <div id="bottomAuthArtistBar" class="mt-6 pt-4 border-t border-[#efe6d8]">
@@ -1373,12 +1483,9 @@
   <div id="modalMonthlyRanking" onclick="closeMonthlyRankingModal()" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn">
     <div onclick="event.stopPropagation()" class="w-full max-w-md max-h-[82vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] flex flex-col overflow-hidden text-stone-900">
       <div class="px-5 py-4 bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border-b border-[#e3d2b9] flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center text-lg shadow-sm">🏆</div>
-          <div>
-            <h3 id="monthlyRankingTitle" class="text-sm font-bold text-[#4a3525]">이달의 랭킹</h3>
-            <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 TOP 3 (1~3등)</p>
-          </div>
+        <div>
+          <h3 id="monthlyRankingTitle" class="text-sm font-bold text-[#4a3525]">이달의 랭킹</h3>
+          <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 TOP 3 (1~3등)</p>
         </div>
         <div class="flex items-center gap-1">
           <button type="button" onclick="refreshMonthlyRankingModal()" title="새로고침" class="p-1.5 rounded-lg text-[#7c4f24] hover:bg-black/5 text-xs font-bold">↻</button>
@@ -5434,10 +5541,12 @@
       const tabArtistBtn = document.getElementById('tabBtnArtistSignup');
       const backBtn = document.getElementById('btnBackToVisitorAuth');
       const subTitle = document.getElementById('loginHeaderSubtitle');
+      const recoveryPanel = document.getElementById('panelAccountRecovery');
 
       document.getElementById('formLogin').classList.add('hidden');
       document.getElementById('formSignup').classList.add('hidden');
       document.getElementById('formArtistSignup').classList.add('hidden');
+      if (recoveryPanel) recoveryPanel.classList.add('hidden');
 
       if (tab === 'login') {
         if (card) { card.classList.remove('max-w-lg'); card.classList.add('max-w-md'); }
@@ -5480,7 +5589,395 @@
         tabArtistBtn.classList.add('hidden');
         backBtn.classList.remove('hidden');
         switchArtistSignupStep('info');
+      } else if (tab === 'find_id' || tab === 'find_pw') {
+        if (card) { card.classList.remove('max-w-lg'); card.classList.add('max-w-md'); }
+        document.getElementById('tabBtnLogin').className = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
+        document.getElementById('tabBtnSignup').className = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all';
+        if (recoveryPanel) recoveryPanel.classList.remove('hidden');
+        if (bottomBar) bottomBar.classList.add('hidden');
+        tabArtistBtn.classList.add('hidden');
+        backBtn.classList.add('hidden');
+
+        const isFindId = tab === 'find_id';
+        document.getElementById('loginHeaderTitle').innerText = isFindId ? '아이디 찾기' : '비밀번호 찾기';
+        if (subTitle) {
+          subTitle.innerText = isFindId
+            ? '가입 시 입력한 성명과 핸드폰번호로 아이디를 찾을 수 있습니다.'
+            : '아이디, 성명, 핸드폰번호 확인 후 새 비밀번호를 설정할 수 있습니다.';
+          subTitle.classList.remove('hidden');
+        }
+
+        const tabIdBtn = document.getElementById('recoveryTabFindId');
+        const tabPwBtn = document.getElementById('recoveryTabFindPw');
+        const activeSubCls = 'flex-1 py-2 rounded-lg bg-[#7c4f24] text-white shadow-xs transition-all cursor-pointer';
+        const idleSubCls = 'flex-1 py-2 rounded-lg text-[#8c735e] hover:text-[#4a3525] transition-all cursor-pointer';
+        if (tabIdBtn) tabIdBtn.className = isFindId ? activeSubCls : idleSubCls;
+        if (tabPwBtn) tabPwBtn.className = !isFindId ? activeSubCls : idleSubCls;
+
+        const formFindId = document.getElementById('formFindId');
+        const formFindPw = document.getElementById('formFindPw');
+        if (formFindId) formFindId.classList.toggle('hidden', !isFindId);
+        if (formFindPw) formFindPw.classList.toggle('hidden', isFindId);
       }
+    }
+
+    let lastFoundRecoveryAccounts = [];
+    let verifiedResetAccountHtml = null;
+
+    function sbNormalizePhoneDigits(phone) {
+      return String(phone || '').replace(/[^0-9]/g, '');
+    }
+
+    function escapeRecoveryHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function openAccountRecoveryHtml(mode) {
+      const errId = document.getElementById('findIdError');
+      const resId = document.getElementById('findIdResults');
+      const errPw = document.getElementById('findPwError');
+      const sucPw = document.getElementById('findPwSuccess');
+      if (errId) { errId.innerText = ''; errId.classList.add('hidden'); }
+      if (resId) { resId.innerHTML = ''; resId.classList.add('hidden'); }
+      if (errPw) { errPw.innerText = ''; errPw.classList.add('hidden'); }
+      if (sucPw) { sucPw.classList.add('hidden'); }
+      if (mode === 'find_pw') {
+        resetFindPwStepHtml(true);
+      }
+      switchAuthTab(mode === 'find_pw' ? 'find_pw' : 'find_id');
+    }
+
+    function resetFindPwStepHtml(silent) {
+      if (!silent) playTone('click');
+      verifiedResetAccountHtml = null;
+      const step1 = document.getElementById('findPwStep1');
+      const step2 = document.getElementById('findPwStep2');
+      const errPw = document.getElementById('findPwError');
+      const sucPw = document.getElementById('findPwSuccess');
+      const newPw = document.getElementById('findPwNew');
+      const newPwC = document.getElementById('findPwNewConfirm');
+      if (step1) step1.classList.remove('hidden');
+      if (step2) step2.classList.add('hidden');
+      if (errPw) { errPw.innerText = ''; errPw.classList.add('hidden'); }
+      if (sucPw) sucPw.classList.add('hidden');
+      if (newPw) newPw.value = '';
+      if (newPwC) newPwC.value = '';
+    }
+
+    async function sbFindMemberIdsByNameAndPhone(name, phone) {
+      const cleanName = String(name || '').trim();
+      const phoneDigits = sbNormalizePhoneDigits(phone);
+      if (!cleanName || phoneDigits.length < 8) return [];
+
+      const byKey = new Map();
+      const pushMatch = (userId, accountType, nickname) => {
+        const uid = String(userId || '').trim();
+        if (!uid) return;
+        const key = uid.toLowerCase();
+        const existing = byKey.get(key);
+        if (!existing || (existing.accountType === 'user' && accountType === 'artist')) {
+          byKey.set(key, {
+            userId: uid,
+            accountType,
+            nickname: String(nickname || uid).trim()
+          });
+        }
+      };
+
+      if (sbClient) {
+        try {
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select('user_id, name, nickname, phone').eq('name', cleanName),
+            sbClient.from('artists').select('user_id, name, nickname, phone').eq('name', cleanName)
+          ]);
+          if (Array.isArray(profRes?.data)) {
+            profRes.data.forEach(row => {
+              if (row.user_id && sbNormalizePhoneDigits(row.phone) === phoneDigits) {
+                pushMatch(row.user_id, 'user', row.nickname || row.name || row.user_id);
+              }
+            });
+          }
+          if (Array.isArray(artRes?.data)) {
+            artRes.data.forEach(row => {
+              if (row.user_id && sbNormalizePhoneDigits(row.phone) === phoneDigits) {
+                pushMatch(row.user_id, 'artist', row.nickname || row.name || row.user_id);
+              }
+            });
+          }
+        } catch (err) {}
+      }
+
+      users.forEach(u => {
+        if (!u?.id) return;
+        if (String(u.name || '').trim() === cleanName && sbNormalizePhoneDigits(u.phone) === phoneDigits) {
+          pushMatch(u.id, u.isArtist ? 'artist' : 'user', u.nickname || u.name || u.id);
+        }
+      });
+
+      return Array.from(byKey.values());
+    }
+
+    async function sbVerifyMemberForPasswordReset(userId, name, phone) {
+      const cleanId = String(userId || '').trim();
+      const cleanName = String(name || '').trim();
+      const phoneDigits = sbNormalizePhoneDigits(phone);
+      if (!cleanId || !cleanName || phoneDigits.length < 8) {
+        return { ok: false };
+      }
+
+      if (sbClient) {
+        try {
+          const [profRes, artRes] = await Promise.all([
+            sbClient.from('profiles').select('user_id, name, nickname, phone').eq('user_id', cleanId).limit(1).maybeSingle(),
+            sbClient.from('artists').select('user_id, name, nickname, phone').eq('user_id', cleanId).limit(1).maybeSingle()
+          ]);
+          const artRow = artRes?.data;
+          if (artRow && String(artRow.name || '').trim() === cleanName && sbNormalizePhoneDigits(artRow.phone) === phoneDigits) {
+            return { ok: true, userId: cleanId, accountType: 'artist', nickname: artRow.nickname || artRow.name || cleanId };
+          }
+          const profRow = profRes?.data;
+          if (profRow && String(profRow.name || '').trim() === cleanName && sbNormalizePhoneDigits(profRow.phone) === phoneDigits) {
+            return { ok: true, userId: cleanId, accountType: 'user', nickname: profRow.nickname || profRow.name || cleanId };
+          }
+        } catch (err) {}
+      }
+
+      const localMatch = users.find(
+        u => u?.id === cleanId && String(u.name || '').trim() === cleanName && sbNormalizePhoneDigits(u.phone) === phoneDigits
+      );
+      if (localMatch) {
+        return {
+          ok: true,
+          userId: cleanId,
+          accountType: localMatch.isArtist ? 'artist' : 'user',
+          nickname: localMatch.nickname || localMatch.name || cleanId
+        };
+      }
+      return { ok: false };
+    }
+
+    async function handleFindIdSubmitHtml(e) {
+      e.preventDefault();
+      playTone('click');
+      const nameVal = document.getElementById('findIdName')?.value.trim() || '';
+      const phoneVal = document.getElementById('findIdPhone')?.value.trim() || '';
+      const errBox = document.getElementById('findIdError');
+      const resBox = document.getElementById('findIdResults');
+      const submitBtn = document.getElementById('btnFindIdSubmit');
+
+      if (errBox) { errBox.innerText = ''; errBox.classList.add('hidden'); }
+      if (resBox) { resBox.innerHTML = ''; resBox.classList.add('hidden'); }
+
+      if (!nameVal) {
+        if (errBox) { errBox.innerText = '성명(이름)을 입력해주세요.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+      if (sbNormalizePhoneDigits(phoneVal).length < 10) {
+        if (errBox) { errBox.innerText = '올바른 핸드폰번호를 입력해주세요. (예: 010-1234-5678)'; errBox.classList.remove('hidden'); }
+        return;
+      }
+
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.innerText = '계정 조회 중...'; }
+      try {
+        const matches = await sbFindMemberIdsByNameAndPhone(nameVal, phoneVal);
+        lastFoundRecoveryAccounts = matches;
+        if (!matches.length) {
+          if (errBox) {
+            errBox.innerText = '입력하신 성명과 핸드폰번호로 가입된 아이디를 찾을 수 없습니다.';
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+        if (resBox) {
+          resBox.innerHTML = `
+            <div class="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200 space-y-2">
+              <p class="text-xs font-bold text-emerald-900">가입된 아이디를 찾았습니다. (${matches.length}건)</p>
+              ${matches.map((m, idx) => `
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-emerald-200/80">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-xs font-extrabold text-[#4a3525] truncate">${escapeRecoveryHtml(m.userId)}</span>
+                      <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${m.accountType === 'artist' ? 'bg-amber-100 text-amber-800' : 'bg-[#f5efe6] text-[#7c4f24]'}">
+                        ${m.accountType === 'artist' ? '작가 회원' : '일반 회원'}
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-[#8c735e] truncate mt-0.5">닉네임: ${escapeRecoveryHtml(m.nickname)}</p>
+                  </div>
+                  <button type="button" onclick="applyFoundIdToLoginHtml(${idx})" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-bold flex-shrink-0 cursor-pointer">
+                    로그인하기
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          resBox.classList.remove('hidden');
+        }
+      } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.innerText = '아이디 찾기'; }
+      }
+    }
+
+    function applyFoundIdToLoginHtml(idx) {
+      const m = lastFoundRecoveryAccounts[idx];
+      if (!m) return;
+      switchAuthTab('login');
+      const idEl = document.getElementById('loginId');
+      const pwEl = document.getElementById('loginPw');
+      const errEl = document.getElementById('loginError');
+      if (idEl) idEl.value = m.userId;
+      if (pwEl) { pwEl.value = ''; pwEl.focus(); }
+      if (errEl) errEl.classList.add('hidden');
+    }
+
+    async function handleFindPwVerifyHtml(e) {
+      e.preventDefault();
+      playTone('click');
+      const userIdVal = document.getElementById('findPwUserId')?.value.trim() || '';
+      const nameVal = document.getElementById('findPwName')?.value.trim() || '';
+      const phoneVal = document.getElementById('findPwPhone')?.value.trim() || '';
+      const errBox = document.getElementById('findPwError');
+      const sucBox = document.getElementById('findPwSuccess');
+      const verifyBtn = document.getElementById('btnFindPwVerify');
+
+      if (errBox) { errBox.innerText = ''; errBox.classList.add('hidden'); }
+      if (sucBox) sucBox.classList.add('hidden');
+
+      if (!userIdVal || !nameVal) {
+        if (errBox) { errBox.innerText = '아이디와 성명(이름)을 모두 입력해주세요.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+      if (sbNormalizePhoneDigits(phoneVal).length < 10) {
+        if (errBox) { errBox.innerText = '올바른 핸드폰번호를 입력해주세요. (예: 010-1234-5678)'; errBox.classList.remove('hidden'); }
+        return;
+      }
+
+      if (verifyBtn) { verifyBtn.disabled = true; verifyBtn.innerText = '본인 확인 중...'; }
+      try {
+        const res = await sbVerifyMemberForPasswordReset(userIdVal, nameVal, phoneVal);
+        if (!res.ok) {
+          if (errBox) {
+            errBox.innerText = '입력하신 아이디, 성명, 핸드폰번호와 일치하는 계정을 찾을 수 없습니다.';
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+        verifiedResetAccountHtml = {
+          userId: res.userId,
+          name: nameVal,
+          phone: phoneVal,
+          accountType: res.accountType,
+          nickname: res.nickname
+        };
+        const step1 = document.getElementById('findPwStep1');
+        const step2 = document.getElementById('findPwStep2');
+        const verifiedText = document.getElementById('findPwVerifiedText');
+        if (verifiedText) {
+          verifiedText.innerText = `본인 확인 완료: ${res.userId} (${res.accountType === 'artist' ? '작가 회원' : '일반 회원'})`;
+        }
+        if (step1) step1.classList.add('hidden');
+        if (step2) step2.classList.remove('hidden');
+        document.getElementById('findPwNew')?.focus();
+      } finally {
+        if (verifyBtn) { verifyBtn.disabled = false; verifyBtn.innerText = '본인 확인하기'; }
+      }
+    }
+
+    async function handleFindPwResetHtml(e) {
+      e.preventDefault();
+      playTone('click');
+      const errBox = document.getElementById('findPwError');
+      const sucBox = document.getElementById('findPwSuccess');
+      const sucMsg = document.getElementById('findPwSuccessMsg');
+      const resetBtn = document.getElementById('btnFindPwReset');
+      const newPw = document.getElementById('findPwNew')?.value.trim() || '';
+      const newPwConfirm = document.getElementById('findPwNewConfirm')?.value.trim() || '';
+
+      if (errBox) { errBox.innerText = ''; errBox.classList.add('hidden'); }
+      if (sucBox) sucBox.classList.add('hidden');
+
+      if (!verifiedResetAccountHtml) {
+        resetFindPwStepHtml(true);
+        return;
+      }
+      if (newPw.length < 4) {
+        if (errBox) { errBox.innerText = '새 비밀번호는 4자 이상 입력해주세요.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+      if (newPw !== newPwConfirm) {
+        if (errBox) { errBox.innerText = '새 비밀번호와 비밀번호 확인이 일치하지 않습니다.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+
+      if (resetBtn) { resetBtn.disabled = true; resetBtn.innerText = '비밀번호 변경 중...'; }
+      try {
+        const { userId, name, phone } = verifiedResetAccountHtml;
+        const newHash = await sbHashPassword(userId, newPw);
+        let remoteOk = false;
+        let remoteErrMsg = '';
+
+        if (sbClient) {
+          try {
+            const { data: rpcRes, error: rpcErr } = await sbClient.rpc('artpop_reset_password', {
+              p_username: userId,
+              p_name: name,
+              p_phone: phone,
+              p_new_hash: newHash
+            });
+            if (rpcErr) {
+              remoteErrMsg = rpcErr.message || '서버 비밀번호 재설정 중 오류가 발생했습니다.';
+            } else if (rpcRes === true) {
+              remoteOk = true;
+            }
+          } catch (err) {
+            remoteErrMsg = '서버 연결 중 오류가 발생했습니다.';
+          }
+        }
+
+        const localIdx = users.findIndex(u => u?.id === userId);
+        let localUpdated = false;
+        if (localIdx >= 0) {
+          users[localIdx].pw = newPw;
+          localStorage.setItem('art_users_v5', JSON.stringify(users));
+          localUpdated = true;
+          if (!remoteOk && sbClient) {
+            try { await sbUpsertProfile(users[localIdx], undefined, { registerAuth: true }); } catch (err) {}
+          }
+        }
+
+        if (!remoteOk && !localUpdated) {
+          if (errBox) {
+            errBox.innerText = remoteErrMsg || '비밀번호 재설정에 실패했습니다. 입력 정보를 다시 확인해주세요.';
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+
+        const step2 = document.getElementById('findPwStep2');
+        if (step2) step2.classList.add('hidden');
+        if (sucMsg) {
+          sucMsg.innerText = `'${userId}' 계정의 비밀번호가 새 비밀번호로 변경되었습니다. 새 비밀번호로 로그인해주세요.`;
+        }
+        if (sucBox) sucBox.classList.remove('hidden');
+      } finally {
+        if (resetBtn) { resetBtn.disabled = false; resetBtn.innerText = '비밀번호 재설정 완료'; }
+      }
+    }
+
+    function applyResetPwToLoginHtml() {
+      const targetUserId = verifiedResetAccountHtml?.userId || '';
+      resetFindPwStepHtml(true);
+      switchAuthTab('login');
+      const idEl = document.getElementById('loginId');
+      const pwEl = document.getElementById('loginPw');
+      const errEl = document.getElementById('loginError');
+      if (idEl && targetUserId) idEl.value = targetUserId;
+      if (pwEl) { pwEl.value = ''; pwEl.focus(); }
+      if (errEl) errEl.classList.add('hidden');
     }
 
     function selectArtSuField(fieldVal, btn) {
@@ -9007,7 +9504,7 @@
           wmCharRig.characterGroup.position.y = wmTerrainY;
           wmCharRig.characterGroup.position.z = wmCharPos.z;
           wmCharRig.characterGroup.rotation.y = wmCharPos.angle;
-          wmCharRig.tagMesh.position.y = 0.72 + wmJumpY;
+          wmCharRig.tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + wmJumpY;
           wmCharRig.tagMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
           if (wmSpeechBubbleMesh) {
             wmSpeechBubbleMesh.position.y = 0.94 + wmJumpY;
@@ -9488,8 +9985,8 @@
     let charSpeechTimeout = null;
     let clickableMeshes = [];
     let isMouseDown = false, prevMouse = { x: 0, y: 0 };
-    let cameraOrbit = { yaw: 0, pitch: 0.28, distance: 3.0 };
-    let charPos = { x: 0, z: 1.5, angle: Math.PI };
+    let cameraOrbit = { yaw: 0, pitch: 0.50, distance: 3.9 };
+    let charPos = { x: 0, z: 0.90, angle: Math.PI };
     let keysPressed = {};
 
     function drawSpeechOnBubble(canvas, tex, mesh, text, senderNick = null) {
@@ -9717,6 +10214,7 @@
         return;
       }
 
+      document.getElementById('modalMonthlyRanking')?.classList.add('hidden');
       playTone('enter');
       saveWorldMapReturnState();
       if (wmRealtimeSync) {
@@ -10463,9 +10961,10 @@
       neck.position.set(0, 0.014, 0);
       girlHeadGroup.add(neck);
 
-      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112, 48, 48), faceMat);
+      const headScaleFactor = isGuestMannequin ? 0.75 : 1.0;
+      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112 * headScaleFactor, 48, 48), faceMat);
       headMesh.scale.set(isMaleChar ? 1.03 : 1.09, isMaleChar ? 1.00 : 0.97, 0.97);
-      headMesh.position.set(0, 0.105, 0);
+      headMesh.position.set(0, isGuestMannequin ? 0.084 : 0.105, 0);
       headMesh.rotation.y = -Math.PI / 2;
       girlHeadGroup.add(headMesh);
 
@@ -10755,7 +11254,7 @@
         new THREE.PlaneGeometry(0.42, 0.105),
         new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
       );
-      tagMesh.position.set(0, 0.72, 0);
+      tagMesh.position.set(0, isGuestMannequin ? 0.65 : 0.72, 0);
       characterGroup.add(tagMesh);
 
       const charSpeechCanvas = document.createElement('canvas');
@@ -11295,15 +11794,19 @@
       // 2. Camera
       const cw = container.clientWidth || window.innerWidth || 1200;
       const ch = container.clientHeight || (window.innerHeight - 64) || 800;
-      gCamera = new THREE.PerspectiveCamera(54, cw / ch, 0.1, isPlaza ? 90 : 30);
+      const computeGalleryCameraFov = (dist) =>
+        isPlaza
+          ? Math.max(32, Math.min(72, 54 + (dist - 3.0) * 6))
+          : Math.max(36, Math.min(80, 56 + (dist - 2.6) * 12));
       if (!preserveView) {
         cameraOrbit = isPlaza
           ? { yaw: 0, pitch: 0.24, distance: 5.4 }
-          : { yaw: 0, pitch: 0.28, distance: 3.0 };
+          : { yaw: 0, pitch: 0.50, distance: 3.9 };
         charPos = isPlaza
           ? { x: 0.8, z: 3.6, angle: Math.PI }
-          : { x: 0, z: 1.5, angle: Math.PI };
+          : { x: 0, z: 0.90, angle: Math.PI };
       }
+      gCamera = new THREE.PerspectiveCamera(computeGalleryCameraFov(cameraOrbit.distance), cw / ch, 0.1, isPlaza ? 90 : 30);
 
       // 3. Renderer (Reuse single WebGLRenderer across cube/gallery transitions for instant, lag-free switching)
       if (!gRenderer) {
@@ -12982,7 +13485,7 @@
         prevMouse = { x: e.clientX, y: e.clientY };
 
         cameraOrbit.yaw -= dx * 0.006;
-        cameraOrbit.pitch = Math.max(-1.15, Math.min(0.8, cameraOrbit.pitch + dy * 0.0055));
+        cameraOrbit.pitch = Math.max(-1.15, Math.min(0.95, cameraOrbit.pitch + dy * 0.0055));
       };
 
       container.ontouchstart = (e) => {
@@ -13042,8 +13545,8 @@
       }
       window._galleryWheelFn = (e) => {
         e.preventDefault();
-        cameraOrbit.distance = Math.max(1.15, Math.min(isPlaza ? 7.8 : 4.5, cameraOrbit.distance + e.deltaY * 0.0022));
-        gCamera.fov = Math.max(30, Math.min(74, 54 + (cameraOrbit.distance - 3.0) * (isPlaza ? 6 : 14)));
+        cameraOrbit.distance = Math.max(1.15, Math.min(isPlaza ? 7.8 : 5.2, cameraOrbit.distance + e.deltaY * 0.0022));
+        gCamera.fov = computeGalleryCameraFov(cameraOrbit.distance);
         gCamera.updateProjectionMatrix();
       };
       container.addEventListener('wheel', window._galleryWheelFn, { passive: false });
@@ -13313,7 +13816,7 @@
           characterGroup.position.y = charFloorY;
           characterGroup.position.z = charPos.z;
           characterGroup.rotation.y = charPos.angle;
-          tagMesh.position.y = 0.72 + jumpY;
+          tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + jumpY;
           tagMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
           if (charSpeechBubbleMesh) {
             charSpeechBubbleMesh.position.y = 0.94 + jumpY;
@@ -13372,7 +13875,7 @@
 
           const rawCamX = charPos.x + Math.sin(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
           const rawCamZ = charPos.z + Math.cos(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
-          const wallMargin = 0.14;
+          const wallMargin = 0.12;
           const camX = Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
           const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
 
@@ -13382,10 +13885,19 @@
             cameraOrbit.pitch < 0
               ? charFloorY + 1.0 - upRatio * 0.58
               : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(cameraOrbit.pitch) * cameraOrbit.distance);
-          const lookAtY = charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : 0.62);
+          const lookAtY =
+            charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 0.88);
+          const forwardBias =
+            !isPlaza && cameraOrbit.pitch >= 0
+              ? Math.max(0, Math.min(0.65, (cameraOrbit.pitch - 0.12) * 1.45))
+              : 0;
 
           gCamera.position.set(camX, camY, camZ);
-          gCamera.lookAt(charPos.x, lookAtY, charPos.z);
+          gCamera.lookAt(
+            charPos.x - Math.sin(cameraOrbit.yaw) * forwardBias,
+            lookAtY,
+            charPos.z - Math.cos(cameraOrbit.yaw) * forwardBias
+          );
 
           gRenderer.render(gScene, gCamera);
         }
@@ -17521,14 +18033,36 @@
     function visitRankedArtistHtml(idx) {
       const entry = monthlyRankingData.artists[idx];
       if (!entry) return;
-      closeMonthlyRankingModal();
-      enterGallery(entry.artistId);
+      if (
+        currentUser &&
+        (currentUser.artistId === entry.artistId ||
+          currentUser.nickname === entry.name ||
+          currentUser.name === entry.name)
+      ) {
+        openMyOwnCharProfileModal();
+        return;
+      }
+      const matched = artists.find(
+        a => a.id === entry.artistId || a.nickname === entry.name || a.name === entry.name
+      );
+      if (matched) {
+        openCharProfileModal(matched);
+      } else {
+        openCharProfileModal({
+          id: entry.artistId,
+          name: entry.name,
+          nickname: entry.name,
+          buildingName: entry.buildingName || `${entry.name} 작가 갤러리`,
+          isUserRoom: false,
+          bio: '',
+          statement: '방문을 환영합니다!'
+        });
+      }
     }
 
     function openRankedSponsorProfileHtml(idx) {
       const entry = monthlyRankingData.sponsors[idx];
       if (!entry) return;
-      closeMonthlyRankingModal();
       const nick = entry.nickname;
       if (currentUser && (currentUser.nickname === nick || currentUser.name === nick)) {
         openMyOwnCharProfileModal();
@@ -17593,7 +18127,6 @@
             </div>
             <div class="text-right flex-shrink-0">
               <div class="font-extrabold text-amber-700 text-xs">💎 ${entry.totalDiamonds.toLocaleString()} D</div>
-              <div class="text-[10px] text-[#8c735e] mt-0.5">입장 ➔</div>
             </div>
           </button>
         `;
@@ -17631,7 +18164,6 @@
             </div>
             <div class="text-right flex-shrink-0">
               <div class="font-extrabold text-rose-600 text-xs">💎 ${entry.totalDiamonds.toLocaleString()} D</div>
-              <div class="text-[10px] text-[#8c735e] mt-0.5">프로필 보기</div>
             </div>
           </button>
         `;
@@ -18397,6 +18929,7 @@
       if (currentCharProfileTarget._isSelf) {
         closeCharProfileModal();
         closeFriendsModal();
+        document.getElementById('modalMonthlyRanking')?.classList.add('hidden');
         handleTopNavStudioClick();
         return;
       }
@@ -18404,6 +18937,7 @@
       const targetId = snapshot.id;
       closeCharProfileModal();
       closeFriendsModal();
+      document.getElementById('modalMonthlyRanking')?.classList.add('hidden');
       if (!artists.some(a => a.id === targetId)) {
         const hydrated = sbClient ? await sbHydrateSingleArtist(targetId) : null;
         if (!hydrated && snapshot.isUserRoom) {

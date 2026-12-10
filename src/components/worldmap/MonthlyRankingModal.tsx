@@ -13,7 +13,8 @@ interface MonthlyRankingModalProps {
   isOpen: boolean;
   onClose: () => void;
   artists: Artist[];
-  onVisitArtist: (artist: Artist) => void;
+  onVisitArtist?: (artist: Artist) => void;
+  onSelectArtistProfile?: (entry: MonthlyArtistRankEntry) => void;
   onSelectSponsorNickname?: (nickname: string) => void;
 }
 
@@ -24,6 +25,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
   onClose,
   artists,
   onVisitArtist,
+  onSelectArtistProfile,
   onSelectSponsorNickname,
 }) => {
   const { playSfx } = useUser();
@@ -56,9 +58,13 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
   if (!isOpen) return null;
 
   const handleArtistClick = (entry: MonthlyArtistRankEntry) => {
+    playSfx('click');
+    if (onSelectArtistProfile) {
+      onSelectArtistProfile(entry);
+      return;
+    }
     const matched = entry.artist || artists.find((a) => a.id === entry.artistId);
-    if (!matched) return;
-    playSfx('enter');
+    if (!matched || !onVisitArtist) return;
     onClose();
     onVisitArtist(matched);
   };
@@ -81,18 +87,13 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
       >
         {/* Header */}
         <div className="px-5 py-4 bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border-b border-[#e3d2b9] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center text-lg shadow-sm">
-              🏆
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-[#4a3525]">
-                {rankings.monthLabel} 랭킹
-              </h3>
-              <p className="text-[11px] text-[#8c735e]">
-                이달의 실시간 후원 기록 기준 TOP 3 (1~3등)
-              </p>
-            </div>
+          <div>
+            <h3 className="text-sm font-bold text-[#4a3525]">
+              {rankings.monthLabel} 랭킹
+            </h3>
+            <p className="text-[11px] text-[#8c735e]">
+              이달의 실시간 후원 기록 기준 TOP 3 (1~3등)
+            </p>
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -205,7 +206,6 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                     <div className="font-extrabold text-amber-700 text-xs">
                       💎 {entry.totalDiamonds.toLocaleString()} D
                     </div>
-                    <div className="text-[10px] text-[#8c735e] mt-0.5">입장 ➔</div>
                   </div>
                 </button>
               ))
@@ -224,7 +224,6 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                 onClick={() => {
                   playSfx('click');
                   if (onSelectSponsorNickname) {
-                    onClose();
                     onSelectSponsorNickname(entry.nickname);
                   }
                 }}
@@ -258,7 +257,6 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                   <div className="font-extrabold text-rose-600 text-xs">
                     💎 {entry.totalDiamonds.toLocaleString()} D
                   </div>
-                  <div className="text-[10px] text-[#8c735e] mt-0.5">프로필 보기</div>
                 </div>
               </button>
             ))

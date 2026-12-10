@@ -441,6 +441,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           }}
           onVisitSpace={(targetId) => {
             setSelectedCharProfile(null);
+            setIsRankingOpen(false);
             handleVisitFriend(targetId);
           }}
           onClose={() => setSelectedCharProfile(null)}
@@ -451,6 +452,38 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           onClose={() => setIsRankingOpen(false)}
           artists={artists}
           onVisitArtist={(targetArtist) => onEnterGallery(targetArtist)}
+          onSelectArtistProfile={(entry) => {
+            const matched = entry.artist || artists.find((a) => a.id === entry.artistId);
+            if (matched) {
+              setSelectedCharProfile({
+                id: matched.id,
+                userId: matched.userId,
+                name: matched.nickname || matched.name,
+                buildingName: matched.buildingName,
+                isUserRoom: Boolean(matched.isUserRoom),
+                isSelf: Boolean(
+                  user &&
+                    (user.artistId === matched.id ||
+                      (matched.userId && user.id === matched.userId) ||
+                      user.nickname === matched.nickname ||
+                      user.nickname === matched.name)
+                ),
+                bio: matched.bio,
+                statement: matched.statement,
+                characterCustom: matched.characterCustom,
+              });
+            } else {
+              setSelectedCharProfile({
+                id: entry.artistId,
+                name: entry.name,
+                buildingName: entry.buildingName,
+                isUserRoom: false,
+                isSelf: Boolean(user && (user.artistId === entry.artistId || user.nickname === entry.name)),
+                bio: '',
+                statement: '방문을 환영합니다!',
+              });
+            }
+          }}
           onSelectSponsorNickname={(nickname) => {
             const matched = artists.find(
               (a) => a.nickname === nickname || a.name === nickname

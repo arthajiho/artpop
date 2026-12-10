@@ -984,6 +984,64 @@ BEGIN
 END;
 $$;
 
+-- 비밀번호 찾기(재설정): 아이디·이름·핸드폰번호 본인 확인 후 account_auth 비밀번호 해시 갱신
+CREATE OR REPLACE FUNCTION public.artpop_reset_password(
+  p_username TEXT,
+  p_name TEXT,
+  p_phone TEXT,
+  p_new_hash TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  norm_uid TEXT;
+  norm_name TEXT;
+  norm_phone TEXT;
+  matched_type TEXT;
+  exact_uid TEXT;
+BEGIN
+  norm_uid := lower(btrim(COALESCE(p_username, '')));
+  norm_name := lower(btrim(COALESCE(p_name, '')));
+  norm_phone := regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g');
+
+  IF norm_uid = '' OR norm_name = '' OR norm_phone = '' OR p_new_hash IS NULL OR btrim(p_new_hash) = '' THEN
+    RETURN false;
+  END IF;
+
+  SELECT p.user_id, 'user'::TEXT INTO exact_uid, matched_type
+  FROM public.profiles p
+  WHERE lower(btrim(p.user_id)) = norm_uid
+    AND lower(btrim(p.name)) = norm_name
+    AND regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g') = norm_phone
+  LIMIT 1;
+
+  IF exact_uid IS NULL THEN
+    SELECT a.user_id, 'artist'::TEXT INTO exact_uid, matched_type
+    FROM public.artists a
+    WHERE a.user_id IS NOT NULL
+      AND lower(btrim(a.user_id)) = norm_uid
+      AND lower(btrim(a.name)) = norm_name
+      AND regexp_replace(COALESCE(a.phone, ''), '[^0-9]', '', 'g') = norm_phone
+    LIMIT 1;
+  END IF;
+
+  IF exact_uid IS NULL THEN
+    RETURN false;
+  END IF;
+
+  INSERT INTO public.account_auth (username, password_hash, account_type, updated_at)
+  VALUES (exact_uid, p_new_hash, matched_type, now())
+  ON CONFLICT (username) DO UPDATE SET
+    password_hash = EXCLUDED.password_hash,
+    updated_at = now();
+
+  RETURN true;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.artpop_delete_auth(
   p_username TEXT,
   p_password_hash TEXT
@@ -1327,6 +1385,7 @@ GRANT INSERT ON public.artist_applications TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_verify_login(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_register_auth(TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_change_password(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.artpop_reset_password(TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_delete_auth(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.artpop_check_member_duplicates(TEXT, TEXT, TEXT, BOOLEAN, TEXT, UUID) TO anon, authenticated;
 

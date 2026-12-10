@@ -3,7 +3,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
-import { fetchArtistsFromSupabase } from '@/lib/supabase';
+import {
+  fetchArtistsFromSupabase,
+  findMemberIdsByNameAndPhone,
+  FoundAccountMatch,
+  resetMemberPasswordInSupabase,
+  verifyMemberForPasswordReset,
+} from '@/lib/supabase';
 import { CharacterCustom } from '@/types';
 import { CharacterCustomizerCard, DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
 
@@ -12,7 +18,7 @@ export default function LoginPage() {
   const { user, login, checkSignupDuplicates, signup, enterGuestMode, playSfx } = useUser();
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'artist_signup'>('login');
+  const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'artist_signup' | 'find_id' | 'find_pw'>('login');
   const [signupStep, setSignupStep] = useState<'info' | 'character'>('info');
   const [artistSignupStep, setArtistSignupStep] = useState<'info' | 'character' | 'apply'>('info');
   const redirectTargetRef = useRef<string | null>(null);
@@ -22,6 +28,21 @@ export default function LoginPage() {
   const [loginId, setLoginId] = useState('');
   const [loginPw, setLoginPw] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Find ID / Reset Password inputs
+  const [findIdName, setFindIdName] = useState('');
+  const [findIdPhone, setFindIdPhone] = useState('');
+  const [findIdMatches, setFindIdMatches] = useState<FoundAccountMatch[]>([]);
+  const [findIdError, setFindIdError] = useState<string | null>(null);
+
+  const [resetPwId, setResetPwId] = useState('');
+  const [resetPwName, setResetPwName] = useState('');
+  const [resetPwPhone, setResetPwPhone] = useState('');
+  const [resetPwVerifiedId, setResetPwVerifiedId] = useState<string | null>(null);
+  const [resetPwNew, setResetPwNew] = useState('');
+  const [resetPwNewConfirm, setResetPwNewConfirm] = useState('');
+  const [resetPwError, setResetPwError] = useState<string | null>(null);
+  const [resetPwSuccess, setResetPwSuccess] = useState<string | null>(null);
 
   // Signup inputs
   const [suId, setSuId] = useState('');
@@ -74,6 +95,100 @@ export default function LoginPage() {
       navigateOnce(redirectTargetRef.current || '/worldmap');
     }
   }, [user, isSubmittingAuth, router]);
+
+  const openAccountRecovery = (mode: 'find_id' | 'find_pw') => {
+    playSfx('click');
+    setLoginError(null);
+    setFindIdError(null);
+    setFindIdMatches([]);
+    setResetPwError(null);
+    setResetPwSuccess(null);
+    setResetPwVerifiedId(null);
+    setResetPwNew('');
+    setResetPwNewConfirm('');
+    setActiveTab(mode);
+  };
+
+  const handleFindIdSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingAuth) return;
+    setFindIdError(null);
+    setFindIdMatches([]);
+    const cleanPhone = findIdPhone.replace(/\D/g, '');
+    if (!findIdName.trim() || !cleanPhone) {
+      setFindIdError('성명(이름)과 핸드폰번호를 모두 입력해주세요.');
+      return;
+    }
+    setIsSubmittingAuth(true);
+    try {
+      const res = await findMemberIdsByNameAndPhone(findIdName.trim(), cleanPhone);
+      if (res.ok && res.matches.length > 0) {
+        playSfx('gift');
+        setFindIdMatches(res.matches);
+      } else {
+        setFindIdError(res.error || '입력하신 정보로 가입된 계정을 찾을 수 없습니다.');
+      }
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  };
+
+  const handleResetPwSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingAuth) return;
+    setResetPwError(null);
+    setResetPwSuccess(null);
+    const cleanPhone = resetPwPhone.replace(/\D/g, '');
+
+    if (!resetPwVerifiedId) {
+      if (!resetPwId.trim() || !resetPwName.trim() || !cleanPhone) {
+        setResetPwError('가입 아이디, 성명(이름), 핸드폰번호를 모두 입력해주세요.');
+        return;
+      }
+      setIsSubmittingAuth(true);
+      try {
+        const verifyRes = await verifyMemberForPasswordReset(resetPwId.trim(), resetPwName.trim(), cleanPhone);
+        if (verifyRes.ok && verifyRes.matchedUserId) {
+          playSfx('click');
+          setResetPwVerifiedId(verifyRes.matchedUserId);
+        } else {
+          setResetPwError(verifyRes.error || '입력하신 정보와 일치하는 회원 계정을 찾을 수 없습니다.');
+        }
+      } finally {
+        setIsSubmittingAuth(false);
+      }
+      return;
+    }
+
+    if (resetPwNew.trim().length < 4) {
+      setResetPwError('새 비밀번호는 4자 이상 입력해주세요.');
+      return;
+    }
+    if (resetPwNew.trim() !== resetPwNewConfirm.trim()) {
+      setResetPwError('새 비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+      return;
+    }
+
+    setIsSubmittingAuth(true);
+    try {
+      const res = await resetMemberPasswordInSupabase(
+        resetPwVerifiedId,
+        resetPwName.trim(),
+        cleanPhone,
+        resetPwNew.trim()
+      );
+      if (res.ok) {
+        playSfx('gift');
+        setResetPwSuccess('비밀번호가 성공적으로 변경되었습니다. 새 비밀번호로 로그인해주세요.');
+        setResetPwNew('');
+        setResetPwNewConfirm('');
+      } else {
+        setResetPwError(res.error || '비밀번호 변경에 실패했습니다.');
+      }
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -379,7 +494,7 @@ export default function LoginPage() {
       />
       <div
         className={`relative z-10 w-full ${
-          activeTab !== 'login' ? 'max-w-lg' : 'max-w-md'
+          activeTab === 'signup' || activeTab === 'artist_signup' ? 'max-w-lg' : 'max-w-md'
         } bg-white rounded-3xl p-7 sm:p-9 shadow-xl border border-[#e8ded1] animate-fadeIn my-auto`}
       >
         {/* Header */}
@@ -390,13 +505,21 @@ export default function LoginPage() {
           <h1 className="text-2xl sm:text-3xl font-bold text-[#4a3525] tracking-tight">
             {activeTab === 'login'
               ? 'ART POP 로그인'
+              : activeTab === 'find_id'
+              ? '아이디 찾기'
+              : activeTab === 'find_pw'
+              ? '비밀번호 찾기'
               : activeTab === 'signup'
               ? '신규 회원가입'
               : '작가 등록 & 갤러리 개설'}
           </h1>
           {activeTab !== 'login' && (
             <p className="text-xs text-[#8c735e] mt-1.5">
-              {activeTab === 'signup'
+              {activeTab === 'find_id'
+                ? '가입 시 입력한 성명(이름)과 핸드폰번호로 아이디를 확인하세요.'
+                : activeTab === 'find_pw'
+                ? '본인 확인 후 새 비밀번호로 안전하게 재설정할 수 있습니다.'
+                : activeTab === 'signup'
                 ? '필수 정보를 입력하여 관람객 패스를 발급받으세요.'
                 : '기본 정보와 캐릭터를 선택한 뒤 작가 등록을 신청하세요.'}
             </p>
@@ -412,7 +535,9 @@ export default function LoginPage() {
               setActiveTab('login');
             }}
             className={`flex-1 py-2 rounded-lg transition-all ${
-              activeTab === 'login' ? 'bg-white shadow-xs text-[#4a3525]' : 'text-[#8c735e] hover:text-[#4a3525]'
+              activeTab === 'login' || activeTab === 'find_id' || activeTab === 'find_pw'
+                ? 'bg-white shadow-xs text-[#4a3525]'
+                : 'text-[#8c735e] hover:text-[#4a3525]'
             }`}
           >
             로그인
@@ -426,7 +551,9 @@ export default function LoginPage() {
               setSignupError(null);
             }}
             className={`flex-1 py-2 rounded-lg transition-all ${
-              activeTab === 'signup' ? 'bg-white shadow-xs text-[#4a3525]' : 'text-[#8c735e] hover:text-[#4a3525]'
+              activeTab === 'signup' || activeTab === 'artist_signup'
+                ? 'bg-white shadow-xs text-[#4a3525]'
+                : 'text-[#8c735e] hover:text-[#4a3525]'
             }`}
           >
             회원가입
@@ -486,7 +613,247 @@ export default function LoginPage() {
             >
               <span>로그인 없이 입장하기</span>
             </button>
+
+            <div className="flex items-center justify-center gap-2 pt-1 text-xs font-semibold text-[#7b624d]">
+              <button
+                type="button"
+                onClick={() => openAccountRecovery('find_id')}
+                className="px-2 py-1 rounded-lg hover:bg-[#f5efe6] hover:text-[#4a3525] transition-colors cursor-pointer"
+              >
+                아이디 찾기
+              </button>
+              <span className="text-[#d4c3ae]">|</span>
+              <button
+                type="button"
+                onClick={() => openAccountRecovery('find_pw')}
+                className="px-2 py-1 rounded-lg hover:bg-[#f5efe6] hover:text-[#4a3525] transition-colors cursor-pointer"
+              >
+                비밀번호 찾기
+              </button>
+            </div>
           </form>
+        )}
+
+        {/* ACCOUNT RECOVERY: FIND ID / RESET PASSWORD */}
+        {(activeTab === 'find_id' || activeTab === 'find_pw') && (
+          <div className="space-y-4">
+            <div className="flex rounded-xl bg-[#f5efe6] p-1 border border-[#e3d2b9] text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => openAccountRecovery('find_id')}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  activeTab === 'find_id'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#8c735e] hover:text-[#4a3525]'
+                }`}
+              >
+                아이디 찾기
+              </button>
+              <button
+                type="button"
+                onClick={() => openAccountRecovery('find_pw')}
+                className={`flex-1 py-2 rounded-lg transition-all ${
+                  activeTab === 'find_pw'
+                    ? 'bg-[#7c4f24] text-white shadow-xs'
+                    : 'text-[#8c735e] hover:text-[#4a3525]'
+                }`}
+              >
+                비밀번호 찾기
+              </button>
+            </div>
+
+            {activeTab === 'find_id' ? (
+              <form onSubmit={handleFindIdSubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">성명(이름)</label>
+                  <input
+                    type="text"
+                    required
+                    value={findIdName}
+                    onChange={(e) => setFindIdName(e.target.value)}
+                    placeholder="가입 시 입력한 성명(이름)"
+                    className="w-full text-sm px-4 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
+                  <input
+                    type="tel"
+                    required
+                    value={findIdPhone}
+                    onChange={(e) => setFindIdPhone(e.target.value)}
+                    placeholder="010-1234-5678"
+                    className="w-full text-sm px-4 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900"
+                  />
+                </div>
+
+                {findIdError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {findIdError}
+                  </div>
+                )}
+
+                {findIdMatches.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 animate-fadeIn">
+                    <div className="text-xs font-bold text-emerald-800">가입된 아이디를 찾았습니다.</div>
+                    {findIdMatches.map((match) => (
+                      <div
+                        key={match.userId}
+                        className="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border border-emerald-200"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 mr-1.5">
+                            {match.isArtist ? '작가 회원' : '일반 회원'}
+                          </span>
+                          <span className="text-sm font-bold text-[#4a3525] font-mono">{match.userId}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('click');
+                            setLoginId(match.userId);
+                            setLoginPw('');
+                            setActiveTab('login');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-semibold flex-shrink-0"
+                        >
+                          로그인하기
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingAuth}
+                  className="w-full py-3 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-[#fff9e6] font-semibold text-sm shadow-sm transition-all cursor-pointer"
+                >
+                  {isSubmittingAuth ? '조회 중...' : '아이디 찾기'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleResetPwSubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">가입 아이디</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(resetPwVerifiedId)}
+                    value={resetPwId}
+                    onChange={(e) => setResetPwId(e.target.value)}
+                    placeholder="아이디를 입력하세요"
+                    className="w-full text-sm px-4 py-2.5 rounded-xl bg-[#faf6f0] disabled:opacity-65 border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">성명(이름)</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(resetPwVerifiedId)}
+                    value={resetPwName}
+                    onChange={(e) => setResetPwName(e.target.value)}
+                    placeholder="가입 시 입력한 성명(이름)"
+                    className="w-full text-sm px-4 py-2.5 rounded-xl bg-[#faf6f0] disabled:opacity-65 border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
+                  <input
+                    type="tel"
+                    required
+                    disabled={Boolean(resetPwVerifiedId)}
+                    value={resetPwPhone}
+                    onChange={(e) => setResetPwPhone(e.target.value)}
+                    placeholder="010-1234-5678"
+                    className="w-full text-sm px-4 py-2.5 rounded-xl bg-[#faf6f0] disabled:opacity-65 border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900"
+                  />
+                </div>
+
+                {resetPwVerifiedId && !resetPwSuccess && (
+                  <div className="p-3.5 rounded-2xl bg-[#faf6f0] border border-[#d8c7b3] space-y-3 animate-fadeIn">
+                    <div className="text-xs font-bold text-emerald-700">
+                      ✓ 본인 확인이 완료되었습니다. 새 비밀번호를 설정해주세요.
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5c4330] mb-1">새 비밀번호</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={resetPwNew}
+                        onChange={(e) => setResetPwNew(e.target.value)}
+                        placeholder="새 비밀번호 입력 (4자 이상)"
+                        className="w-full text-sm px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5c4330] mb-1">새 비밀번호 확인</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={resetPwNewConfirm}
+                        onChange={(e) => setResetPwNewConfirm(e.target.value)}
+                        placeholder="새 비밀번호 다시 입력"
+                        className="w-full text-sm px-3.5 py-2.5 rounded-xl bg-white border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {resetPwError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs animate-fadeIn">
+                    {resetPwError}
+                  </div>
+                )}
+
+                {resetPwSuccess && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5 animate-fadeIn">
+                    <div className="text-xs font-bold text-emerald-800">{resetPwSuccess}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('click');
+                        setLoginId(resetPwVerifiedId || resetPwId.trim());
+                        setLoginPw('');
+                        setActiveTab('login');
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                    >
+                      새 비밀번호로 로그인하기
+                    </button>
+                  </div>
+                )}
+
+                {!resetPwSuccess && (
+                  <button
+                    type="submit"
+                    disabled={isSubmittingAuth}
+                    className="w-full py-3 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 text-[#fff9e6] font-semibold text-sm shadow-sm transition-all cursor-pointer"
+                  >
+                    {isSubmittingAuth
+                      ? '처리 중...'
+                      : resetPwVerifiedId
+                      ? '새 비밀번호로 변경하기'
+                      : '본인 확인하기'}
+                  </button>
+                )}
+              </form>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('click');
+                setActiveTab('login');
+              }}
+              className="w-full py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-semibold transition-all cursor-pointer"
+            >
+              ← 로그인 화면으로 돌아가기
+            </button>
+          </div>
         )}
 
         {/* VISITOR SIGNUP FORM (Step 1: 기본정보 입력 -> Step 2: 캐릭터 선택 탭) */}

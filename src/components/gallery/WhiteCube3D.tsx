@@ -145,10 +145,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const isMouseDownRef = useRef(false);
   const prevMousePosRef = useRef({ x: 0, y: 0 });
   const cameraOrbitRef = useRef(
-    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.28, distance: 3.0 }
+    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.50, distance: 3.9 }
   );
   const charPosRef = useRef(
-    artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 1.5, angle: Math.PI }
+    artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 0.90, angle: Math.PI }
   );
   const keysPressedRef = useRef<Set<string>>(new Set());
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
@@ -280,10 +280,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       lastRoomIdRef.current = artist.id;
       cameraOrbitRef.current = artist.isPlaza
         ? { yaw: 0, pitch: 0.24, distance: 5.4 }
-        : { yaw: 0, pitch: 0.28, distance: 3.0 };
+        : { yaw: 0, pitch: 0.50, distance: 3.9 };
       charPosRef.current = artist.isPlaza
         ? { x: 0.8, z: 3.6, angle: Math.PI }
-        : { x: 0, z: 1.5, angle: Math.PI };
+        : { x: 0, z: 0.90, angle: Math.PI };
     }
 
     const isUserRoom = Boolean(artist.isUserRoom);
@@ -303,9 +303,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6
     );
 
-    // 2. Camera
+    // 2. Camera (Cube entry: wider zoomed-out FOV & elevated back-wall overview)
+    const computeCameraFov = (dist: number) =>
+      isPlaza
+        ? Math.max(32, Math.min(72, 54 + (dist - 3.0) * 6))
+        : Math.max(36, Math.min(80, 56 + (dist - 2.6) * 12));
     const aspect = container.clientWidth / container.clientHeight;
-    const camera = new THREE.PerspectiveCamera(54, aspect, 0.1, isPlaza ? 90 : 30);
+    const camera = new THREE.PerspectiveCamera(
+      computeCameraFov(cameraOrbitRef.current.distance),
+      aspect,
+      0.1,
+      isPlaza ? 90 : 30
+    );
 
     // 3. Renderer (Exact Three.js r128 linear passthrough color space matching index.html)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -3248,7 +3257,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         prevMousePosRef.current = { x: e.clientX, y: e.clientY };
 
         cameraOrbitRef.current.yaw -= deltaX * 0.006;
-        cameraOrbitRef.current.pitch = Math.max(-1.15, Math.min(0.8, cameraOrbitRef.current.pitch + deltaY * 0.0055));
+        cameraOrbitRef.current.pitch = Math.max(-1.15, Math.min(0.95, cameraOrbitRef.current.pitch + deltaY * 0.0055));
         return;
       }
 
@@ -3284,12 +3293,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       e.preventDefault();
       cameraOrbitRef.current.distance = Math.max(
         1.15,
-        Math.min(isPlaza ? 7.8 : 4.5, cameraOrbitRef.current.distance + e.deltaY * 0.0022)
+        Math.min(isPlaza ? 7.8 : 5.2, cameraOrbitRef.current.distance + e.deltaY * 0.0022)
       );
-      camera.fov = Math.max(
-        30,
-        Math.min(74, 54 + (cameraOrbitRef.current.distance - 3.0) * (isPlaza ? 6 : 14))
-      );
+      camera.fov = computeCameraFov(cameraOrbitRef.current.distance);
       camera.updateProjectionMatrix();
     };
 
@@ -3700,7 +3706,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       characterGroup.position.y = charFloorY;
       characterGroup.position.z = charPosRef.current.z;
       characterGroup.rotation.y = charPosRef.current.angle;
-      tagMesh.position.y = 0.72 + jumpY;
+      tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
       tagMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
       charSpeechBubbleMesh.position.y = 0.94 + jumpY;
       charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
@@ -3757,7 +3763,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const charPos = charPosRef.current;
       const rawCamX = charPos.x + Math.sin(camOrbit.yaw) * camOrbit.distance * Math.cos(camOrbit.pitch);
       const rawCamZ = charPos.z + Math.cos(camOrbit.yaw) * camOrbit.distance * Math.cos(camOrbit.pitch);
-      const wallMargin = 0.14;
+      const wallMargin = 0.12;
       const camX = Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
       const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
 
@@ -3767,10 +3773,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         camOrbit.pitch < 0
           ? charFloorY + 1.0 - upRatio * 0.58
           : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
-      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : 0.62);
+      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 0.88);
+      const forwardBias =
+        !isPlaza && camOrbit.pitch >= 0 ? Math.max(0, Math.min(0.65, (camOrbit.pitch - 0.12) * 1.45)) : 0;
+      const lookAtX = charPos.x - Math.sin(camOrbit.yaw) * forwardBias;
+      const lookAtZ = charPos.z - Math.cos(camOrbit.yaw) * forwardBias;
 
       camera.position.set(camX, camY, camZ);
-      camera.lookAt(charPos.x, lookAtY, charPos.z);
+      camera.lookAt(lookAtX, lookAtY, lookAtZ);
 
       renderer.render(scene, camera);
     };
