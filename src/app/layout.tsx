@@ -11,9 +11,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: '온라인 아트 갤러리 | 포근한 가을 코티지 갤러리',
+  title: 'ART POP | 온라인 문화 공간',
   description:
-    'Next.js와 Supabase로 구현된 온라인 아트 갤러리. 포근한 가을 코티지 월드맵 탐험과 화이트 큐브 3D 전시 및 작가 후원 시스템.',
+    'Next.js와 Supabase로 구현된 ART POP 온라인 문화 공간. 3D 월드맵 탐험과 화이트 큐브 전시 및 작가 후원 시스템.',
 };
 
 export default function RootLayout({

@@ -2759,17 +2759,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         return false;
       };
 
-      // Maximize non-overlapping placement across target wall -> other walls before allowing graceful crowded overlap!
+      // Lock every sponsored floor prop strictly to its target wall & at most 2 rows forward (0.40m ~ 0.86m)
       const allocateFloorPropPos = (
         primaryWall: 'north' | 'east' | 'south' | 'west',
         preferredU: number,
         propType: string
       ): { px: number; pz: number; wall: 'north' | 'east' | 'south' | 'west'; row: number; slotIdx: number } => {
         const radius = getPropFootprintRadius(propType);
-        const wallOrder: Array<'north' | 'east' | 'south' | 'west'> = [
-          primaryWall,
-          ...(['north', 'west', 'south', 'east'] as const).filter((w) => w !== primaryWall),
-        ];
+        const w = primaryWall;
 
         const buildWallRowCandidates = (
           wall: 'north' | 'east' | 'south' | 'west',
@@ -2777,9 +2774,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           prefU: number
         ) => {
           const isNS = wall === 'north' || wall === 'south';
-          const uMin = isNS ? -(GW / 2 - 0.48) : wall === 'east' ? -0.95 : -(GD / 2 - 0.52);
-          const uMax = isNS ? GW / 2 - 0.48 : GD / 2 - 0.48;
-          const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+          const uMin = isNS ? -(GW / 2 - 0.45) : wall === 'east' ? -0.95 : -(GD / 2 - 0.48);
+          const uMax = isNS ? GW / 2 - 0.45 : GD / 2 - 0.45;
+          const step = isNS ? 0.56 : wall === 'east' ? 0.54 : 0.56;
           const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(prefU) ? prefU : 0));
           const span = Math.max(0, uMax - uMin);
           const list: Array<{ x: number; z: number; row: number; dist: number; wall: 'north' | 'east' | 'south' | 'west' }> = [];
@@ -2792,7 +2789,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const startU = uMin + (span - actualSpan) * 0.5;
             for (let c = 0; c < count; c++) {
               const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
-              const px = isNS ? uVal : (wall === 'east' ? 1 : -1) * (GW / 2 - def.wallDist);
+              const px =
+                wall === 'north'
+                  ? uVal
+                  : wall === 'south'
+                  ? -uVal
+                  : (wall === 'east' ? 1 : -1) * (GW / 2 - def.wallDist);
               const pz = isNS ? (wall === 'north' ? -GD / 2 + def.wallDist : GD / 2 - def.wallDist) : uVal;
               list.push({ x: px, z: pz, row: def.row, dist: Math.abs(uVal - clampedPref), wall });
             }
@@ -2810,63 +2812,65 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           return true;
         };
 
+        // Strictly max 2 rows forward from the wall: Row 0 (1칸 앞, 0.40m) and Row 1 (2칸 앞, 0.86m)
         const spaciousRows = [
-          { row: 0, wallDist: 0.42, offsetFactor: 0 },
-          { row: 1, wallDist: 0.94, offsetFactor: 0.5 },
+          { row: 0, wallDist: 0.40, offsetFactor: 0 },
+          { row: 1, wallDist: 0.86, offsetFactor: 0.5 },
         ];
-        const denseRows = [
-          { row: 2, wallDist: 0.68, offsetFactor: 0.25 },
-          { row: 3, wallDist: 1.18, offsetFactor: 0.75 },
+        // Tight-fit infill still strictly bounded inside the 2-row zone (<= 0.86m)
+        const infillRows = [
+          { row: 0, wallDist: 0.40, offsetFactor: 0.5 },
+          { row: 1, wallDist: 0.86, offsetFactor: 0 },
+          { row: 1, wallDist: 0.63, offsetFactor: 0.25 },
         ];
 
-        // Phase 1 & 2: Strict zero-overlap on target wall first, then spill cleanly to other walls' spacious rows
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const pref = wi === 0 ? preferredU : 0;
-          for (let r = 0; r < spaciousRows.length; r++) {
-            const cands = buildWallRowCandidates(w, [spaciousRows[r]], pref).sort((a, b) => a.dist - b.dist);
-            for (let i = 0; i < cands.length; i++) {
-              const c = cands[i];
-              if (fitsAt(c.x, c.z, 1.0, 0.12, true)) {
-                placedFloorCoords.push({ x: c.x, z: c.z, radius });
-                const slotIdx = wallFloorCounts[w]++;
-                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
-              }
+        // Phase 1: Strict zero-overlap on target wall (Rows 0 -> 1 only)
+        for (let r = 0; r < spaciousRows.length; r++) {
+          const cands = buildWallRowCandidates(w, [spaciousRows[r]], preferredU).sort((a, b) => a.dist - b.dist);
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            if (fitsAt(c.x, c.z, 1.0, 0.10, true)) {
+              placedFloorCoords.push({ x: c.x, z: c.z, radius });
+              const slotIdx = wallFloorCounts[w]++;
+              return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
             }
           }
         }
 
-        // Phase 3: Still non-clipping tight fit (spacious rows -> dense rows across walls) once room gets busy
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const pref = wi === 0 ? preferredU : 0;
-          const allRows = [...spaciousRows, ...denseRows];
-          for (let r = 0; r < allRows.length; r++) {
-            const cands = buildWallRowCandidates(w, [allRows[r]], pref).sort((a, b) => a.dist - b.dist);
-            for (let i = 0; i < cands.length; i++) {
-              const c = cands[i];
-              if (fitsAt(c.x, c.z, 0.72, 0.02, false)) {
-                placedFloorCoords.push({ x: c.x, z: c.z, radius });
-                const slotIdx = wallFloorCounts[w]++;
-                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
-              }
+        // Phase 2: Tighter non-clipping infill still strictly on target wall & within 2 rows (<= 0.86m)
+        const allBoundedRows = [...spaciousRows, ...infillRows];
+        for (let r = 0; r < allBoundedRows.length; r++) {
+          const cands = buildWallRowCandidates(w, [allBoundedRows[r]], preferredU).sort((a, b) => a.dist - b.dist);
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            if (fitsAt(c.x, c.z, 0.72, 0.02, false)) {
+              placedFloorCoords.push({ x: c.x, z: c.z, radius });
+              const slotIdx = wallFloorCounts[w]++;
+              return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
             }
           }
         }
 
-        // Phase 4: Graceful festive overlap once the cube has ~80+ active gifts
-        const slotIdx = wallFloorCounts[primaryWall]++;
-        const isNS = primaryWall === 'north' || primaryWall === 'south';
-        const uMin = isNS ? -(GW / 2 - 0.45) : primaryWall === 'east' ? -0.95 : -(GD / 2 - 0.48);
+        // Phase 3: Graceful overlap strictly on target wall within 2 rows (0.38m ~ 0.86m max)
+        const slotIdx = wallFloorCounts[w]++;
+        const isNS = w === 'north' || w === 'south';
+        const uMin = isNS ? -(GW / 2 - 0.45) : w === 'east' ? -0.95 : -(GD / 2 - 0.48);
         const uMax = isNS ? GW / 2 - 0.45 : GD / 2 - 0.45;
         const span = Math.max(0.5, uMax - uMin);
         const frac = (slotIdx * 0.6180339887) % 1;
         const uFallback = uMin + frac * span;
-        const wallDist = 0.38 + (slotIdx % 4) * 0.24;
-        const px = isNS ? uFallback : (primaryWall === 'east' ? 1 : -1) * (GW / 2 - wallDist);
-        const pz = isNS ? (primaryWall === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist) : uFallback;
+        const rowIndex = slotIdx % 2;
+        const microJitter = ((((slotIdx * 7) % 5) - 2) * 0.015);
+        const wallDist = Math.max(0.36, Math.min(0.86, (rowIndex === 0 ? 0.40 : 0.84) + microJitter));
+        const px =
+          w === 'north'
+            ? uFallback
+            : w === 'south'
+            ? -uFallback
+            : (w === 'east' ? 1 : -1) * (GW / 2 - wallDist);
+        const pz = isNS ? (w === 'north' ? -GD / 2 + wallDist : GD / 2 - wallDist) : uFallback;
         placedFloorCoords.push({ x: px, z: pz, radius });
-        return { px, pz, wall: primaryWall, row: 4, slotIdx };
+        return { px, pz, wall: w, row: rowIndex, slotIdx };
       };
 
       const findNonOverlappingPostitPos = (
@@ -2874,10 +2878,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         slotIdx: number,
         preferredU: number
       ): { wall: 'north' | 'east' | 'south' | 'west'; u: number; y: number } => {
-        const wallOrder: Array<'north' | 'east' | 'south' | 'west'> = [
-          primaryWall,
-          ...(['north', 'west', 'south', 'east'] as const).filter((w) => w !== primaryWall),
-        ];
         const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
 
         const getWallCandidates = (wall: 'north' | 'east' | 'south' | 'west', prefU: number) => {
@@ -2904,31 +2904,27 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           return valid;
         };
 
-        // Try strict non-overlap on target wall first, then spill over to other walls before overlapping
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const placed = placedPostitCoords[w];
-          const valid = getWallCandidates(w, wi === 0 ? preferredU : 0);
-          for (let i = 0; i < valid.length; i++) {
-            const c = valid[i];
-            let overlaps = false;
-            for (let pi = 0; pi < placed.length; pi++) {
-              if (Math.abs(c.u - placed[pi].u) < 0.175 && Math.abs(c.y - placed[pi].y) < 0.175) {
-                overlaps = true;
-                break;
-              }
+        // Keep post-it strictly on target wall (never spill to other walls)
+        const placed = placedPostitCoords[primaryWall];
+        const valid = getWallCandidates(primaryWall, preferredU);
+        for (let i = 0; i < valid.length; i++) {
+          const c = valid[i];
+          let overlaps = false;
+          for (let pi = 0; pi < placed.length; pi++) {
+            if (Math.abs(c.u - placed[pi].u) < 0.175 && Math.abs(c.y - placed[pi].y) < 0.175) {
+              overlaps = true;
+              break;
             }
-            if (!overlaps) {
-              placed.push({ u: c.u, y: c.y });
-              return { wall: w, u: c.u, y: c.y };
-            }
+          }
+          if (!overlaps) {
+            placed.push({ u: c.u, y: c.y });
+            return { wall: primaryWall, u: c.u, y: c.y };
           }
         }
 
-        // Crowded graceful overlap fallback on target wall
-        const fallbackList = getWallCandidates(primaryWall, preferredU);
-        if (fallbackList.length > 0) {
-          const fb = fallbackList[slotIdx % fallbackList.length];
+        // Crowded graceful overlap fallback strictly on target wall
+        if (valid.length > 0) {
+          const fb = valid[slotIdx % valid.length];
           const jitterU = (((slotIdx * 13) % 7) - 3) * 0.014;
           const jitterY = (((slotIdx * 17) % 7) - 3) * 0.014;
           return { wall: primaryWall, u: fb.u + jitterU, y: fb.y + jitterY };
@@ -3085,13 +3081,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
         );
         const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
+        const spanScale = targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35;
         const preferredFloorU =
           resolvedArt !== undefined
             ? resolvedArt.u
             : matchedArt !== undefined
-            ? matchedArt.wallPosition * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+            ? matchedArt.wallPosition * spanScale
             : typeof prop.wallPos === 'number' && Number.isFinite(prop.wallPos)
-            ? prop.wallPos * (targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35)
+            ? Math.abs(prop.wallPos) <= 1.05
+              ? prop.wallPos * spanScale
+              : prop.wallPos
             : 0;
         const {
           px,

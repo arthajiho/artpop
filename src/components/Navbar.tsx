@@ -271,10 +271,10 @@ export const Navbar: React.FC = React.memo(() => {
               </div>
               <div>
                 <span className="font-bold tracking-tight text-[#4a3525] text-base">
-                  AUTUMN COTTAGE GALLERY
+                  ART POP
                 </span>
                 <span className="hidden sm:inline-block ml-2 text-xs text-[#8c735e] font-normal">
-                  온라인 아트 갤러리
+                  온라인 문화 공간
                 </span>
               </div>
             </Link>

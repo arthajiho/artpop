@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>온라인 아트 갤러리 | 포근한 가을 코티지 갤러리</title>
+  <title>ART POP | 온라인 문화 공간</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js CDN -->
@@ -63,8 +63,8 @@
           🏡
         </div>
         <div>
-          <span class="font-bold tracking-tight text-[#4a3525] text-base">AUTUMN COTTAGE GALLERY</span>
-          <span class="hidden sm:inline-block ml-2 text-xs text-[#8c735e] font-normal">온라인 아트 갤러리</span>
+          <span class="font-bold tracking-tight text-[#4a3525] text-base">ART POP</span>
+          <span class="hidden sm:inline-block ml-2 text-xs text-[#8c735e] font-normal">온라인 문화 공간</span>
         </div>
       </div>
       <div id="locationBadge" class="hidden text-xs px-3 py-1 rounded-full bg-[#f3ede4] text-[#6b5340] border border-[#dfd4c5] items-center gap-1.5">
@@ -14961,16 +14961,16 @@
         return false;
       };
 
-      // 최대한 안 겹치게 대상 벽면 -> 나머지 3면 벽 순으로 빈 슬롯을 먼저 채우고, 혼잡해지면 자연스럽게 겹쳐 배치
+      // 모든 후원 바닥 아이템을 반드시 해당 벽면에만 배치하고, 벽면에서 앞으로 최대 2칸(0.40m ~ 0.86m)까지만 배치
       const allocateFloorPropPos = (primaryWall, preferredU, propType) => {
         const radius = getPropFootprintRadius(propType);
-        const wallOrder = [primaryWall, ...['north', 'west', 'south', 'east'].filter((w) => w !== primaryWall)];
+        const w = primaryWall;
 
         const buildWallRowCandidates = (wall, rows, prefU) => {
           const isNS = wall === 'north' || wall === 'south';
-          const uMin = isNS ? -(GW / 2 - 0.48) : wall === 'east' ? -0.95 : -(GD / 2 - 0.52);
-          const uMax = isNS ? (GW / 2 - 0.48) : (GD / 2 - 0.48);
-          const step = isNS ? 0.62 : wall === 'east' ? 0.58 : 0.60;
+          const uMin = isNS ? -(GW / 2 - 0.45) : wall === 'east' ? -0.95 : -(GD / 2 - 0.48);
+          const uMax = isNS ? (GW / 2 - 0.45) : (GD / 2 - 0.45);
+          const step = isNS ? 0.56 : wall === 'east' ? 0.54 : 0.56;
           const clampedPref = Math.max(uMin, Math.min(uMax, Number.isFinite(prefU) ? prefU : 0));
           const span = Math.max(0, uMax - uMin);
           const list = [];
@@ -14982,7 +14982,11 @@
             const startU = uMin + (span - actualSpan) * 0.5;
             for (let c = 0; c < count; c++) {
               const uVal = Math.max(uMin, Math.min(uMax, Number((startU + c * step).toFixed(3))));
-              const px = isNS ? uVal : (wall === 'east' ? 1 : -1) * (GW / 2 - def.wallDist);
+              const px = wall === 'north'
+                ? uVal
+                : wall === 'south'
+                ? -uVal
+                : (wall === 'east' ? 1 : -1) * (GW / 2 - def.wallDist);
               const pz = isNS ? (wall === 'north' ? (-GD / 2 + def.wallDist) : (GD / 2 - def.wallDist)) : uVal;
               list.push({ x: px, z: pz, row: def.row, dist: Math.abs(uVal - clampedPref), wall });
             }
@@ -15000,67 +15004,67 @@
           return true;
         };
 
+        // 벽면에서 앞으로 최대 2칸: 1열(0.40m), 2열(0.86m)
         const spaciousRows = [
-          { row: 0, wallDist: 0.42, offsetFactor: 0 },
-          { row: 1, wallDist: 0.94, offsetFactor: 0.5 }
+          { row: 0, wallDist: 0.40, offsetFactor: 0 },
+          { row: 1, wallDist: 0.86, offsetFactor: 0.5 }
         ];
-        const denseRows = [
-          { row: 2, wallDist: 0.68, offsetFactor: 0.25 },
-          { row: 3, wallDist: 1.18, offsetFactor: 0.75 }
+        // 2칸 이내 빈 틈 보강 슬롯 (항상 <= 0.86m 유지)
+        const infillRows = [
+          { row: 0, wallDist: 0.40, offsetFactor: 0.5 },
+          { row: 1, wallDist: 0.86, offsetFactor: 0 },
+          { row: 1, wallDist: 0.63, offsetFactor: 0.25 }
         ];
 
-        // 1~2단계: 대상 벽면 -> 다른 벽면 여유 슬롯 완전 비겹침 배치
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const pref = wi === 0 ? preferredU : 0;
-          for (let r = 0; r < spaciousRows.length; r++) {
-            const cands = buildWallRowCandidates(w, [spaciousRows[r]], pref).sort((a, b) => a.dist - b.dist);
-            for (let i = 0; i < cands.length; i++) {
-              const c = cands[i];
-              if (fitsAt(c.x, c.z, 1.0, 0.12, true)) {
-                placedFloorCoords.push({ x: c.x, z: c.z, radius });
-                const slotIdx = floorCounts[w]++;
-                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
-              }
+        // 1단계: 대상 벽면 1~2열 완전 비겹침 배치
+        for (let r = 0; r < spaciousRows.length; r++) {
+          const cands = buildWallRowCandidates(w, [spaciousRows[r]], preferredU).sort((a, b) => a.dist - b.dist);
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            if (fitsAt(c.x, c.z, 1.0, 0.10, true)) {
+              placedFloorCoords.push({ x: c.x, z: c.z, radius });
+              const slotIdx = floorCounts[w]++;
+              return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
             }
           }
         }
 
-        // 3단계: 큐브가 붐빌 때 중간 열까지 촘촘하게 비겹침/미세 여백 배치
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const pref = wi === 0 ? preferredU : 0;
-          const allRows = [...spaciousRows, ...denseRows];
-          for (let r = 0; r < allRows.length; r++) {
-            const cands = buildWallRowCandidates(w, [allRows[r]], pref).sort((a, b) => a.dist - b.dist);
-            for (let i = 0; i < cands.length; i++) {
-              const c = cands[i];
-              if (fitsAt(c.x, c.z, 0.72, 0.02, false)) {
-                placedFloorCoords.push({ x: c.x, z: c.z, radius });
-                const slotIdx = floorCounts[w]++;
-                return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
-              }
+        // 2단계: 대상 벽면 2칸(<= 0.86m) 내에서 촘촘한 비겹침 보강 배치
+        const allBoundedRows = [...spaciousRows, ...infillRows];
+        for (let r = 0; r < allBoundedRows.length; r++) {
+          const cands = buildWallRowCandidates(w, [allBoundedRows[r]], preferredU).sort((a, b) => a.dist - b.dist);
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            if (fitsAt(c.x, c.z, 0.72, 0.02, false)) {
+              placedFloorCoords.push({ x: c.x, z: c.z, radius });
+              const slotIdx = floorCounts[w]++;
+              return { px: c.x, pz: c.z, wall: w, row: c.row, slotIdx };
             }
           }
         }
 
-        // 4단계: 아이템이 매우 많아졌을 때 자연스러운 다층 겹침 허용
-        const slotIdx = floorCounts[primaryWall]++;
-        const isNS = primaryWall === 'north' || primaryWall === 'south';
-        const uMin = isNS ? -(GW / 2 - 0.45) : primaryWall === 'east' ? -0.95 : -(GD / 2 - 0.48);
+        // 3단계: 대상 벽면 2칸이 가득 찼을 때도 해당 벽면 2칸(0.36m ~ 0.86m) 이내에서만 자연스럽게 겹쳐 배치
+        const slotIdx = floorCounts[w]++;
+        const isNS = w === 'north' || w === 'south';
+        const uMin = isNS ? -(GW / 2 - 0.45) : w === 'east' ? -0.95 : -(GD / 2 - 0.48);
         const uMax = isNS ? (GW / 2 - 0.45) : (GD / 2 - 0.45);
         const span = Math.max(0.5, uMax - uMin);
         const frac = (slotIdx * 0.6180339887) % 1;
         const uFallback = uMin + frac * span;
-        const wallDist = 0.38 + (slotIdx % 4) * 0.24;
-        const px = isNS ? uFallback : (primaryWall === 'east' ? 1 : -1) * (GW / 2 - wallDist);
-        const pz = isNS ? (primaryWall === 'north' ? (-GD / 2 + wallDist) : (GD / 2 - wallDist)) : uFallback;
+        const rowIndex = slotIdx % 2;
+        const microJitter = ((((slotIdx * 7) % 5) - 2) * 0.015);
+        const wallDist = Math.max(0.36, Math.min(0.86, (rowIndex === 0 ? 0.40 : 0.84) + microJitter));
+        const px = w === 'north'
+          ? uFallback
+          : w === 'south'
+          ? -uFallback
+          : (w === 'east' ? 1 : -1) * (GW / 2 - wallDist);
+        const pz = isNS ? (w === 'north' ? (-GD / 2 + wallDist) : (GD / 2 - wallDist)) : uFallback;
         placedFloorCoords.push({ x: px, z: pz, radius });
-        return { px, pz, wall: primaryWall, row: 4, slotIdx };
+        return { px, pz, wall: w, row: rowIndex, slotIdx };
       };
 
       const findNonOverlappingPostitPos = (primaryWall, slotIdx, preferredU) => {
-        const wallOrder = [primaryWall, ...['north', 'west', 'south', 'east'].filter((w) => w !== primaryWall)];
         const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
 
         const getWallCandidates = (wall, prefU) => {
@@ -15087,29 +15091,26 @@
           return valid;
         };
 
-        for (let wi = 0; wi < wallOrder.length; wi++) {
-          const w = wallOrder[wi];
-          const placed = placedPostitCoords[w] || [];
-          const valid = getWallCandidates(w, wi === 0 ? preferredU : 0);
-          for (let i = 0; i < valid.length; i++) {
-            const c = valid[i];
-            let overlaps = false;
-            for (let pi = 0; pi < placed.length; pi++) {
-              if (Math.abs(c.u - placed[pi].u) < 0.175 && Math.abs(c.y - placed[pi].y) < 0.175) {
-                overlaps = true;
-                break;
-              }
+        // 포스트잇도 반드시 해당 벽면에만 부착 (다른 벽면 이동 금지)
+        const placed = placedPostitCoords[primaryWall] || [];
+        const valid = getWallCandidates(primaryWall, preferredU);
+        for (let i = 0; i < valid.length; i++) {
+          const c = valid[i];
+          let overlaps = false;
+          for (let pi = 0; pi < placed.length; pi++) {
+            if (Math.abs(c.u - placed[pi].u) < 0.175 && Math.abs(c.y - placed[pi].y) < 0.175) {
+              overlaps = true;
+              break;
             }
-            if (!overlaps) {
-              placed.push({ u: c.u, y: c.y });
-              return { wall: w, u: c.u, y: c.y };
-            }
+          }
+          if (!overlaps) {
+            placed.push({ u: c.u, y: c.y });
+            return { wall: primaryWall, u: c.u, y: c.y };
           }
         }
 
-        const fallbackList = getWallCandidates(primaryWall, preferredU);
-        if (fallbackList.length > 0) {
-          const fb = fallbackList[slotIdx % fallbackList.length];
+        if (valid.length > 0) {
+          const fb = valid[slotIdx % valid.length];
           const jitterU = (((slotIdx * 13) % 7) - 3) * 0.014;
           const jitterY = (((slotIdx * 17) % 7) - 3) * 0.014;
           return { wall: primaryWall, u: fb.u + jitterU, y: fb.y + jitterY };
@@ -15125,16 +15126,26 @@
             ? (prop.x > 0 ? 'east' : 'west')
             : 'north'
         );
-        let preferredU = Number(prop.wallPos !== undefined ? prop.wallPos : 0);
+        let rawPrefU = Number(prop.wallPos !== undefined ? prop.wallPos : 0);
+        let resolvedFromArtwork = false;
 
         if (prop.artworkId && currentArtist && Array.isArray(currentArtist.artworks)) {
           const matchedAw = currentArtist.artworks.find(a => a.id === prop.artworkId);
           if (matchedAw) {
             targetWall = matchedAw._resolvedWall || matchedAw.wall || targetWall;
-            preferredU = matchedAw._resolvedU !== undefined ? matchedAw._resolvedU : Number(matchedAw.wallPos || 0);
+            if (matchedAw._resolvedU !== undefined) {
+              rawPrefU = matchedAw._resolvedU;
+              resolvedFromArtwork = true;
+            } else {
+              rawPrefU = Number(matchedAw.wallPos || 0);
+            }
           }
         }
         targetWall = sbNormalizeSponsorWall(targetWall);
+        const spanScale = (targetWall === 'north' || targetWall === 'south') ? GW * 0.35 : GD * 0.35;
+        const preferredU = resolvedFromArtwork
+          ? rawPrefU
+          : (Number.isFinite(rawPrefU) && Math.abs(rawPrefU) <= 1.05 ? rawPrefU * spanScale : (Number.isFinite(rawPrefU) ? rawPrefU : 0));
 
         if (propType === 'postit') {
           const slot = wallPostitCounts[targetWall]++;
