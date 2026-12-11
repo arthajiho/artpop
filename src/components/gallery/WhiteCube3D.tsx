@@ -314,6 +314,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     // 1. Scene
     const scene = new THREE.Scene();
+    let isSceneDisposed = false;
     scene.background = new THREE.Color(
       isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6
     );
@@ -1318,70 +1319,149 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       });
     }
 
-    // High-Detail Line-Accented #8c613b Windowless Architectural Exit Door on East Wall (유리창 없이 선과 몰딩 디테일을 선명하게 살린 #8c613b 문)
-    // 5-B. Plain Flush #8c613b Exit Door on East Wall (민무늬 문)
+    // 5-B. Architectural Exit Door on East Wall
+    // User cubes & Artist cubes use the slim ivory two-panel 3D GLB door (ARTPOP_Door_Ivory_Slim.glb); Cafe & Plaza keep the wooden door
     const doorZ = -1.85;
     const doorGroup = new THREE.Group();
     doorGroup.position.set(GW / 2 - 0.01, 0, doorZ);
     doorGroup.rotation.y = -Math.PI / 2;
+    scene.add(doorGroup);
 
-    const doorSolidMat = new THREE.MeshStandardMaterial({ color: 0x8c613b, roughness: 0.48, metalness: 0.02 });
-    const doorFrameCasingMat = new THREE.MeshStandardMaterial({ color: 0x684527, roughness: 0.54, metalness: 0.03 });
-    const doorSeamLineMat = new THREE.MeshBasicMaterial({ color: 0x241205 });
-    const doorGrooveLineMat = new THREE.MeshStandardMaterial({ color: 0x3b2110, roughness: 0.58 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.2 });
-    const handleGripMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
-    const hingeMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.55, roughness: 0.35 });
-    const closerMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.5, roughness: 0.4 });
+    const useIvoryGlbDoor = !isPlaza && !isCafe;
 
     const addDoorPart = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       doorGroup.add(m);
+      return m;
     };
 
-    // Clean Outer Door Frame Casing
-    addDoorPart(0.082, 2.11, 0.048, -0.495, 1.055, 0.014, doorFrameCasingMat);
-    addDoorPart(0.082, 2.11, 0.048, 0.495, 1.055, 0.014, doorFrameCasingMat);
-    addDoorPart(1.072, 0.085, 0.052, 0, 2.092, 0.014, doorFrameCasingMat);
-    addDoorPart(0.98, 0.018, 0.046, 0, 0.009, 0.012, doorGrooveLineMat); // Bottom threshold line
+    const buildProceduralWoodDoor = () => {
+      const doorSolidMat = new THREE.MeshStandardMaterial({ color: 0x8c613b, roughness: 0.48, metalness: 0.02 });
+      const doorFrameCasingMat = new THREE.MeshStandardMaterial({ color: 0x684527, roughness: 0.54, metalness: 0.03 });
+      const doorSeamLineMat = new THREE.MeshBasicMaterial({ color: 0x241205 });
+      const doorGrooveLineMat = new THREE.MeshStandardMaterial({ color: 0x3b2110, roughness: 0.58 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.2 });
+      const handleGripMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
+      const hingeMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.55, roughness: 0.35 });
+      const closerMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.5, roughness: 0.4 });
 
-    // Smooth Plain Flush #8c613b Door Slab (민무늬 도어 슬래브 - 몰딩 및 패널 선 완전 제거)
-    addDoorPart(0.894, 2.024, 0.030, 0, 1.012, 0.006, doorSolidMat);
+      // Clean Outer Door Frame Casing
+      addDoorPart(0.082, 2.11, 0.048, -0.495, 1.055, 0.014, doorFrameCasingMat);
+      addDoorPart(0.082, 2.11, 0.048, 0.495, 1.055, 0.014, doorFrameCasingMat);
+      addDoorPart(1.072, 0.085, 0.052, 0, 2.092, 0.014, doorFrameCasingMat);
+      addDoorPart(0.98, 0.018, 0.046, 0, 0.009, 0.012, doorGrooveLineMat);
 
-    // Lever Handle, Escutcheon, Keyhole, 3 Knuckle Hinges & Overhead Door Closer Arm
-    addDoorPart(0.058, 0.180, 0.014, -0.35, 0.98, 0.024, doorSeamLineMat);
-    addDoorPart(0.046, 0.168, 0.018, -0.35, 0.98, 0.027, brassMat);
-    addDoorPart(0.026, 0.026, 0.045, -0.35, 1.005, 0.048, handleGripMat);
-    addDoorPart(0.115, 0.022, 0.022, -0.305, 1.005, 0.068, handleGripMat);
-    addDoorPart(0.014, 0.030, 0.020, -0.35, 0.93, 0.028, new THREE.MeshStandardMaterial({ color: 0x18181b }));
-    [0.35, 1.01, 1.72].forEach((hy) => addDoorPart(0.024, 0.092, 0.024, 0.448, hy, 0.026, hingeMat));
-    addDoorPart(0.19, 0.048, 0.045, 0.24, 1.96, 0.032, closerMat);
-    addDoorPart(0.17, 0.012, 0.032, 0.28, 2.02, 0.030, hingeMat);
+      // Smooth Plain Flush #8c613b Door Slab
+      addDoorPart(0.894, 2.024, 0.030, 0, 1.012, 0.006, doorSolidMat);
 
-    const exitCanvas = document.createElement('canvas');
-    exitCanvas.width = 256; exitCanvas.height = 64;
-    const exitCtx = exitCanvas.getContext('2d')!;
-    exitCtx.fillStyle = '#059669';
-    exitCtx.roundRect(4, 4, 248, 56, 12);
-    exitCtx.fill();
-    exitCtx.strokeStyle = '#ffffff';
-    exitCtx.lineWidth = 4;
-    exitCtx.stroke();
-    exitCtx.fillStyle = '#ffffff';
-    exitCtx.font = 'bold 20px sans-serif';
-    exitCtx.textAlign = 'center';
-    exitCtx.textBaseline = 'middle';
-    exitCtx.fillText('🚪 EXIT 로드맵 나가기 (클릭)', 128, 32);
+      // Lever Handle, Escutcheon, Keyhole, 3 Knuckle Hinges & Overhead Door Closer Arm
+      addDoorPart(0.058, 0.180, 0.014, -0.35, 0.98, 0.024, doorSeamLineMat);
+      addDoorPart(0.046, 0.168, 0.018, -0.35, 0.98, 0.027, brassMat);
+      addDoorPart(0.026, 0.026, 0.045, -0.35, 1.005, 0.048, handleGripMat);
+      addDoorPart(0.115, 0.022, 0.022, -0.305, 1.005, 0.068, handleGripMat);
+      addDoorPart(0.014, 0.030, 0.020, -0.35, 0.93, 0.028, new THREE.MeshStandardMaterial({ color: 0x18181b }));
+      [0.35, 1.01, 1.72].forEach((hy) => addDoorPart(0.024, 0.092, 0.024, 0.448, hy, 0.026, hingeMat));
+      addDoorPart(0.19, 0.048, 0.045, 0.24, 1.96, 0.032, closerMat);
+      addDoorPart(0.17, 0.012, 0.032, 0.28, 2.02, 0.030, hingeMat);
+    };
 
-    const exitSignMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(exitCanvas) });
-    addDoorPart(0.56, 0.14, 0.03, 0, 2.24, 0.02, exitSignMat);
+    let ivoryDoorHitbox: THREE.Mesh | null = null;
+    if (useIvoryGlbDoor) {
+      // Immediate invisible hitbox so clicking the exit doorway works even before GLB completes loading
+      ivoryDoorHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.96, 2.18, 0.04),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      ivoryDoorHitbox.position.set(0, 1.09, 0.01);
+      doorGroup.add(ivoryDoorHitbox);
 
-    scene.add(doorGroup);
+      const toSrgbChannel = (c: number) =>
+        c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055;
+
+      const doorLoader = new GLTFLoader();
+      doorLoader.load(
+        '/models/ARTPOP_Door_Ivory_Slim.glb',
+        (gltf) => {
+          if (isSceneDisposed || doorGroup.parent !== scene) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          const doorModel = gltf.scene;
+          // 1.02m x 2.413m -> 0.918m x 2.172m while keeping the authored 12mm slim depth relief crisp
+          doorModel.scale.set(0.90, 0.90, 1.0);
+          // Rear contact plane is local glTF Z=0; place 4mm proud of wallE (local z = -0.01) for flush fit without z-fighting
+          doorModel.position.set(0, 0, -0.006);
+
+          const processedMats = new Set<THREE.Material>();
+          doorModel.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = false;
+            mesh.receiveShadow = true;
+
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            mats.forEach((mat) => {
+              if (!mat || processedMats.has(mat)) return;
+              processedMats.add(mat);
+              const stdMat = mat as THREE.MeshStandardMaterial;
+              if (stdMat.color) {
+                // Convert glTF linear baseColorFactor to sRGB for our linear-passthrough renderer
+                stdMat.color.setRGB(
+                  toSrgbChannel(stdMat.color.r),
+                  toSrgbChannel(stdMat.color.g),
+                  toSrgbChannel(stdMat.color.b)
+                );
+              }
+              if (typeof stdMat.metalness === 'number' && stdMat.metalness > 0.5) {
+                // Soften high-metalness brass for bright warm satin sheen without an environment map
+                stdMat.metalness = 0.42;
+                stdMat.roughness = Math.max(0.28, Math.min(0.42, (stdMat.roughness ?? 0.26) + 0.08));
+                stdMat.emissive = new THREE.Color(0x4a3010);
+                stdMat.emissiveIntensity = 0.16;
+              }
+              stdMat.needsUpdate = true;
+            });
+
+            clickableObjectsRef.current.push({
+              mesh,
+              type: 'door',
+              data: null,
+            });
+          });
+
+          doorGroup.add(doorModel);
+
+          if (ivoryDoorHitbox) {
+            const hbIdx = clickableObjectsRef.current.findIndex((o) => o.mesh === ivoryDoorHitbox);
+            if (hbIdx >= 0) clickableObjectsRef.current.splice(hbIdx, 1);
+            doorGroup.remove(ivoryDoorHitbox);
+            ivoryDoorHitbox.geometry.dispose();
+            (ivoryDoorHitbox.material as THREE.Material).dispose();
+            ivoryDoorHitbox = null;
+          }
+        },
+        undefined,
+        () => {
+          if (isSceneDisposed || doorGroup.parent !== scene) return;
+          buildProceduralWoodDoor();
+          doorGroup.traverse((child) => {
+            const m = child as THREE.Mesh;
+            if (m.isMesh && m !== ivoryDoorHitbox && !clickableObjectsRef.current.some((o) => o.mesh === m)) {
+              clickableObjectsRef.current.push({ mesh: m, type: 'door', data: null });
+            }
+          });
+        }
+      );
+    } else {
+      buildProceduralWoodDoor();
+    }
+
     doorGroup.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
+      const m = child as THREE.Mesh;
+      if (m.isMesh && !clickableObjectsRef.current.some((o) => o.mesh === m)) {
         clickableObjectsRef.current.push({
-          mesh: child as THREE.Mesh,
+          mesh: m,
           type: 'door',
           data: null,
         });
@@ -1828,7 +1908,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // 7. Hang Frameless Protruding Artworks on Walls (증분 업데이트 가능: 작품/후원 데이터 도착 시 씬·WebGL·Realtime 파괴 없이 갱신)
     const dynamicContentGroup = new THREE.Group();
     scene.add(dynamicContentGroup);
-    let isSceneDisposed = false;
     let dynamicContentGen = 0;
     let lastAppliedDynamicKey = '';
     const propGroups: THREE.Group[] = [];

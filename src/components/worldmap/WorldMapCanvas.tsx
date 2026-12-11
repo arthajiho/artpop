@@ -853,27 +853,27 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoords
         </span>
       </div>
 
-      <div className="relative w-full aspect-[48/42] rounded-xl overflow-hidden bg-[#d8ab6b] border border-[#b5874c]">
-        {/* 10x10 Village Road Grid Lines */}
+      <div className="relative w-full aspect-[48/42] rounded-xl overflow-hidden bg-[#9cc554] border-2 border-[#4ea0d9]">
+        {/* 10x10 Warm Cream Cobblestone Road Grid Lines */}
         {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((pct) => (
           <React.Fragment key={pct}>
             <div
               style={{ left: `${pct}%` }}
-              className="absolute top-0 bottom-0 w-[1.5px] -translate-x-1/2 bg-[#c59658]/80"
+              className="absolute top-0 bottom-0 w-[2px] -translate-x-1/2 bg-[#efe1d3]/95"
             />
             <div
               style={{ top: `${pct}%` }}
-              className="absolute left-0 right-0 h-[1.5px] -translate-y-1/2 bg-[#c59658]/80"
+              className="absolute left-0 right-0 h-[2px] -translate-y-1/2 bg-[#efe1d3]/95"
             />
           </React.Fragment>
         ))}
 
-        {/* Central Gray Stone Plaza Zone (40% ~ 60%) */}
+        {/* Central Warm Sandstone Plaza Zone (40% ~ 60%) */}
         <div
           style={{ left: '40%', top: '40%', width: '20%', height: '20%' }}
-          className="absolute bg-[#b4bcc8] border border-[#949ca8] rounded-[3px] flex items-center justify-center"
+          className="absolute bg-[#eee0d1] border border-[#d6c2ae] rounded-[4px] flex items-center justify-center"
         >
-          <div className="w-2 h-2 rounded-full bg-sky-400 border border-white" />
+          <div className="w-2.5 h-2.5 rounded-full bg-sky-400 border border-white shadow-2xs" />
         </div>
 
         {/* Real-Time Player Current Location Pin (Updated via GPU translate3d without CSS transition) */}
@@ -1253,7 +1253,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdceaf2);
+    scene.background = new THREE.Color(0x98cef6);
+    scene.fog = new THREE.FogExp2(0xcde7fa, 0.0038);
 
     const w = container.clientWidth || 1200;
     const h = container.clientHeight || 800;
@@ -1299,23 +1300,26 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Warm, Balanced Fairytale Daylight & Soft Shadows (exact index.html r128 intensity * Math.PI for r169 BRDF parity)
-    const ambientLight = new THREE.AmbientLight(0xfaf8f2, 0.85 * Math.PI);
+    // Storybook Golden-Afternoon Sunlight + Cool Sky Hemisphere Fill (matching painterly sunlit art-village palette)
+    const ambientLight = new THREE.AmbientLight(0xfff5e6, 0.48 * Math.PI);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff9ed, 0.85 * Math.PI);
-    sunLight.position.set(-24, 42, 26);
+    const hemiLight = new THREE.HemisphereLight(0xbce2ff, 0x99bd68, 0.44 * Math.PI);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff1d0, 0.90 * Math.PI);
+    sunLight.position.set(-28, 40, 24);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;
     sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.bias = -0.0003;
     sunLight.shadow.normalBias = 0.015;
     sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 140;
-    sunLight.shadow.camera.left = -55;
-    sunLight.shadow.camera.right = 55;
-    sunLight.shadow.camera.top = 50;
-    sunLight.shadow.camera.bottom = -50;
+    sunLight.shadow.camera.far = 150;
+    sunLight.shadow.camera.left = -58;
+    sunLight.shadow.camera.right = 58;
+    sunLight.shadow.camera.top = 52;
+    sunLight.shadow.camera.bottom = -52;
     scene.add(sunLight);
 
     // Geometry cache for zero redundant geometry allocations across 100 blocks & 900 buildings
@@ -1330,64 +1334,218 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return geo;
     };
 
-    // Smooth Meadow Grass Texture (-5% Brightness Adjustment)
+    // === 1. PAINTERLY SUN-DAPPLED STORYBOOK MEADOW GRASS TEXTURE (with delicate clover & wildflower specks) ===
     const groundCv = document.createElement('canvas');
     groundCv.width = 256;
     groundCv.height = 256;
     const gCtx = groundCv.getContext('2d')!;
     const meadowGrad = gCtx.createLinearGradient(0, 0, 256, 256);
-    meadowGrad.addColorStop(0, '#88b25e');
-    meadowGrad.addColorStop(0.5, '#7ea854');
-    meadowGrad.addColorStop(1, '#739c4b');
+    meadowGrad.addColorStop(0, '#a3ca4b');
+    meadowGrad.addColorStop(0.5, '#8db840');
+    meadowGrad.addColorStop(1, '#77a435');
     gCtx.fillStyle = meadowGrad;
     gCtx.fillRect(0, 0, 256, 256);
 
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 85; i++) {
       const lx = (Math.sin(i * 12.9898) * 0.5 + 0.5) * 256;
       const ly = (Math.cos(i * 78.233) * 0.5 + 0.5) * 256;
-      gCtx.fillStyle = i % 2 === 0 ? 'rgba(154, 196, 112, 0.24)' : 'rgba(168, 208, 126, 0.18)';
+      gCtx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(198, 228, 98, 0.28)'
+          : i % 3 === 1
+          ? 'rgba(164, 206, 82, 0.22)'
+          : 'rgba(84, 134, 44, 0.16)';
       gCtx.beginPath();
-      gCtx.ellipse(lx, ly, 20, 14, i * 0.4, 0, Math.PI * 2);
+      gCtx.ellipse(lx, ly, 18 + (i % 9), 11 + (i % 6), i * 0.5, 0, Math.PI * 2);
       gCtx.fill();
+    }
+    // Delicate grass tufts & tiny sunlit cream/yellow wildflowers
+    for (let i = 0; i < 120; i++) {
+      const gx = ((i * 73 + 19) % 256);
+      const gy = ((i * 137 + 41) % 256);
+      gCtx.fillStyle = i % 2 === 0 ? 'rgba(210, 236, 114, 0.45)' : 'rgba(90, 140, 44, 0.32)';
+      gCtx.fillRect(gx, gy, 2, 5);
+      gCtx.fillRect(gx + 2, gy + 1, 2, 4);
+      if (i % 9 === 0) {
+        gCtx.fillStyle = i % 18 === 0 ? '#fffbeb' : '#fef08a';
+        gCtx.beginPath();
+        gCtx.arc(gx + 3, gy, 1.8, 0, Math.PI * 2);
+        gCtx.fill();
+      }
     }
 
     const groundTex = new THREE.CanvasTexture(groundCv);
     groundTex.wrapS = THREE.RepeatWrapping;
     groundTex.wrapT = THREE.RepeatWrapping;
-    groundTex.repeat.set(18, 18);
+    groundTex.repeat.set(3, 3);
 
-    const groundPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(240, 210),
-      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92 })
-    );
-    groundPlane.rotation.x = -Math.PI / 2;
-    groundPlane.receiveShadow = true;
-    scene.add(groundPlane);
-
-    const riverCliffMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xa6733b, 0.9), roughness: 0.9 });
-    const riverMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0x38bdf8, 0.9), roughness: 0.28, metalness: 0.08 });
-    const waveMat = new THREE.MeshBasicMaterial({ color: desaturateHex(0xbae6fd, 0.9), transparent: true, opacity: 0.72 });
-
-    const cliffBank = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 10.2, 0.45, 24), riverCliffMat);
-    cliffBank.position.set(51.0, -0.08, -32.0);
-    cliffBank.scale.set(1.4, 1.0, 0.9);
-    scene.add(cliffBank);
-
-    const riverWater = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 8.8, 0.25, 24), riverMat);
-    riverWater.position.set(51.2, -0.06, -32.0);
-    riverWater.scale.set(1.4, 1.0, 0.9);
-    scene.add(riverWater);
-
-    const waveGeo = getBoxGeo(0.95, 0.02, 0.14);
-    const riverWaves: Array<{ mesh: THREE.Mesh; baseX: number }> = [];
-    for (let i = 0; i < 8; i++) {
-      const wave = new THREE.Mesh(waveGeo, waveMat);
-      const baseX = 46.5 + i * 1.1;
-      wave.position.set(baseX, 0.08, -34.0 + (i % 3) * 1.3);
-      wave.rotation.y = -0.35;
-      scene.add(wave);
-      riverWaves.push({ mesh: wave, baseX });
+    // === 2. WARM CREAM-ROSE INTERLOCKING COBBLESTONE ROAD PAVER TEXTURE ===
+    const cobbleCv = document.createElement('canvas');
+    cobbleCv.width = 256;
+    cobbleCv.height = 256;
+    const cCtx = cobbleCv.getContext('2d')!;
+    cCtx.fillStyle = '#c8b3a4'; // Soft warm mortar grout
+    cCtx.fillRect(0, 0, 256, 256);
+    const cobbleTones = ['#efe1d5', '#e7d6c8', '#f2e6db', '#e2cfc0', '#eadbd0', '#dfd0c2'];
+    const brickRows = 8;
+    const brickCols = 4;
+    const brickH = 256 / brickRows;
+    const brickW = 256 / brickCols;
+    for (let r = 0; r < brickRows; r++) {
+      const xOff = (r % 2) * (brickW * 0.5);
+      for (let c = -1; c <= brickCols; c++) {
+        const bx = c * brickW + xOff;
+        const by = r * brickH;
+        const toneIdx = Math.abs((r * 7 + c * 13 + 3) % cobbleTones.length);
+        cCtx.fillStyle = cobbleTones[toneIdx];
+        cCtx.fillRect(bx + 2, by + 2, brickW - 4, brickH - 4);
+        // Subtle sunlit top-left paver highlight & bottom-right bevel
+        cCtx.fillStyle = 'rgba(255, 252, 248, 0.35)';
+        cCtx.fillRect(bx + 2, by + 2, brickW - 4, 2.5);
+        cCtx.fillStyle = 'rgba(130, 102, 86, 0.14)';
+        cCtx.fillRect(bx + 2, by + brickH - 4.5, brickW - 4, 2.5);
+      }
     }
+    const cobbleRoadTex = new THREE.CanvasTexture(cobbleCv);
+    cobbleRoadTex.wrapS = THREE.RepeatWrapping;
+    cobbleRoadTex.wrapT = THREE.RepeatWrapping;
+    cobbleRoadTex.repeat.set(34, 30);
+
+    const cobbleSidewalkTex = new THREE.CanvasTexture(cobbleCv);
+    cobbleSidewalkTex.wrapS = THREE.RepeatWrapping;
+    cobbleSidewalkTex.wrapT = THREE.RepeatWrapping;
+    cobbleSidewalkTex.repeat.set(3, 3);
+
+    const cobbleBridgeTex = new THREE.CanvasTexture(cobbleCv);
+    cobbleBridgeTex.wrapS = THREE.RepeatWrapping;
+    cobbleBridgeTex.wrapT = THREE.RepeatWrapping;
+    cobbleBridgeTex.repeat.set(2, 2);
+
+    // === 3. SPARKLING DEEP-AZURE WATERFRONT CANAL / OCEAN TEXTURE ===
+    const waterCv = document.createElement('canvas');
+    waterCv.width = 256;
+    waterCv.height = 256;
+    const wCtx = waterCv.getContext('2d')!;
+    const waterGrad = wCtx.createLinearGradient(0, 0, 256, 256);
+    waterGrad.addColorStop(0, '#2a77b5');
+    waterGrad.addColorStop(0.5, '#3588c7');
+    waterGrad.addColorStop(1, '#256da8');
+    wCtx.fillStyle = waterGrad;
+    wCtx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 42; i++) {
+      const wx = ((i * 59 + 17) % 256);
+      const wy = ((i * 97 + 31) % 256);
+      wCtx.fillStyle = i % 3 === 0 ? 'rgba(186, 230, 253, 0.28)' : 'rgba(255, 248, 220, 0.18)';
+      wCtx.beginPath();
+      wCtx.ellipse(wx, wy, 24 + (i % 14), 3.5, 0, 0, Math.PI * 2);
+      wCtx.fill();
+    }
+    const oceanWaterTex = new THREE.CanvasTexture(waterCv);
+    oceanWaterTex.wrapS = THREE.RepeatWrapping;
+    oceanWaterTex.wrapT = THREE.RepeatWrapping;
+    oceanWaterTex.repeat.set(22, 20);
+
+    // Sparkling waterfront ocean surrounding the entire storybook village island
+    const oceanPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(340, 290),
+      new THREE.MeshStandardMaterial({
+        map: oceanWaterTex,
+        roughness: 0.24,
+        metalness: 0.12,
+      })
+    );
+    oceanPlane.rotation.x = -Math.PI / 2;
+    oceanPlane.position.set(0, -0.44, 0);
+    oceanPlane.receiveShadow = true;
+    scene.add(oceanPlane);
+
+    // Layered stone embankment & coastal cliff rim encircling the village island
+    const stoneWallCv = document.createElement('canvas');
+    stoneWallCv.width = 256;
+    stoneWallCv.height = 128;
+    const swCtx = stoneWallCv.getContext('2d')!;
+    swCtx.fillStyle = '#9c8673';
+    swCtx.fillRect(0, 0, 256, 128);
+    for (let r = 0; r < 4; r++) {
+      const xo = (r % 2) * 24;
+      for (let c = -1; c < 6; c++) {
+        swCtx.fillStyle = (r + c) % 2 === 0 ? '#d8c7b6' : '#cbb7a4';
+        swCtx.fillRect(c * 48 + xo + 2, r * 32 + 2, 44, 28);
+        swCtx.fillStyle = 'rgba(255,250,244,0.28)';
+        swCtx.fillRect(c * 48 + xo + 2, r * 32 + 2, 44, 3);
+      }
+    }
+    const stoneWallTex = new THREE.CanvasTexture(stoneWallCv);
+    stoneWallTex.wrapS = THREE.RepeatWrapping;
+    stoneWallTex.wrapT = THREE.RepeatWrapping;
+    stoneWallTex.repeat.set(24, 1);
+
+    const islandWallMat = new THREE.MeshStandardMaterial({ map: stoneWallTex, roughness: 0.85 });
+    const islandCopingMat = new THREE.MeshStandardMaterial({ color: 0xf1e6da, roughness: 0.72 });
+    const islandCliffMat = new THREE.MeshStandardMaterial({ color: 0x8f7256, roughness: 0.92 });
+    const shorelineFoamMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.62 });
+
+    const ISLAND_W = 99.6;
+    const ISLAND_D = 87.6;
+    // Coastal stone embankment pedestal holding the village island above the azure water
+    const islandCliffBase = new THREE.Mesh(getBoxGeo(ISLAND_W + 1.4, 0.36, ISLAND_D + 1.4), islandCliffMat);
+    islandCliffBase.position.set(0, -0.34, 0);
+    scene.add(islandCliffBase);
+
+    const islandEmbankment = new THREE.Mesh(getBoxGeo(ISLAND_W, 0.44, ISLAND_D), islandWallMat);
+    islandEmbankment.position.set(0, -0.215, 0);
+    islandEmbankment.receiveShadow = true;
+    scene.add(islandEmbankment);
+
+    // Subtle shimmering white shoreline water foam ringing the stone island
+    const foamN = new THREE.Mesh(getBoxGeo(ISLAND_W + 2.8, 0.02, 0.55), shorelineFoamMat);
+    foamN.position.set(0, -0.41, -(ISLAND_D * 0.5 + 0.9));
+    scene.add(foamN);
+    const foamS = new THREE.Mesh(getBoxGeo(ISLAND_W + 2.8, 0.02, 0.55), shorelineFoamMat);
+    foamS.position.set(0, -0.41, ISLAND_D * 0.5 + 0.9);
+    scene.add(foamS);
+    const foamW = new THREE.Mesh(getBoxGeo(0.55, 0.02, ISLAND_D + 2.8), shorelineFoamMat);
+    foamW.position.set(-(ISLAND_W * 0.5 + 0.9), -0.41, 0);
+    scene.add(foamW);
+    const foamE = new THREE.Mesh(getBoxGeo(0.55, 0.02, ISLAND_D + 2.8), shorelineFoamMat);
+    foamE.position.set(ISLAND_W * 0.5 + 0.9, -0.41, 0);
+    scene.add(foamE);
+
+    // Crisp cream-stone coping parapet strips framing the 4 waterfront edges (with openings at the 4 bridges)
+    const addCopingRail = (bw: number, bd: number, bx: number, bz: number) => {
+      const rail = new THREE.Mesh(getBoxGeo(bw, 0.14, bd), islandCopingMat);
+      rail.position.set(bx, 0.075, bz);
+      rail.receiveShadow = true;
+      scene.add(rail);
+    };
+    const bridgeGapHalf = 2.6;
+    const halfRailX = (ISLAND_W * 0.5 - bridgeGapHalf) * 0.5;
+    const halfRailZ = (ISLAND_D * 0.5 - bridgeGapHalf) * 0.5;
+    [-1, 1].forEach((sideZ) => {
+      addCopingRail(ISLAND_W * 0.5 - bridgeGapHalf, 0.42, -(bridgeGapHalf + halfRailX), sideZ * (ISLAND_D * 0.5 - 0.21));
+      addCopingRail(ISLAND_W * 0.5 - bridgeGapHalf, 0.42, bridgeGapHalf + halfRailX, sideZ * (ISLAND_D * 0.5 - 0.21));
+    });
+    [-1, 1].forEach((sideX) => {
+      addCopingRail(0.42, ISLAND_D * 0.5 - bridgeGapHalf, sideX * (ISLAND_W * 0.5 - 0.21), -(bridgeGapHalf + halfRailZ));
+      addCopingRail(0.42, ISLAND_D * 0.5 - bridgeGapHalf, sideX * (ISLAND_W * 0.5 - 0.21), bridgeGapHalf + halfRailZ);
+    });
+
+    // Animated sunlit water sparkle ripples around the waterfront perimeter
+    const waveMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 });
+    const waveGeo = getBoxGeo(1.6, 0.02, 0.16);
+    const riverWaves: Array<{ mesh: THREE.Mesh; baseX: number }> = [];
+    const perimeterWaveSpots: Array<[number, number, number]> = [
+      [-55, -24, 0.1], [-56, 4, -0.05], [-54, 28, 0.08],
+      [55, -26, -0.1], [56, 2, 0.06], [54, 26, -0.08],
+      [-26, -49, 0.04], [18, -48, -0.05], [-22, 49, -0.06], [24, 48, 0.05],
+    ];
+    perimeterWaveSpots.forEach(([wx, wz, ry]) => {
+      const wave = new THREE.Mesh(waveGeo, waveMat);
+      wave.position.set(wx, -0.40, wz);
+      wave.rotation.y = ry;
+      scene.add(wave);
+      riverWaves.push({ mesh: wave, baseX: wx });
+    });
 
     const toRawWorldX = (xPct: number) => ((xPct - 50) / 50) * WORLD_HALF_X;
     const toRawWorldZ = (yPct: number) => ((yPct - 50) / 50) * WORLD_HALF_Z;
@@ -2223,24 +2381,29 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     villageArtists.forEach(build3DCottage);
 
-    // === FAIRYTALE VILLAGE ROADWAYS, GRAY SIDEWALK CURBS & SMOOTH LINE-FREE GRASS LAWNS (+10% Brightness & Saturation) ===
-    const cityGridW = 120.0;
-    const cityGridD = 105.0;
-    const unifiedBeigeRoadMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xb59b76, 0.9), roughness: 0.94 });
+    // === STORYBOOK WARM COBBLESTONE ROADWAYS, IVORY LIMESTONE CURBS & SUNLIT MEADOW LAWNS ===
+    const unifiedCobbleRoadMat = new THREE.MeshStandardMaterial({
+      map: cobbleRoadTex,
+      roughness: 0.88,
+    });
     const cityRoadPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(cityGridW, cityGridD),
-      unifiedBeigeRoadMat
+      new THREE.PlaneGeometry(ISLAND_W - 0.3, ISLAND_D - 0.3),
+      unifiedCobbleRoadMat
     );
     cityRoadPlane.rotation.x = -Math.PI / 2;
     cityRoadPlane.position.set(0, 0.006, 0);
     cityRoadPlane.receiveShadow = true;
     scene.add(cityRoadPlane);
 
-    // Gray stone sidewalk curb material (회색 보도 경계석) & smooth lawn materials (밝기 5% 감소 반영)
-    const wmCurbMat = new THREE.MeshStandardMaterial({ color: 0x929ba8, roughness: 0.86 });
-    const wmSidewalkMat = new THREE.MeshStandardMaterial({ color: desaturateHex(0xb59b76, 0.9), roughness: 0.94 });
-    const wmLawnMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x92b86c, roughness: 0.88 });
-    const wmLawnLightMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x9ec478, roughness: 0.88 });
+    // Warm ivory-cream stone curbs & vibrant sunlit meadow lawn materials (matching storybook art-village aesthetic)
+    const wmCurbMat = new THREE.MeshStandardMaterial({ color: 0xeee2d6, roughness: 0.78 });
+    const wmSidewalkMat = new THREE.MeshStandardMaterial({
+      map: cobbleSidewalkTex,
+      color: 0xf7eee6,
+      roughness: 0.86,
+    });
+    const wmLawnMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0xb4d858, roughness: 0.88 });
+    const wmLawnLightMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0xc2e266, roughness: 0.88 });
 
     const addCachedOutlinedBox = (
       parent: THREE.Object3D,
@@ -2262,7 +2425,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return m;
     };
 
-    // Build the 96 surrounding districts: Paved sidewalk apron + 3D Gray Sidewalk Curbs (회색 보도 경계석) + Smooth Grass Lawn without grid lines
+    // Build the 96 surrounding districts: Warm Cobblestone Apron + Pale Ivory Limestone Curbs + Sunlit Meadow Grass
     blockColsPct.forEach(([xMinP, xMaxP], ci) => {
       const wx1 = toRawWorldX(xMinP);
       const wx2 = toRawWorldX(xMaxP);
@@ -2275,13 +2438,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const bd = wz2 - wz1;
         const bcz = (wz1 + wz2) * 0.5;
 
-        // Outer sidewalk base
         const sidewalkMesh = new THREE.Mesh(getBoxGeo(bw, 0.08, bd), wmSidewalkMat);
         sidewalkMesh.position.set(bcx, 0.04, bcz);
         sidewalkMesh.receiveShadow = true;
         scene.add(sidewalkMesh);
 
-        // 3D Gray Sidewalk Curb Stone Border (회색 보도 경계석)
         const curbMesh = new THREE.Mesh(
           getBoxGeo(Math.max(0.68, bw - 0.32), 0.096, Math.max(0.68, bd - 0.32)),
           wmCurbMat
@@ -2290,7 +2451,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         curbMesh.receiveShadow = true;
         scene.add(curbMesh);
 
-        // Smooth Grass Lawn Pad inside the Gray Curb (격자무늬 선 없이 매끄러운 잔디 바닥)
         const lawnMesh = new THREE.Mesh(
           getBoxGeo(Math.max(0.6, bw - 0.48), 0.032, Math.max(0.6, bd - 0.48)),
           (ci + ri) % 2 === 0 ? wmLawnMat : wmLawnLightMat
@@ -2301,7 +2461,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     });
 
-    // === MERGED CENTRAL PLAZA (광장 구역: 선명하고 확실한 회색 바닥) ===
+    // === MERGED CENTRAL PLAZA (따뜻한 크림 사암 바닥 + 원형 석재 링 + 4개 정원 잔디 화단) ===
     const plazaWX1 = toRawWorldX(40.9);
     const plazaWX2 = toRawWorldX(59.1);
     const plazaWZ1 = toRawWorldZ(40.9);
@@ -2309,27 +2469,67 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const plazaW = plazaWX2 - plazaWX1;
     const plazaD = plazaWZ2 - plazaWZ1;
 
-    // Distinct soft light-gray plaza floor & curb border (광장 구역: 흰색으로 날아가지 않는 확실한 연한 그레이색)
-    const wmPlazaGrayBaseMat = new THREE.MeshStandardMaterial({ color: 0x6e7682, roughness: 0.94 });
-    addCachedOutlinedBox(scene, plazaW, 0.08, plazaD, 0, 0.04, 0, wmPlazaGrayBaseMat, false, true);
+    // Procedural Warm Sandstone Central Plaza Texture with Concentric Rings & Compass Rosette
+    const plazaCv = document.createElement('canvas');
+    plazaCv.width = 512;
+    plazaCv.height = 512;
+    const pCtx = plazaCv.getContext('2d')!;
+    pCtx.fillStyle = '#d4c0b0';
+    pCtx.fillRect(0, 0, 512, 512);
+    const pTones = ['#f0e3d7', '#e8d9cb', '#f4eae0', '#e3d2c3'];
+    for (let r = 0; r < 16; r++) {
+      const xo = (r % 2) * 16;
+      for (let c = -1; c < 17; c++) {
+        pCtx.fillStyle = pTones[Math.abs((r * 5 + c * 11) % pTones.length)];
+        pCtx.fillRect(c * 32 + xo + 1.5, r * 32 + 1.5, 29, 29);
+      }
+    }
+    // Concentric pale limestone rings around the central fountain
+    [118, 168, 212].forEach((rad, idx) => {
+      pCtx.strokeStyle = idx === 1 ? '#f8f1ea' : '#cbb6a4';
+      pCtx.lineWidth = idx === 1 ? 10 : 4;
+      pCtx.beginPath();
+      pCtx.arc(256, 256, rad, 0, Math.PI * 2);
+      pCtx.stroke();
+    });
+    // Subtle cardinal walkway ribbons radiating N/S/E/W
+    pCtx.fillStyle = 'rgba(248, 241, 234, 0.42)';
+    pCtx.fillRect(228, 0, 56, 512);
+    pCtx.fillRect(0, 228, 512, 56);
+    const plazaStoneTex = new THREE.CanvasTexture(plazaCv);
 
-    const plazaDeckMat = new THREE.MeshStandardMaterial({ color: 0x7d8692, roughness: 0.94 });
-    addCachedOutlinedBox(scene, plazaW - 0.45, 0.032, plazaD - 0.45, 0, 0.096, 0, plazaDeckMat, false, true);
+    const wmPlazaStoneBaseMat = new THREE.MeshStandardMaterial({ color: 0xe7d8ca, roughness: 0.84 });
+    addCachedOutlinedBox(scene, plazaW, 0.08, plazaD, 0, 0.04, 0, wmPlazaStoneBaseMat, false, true);
 
-    // === GRAND CENTRAL PLAZA FOUNTAIN (광장 중앙 분수대 - 위에서 아래로 쏟아져 흐르는 폭포수 형태) at (0, 0) ===
+    const plazaDeckMat = new THREE.MeshStandardMaterial({ map: plazaStoneTex, roughness: 0.84 });
+    addCachedOutlinedBox(scene, plazaW - 0.38, 0.032, plazaD - 0.38, 0, 0.096, 0, plazaDeckMat, false, true);
+
+    // 4 Storybook Corner Lawn Planter Beds inside the Central Plaza (framing the central fountain like Image #4)
+    const plazaCurbStoneMat = new THREE.MeshStandardMaterial({ color: 0xf2e7dc, roughness: 0.72 });
+    [
+      [-5.6, -4.9],
+      [5.6, -4.9],
+      [-5.6, 4.9],
+      [5.6, 4.9],
+    ].forEach(([qx, qz]) => {
+      addCachedOutlinedBox(scene, 4.1, 0.14, 3.2, qx, 0.14, qz, plazaCurbStoneMat, true, true);
+      addCachedOutlinedBox(scene, 3.74, 0.04, 2.84, qx, 0.215, qz, wmLawnLightMat, false, true);
+    });
+
+    // === GRAND CENTRAL PLAZA FOUNTAIN (광장 중앙 분수대 - 밝은 크림 석조 수반 & 푸른 폭포수) at (0, 0) ===
     const fountainGroup = new THREE.Group();
     fountainGroup.position.set(0, 0.11, 0);
 
-    const fountainStoneMat = new THREE.MeshStandardMaterial({ color: 0xf5f2eb, roughness: 0.45 });
-    const fountainTrimMat = new THREE.MeshStandardMaterial({ color: 0xe2d9c8, roughness: 0.52 });
+    const fountainStoneMat = new THREE.MeshStandardMaterial({ color: 0xf7efe6, roughness: 0.48 });
+    const fountainTrimMat = new THREE.MeshStandardMaterial({ color: 0xe8dacc, roughness: 0.56 });
     const fountainWaterMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.24,
-      roughness: 0.15,
-      metalness: 0.1,
+      color: 0x2a8fd8,
+      emissive: 0x0c6eb8,
+      emissiveIntensity: 0.22,
+      roughness: 0.14,
+      metalness: 0.12,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     });
     const fountainSprayMat = new THREE.MeshBasicMaterial({
       color: 0xbae6fd,
@@ -2629,84 +2829,156 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
     });
 
-    // --- Realistic Street Assets: 30% Shorter Streetlights, Road-Facing Benches, Leafy Curb-Free 30% Shorter Trees ---
-    const ironLampMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.75, roughness: 0.35 });
+    // --- Storybook Street Assets: Cream-Pedestal Golden Streetlamps, Oak Backrest Benches, Bollard Lights, Flower Bushes, Stepping Stones, Rocks & Sunlit Green Trees ---
+    const ironLampMat = new THREE.MeshStandardMaterial({ color: 0x35323a, metalness: 0.65, roughness: 0.40 });
+    const lampStonePedestalMat = new THREE.MeshStandardMaterial({ color: 0xf1e6da, roughness: 0.72 });
+    const lampStoneTrimMat = new THREE.MeshStandardMaterial({ color: 0xdfd0c1, roughness: 0.76 });
     const lampGlassMat = new THREE.MeshStandardMaterial({
-      color: 0xfffbeb,
-      emissive: 0xfef08a,
-      emissiveIntensity: 0.95,
-      roughness: 0.2,
+      color: 0xfff8dc,
+      emissive: 0xffc64b,
+      emissiveIntensity: 1.15,
+      roughness: 0.18,
     });
+    // Soft warm honey-gold lantern glow halo sprite (shared material, zero GPU overhead)
+    const haloCv = document.createElement('canvas');
+    haloCv.width = 64;
+    haloCv.height = 64;
+    const hCtx = haloCv.getContext('2d')!;
+    const hGrad = hCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    hGrad.addColorStop(0, 'rgba(255, 240, 175, 0.92)');
+    hGrad.addColorStop(0.4, 'rgba(255, 200, 95, 0.42)');
+    hGrad.addColorStop(1, 'rgba(255, 180, 60, 0.0)');
+    hCtx.fillStyle = hGrad;
+    hCtx.fillRect(0, 0, 64, 64);
+    const lanternHaloMat = new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(haloCv),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const addWarmLanternHalo = (parent: THREE.Object3D, hx: number, hy: number, hz: number, scale = 0.72) => {
+      const sp = new THREE.Sprite(lanternHaloMat);
+      sp.position.set(hx, hy, hz);
+      sp.scale.set(scale, scale, 1);
+      parent.add(sp);
+    };
 
-    // Streetlight geometry scaled down by 30% in height (from 2.13m to ~1.49m)
-    const lampBaseGeo = new THREE.CylinderGeometry(0.075, 0.105, 0.13, 8);
-    const lampPoleGeo = new THREE.CylinderGeometry(0.026, 0.04, 1.28, 8);
-    const lampArmGeo = getBoxGeo(0.3, 0.03, 0.03);
-    const lampBraceGeo = getBoxGeo(0.2, 0.018, 0.018);
-    const lampCapGeo = new THREE.ConeGeometry(0.105, 0.08, 6);
-    const lampGlassGeo = new THREE.CylinderGeometry(0.068, 0.046, 0.125, 6);
+    const lampPedestalBaseGeo = getBoxGeo(0.24, 0.08, 0.24);
+    const lampPedestalShaftGeo = getBoxGeo(0.18, 0.20, 0.18);
+    const lampPedestalCapGeo = getBoxGeo(0.22, 0.05, 0.22);
+    const lampPoleGeo = new THREE.CylinderGeometry(0.028, 0.042, 1.08, 8);
+    const lampCollarGeo = new THREE.CylinderGeometry(0.065, 0.048, 0.06, 8);
+    const lampGlassGeo = new THREE.CylinderGeometry(0.11, 0.072, 0.21, 6);
+    const lampCapGeo = new THREE.ConeGeometry(0.155, 0.11, 6);
+    const lampFinialGeo = new THREE.SphereGeometry(0.032, 6, 6);
 
-    const buildRealisticStreetlight = (x: number, z: number, armDirX = 1) => {
+    const buildRealisticStreetlight = (x: number, z: number, _armDirX = 1) => {
       const lamp = new THREE.Group();
       lamp.position.set(x, 0.08, z);
 
-      const basePedestal = new THREE.Mesh(lampBaseGeo, ironLampMat);
-      basePedestal.position.y = 0.065;
-      lamp.add(basePedestal);
+      // Classic cream stone square pedestal base (matching Images #1-#4)
+      const pedBase = new THREE.Mesh(lampPedestalBaseGeo, lampStoneTrimMat);
+      pedBase.position.y = 0.04;
+      lamp.add(pedBase);
+      const pedShaft = new THREE.Mesh(lampPedestalShaftGeo, lampStonePedestalMat);
+      pedShaft.position.y = 0.18;
+      pedShaft.castShadow = true;
+      lamp.add(pedShaft);
+      const pedCap = new THREE.Mesh(lampPedestalCapGeo, lampStoneTrimMat);
+      pedCap.position.y = 0.295;
+      lamp.add(pedCap);
 
+      // Slim wrought-iron dark post topped with warm honey-gold lantern
       const mainPole = new THREE.Mesh(lampPoleGeo, ironLampMat);
-      mainPole.position.y = 0.75;
+      mainPole.position.y = 0.84;
+      mainPole.castShadow = true;
       lamp.add(mainPole);
 
-      const armBar = new THREE.Mesh(lampArmGeo, ironLampMat);
-      armBar.position.set(armDirX * 0.15, 1.4, 0);
-      lamp.add(armBar);
-
-      const scrollBrace = new THREE.Mesh(lampBraceGeo, ironLampMat);
-      scrollBrace.position.set(armDirX * 0.1, 1.3, 0);
-      scrollBrace.rotation.z = armDirX * 0.65;
-      lamp.add(scrollBrace);
-
-      const headX = armDirX * 0.3;
-      const lanternCap = new THREE.Mesh(lampCapGeo, ironLampMat);
-      lanternCap.position.set(headX, 1.48, 0);
-      lamp.add(lanternCap);
+      const collar = new THREE.Mesh(lampCollarGeo, ironLampMat);
+      collar.position.y = 1.38;
+      lamp.add(collar);
 
       const lanternGlass = new THREE.Mesh(lampGlassGeo, lampGlassMat);
-      lanternGlass.position.set(headX, 1.39, 0);
+      lanternGlass.position.y = 1.50;
       lamp.add(lanternGlass);
+
+      const lanternCap = new THREE.Mesh(lampCapGeo, ironLampMat);
+      lanternCap.position.y = 1.65;
+      lamp.add(lanternCap);
+
+      const finial = new THREE.Mesh(lampFinialGeo, ironLampMat);
+      finial.position.y = 1.72;
+      lamp.add(finial);
 
       scene.add(lamp);
       extraBuildingObstacles.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22 });
     };
 
-    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.65 });
-    const benchIronMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.8, roughness: 0.35 });
-    const benchLegGeo = getBoxGeo(0.04, 0.25, 0.32);
-    const benchSeatPlankGeo = getBoxGeo(0.92, 0.032, 0.095);
+    // Low Cream-Stone Garden Bollard Light (정원 볼라드등 - matching Images #1-#3)
+    const bollardBaseGeo = getBoxGeo(0.24, 0.28, 0.24);
+    const bollardLanternGeo = getBoxGeo(0.17, 0.14, 0.17);
+    const bollardCapGeo = getBoxGeo(0.26, 0.05, 0.26);
+    const buildGardenBollardLight = (x: number, z: number, baseY = 0.11) => {
+      const b = new THREE.Group();
+      b.position.set(x, baseY, z);
+      const body = new THREE.Mesh(bollardBaseGeo, lampStonePedestalMat);
+      body.position.y = 0.14;
+      body.castShadow = true;
+      b.add(body);
+      const glow = new THREE.Mesh(bollardLanternGeo, lampGlassMat);
+      glow.position.y = 0.34;
+      b.add(glow);
+      addWarmLanternHalo(b, 0, 0.34, 0, 0.62);
+      const cap = new THREE.Mesh(bollardCapGeo, lampStoneTrimMat);
+      cap.position.y = 0.43;
+      b.add(cap);
+      scene.add(b);
+    };
 
-    const buildRealisticBench = (x: number, z: number, rotY = 0) => {
+    // Classic Storybook Honey-Oak Park Bench with Backrest & Wrought-Iron Frame (matching Images #1, #2, #4)
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0xa46632, roughness: 0.64 });
+    const benchIronMat = new THREE.MeshStandardMaterial({ color: 0x35323a, metalness: 0.72, roughness: 0.38 });
+    const benchLegGeo = getBoxGeo(0.045, 0.26, 0.34);
+    const benchArmGeo = getBoxGeo(0.045, 0.16, 0.32);
+    const benchBackPostGeo = getBoxGeo(0.045, 0.32, 0.045);
+    const benchSeatPlankGeo = getBoxGeo(0.94, 0.036, 0.098);
+    const benchBackPlankGeo = getBoxGeo(0.94, 0.082, 0.032);
+
+    const buildRealisticBench = (x: number, z: number, rotY = 0, baseY = 0.08) => {
       const bench = new THREE.Group();
-      bench.position.set(x, 0.08, z);
+      bench.position.set(x, baseY, z);
       bench.rotation.y = rotY;
 
-      // Backless bench legs (등받이 제거)
-      [-0.4, 0.4].forEach((sx) => {
+      [-0.41, 0.41].forEach((sx) => {
         const leg = new THREE.Mesh(benchLegGeo, benchIronMat);
-        leg.position.set(sx, 0.125, 0);
+        leg.position.set(sx, 0.13, 0);
+        leg.castShadow = true;
         bench.add(leg);
+        const arm = new THREE.Mesh(benchArmGeo, benchIronMat);
+        arm.position.set(sx, 0.32, -0.01);
+        bench.add(arm);
+        const post = new THREE.Mesh(benchBackPostGeo, benchIronMat);
+        post.position.set(sx, 0.41, -0.15);
+        post.rotation.x = -0.16;
+        bench.add(post);
       });
 
-      // 3 flat wooden seat slats (no backrest)
       [-0.1, 0, 0.1].forEach((sz) => {
         const plank = new THREE.Mesh(benchSeatPlankGeo, benchWoodMat);
         plank.position.set(0, 0.26, sz);
+        plank.castShadow = true;
         bench.add(plank);
+      });
+      [0.37, 0.48].forEach((by) => {
+        const backSlat = new THREE.Mesh(benchBackPlankGeo, benchWoodMat);
+        backSlat.position.set(0, by, -0.155);
+        backSlat.rotation.x = -0.16;
+        backSlat.castShadow = true;
+        bench.add(backSlat);
       });
 
       scene.add(bench);
 
-      // Register oriented bench collision & jump-landing platform box
       const isRotatedAlongZ = Math.abs(Math.sin(rotY)) > 0.7;
       const halfX = isRotatedAlongZ ? 0.26 : 0.52;
       const halfZ = isRotatedAlongZ ? 0.52 : 0.26;
@@ -2719,32 +2991,229 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
     };
 
-    // === LEAFY ROADSIDE TREES (경계석/화단 제거, 높이 30% 축소, 나뭇잎이 하나하나 살아있는 수관) ===
-    const treeBarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    // === STORYBOOK FLOWER BUSHES, HYDRANGEAS, LAVENDER, STEPPING STONES & MOSSY ROCKS ===
+    const bushDarkMat = new THREE.MeshStandardMaterial({ color: 0x4b7f28, roughness: 0.82, flatShading: true });
+    const bushMidMat = new THREE.MeshStandardMaterial({ color: 0x6ea634, roughness: 0.78, flatShading: true });
+    const bushBrightMat = new THREE.MeshStandardMaterial({ color: 0x9ac944, roughness: 0.76, flatShading: true });
+    const flowerWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf5, roughness: 0.55 });
+    const flowerBlueMat = new THREE.MeshStandardMaterial({ color: 0x8cc6ff, roughness: 0.55 });
+    const flowerLavenderMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.58 });
+    const flowerPinkMat = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.58 });
+    const gardenRockMat = new THREE.MeshStandardMaterial({ color: 0xc2b9b0, roughness: 0.88, flatShading: true });
+    const stepStoneMat = new THREE.MeshStandardMaterial({ color: 0xf0e4d8, roughness: 0.82 });
+
+    const bushSphereGeo = new THREE.DodecahedronGeometry(0.24, 1);
+    const blossomGeo = new THREE.SphereGeometry(0.068, 6, 6);
+    const lavenderSpikeGeo = new THREE.ConeGeometry(0.042, 0.24, 5);
+    const rockGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    const stepStoneGeo = getBoxGeo(0.28, 0.032, 0.22);
+
+    const buildFloweringBush = (x: number, z: number, style: number, baseY = 0.11, scale = 1.0) => {
+      const g = new THREE.Group();
+      g.position.set(x, baseY, z);
+      g.scale.setScalar(scale);
+
+      const mainPuff = new THREE.Mesh(bushSphereGeo, style % 2 === 0 ? bushMidMat : bushDarkMat);
+      mainPuff.position.set(0, 0.18, 0);
+      mainPuff.scale.set(1.22, 0.92, 1.15);
+      mainPuff.castShadow = true;
+      g.add(mainPuff);
+
+      const sidePuff = new THREE.Mesh(bushSphereGeo, bushBrightMat);
+      sidePuff.position.set(0.18, 0.14, 0.10);
+      sidePuff.scale.set(0.78, 0.72, 0.82);
+      g.add(sidePuff);
+
+      const backPuff = new THREE.Mesh(bushSphereGeo, bushDarkMat);
+      backPuff.position.set(-0.16, 0.15, -0.08);
+      backPuff.scale.set(0.84, 0.78, 0.78);
+      g.add(backPuff);
+
+      if (style % 3 === 1) {
+        // Tall purple lavender spikes (Image #2)
+        [
+          [-0.08, 0.34, 0.04, 0.1],
+          [0.06, 0.37, -0.04, -0.08],
+          [0.14, 0.32, 0.08, -0.15],
+          [-0.14, 0.31, -0.06, 0.14],
+          [0.0, 0.39, 0.06, 0.04],
+        ].forEach(([lx, ly, lz, tilt]) => {
+          const spike = new THREE.Mesh(lavenderSpikeGeo, flowerLavenderMat);
+          spike.position.set(lx, ly, lz);
+          spike.rotation.z = tilt;
+          g.add(spike);
+        });
+      } else {
+        // Hydrangea / cream-white / pastel blossom clusters (Images #1, #2, #4)
+        const fMat =
+          style % 4 === 0 ? flowerWhiteMat : style % 4 === 2 ? flowerBlueMat : flowerPinkMat;
+        [
+          [0.0, 0.34, 0.08],
+          [-0.15, 0.28, 0.14],
+          [0.16, 0.27, 0.12],
+          [0.06, 0.33, -0.10],
+          [-0.10, 0.29, -0.12],
+        ].forEach(([fx, fy, fz]) => {
+          const fl = new THREE.Mesh(blossomGeo, fMat);
+          fl.position.set(fx, fy, fz);
+          g.add(fl);
+        });
+      }
+      scene.add(g);
+    };
+
+    const buildGardenRock = (x: number, z: number, baseY = 0.11, scale = 1.0, rotY = 0) => {
+      const rock = new THREE.Mesh(rockGeo, gardenRockMat);
+      rock.position.set(x, baseY + 0.11 * scale, z);
+      rock.rotation.y = rotY;
+      rock.scale.set(1.25 * scale, 0.68 * scale, 0.98 * scale);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      scene.add(rock);
+    };
+
+    const buildSteppingStonePair = (x: number, z: number, rotY = 0, baseY = 0.114) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, baseY, z);
+      grp.rotation.y = rotY;
+      const s1 = new THREE.Mesh(stepStoneGeo, stepStoneMat);
+      s1.position.set(-0.18, 0, -0.10);
+      s1.receiveShadow = true;
+      grp.add(s1);
+      const s2 = new THREE.Mesh(stepStoneGeo, stepStoneMat);
+      s2.position.set(0.16, 0, 0.12);
+      s2.rotation.y = 0.08;
+      s2.receiveShadow = true;
+      grp.add(s2);
+      scene.add(grp);
+    };
+
+    // === 4 ICONIC ARCHED STONE BRIDGES & 4 CREAM STONE ENTRANCE ARCHWAYS ON WATERFRONT PERIMETER (Images #1, #3, #4) ===
+    const bridgeStoneMat = new THREE.MeshStandardMaterial({ color: 0xefe3d7, roughness: 0.72 });
+    const bridgeTrimMat = new THREE.MeshStandardMaterial({ color: 0xdccbb9, roughness: 0.78 });
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({ map: cobbleBridgeTex, color: 0xf4e8dc, roughness: 0.84 });
+    const bridgeOrbGeo = new THREE.SphereGeometry(0.16, 10, 8);
+
+    const buildWaterfrontArchedBridge = (bx: number, bz: number, rotY: number) => {
+      const br = new THREE.Group();
+      br.position.set(bx, 0, bz);
+      br.rotation.y = rotY;
+
+      // Gently arched cobblestone deck segments spanning across the azure canal water
+      [
+        { z: 1.8, y: 0.14, rx: -0.09 },
+        { z: 4.8, y: 0.28, rx: 0.0 },
+        { z: 7.8, y: 0.14, rx: 0.09 },
+      ].forEach((seg) => {
+        const deck = new THREE.Mesh(getBoxGeo(4.4, 0.28, 3.25), bridgeDeckMat);
+        deck.position.set(0, seg.y, seg.z);
+        deck.rotation.x = seg.rx;
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        br.add(deck);
+
+        // Carved stone side balustrades
+        [-2.28, 2.28].forEach((sx) => {
+          const wall = new THREE.Mesh(getBoxGeo(0.36, 0.68, 3.22), bridgeStoneMat);
+          wall.position.set(sx, seg.y + 0.36, seg.z);
+          wall.rotation.x = seg.rx;
+          wall.castShadow = true;
+          br.add(wall);
+          const cap = new THREE.Mesh(getBoxGeo(0.46, 0.10, 3.28), bridgeTrimMat);
+          cap.position.set(sx, seg.y + 0.73, seg.z);
+          cap.rotation.x = seg.rx;
+          br.add(cap);
+        });
+      });
+
+      // Under-bridge stone arch piers plunging into the shimmering water
+      [0.6, 4.8, 9.0].forEach((pz) => {
+        [-2.22, 2.22].forEach((sx) => {
+          const pier = new THREE.Mesh(getBoxGeo(0.62, 1.05, 0.68), bridgeTrimMat);
+          pier.position.set(sx, -0.05, pz);
+          br.add(pier);
+          const postTop = new THREE.Mesh(getBoxGeo(0.56, 0.34, 0.56), bridgeStoneMat);
+          postTop.position.set(sx, pz === 4.8 ? 1.15 : 0.96, pz);
+          br.add(postTop);
+          // Warm glowing golden orb lantern on every bridge pillar (Images #1, #3, #4)
+          const orb = new THREE.Mesh(bridgeOrbGeo, lampGlassMat);
+          orb.position.set(sx, pz === 4.8 ? 1.44 : 1.25, pz);
+          br.add(orb);
+          addWarmLanternHalo(br, sx, pz === 4.8 ? 1.44 : 1.25, pz, 0.78);
+        });
+      });
+      scene.add(br);
+    };
+
+    // Cream Stone Entrance Archway Gate (Image #1 top arches!)
+    const buildStoneEntranceArchway = (ax: number, az: number, rotY: number) => {
+      const arch = new THREE.Group();
+      arch.position.set(ax, 0.01, az);
+      arch.rotation.y = rotY;
+      [-2.15, 2.15].forEach((sx) => {
+        const plinth = new THREE.Mesh(getBoxGeo(1.05, 0.36, 1.05), bridgeTrimMat);
+        plinth.position.set(sx, 0.18, 0);
+        arch.add(plinth);
+        const pillar = new THREE.Mesh(getBoxGeo(0.84, 2.15, 0.84), bridgeStoneMat);
+        pillar.position.set(sx, 1.42, 0);
+        pillar.castShadow = true;
+        arch.add(pillar);
+        const sconce = new THREE.Mesh(getBoxGeo(0.18, 0.24, 0.18), lampGlassMat);
+        sconce.position.set(sx > 0 ? sx - 0.48 : sx + 0.48, 1.35, 0);
+        arch.add(sconce);
+      });
+      const lintel = new THREE.Mesh(getBoxGeo(5.35, 0.56, 0.98), bridgeStoneMat);
+      lintel.position.set(0, 2.74, 0);
+      lintel.castShadow = true;
+      arch.add(lintel);
+      const crown = new THREE.Mesh(getBoxGeo(5.65, 0.22, 1.14), bridgeTrimMat);
+      crown.position.set(0, 3.12, 0);
+      arch.add(crown);
+      const archRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.75, 0.24, 8, 18, Math.PI),
+        bridgeTrimMat
+      );
+      archRing.position.set(0, 1.55, 0);
+      arch.add(archRing);
+      scene.add(arch);
+    };
+
+    // Place the 4 Arched Stone Bridges + 4 Stone Archways on the 4 cardinal island exits
+    buildWaterfrontArchedBridge(0, ISLAND_D * 0.5, 0);
+    buildWaterfrontArchedBridge(0, -ISLAND_D * 0.5, Math.PI);
+    buildWaterfrontArchedBridge(ISLAND_W * 0.5, 0, Math.PI / 2);
+    buildWaterfrontArchedBridge(-ISLAND_W * 0.5, 0, -Math.PI / 2);
+    buildStoneEntranceArchway(0, -(ISLAND_D * 0.5 - 0.55), 0);
+    buildStoneEntranceArchway(0, ISLAND_D * 0.5 - 0.55, 0);
+    buildStoneEntranceArchway(-(ISLAND_W * 0.5 - 0.55), 0, Math.PI / 2);
+    buildStoneEntranceArchway(ISLAND_W * 0.5 - 0.55, 0, Math.PI / 2);
+
+    // === LUSH SUNLIT GREEN STORYBOOK TREES (Bright Golden-Lime Crown Tops -> Rich Emerald Shadows, matching Images #1-#4) ===
+    const treeBarkMat = new THREE.MeshStandardMaterial({ color: 0x6b4b31, roughness: 0.90 });
     const treeSpeciesPalettes = [
-      // Lush Zelkova Green (+10% Brightness & Saturation)
+      // Sunlit Storybook Lime-Emerald (Signature look across all 4 reference images!)
       [
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x1e4d20, 0.9), roughness: 0.8, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x2e6f2e, 0.9), roughness: 0.78, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x46963e, 0.9), roughness: 0.75, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x417223, roughness: 0.80, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x73aa31, roughness: 0.76, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0xc2dc48, roughness: 0.72, flatShading: true }),
       ],
-      // Deep Forest Maple Green (+10% Brightness & Saturation)
+      // Fresh Meadow Olive-Green
       [
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x144534, 0.9), roughness: 0.8, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x22694f, 0.9), roughness: 0.78, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x368f6b, 0.9), roughness: 0.75, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x386622, roughness: 0.80, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x649c2e, roughness: 0.76, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0xb0d342, roughness: 0.72, flatShading: true }),
       ],
-      // Golden Autumn Ginkgo (+10% Brightness & Saturation)
+      // Warm Golden-Sunlit Canopy Green
       [
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0xb45309, 0.9), roughness: 0.78, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0xd97706, 0.9), roughness: 0.76, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0xfbbf24, 0.9), roughness: 0.74, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x4d7a25, roughness: 0.78, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x88ba36, roughness: 0.74, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0xd4e652, roughness: 0.70, flatShading: true }),
       ],
-      // Crimson Sunset Maple (+10% Brightness & Saturation)
+      // Deep Garden Forest Emerald
       [
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0x991b1b, 0.9), roughness: 0.78, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0xc2410c, 0.9), roughness: 0.76, flatShading: true }),
-        new THREE.MeshStandardMaterial({ color: desaturateHex(0xea580c, 0.9), roughness: 0.74, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x2e5922, roughness: 0.80, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x528a2c, roughness: 0.76, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x9ac43e, roughness: 0.72, flatShading: true }),
       ],
     ];
 
@@ -2924,6 +3393,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         buildRealisticRoadsideTree(wx, toRawWorldZ(baseYP + 3.5), streetSeed);
         buildRealisticRoadsideTree(wx, toRawWorldZ(baseYP + 6.2), streetSeed + 17);
         buildRealisticBench(wx, toRawWorldZ(baseYP + 8.4), benchRoadFacingRotY);
+        // Scatter blooming storybook flower bushes, stepping stones & mossy rocks on block edges
+        if (streetSeed % 2 === 0) {
+          buildFloweringBush(wx + armDir * 0.55, toRawWorldZ(baseYP + 2.3), streetSeed, 0.11, 0.92);
+        } else {
+          buildSteppingStonePair(wx + armDir * 0.55, toRawWorldZ(baseYP + 8.4), benchRoadFacingRotY);
+        }
+        if (streetSeed % 3 === 0) {
+          buildGardenRock(wx + armDir * 0.62, toRawWorldZ(baseYP + 5.0), 0.11, 0.85, streetSeed * 0.7);
+        }
       }
     });
 
@@ -2938,42 +3416,59 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const baseXP = colSeg * 10;
         const treeXPct = colSeg % 2 === 0 ? baseXP + 3.73 : baseXP + 6.27;
         buildRealisticRoadsideTree(toRawWorldX(treeXPct), wz, streetSeed + 31);
+        if (streetSeed % 2 === 1) {
+          const bushXPct = colSeg % 2 === 0 ? baseXP + 6.27 : baseXP + 3.73;
+          buildFloweringBush(toRawWorldX(bushXPct), wz, streetSeed + 5, 0.11, 0.88);
+        }
       }
     });
 
-    // Place Streetlamps & Fountain-Facing Benches inside the Central Plaza (Corner trees & grass removed!)
+    // Place Streetlamps, Low Bollard Lights, Corner Garden Bushes/Rocks & Fountain-Facing Benches inside the Central Plaza
     [
       [-1, -1],
       [1, -1],
       [-1, 1],
       [1, 1],
-    ].forEach(([sx, sz]) => {
-      buildRealisticStreetlight(sx * 4.8, sz * 4.2, -sx);
+    ].forEach(([sx, sz], idx) => {
+      buildRealisticStreetlight(sx * 3.45, sz * 3.25, -sx);
+      addWarmLanternHalo(scene, sx * 3.45, 1.58, sz * 3.25, 0.86);
+      buildGardenBollardLight(sx * 2.55, sz * 4.25, 0.11);
+      buildGardenBollardLight(sx * 4.55, sz * 2.45, 0.11);
+      // Decorate the 4 Central Plaza Lawn Planter Beds with lush flower bushes, lavender & garden rocks
+      buildFloweringBush(sx * 4.45, sz * 4.05, idx, 0.23, 1.15);
+      buildFloweringBush(sx * 6.55, sz * 5.45, idx + 1, 0.23, 1.08);
+      buildFloweringBush(sx * 4.95, sz * 5.65, idx + 2, 0.23, 0.96);
+      buildGardenRock(sx * 6.65, sz * 4.05, 0.23, 1.05, idx * 1.1);
+      buildSteppingStonePair(sx * 2.95, sz * 1.65, sx * sz * 0.4, 0.112);
     });
     // Plaza benches arranged around the central fountain facing the fountain at (0, 0)
-    buildRealisticBench(0, -4.5, 0); // North bench facing South (+Z) toward fountain
-    buildRealisticBench(0, 4.8, Math.PI); // South bench facing North (-Z) toward fountain
-    buildRealisticBench(-5.2, 0, Math.PI / 2); // West bench facing East (+X) toward fountain
-    buildRealisticBench(5.2, 0, -Math.PI / 2); // East bench facing West (-X) toward fountain
+    buildRealisticBench(0, -4.5, 0, 0.11); // North bench facing South (+Z) toward fountain
+    buildRealisticBench(0, 4.8, Math.PI, 0.11); // South bench facing North (-Z) toward fountain
+    buildRealisticBench(-5.2, 0, Math.PI / 2, 0.11); // West bench facing East (+X) toward fountain
+    buildRealisticBench(5.2, 0, -Math.PI / 2, 0.11); // East bench facing West (-X) toward fountain
 
-    const skyCloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const cloudSphereGeo = new THREE.SphereGeometry(1.0, 10, 10);
+    const skyCloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+    const cloudSphereGeo = new THREE.SphereGeometry(1.0, 12, 10);
     [
-      [-16, 13.5, -18],
-      [2, 14.2, -20],
-      [18, 13.0, -16],
-      [-20, 12.8, 4],
-      [20, 13.4, 6],
+      [-32, 18.5, -36],
+      [4, 20.0, -44],
+      [34, 17.8, -32],
+      [-42, 17.2, 8],
+      [42, 18.0, 12],
+      [-18, 19.2, 40],
+      [24, 18.8, 42],
     ].forEach(([cx, cy, cz]) => {
       const cl = new THREE.Group();
       cl.position.set(cx, cy, cz);
       [
-        [0, 0, 0, 1.15],
-        [-0.85, -0.1, 0.1, 0.85],
-        [0.85, -0.08, -0.1, 0.88],
+        [0, 0, 0, 2.2],
+        [-1.65, -0.25, 0.15, 1.55],
+        [1.70, -0.20, -0.15, 1.62],
+        [0.45, 0.55, 0.25, 1.45],
+        [-0.55, 0.42, -0.2, 1.35],
       ].forEach(([px, py, pz, pr]) => {
         const puff = new THREE.Mesh(cloudSphereGeo, skyCloudMat);
-        puff.scale.setScalar(pr);
+        puff.scale.set(pr * 1.15, pr * 0.78, pr);
         puff.position.set(px, py, pz);
         cl.add(puff);
       });
@@ -3436,6 +3931,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         if (Math.hypot(px, pz) <= 2.75) {
           h = Math.max(h, 0.232);
         }
+        // 4 raised storybook corner lawn planter beds inside Central Plaza
+        if (Math.abs(Math.abs(px) - 5.6) <= 2.05 && Math.abs(Math.abs(pz) - 4.9) <= 1.60) {
+          h = Math.max(h, 0.236);
+        }
       }
       // 2) 96 Surrounding District Blocks (outer sidewalk: 0.08, inner lawn slab: 0.11)
       const xPct = (px / WORLD_HALF_X) * 50 + 50;
@@ -3489,9 +3988,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number, curJumpY: number): boolean => {
-      if (Math.hypot(nx - 51.0, nz + 32.0) < 9.5) {
-        return true;
-      }
       // Central Plaza Fountain collision radius at (0, 0)
       if (Math.hypot(nx, nz) < 2.65) {
         if (Math.hypot(curX, curZ) >= 2.65 || Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
@@ -4088,8 +4584,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         fountainRipples[r].scale.set(pulse, pulse, 1);
       }
 
+      oceanWaterTex.offset.x = (t * 0.028) % 1;
+      oceanWaterTex.offset.y = (t * 0.014) % 1;
       for (let i = 0; i < riverWaves.length; i++) {
-        riverWaves[i].mesh.position.x = riverWaves[i].baseX + Math.sin(t * 1.8 + i) * 0.14;
+        riverWaves[i].mesh.position.x = riverWaves[i].baseX + Math.sin(t * 1.6 + i) * 0.22;
       }
       renderer.render(scene, camera);
     };
@@ -4138,7 +4636,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   }, [villageVisualKey, userVisualKey, playSfx]);
 
   return (
-    <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#d8ab6b] select-none">
+    <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#98cef6] select-none">
       {/* Top Search & Zoom HUD (Memoized & Lightweight without GPU-heavy backdrop-blur) */}
       <div className="absolute top-3 left-3 right-3 sm:top-4 sm:left-6 sm:right-6 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <MemoizedZoomControls
