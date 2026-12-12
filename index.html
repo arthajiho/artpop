@@ -7992,8 +7992,33 @@
 
       const scene = new THREE.Scene();
       wmScene = scene;
-      scene.background = new THREE.Color(0xcde2f2);
-      scene.fog = new THREE.FogExp2(0xd8e8f3, 0.0042);
+      scene.background = new THREE.Color(0xc9b4d4);
+      scene.fog = new THREE.FogExp2(0xe2c7be, 0.0034);
+      try {
+        const skyCv = document.createElement('canvas');
+        skyCv.width = 4; skyCv.height = 256;
+        const sCtx = skyCv.getContext('2d');
+        if (sCtx) {
+          const grad = sCtx.createLinearGradient(0, 0, 0, 256);
+          grad.addColorStop(0.0, '#5e76ad');
+          grad.addColorStop(0.24, '#8b8bbd');
+          grad.addColorStop(0.42, '#cfa0a6');
+          grad.addColorStop(0.50, '#f4c694');
+          grad.addColorStop(0.58, '#c5a29c');
+          grad.addColorStop(1.0, '#6a82a6');
+          sCtx.fillStyle = grad;
+          sCtx.fillRect(0, 0, 4, 256);
+          const skyTex = new THREE.CanvasTexture(skyCv);
+          if (THREE.sRGBEncoding) skyTex.encoding = THREE.sRGBEncoding;
+          const skyDome = new THREE.Mesh(
+            new THREE.SphereGeometry(280, 24, 16),
+            new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+          );
+          skyDome.matrixAutoUpdate = false;
+          skyDome.updateMatrix();
+          scene.add(skyDome);
+        }
+      } catch (e) {}
 
       const w = container.clientWidth || window.innerWidth || 1200;
       const h = container.clientHeight || (window.innerHeight - 64) || 800;
@@ -8035,23 +8060,23 @@
         });
       };
 
-      // Exact ARTPOP_Lighting.json loader & Three.js r128 calibrated lighting rig (runtime_shadow ±16 / overview ±62)
+      // Exact ARTPOP_Lighting.json loader & Three.js r128 calibrated luminous twilight lighting rig (낮과 밤 사이)
       const DEFAULT_SEOUL_LIGHTING_HTML = {
-        renderer: { toneMapping: 'AgXToneMapping', toneMappingExposure: 1.0, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFSoftShadowMap' },
-        directional: { color: '#F3DDB6', intensity: 2.0, offset_xyz: [-6, 10, 4], shadowMapSize: 2048, shadowOrthoHalfExtent: 16, normalBias: 0.045, bias: -0.0003 },
-        hemisphere: { sky: '#D9E1E6', ground: '#8F8A75', intensity: 1.2 },
-        materials: { lampEmissiveStrength: 0.3, grassMetallic: 0, stoneMetallic: 0 },
-        water: { color: '#387FA6', roughness: 0.29, metalness: 0.05, animatedRoughnessAmplitude: 0.025 },
+        renderer: { toneMapping: 'AgXToneMapping', toneMappingExposure: 1.32, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFSoftShadowMap' },
+        directional: { color: '#FFD29D', intensity: 3.1, offset_xyz: [-8, 7.5, 5], shadowMapSize: 2048, shadowOrthoHalfExtent: 16, normalBias: 0.045, bias: -0.0003 },
+        hemisphere: { sky: '#B8C4E8', ground: '#B89578', intensity: 2.15 },
+        materials: { lampEmissiveStrength: 2.4, grassMetallic: 0, stoneMetallic: 0 },
+        water: { color: '#4179A6', roughness: 0.22, metalness: 0.12, animatedRoughnessAmplitude: 0.025 },
         overview: { shadowOrthoHalfExtent: 62, offsetMultiplier: 7, shadowMapSize: 4096, far: 220 },
         runtime_shadow: { shadowOrthoHalfExtent: 16, offsetMultiplier: 2, shadowMapSize: 2048, far: 65 }
       };
       let activeSeoulLightingHtml = (window.__ARTPOP_SEOUL_DATA__ && window.__ARTPOP_SEOUL_DATA__.lighting) || DEFAULT_SEOUL_LIGHTING_HTML;
       let applyTerrainLightingHtml = null;
 
-      const hemiLight = new THREE.HemisphereLight(0xd9e1e6, 0x8f8a75, 0.74);
+      const hemiLight = new THREE.HemisphereLight(0xb8c4e8, 0xb89578, 1.25);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xf3ddb6, 1.16);
+      const sunLight = new THREE.DirectionalLight(0xffd29d, 1.74);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.width = 2048;
       sunLight.shadow.mapSize.height = 2048;
@@ -8087,16 +8112,16 @@
           } else if (THREE.ACESFilmicToneMapping) {
             wmRenderer.toneMapping = THREE.ACESFilmicToneMapping;
             // Calibrate Three.js r128 ACESFilmic (0.6 pre-scale) to match Three.js r169 AgXToneMapping midtone brightness
-            wmRenderer.toneMappingExposure = (rCfg.toneMappingExposure || 1.0) * 1.18;
+            wmRenderer.toneMappingExposure = (rCfg.toneMappingExposure || 1.32) * 1.15;
           }
         }
 
-        hemiLight.color.set(hCfg.sky || '#D9E1E6');
-        hemiLight.groundColor.set(hCfg.ground || '#8F8A75');
-        hemiLight.intensity = (hCfg.intensity ?? 1.2) * 0.62;
+        hemiLight.color.set(hCfg.sky || '#B8C4E8');
+        hemiLight.groundColor.set(hCfg.ground || '#B89578');
+        hemiLight.intensity = (hCfg.intensity ?? 2.15) * 0.58;
 
-        sunLight.color.set(dCfg.color || '#F3DDB6');
-        sunLight.intensity = (dCfg.intensity ?? 2.0) * 0.58;
+        sunLight.color.set(dCfg.color || '#FFD29D');
+        sunLight.intensity = (dCfg.intensity ?? 3.1) * 0.56;
         sunLight.shadow.bias = dCfg.bias ?? -0.0003;
         if ('normalBias' in sunLight.shadow && typeof dCfg.normalBias === 'number') {
           sunLight.shadow.normalBias = dCfg.normalBias;
@@ -8145,10 +8170,10 @@
       configureWmLightingParamsHtml(activeSeoulLightingHtml, false);
       followWmSun(wmCharPos.x, wmCharPos.z, true, false);
 
-      // Calm distant horizon plane well below Seoul's sculpted -0.47 soil-cut skirt
+      // Calm distant twilight horizon plane well below Seoul's sculpted -0.47 soil-cut skirt
       const outerBackdrop = new THREE.Mesh(
         new THREE.PlaneGeometry(520, 520),
-        new THREE.MeshStandardMaterial({ color: 0xb7d4e6, roughness: 0.88, metalness: 0.02 })
+        new THREE.MeshStandardMaterial({ color: 0x7c93b2, roughness: 0.72, metalness: 0.08 })
       );
       outerBackdrop.rotation.x = -Math.PI / 2;
       outerBackdrop.position.y = -0.56;
@@ -8186,9 +8211,9 @@
       };
 
       const createWarmWinMatHtml = () => new THREE.MeshStandardMaterial({
-        color: 0xffefc2,
-        emissive: 0xf5b942,
-        emissiveIntensity: 0.38,
+        color: 0xfff2c8,
+        emissive: 0xffba49,
+        emissiveIntensity: 1.05,
         roughness: 0.28
       });
 

@@ -2,18 +2,18 @@
   "tested_three_version": "0.169.0",
   "renderer": {
     "toneMapping": "AgXToneMapping",
-    "toneMappingExposure": 1.0,
+    "toneMappingExposure": 1.32,
     "outputColorSpace": "SRGBColorSpace",
     "pixelRatioCap": 1.5,
     "shadowMap": "PCFSoftShadowMap"
   },
   "directional": {
-    "color": "#F3DDB6",
-    "intensity": 2.0,
+    "color": "#FFD29D",
+    "intensity": 3.1,
     "offset_xyz": [
-      -6,
-      10,
-      4
+      -8,
+      7.5,
+      5
     ],
     "shadowMapSize": 2048,
     "shadowOrthoHalfExtent": 16,
@@ -21,29 +21,28 @@
     "bias": -0.0003
   },
   "hemisphere": {
-    "sky": "#D9E1E6",
-    "ground": "#8F8A75",
-    "intensity": 1.2
+    "sky": "#B8C4E8",
+    "ground": "#B89578",
+    "intensity": 2.15
   },
   "materials": {
     "baseColorTexture": "sRGB",
     "normalAndRoughnessTextures": "NoColorSpace",
-    "lampEmissiveStrength": 0.3,
+    "lampEmissiveStrength": 2.4,
     "grassMetallic": 0,
     "stoneMetallic": 0
   },
   "water": {
-    "color": "#387FA6",
-    "roughness": 0.29,
-    "metalness": 0.05,
+    "color": "#4179A6",
+    "roughness": 0.22,
+    "metalness": 0.12,
     "animatedRoughnessAmplitude": 0.025,
     "reflection": "PBR specular only; no planar reflection or SSR"
   },
   "notes": [
-    "Full-city V1. Same V3 light colors and strengths; only shadow coverage adapted.",
+    "Luminous Golden-Hour / Twilight (낮과 밤 사이) preset: bright warm sunset light, luminous lavender-blue twilight shadow fill, and glowing street lamps & gallery windows.",
     "Use one sun and one hemisphere; replace existing world lights instead of adding duplicates.",
-    "Blender preview lights are excluded from GLB.",
-    "Runtime avatar and actual mobile hardware remain unverified."
+    "Blender preview lights are excluded from GLB."
   ],
   "overview": {
     "shadowOrthoHalfExtent": 62,
@@ -55,7 +54,7 @@
     "shadowOrthoHalfExtent": 16,
     "offsetMultiplier": 2,
     "shadowMapSize": 2048,
-    "follow": "camera focus",
-    "far": 65
+    "far": 65,
+    "follow": "camera focus"
   }
 }

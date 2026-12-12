@@ -1476,10 +1476,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyTerrainLightingFn?.(loadedSpec);
     });
 
-    // Subtle calm outer horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
+    // Subtle calm twilight horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
     const outerBackdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 520),
-      new THREE.MeshStandardMaterial({ color: 0xb7d4e6, roughness: 0.88, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({ color: 0x7c93b2, roughness: 0.72, metalness: 0.08 })
     );
     outerBackdrop.rotation.x = -Math.PI / 2;
     outerBackdrop.position.y = -0.56;
@@ -1535,9 +1535,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const wallCreamMat = new THREE.MeshStandardMaterial({ color: 0xf2e7d8, roughness: 0.8 });
     const pilasterMat = new THREE.MeshStandardMaterial({ color: 0xdccab4, roughness: 0.6 });
     const winGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xffefc2,
-      emissive: 0xf5b942,
-      emissiveIntensity: 0.36,
+      color: 0xfff2c8,
+      emissive: 0xffba49,
+      emissiveIntensity: 1.05,
       roughness: 0.28,
     });
     const doorBlueMat = new THREE.MeshStandardMaterial({ color: 0x2e5b88, roughness: 0.58 });

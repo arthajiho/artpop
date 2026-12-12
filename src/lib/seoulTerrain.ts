@@ -58,36 +58,36 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   tested_three_version: '0.169.0',
   renderer: {
     toneMapping: 'AgXToneMapping',
-    toneMappingExposure: 1.0,
+    toneMappingExposure: 1.32,
     outputColorSpace: 'SRGBColorSpace',
     pixelRatioCap: 1.5,
     shadowMap: 'PCFSoftShadowMap',
   },
   directional: {
-    color: '#F3DDB6',
-    intensity: 2.0,
-    offset_xyz: [-6, 10, 4],
+    color: '#FFD29D',
+    intensity: 3.1,
+    offset_xyz: [-8, 7.5, 5],
     shadowMapSize: 2048,
     shadowOrthoHalfExtent: 16,
     normalBias: 0.045,
     bias: -0.0003,
   },
   hemisphere: {
-    sky: '#D9E1E6',
-    ground: '#8F8A75',
-    intensity: 1.2,
+    sky: '#B8C4E8',
+    ground: '#B89578',
+    intensity: 2.15,
   },
   materials: {
     baseColorTexture: 'sRGB',
     normalAndRoughnessTextures: 'NoColorSpace',
-    lampEmissiveStrength: 0.3,
+    lampEmissiveStrength: 2.4,
     grassMetallic: 0,
     stoneMetallic: 0,
   },
   water: {
-    color: '#387FA6',
-    roughness: 0.29,
-    metalness: 0.05,
+    color: '#4179A6',
+    roughness: 0.22,
+    metalness: 0.12,
     animatedRoughnessAmplitude: 0.025,
   },
   overview: {
@@ -110,7 +110,7 @@ export const SEOUL_LIGHTING_SPEC = {
     pixelRatioCap: DEFAULT_SEOUL_LIGHTING_JSON.renderer.pixelRatioCap,
   },
   directional: {
-    color: 0xf3ddb6,
+    color: 0xffd29d,
     intensity: DEFAULT_SEOUL_LIGHTING_JSON.directional.intensity,
     offset: DEFAULT_SEOUL_LIGHTING_JSON.directional.offset_xyz,
     runtimeMultiplier: DEFAULT_SEOUL_LIGHTING_JSON.runtime_shadow?.offsetMultiplier ?? 2,
@@ -121,8 +121,8 @@ export const SEOUL_LIGHTING_SPEC = {
     far: DEFAULT_SEOUL_LIGHTING_JSON.runtime_shadow?.far ?? 65,
   },
   hemisphere: {
-    sky: 0xd9e1e6,
-    ground: 0x8f8a75,
+    sky: 0xb8c4e8,
+    ground: 0xb89578,
     intensity: DEFAULT_SEOUL_LIGHTING_JSON.hemisphere.intensity,
   },
   materials: {
@@ -196,9 +196,35 @@ export function configureSeoulLighting(
 
   let activeSpec: SeoulLightingJson = initialSpec;
 
-  // Soft sunlit sky & atmospheric horizon matching #D9E1E6 hemisphere sky
-  scene.background = new THREE.Color(0xcde2f2);
-  scene.fog = new THREE.FogExp2(0xd8e8f3, 0.0042);
+  // Luminous Golden-Hour / Twilight sky dome & warm dusk atmospheric horizon (낮과 밤 사이)
+  scene.background = new THREE.Color(0xc9b4d4);
+  scene.fog = new THREE.FogExp2(0xe2c7be, 0.0034);
+  if (typeof document !== 'undefined') {
+    const skyCv = document.createElement('canvas');
+    skyCv.width = 4;
+    skyCv.height = 256;
+    const sCtx = skyCv.getContext('2d');
+    if (sCtx) {
+      const grad = sCtx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, '#5e76ad');
+      grad.addColorStop(0.24, '#8b8bbd');
+      grad.addColorStop(0.42, '#cfa0a6');
+      grad.addColorStop(0.50, '#f4c694');
+      grad.addColorStop(0.58, '#c5a29c');
+      grad.addColorStop(1.0, '#6a82a6');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 4, 256);
+      const skyTex = new THREE.CanvasTexture(skyCv);
+      skyTex.colorSpace = THREE.SRGBColorSpace;
+      const skyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(280, 24, 16),
+        new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+      );
+      skyDome.matrixAutoUpdate = false;
+      skyDome.updateMatrix();
+      scene.add(skyDome);
+    }
+  }
 
   const hemiLight = new THREE.HemisphereLight(
     new THREE.Color(activeSpec.hemisphere.sky),
@@ -616,9 +642,9 @@ export function loadSeoulTerrainGLB(): Promise<{ scene: THREE.Group; disposeDeco
 
 function createWarmWindowMat(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
-    color: 0xffefc2,
-    emissive: 0xf5b942,
-    emissiveIntensity: 0.42,
+    color: 0xfff2c8,
+    emissive: 0xffba49,
+    emissiveIntensity: 1.05,
     roughness: 0.28,
   });
 }
