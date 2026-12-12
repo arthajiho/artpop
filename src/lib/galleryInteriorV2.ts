@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+
+export const GUESTBOOK_PLACEMENT_V2 = {
+  position: [2.68, 0, -0.62] as readonly [number, number, number],
+  rotation: [0, -Math.PI / 2, 0] as readonly [number, number, number],
+};
+
+export interface GalleryLightingV2Options {
+  mobile?: boolean;
+  /** Optional tint override when the user equips a non-default Cube Shop lighting preset */
+  tintHex?: number;
+  exposureScale?: number;
+  intensityScale?: number;
+}
+
+export interface GalleryLightingV2Handle {
+  rig: THREE.Group;
+  dispose: () => void;
+}
+
+export function getGalleryLightingV2Overrides(lightingId?: string): Pick<
+  GalleryLightingV2Options,
+  'tintHex' | 'exposureScale' | 'intensityScale'
+> {
+  switch (lightingId) {
+    case 'sunlit_morning':
+      return { tintHex: 0xfffef8, exposureScale: 1.06, intensityScale: 1.06 };
+    case 'sunset_amber':
+      return { tintHex: 0xffd29d, exposureScale: 0.96, intensityScale: 0.96 };
+    case 'cozy_cafe':
+      return { tintHex: 0xffe0b5, exposureScale: 0.95, intensityScale: 0.94 };
+    case 'moonlight_studio':
+      return { tintHex: 0xdbeafe, exposureScale: 0.90, intensityScale: 0.90 };
+    case 'spotlight_drama':
+      return { tintHex: 0xfff1d6, exposureScale: 0.84, intensityScale: 0.85 };
+    case 'fairy_twinkle':
+      return { tintHex: 0xffe6bd, exposureScale: 0.96, intensityScale: 0.94 };
+    case 'gallery_warm':
+    default:
+      return {};
+  }
+}
+
+/**
+ * Exact runtime lighting & PMREM indoor reflection probe from three-lighting_V2.mjs
+ * calibrated for ARTPOP_Gallery_Interior_V2.glb (Three.js r169, SRGBColorSpace, ACESFilmicToneMapping).
+ */
+export function configureGalleryLightingV2(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  options: GalleryLightingV2Options = {}
+): GalleryLightingV2Handle {
+  const { mobile = false, tintHex, exposureScale = 1.0, intensityScale = 1.0 } = options;
+
+  THREE.ColorManagement.enabled = true;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1536 * exposureScale; // 1.12 * 1.03 (+3% gallery brightness)
+  renderer.shadowMap.enabled = !mobile;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  RectAreaLightUniformsLib.init();
+
+  const warmBase = tintHex !== undefined ? tintHex : 0xfff2df;
+  const rig = new THREE.Group();
+  rig.name = 'ARTPOP_Runtime_Lighting_V2';
+  scene.add(rig);
+
+  // Soft global fill
+  rig.add(new THREE.HemisphereLight(tintHex !== undefined ? tintHex : 0xfffaf2, 0xd9d7d3, 1.1 * intensityScale));
+
+  // 4 horizontal 2.58m x 2.58m soft ceiling emitters wholly inside room bounds (no wall/ceiling clipping)
+  for (const x of [-1.35, 1.35]) {
+    for (const z of [-1.35, 1.35]) {
+      const light = new THREE.RectAreaLight(warmBase, 1.02 * intensityScale, 2.58, 2.58);
+      light.position.set(x, 2.94, z);
+      light.lookAt(x, 0, z);
+      rig.add(light);
+    }
+  }
+
+  // 12 wall-wash spotlights on PC (4 combined on mobile), matching the 12 matte white cylindrical housings
+  const sides = ['North', 'East', 'South', 'West'] as const;
+  for (const side of sides) {
+    for (const t of [-1.45, 0, 1.45]) {
+      if (mobile && t !== 0) continue;
+      let p: THREE.Vector3;
+      let target: THREE.Vector3;
+      if (side === 'North') {
+        p = new THREE.Vector3(t, 2.915, -2.2);
+        target = new THREE.Vector3(t, 1.55, -3);
+      } else if (side === 'South') {
+        p = new THREE.Vector3(t, 2.915, 2.2);
+        target = new THREE.Vector3(t, 1.55, 3);
+      } else if (side === 'East') {
+        p = new THREE.Vector3(2.2, 2.915, -t);
+        target = new THREE.Vector3(3, 1.55, -t);
+      } else {
+        p = new THREE.Vector3(-2.2, 2.915, -t);
+        target = new THREE.Vector3(-3, 1.55, -t);
+      }
+      const direction = target.clone().sub(p).normalize();
+      p.addScaledVector(direction, 0.14);
+      const spot = new THREE.SpotLight(
+        warmBase,
+        (mobile ? 5.4 : 1.8) * intensityScale,
+        5,
+        (Math.PI * 100) / 360,
+        1,
+        2
+      );
+      spot.position.copy(p);
+      spot.target.position.copy(target);
+      spot.castShadow = false;
+      spot.name = `V2_WallWash_${side}_${t}`;
+      rig.add(spot, spot.target);
+    }
+  }
+
+  // Single soft indoor contact shadow directional light (PC only, 1024^2 PCFSoftShadowMap)
+  const contact = new THREE.DirectionalLight(tintHex !== undefined ? tintHex : 0xfff6e9, 0.45 * intensityScale);
+  contact.position.set(-0.8, 2.92, 1.1);
+  contact.target.position.set(0, 0, 0);
+  contact.castShadow = !mobile;
+  contact.shadow.mapSize.set(1024, 1024);
+  contact.shadow.camera.left = -4.3;
+  contact.shadow.camera.right = 4.3;
+  contact.shadow.camera.top = 4.3;
+  contact.shadow.camera.bottom = -4.3;
+  contact.shadow.camera.near = 0.05;
+  contact.shadow.camera.far = 8;
+  contact.shadow.bias = -0.00008;
+  contact.shadow.normalBias = 0.015;
+  contact.shadow.radius = 4;
+  rig.add(contact, contact.target);
+
+  // Procedural 256x128 indoor glossy reflection probe -> PMREM (gives authentic porcelain floor sheen with zero HDRI download)
+  const w = 256;
+  const h = 128;
+  const pixels = new Float32Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const theta = ((y + 0.5) / h) * Math.PI;
+      const phi = ((x + 0.5) / w) * 2 * Math.PI;
+      let radiance = 0.2;
+      for (let k = 0; k < 4; k++) {
+        const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
+        radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
+      }
+      const i = ((h - 1 - y) * w + x) * 4;
+      pixels[i] = radiance;
+      pixels[i + 1] = radiance;
+      pixels[i + 2] = radiance * 0.99;
+      pixels[i + 3] = 1;
+    }
+  }
+  const probe = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.FloatType);
+  probe.colorSpace = THREE.LinearSRGBColorSpace;
+  probe.mapping = THREE.EquirectangularReflectionMapping;
+  probe.needsUpdate = true;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const environment = pmrem.fromEquirectangular(probe);
+  scene.environment = environment.texture;
+  scene.environmentIntensity = 0.65;
+  probe.dispose();
+  pmrem.dispose();
+
+  return {
+    rig,
+    dispose() {
+      rig.traverse((o) => {
+        const l = o as THREE.Light;
+        if (l.shadow?.map) l.shadow.map.dispose();
+      });
+      rig.removeFromParent();
+      scene.environment = null;
+      environment.dispose();
+    },
+  };
+}
+
+export function prepareGalleryAssetV2(
+  root: THREE.Object3D,
+  overrides?: {
+    customWallMat?: THREE.Material | null;
+    customCeilMat?: THREE.Material | null;
+    customFloorMat?: THREE.Material | null;
+  }
+): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    const nm = mesh.name || '';
+    if (overrides?.customWallMat && /^Wall_(North|South|East|West)$/i.test(nm)) {
+      mesh.material = overrides.customWallMat;
+    } else if (overrides?.customCeilMat && /^Ceiling_Surface$/i.test(nm)) {
+      mesh.material = overrides.customCeilMat;
+    } else if (overrides?.customFloorMat && /^Floor_Surface$/i.test(nm)) {
+      mesh.material = overrides.customFloorMat;
+    }
+  });
+}
+
+export function prepareGuestbookAssetV2(root: THREE.Object3D): void {
+  root.position.set(
+    GUESTBOOK_PLACEMENT_V2.position[0],
+    GUESTBOOK_PLACEMENT_V2.position[1],
+    GUESTBOOK_PLACEMENT_V2.position[2]
+  );
+  root.rotation.set(
+    GUESTBOOK_PLACEMENT_V2.rotation[0],
+    GUESTBOOK_PLACEMENT_V2.rotation[1],
+    GUESTBOOK_PLACEMENT_V2.rotation[2]
+  );
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+}
+
+function markAssetTreeShared(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (m.geometry) m.geometry.userData.shared = true;
+    const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i];
+      if (!mat) continue;
+      mat.userData.shared = true;
+      const rec = mat as unknown as Record<string, unknown>;
+      for (const k of Object.keys(rec)) {
+        const val = rec[k];
+        if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
+          (val as THREE.Texture).userData.shared = true;
+        }
+      }
+    }
+  });
+}
+
+let cachedInteriorV2Promise: Promise<THREE.Group> | null = null;
+let cachedGuestbookV2Promise: Promise<THREE.Group> | null = null;
+
+export function loadGalleryInteriorV2Template(): Promise<THREE.Group> {
+  if (cachedInteriorV2Promise) return cachedInteriorV2Promise;
+  cachedInteriorV2Promise = new Promise<THREE.Group>((resolve, reject) => {
+    THREE.ColorManagement.enabled = true;
+    const loader = new GLTFLoader();
+    loader.load(
+      '/models/ARTPOP_Gallery_Interior_V2.glb',
+      (gltf) => {
+        markAssetTreeShared(gltf.scene);
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        cachedInteriorV2Promise = null;
+        reject(err);
+      }
+    );
+  });
+  return cachedInteriorV2Promise;
+}
+
+export function loadGuestbookV2Template(): Promise<THREE.Group> {
+  if (cachedGuestbookV2Promise) return cachedGuestbookV2Promise;
+  cachedGuestbookV2Promise = new Promise<THREE.Group>((resolve, reject) => {
+    THREE.ColorManagement.enabled = true;
+    const loader = new GLTFLoader();
+    loader.load(
+      '/models/ARTPOP_Guestbook.glb',
+      (gltf) => {
+        markAssetTreeShared(gltf.scene);
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        cachedGuestbookV2Promise = null;
+        reject(err);
+      }
+    );
+  });
+  return cachedGuestbookV2Promise;
+}
+
+/**
+ * Ensures CanvasTextures / ImageTextures created in userland code render with exact sRGB colors
+ * inside Three.js r169 SRGBColorSpace + ACESFilmicToneMapping V2 gallery scenes.
+ */
+export function applySrgbToCubeTextures(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const anyObj = obj as THREE.Mesh | THREE.Sprite;
+    const mats = Array.isArray(anyObj.material) ? anyObj.material : anyObj.material ? [anyObj.material] : [];
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i] as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.SpriteMaterial | undefined;
+      if (mat && mat.map && mat.map.colorSpace !== THREE.SRGBColorSpace) {
+        mat.map.colorSpace = THREE.SRGBColorSpace;
+        mat.map.needsUpdate = true;
+      }
+    }
+  });
+}

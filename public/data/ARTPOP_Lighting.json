@@ -1,29 +1,29 @@
 {
   "tested_three_version": "0.169.0",
   "renderer": {
-    "toneMapping": "AgXToneMapping",
-    "toneMappingExposure": 1.06,
+    "toneMapping": "ACESFilmicToneMapping",
+    "toneMappingExposure": 1.22,
     "outputColorSpace": "SRGBColorSpace",
     "pixelRatioCap": 1.5,
-    "shadowMap": "PCFSoftShadowMap"
+    "shadowMap": "PCFShadowMap"
   },
   "directional": {
     "color": "#FFE0B2",
-    "intensity": 2.45,
+    "intensity": 4.3,
     "offset_xyz": [
       -7.5,
       8.2,
       4.8
     ],
-    "shadowMapSize": 2048,
-    "shadowOrthoHalfExtent": 16,
+    "shadowMapSize": 1024,
+    "shadowOrthoHalfExtent": 14,
     "normalBias": 0.045,
     "bias": -0.0003
   },
   "hemisphere": {
     "sky": "#CFE0F0",
     "ground": "#A89A82",
-    "intensity": 1.55
+    "intensity": 2.82
   },
   "materials": {
     "baseColorTexture": "sRGB",

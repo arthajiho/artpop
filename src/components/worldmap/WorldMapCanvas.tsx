@@ -40,6 +40,7 @@ import {
   worldToSeoulMiniMapPct,
 } from '@/lib/seoulCollision';
 import {
+  boostSrgbHexSaturation,
   configureSeoulLighting,
   createSeoulBuildingLODController,
   DEFAULT_SEOUL_LIGHTING_JSON,
@@ -1527,10 +1528,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyTerrainLightingFn?.(loadedSpec);
     });
 
-    // Subtle calm 5 PM horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
+    // Subtle calm 5 PM horizon basin well below Seoul's sculpted -0.47 soil-cut skirt (+3% non-building saturation)
     const outerBackdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 520),
-      new THREE.MeshStandardMaterial({ color: 0x8fb5cf, roughness: 0.78, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: boostSrgbHexSaturation(0x8fb5cf), roughness: 0.78, metalness: 0.05 })
     );
     outerBackdrop.rotation.x = -Math.PI / 2;
     outerBackdrop.position.y = -0.56;

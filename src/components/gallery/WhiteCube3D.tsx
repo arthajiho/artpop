@@ -21,6 +21,7 @@ import { disposeObject3D } from '@/lib/threeCleanup';
 import {
   clampDecorPlacement,
   DECOR_PLACEMENT_SPECS,
+  DEFAULT_CUBE_DECOR,
   normalizeCubeDecor,
   resolveDecorPlacement,
 } from '@/lib/cubeDecorCatalog';
@@ -30,10 +31,21 @@ import {
   createCubeFloorMaterial,
   createCubeWallMaterials,
   DecorCollisionRect,
-  getCubeLightingTheme,
 } from '@/lib/cubeDecor3D';
+import {
+  applySrgbToCubeTextures,
+  configureGalleryLightingV2,
+  GalleryLightingV2Handle,
+  getGalleryLightingV2Overrides,
+  GUESTBOOK_PLACEMENT_V2,
+  loadGalleryInteriorV2Template,
+  loadGuestbookV2Template,
+  prepareGalleryAssetV2,
+  prepareGuestbookAssetV2,
+} from '@/lib/galleryInteriorV2';
+import { resolveGalleryArtworkLayout } from '@/lib/artworkWallLayout';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
-import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
+import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
 
@@ -302,22 +314,44 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     }
 
     const isUserRoom = Boolean(artist.isUserRoom);
-    // Match Three.js r128 (index.html) exact linear color tone & bright gallery walls
-    // MUST be set BEFORE createCubeWallMaterials() so walls aren't gamma-darkened after visiting WorldMap!
-    THREE.ColorManagement.enabled = false;
-
     const isCafe = Boolean(artist.isCafe);
     const isCustomCube = !isPlaza && !isCafe;
+    // V2 Gallery Interior (artist galleries & user cubes) uses Three.js r169 standard ColorManagement + SRGB + ACESFilmic + PMREM.
+    // Plaza & Cafe keep their existing calibrated linear-passthrough lighting pipeline untouched.
+    THREE.ColorManagement.enabled = isCustomCube;
+
     const activeDecor = isCustomCube ? normalizeCubeDecor(artist.cubeDecor) : null;
-    const cubeLightTheme = isCustomCube && activeDecor ? getCubeLightingTheme(activeDecor.lighting) : null;
-    const customWallSpec = isCustomCube && activeDecor ? createCubeWallMaterials(activeDecor.wallpaper) : null;
+    const hasCustomWallpaper = Boolean(
+      isCustomCube && activeDecor && activeDecor.wallpaper !== DEFAULT_CUBE_DECOR.wallpaper
+    );
+    const hasCustomFloor = Boolean(
+      isCustomCube && activeDecor && activeDecor.floor !== DEFAULT_CUBE_DECOR.floor
+    );
+    const customWallSpec = hasCustomWallpaper && activeDecor ? createCubeWallMaterials(activeDecor.wallpaper) : null;
+    if (customWallSpec) {
+      customWallSpec.wallMat.emissiveIntensity = 0;
+      customWallSpec.ceilMat.emissiveIntensity = 0;
+      if (customWallSpec.wallMat.map) {
+        customWallSpec.wallMat.map.colorSpace = THREE.SRGBColorSpace;
+        customWallSpec.wallMat.map.needsUpdate = true;
+      }
+      if (customWallSpec.ceilMat.map) {
+        customWallSpec.ceilMat.map.colorSpace = THREE.SRGBColorSpace;
+        customWallSpec.ceilMat.map.needsUpdate = true;
+      }
+    }
+    const customFloorMat = hasCustomFloor && activeDecor ? createCubeFloorMaterial(activeDecor.floor) : null;
+    if (customFloorMat && customFloorMat.map) {
+      customFloorMat.map.colorSpace = THREE.SRGBColorSpace;
+      customFloorMat.map.needsUpdate = true;
+    }
     const decorObstacles: DecorCollisionRect[] = [];
 
     // 1. Scene
     const scene = new THREE.Scene();
     let isSceneDisposed = false;
     scene.background = new THREE.Color(
-      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xeeede6
+      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xf2eee8
     );
 
     // 2. Camera (Cube entry: wider zoomed-out FOV & elevated back-wall overview + portrait mobile zoom-out compensation)
@@ -335,107 +369,79 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       isPlaza ? 90 : 30
     );
 
-    // 3. Renderer (Exact Three.js r128 linear passthrough color space matching index.html)
+    // 3. Renderer
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 4. Lighting (Exact index.html r128 intensities * Math.PI for r169 BRDF parity)
-    const ambientLight = new THREE.AmbientLight(
-      isPlaza ? 0xf1f5f9 : isCafe ? 0xfff3e0 : cubeLightTheme ? cubeLightTheme.ambientColor : 0xfff5e3,
-      (isPlaza ? 0.68 : isCafe ? 0.80 : cubeLightTheme ? cubeLightTheme.ambientIntensity : 0.61) * Math.PI
-    );
-    scene.add(ambientLight);
-
-    const ceilingLight = new THREE.HemisphereLight(
-      isPlaza ? 0xe2e8f0 : isCafe ? 0xfff7e6 : cubeLightTheme ? cubeLightTheme.hemiSky : 0xfff5e3,
-      isPlaza ? 0x94a3b8 : isCafe ? 0xc2956e : cubeLightTheme ? cubeLightTheme.hemiGround : 0x9ca3af,
-      (isPlaza ? 0.30 : isCafe ? 0.42 : cubeLightTheme ? cubeLightTheme.hemiIntensity : 0.275) * Math.PI
-    );
-    ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
-    scene.add(ceilingLight);
-
-    const sunDirLight = new THREE.DirectionalLight(
-      isPlaza ? 0xf8fafc : isCafe ? 0xfff5e4 : cubeLightTheme ? cubeLightTheme.dirColor : 0xfff5e3,
-      (isPlaza ? 0.52 : isCafe ? 0.46 : cubeLightTheme ? cubeLightTheme.dirIntensity : 0.36) * Math.PI
-    );
-    // In gallery / user cube mode, position straight overhead at (0, 7.5, 0) so all 4 walls receive 100% identical illumination
-    if (!isPlaza && !isCafe) {
-      sunDirLight.position.set(0, 7.5, 0);
+    // 4. Lighting (V2 Runtime Lighting + PMREM for Artist/User Cubes; legacy calibrated lighting for Plaza/Cafe)
+    let lightingV2Handle: GalleryLightingV2Handle | null = null;
+    if (isCustomCube) {
+      lightingV2Handle = configureGalleryLightingV2(renderer, scene, {
+        mobile: isMobileInit,
+        ...getGalleryLightingV2Overrides(activeDecor?.lighting),
+      });
     } else {
-      sunDirLight.position.set(-3.8, isPlaza ? 16 : 6.5, 4.8);
-    }
-    sunDirLight.castShadow = true;
-    sunDirLight.shadow.mapSize.width = 1024;
-    sunDirLight.shadow.mapSize.height = 1024;
-    sunDirLight.shadow.bias = -0.0003;
-    sunDirLight.shadow.normalBias = 0.015;
-    sunDirLight.shadow.camera.near = 0.5;
-    sunDirLight.shadow.camera.far = isPlaza ? 42 : 20;
-    const shHalf = isPlaza ? 9.5 : 4.5;
-    sunDirLight.shadow.camera.left = -shHalf;
-    sunDirLight.shadow.camera.right = shHalf;
-    sunDirLight.shadow.camera.top = shHalf;
-    sunDirLight.shadow.camera.bottom = -shHalf;
-    scene.add(sunDirLight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
-    if (isCafe) {
-      [
-        [-0.85, GH - 0.55, -2.0],
-        [-1.85, GH - 0.55, 0.95],
-        [1.85, GH - 0.55, 0.85],
-      ].forEach(([lx, ly, lz]) => {
-        const cafeLight = new THREE.PointLight(0xffd28a, 0.65 * Math.PI, 6.8, 1);
-        cafeLight.position.set(lx, ly, lz);
-        scene.add(cafeLight);
-      });
-    } else if (!isPlaza) {
-      // 4 Perfectly Symmetric Ceiling Track Spotlights aimed equally at all 4 walls
-      const spotOff = GW * 0.27;
-      const symWallSpots: [number, number, number, number][] = [
-        [0, -spotOff, 0, -GD / 2],
-        [0, spotOff, 0, GD / 2],
-        [spotOff, 0, GW / 2, 0],
-        [-spotOff, 0, -GW / 2, 0],
-      ];
-      symWallSpots.forEach(([sx, sz, tx, tz]) => {
-        const wallSpot = new THREE.SpotLight(
-          cubeLightTheme ? cubeLightTheme.spotColor : 0xfff5e3,
-          (cubeLightTheme ? cubeLightTheme.spotWallIntensity : 0.23) * Math.PI,
-          8.5,
-          Math.PI / 3.0,
-          0.75,
-          1.2
-        );
-        wallSpot.position.set(sx, GH - 0.05, sz);
-        wallSpot.target.position.set(tx, 1.5, tz);
-        scene.add(wallSpot);
-        scene.add(wallSpot.target);
-      });
-
-      const spotCenterPlinth = new THREE.SpotLight(
-        cubeLightTheme ? cubeLightTheme.spotColor : 0xfff5e3,
-        (cubeLightTheme ? cubeLightTheme.spotCenterIntensity : 0.38) * Math.PI,
-        6.5,
-        Math.PI / 5,
-        0.75,
-        1.2
+      const ambientLight = new THREE.AmbientLight(
+        isPlaza ? 0xf1f5f9 : 0xfff3e0,
+        (isPlaza ? 0.68 : 0.80) * Math.PI
       );
-      spotCenterPlinth.position.set(0, GH - 0.05, 0);
-      spotCenterPlinth.target.position.set(0, 0.2, 0);
-      scene.add(spotCenterPlinth);
-      scene.add(spotCenterPlinth.target);
+      scene.add(ambientLight);
+
+      const ceilingLight = new THREE.HemisphereLight(
+        isPlaza ? 0xe2e8f0 : 0xfff7e6,
+        isPlaza ? 0x94a3b8 : 0xc2956e,
+        (isPlaza ? 0.30 : 0.42) * Math.PI
+      );
+      ceilingLight.position.set(0, isPlaza ? 12 : GH, 0);
+      scene.add(ceilingLight);
+
+      const sunDirLight = new THREE.DirectionalLight(
+        isPlaza ? 0xf8fafc : 0xfff5e4,
+        (isPlaza ? 0.52 : 0.46) * Math.PI
+      );
+      sunDirLight.position.set(-3.8, isPlaza ? 16 : 6.5, 4.8);
+      sunDirLight.castShadow = true;
+      sunDirLight.shadow.mapSize.width = 1024;
+      sunDirLight.shadow.mapSize.height = 1024;
+      sunDirLight.shadow.bias = -0.0003;
+      sunDirLight.shadow.normalBias = 0.015;
+      sunDirLight.shadow.camera.near = 0.5;
+      sunDirLight.shadow.camera.far = isPlaza ? 42 : 20;
+      const shHalf = isPlaza ? 9.5 : 4.5;
+      sunDirLight.shadow.camera.left = -shHalf;
+      sunDirLight.shadow.camera.right = shHalf;
+      sunDirLight.shadow.camera.top = shHalf;
+      sunDirLight.shadow.camera.bottom = -shHalf;
+      scene.add(sunDirLight);
+
+      if (isCafe) {
+        [
+          [-0.85, GH - 0.55, -2.0],
+          [-1.85, GH - 0.55, 0.95],
+          [1.85, GH - 0.55, 0.85],
+        ].forEach(([lx, ly, lz]) => {
+          const cafeLight = new THREE.PointLight(0xffd28a, 0.65 * Math.PI, 6.8, 1);
+          cafeLight.position.set(lx, ly, lz);
+          scene.add(cafeLight);
+        });
+      }
     }
 
-    // 5. ARCHITECTURE (Custom Cube Decor Floor / Walls / Ceiling for Artist & User Cubes)
+    // 5. ARCHITECTURE (ARTPOP_Gallery_Interior_V2.glb for Artist & User Cubes; procedural shell for Plaza/Cafe)
     let floorMat: THREE.MeshStandardMaterial;
-    if (isCustomCube && activeDecor) {
-      floorMat = createCubeFloorMaterial(activeDecor.floor);
+    if (isCustomCube) {
+      floorMat = new THREE.MeshStandardMaterial({
+        color: 0xd6d2ca,
+        roughness: 0.35,
+        metalness: 0.02,
+      });
     } else {
       const floorCanvas = document.createElement('canvas');
       floorCanvas.width = 512; floorCanvas.height = 512;
@@ -502,15 +508,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       addBoundaryLine(edgeT, GH, edgeT, GW / 2 - edgeT / 2, GH / 2, GD / 2 - edgeT / 2);
     }
 
-    const wallMat = customWallSpec
-      ? customWallSpec.wallMat
-      : new THREE.MeshStandardMaterial({
-          color: isPlaza ? 0xcdd2d9 : 0xf5ede0,
-          roughness: 0.90,
-          metalness: 0.0,
-          emissive: 0x000000,
-          emissiveIntensity: 0,
-        });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: isPlaza ? 0xcdd2d9 : isCustomCube ? 0xf2eee8 : 0xf5ede0,
+      roughness: 0.90,
+      metalness: 0.0,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
     const wallN = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), wallMat);
     wallN.position.set(0, GH / 2, -GD / 2);
     wallN.receiveShadow = true;
@@ -540,24 +544,54 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     const roomWallMeshes: THREE.Mesh[] = [wallN, wallS, wallE, wallW];
 
-    const ceilMat = customWallSpec
-      ? customWallSpec.ceilMat
-      : new THREE.MeshStandardMaterial({
-          color: isPlaza ? 0xc4cad2 : 0xfbf7f0,
-          roughness: 0.92,
-          emissive: 0x000000,
-          emissiveIntensity: 0,
-        });
+    const ceilMat = new THREE.MeshStandardMaterial({
+      color: isPlaza ? 0xc4cad2 : isCustomCube ? 0xfaf8f5 : 0xfbf7f0,
+      roughness: 0.92,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), ceilMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = GH;
     scene.add(ceiling);
+
+    let interiorV2Mounted = false;
+    if (isCustomCube) {
+      loadGalleryInteriorV2Template()
+        .then((template) => {
+          if (isSceneDisposed) return;
+          const interiorV2 = template.clone(true);
+          prepareGalleryAssetV2(interiorV2, {
+            customWallMat: customWallSpec ? customWallSpec.wallMat : null,
+            customCeilMat: customWallSpec ? customWallSpec.ceilMat : null,
+            customFloorMat,
+          });
+          scene.add(interiorV2);
+          interiorV2Mounted = true;
+          // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement mode!)
+          floor.visible = false;
+          ceiling.visible = false;
+          wallMat.visible = false;
+        })
+        .catch((err) => {
+          console.warn('[WhiteCube3D] Failed to load ARTPOP_Gallery_Interior_V2.glb:', err);
+          if (isSceneDisposed) return;
+          if (customWallSpec) {
+            roomWallMeshes.forEach((w) => { w.material = customWallSpec.wallMat; });
+            ceiling.material = customWallSpec.ceilMat;
+          }
+          if (customFloorMat) {
+            floor.material = customFloorMat;
+          }
+        });
+    }
 
     // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props + Live Direct Placement Guides
     let decorItemRoots = new Map<string, THREE.Group>();
     const decorPickMeshes: THREE.Object3D[] = [];
     if (isCustomCube && activeDecor) {
       const decorBuilt = buildCubeDecor3DGroup(activeDecor, GW, GD, GH);
+      applySrgbToCubeTextures(decorBuilt.group);
       scene.add(decorBuilt.group);
       decorObstacles.push(...decorBuilt.obstacles);
       decorItemRoots = decorBuilt.itemRoots;
@@ -1119,168 +1153,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         neCorner.add(leaf);
       });
       scene.add(neCorner);
-    } else {
-      // === CONTEMPORARY ART GALLERY & USER CUBE DETAILS (일반 유저 큐브도 갤러리와 동일하게 구성) ===
-      // Toned-Down White Flush Ceiling-Mounted Rectangular Track Lighting System (톤다운된 화이트 레일 및 레일등 + 5% 웜톤/밝기 상향)
-      const trackY = GH - 0.014; // Top of the 0.028m-thick rail sits flush at y = GH (directly attached to ceiling)
-      const trackSpan = GW - 1.90; // 4.10m square perimeter track
-      const halfTrack = trackSpan * 0.5; // 2.05m
-      const railSilverMat = new THREE.MeshStandardMaterial({
-        color: cubeLightTheme ? cubeLightTheme.railColor : 0xe3dfd7,
-        metalness: cubeLightTheme && cubeLightTheme.railColor === 0xc29a5b ? 0.55 : 0.08,
-        roughness: 0.52,
-      });
-      const canWhiteMat = new THREE.MeshStandardMaterial({
-        color: cubeLightTheme ? cubeLightTheme.canColor : 0xe8e4dc,
-        roughness: 0.50,
-        metalness: cubeLightTheme && cubeLightTheme.canColor === 0xb68b4c ? 0.5 : 0.06,
-      });
-      const lensGlowMat = new THREE.MeshBasicMaterial({
-        color: cubeLightTheme ? cubeLightTheme.lensColor : 0xfff5e3,
-      });
-      const bezelGlowMat = new THREE.MeshStandardMaterial({
-        color: cubeLightTheme ? cubeLightTheme.lensColor : 0xfff0d4,
-        emissive: cubeLightTheme ? cubeLightTheme.bezelEmissive : 0xffe4b8,
-        emissiveIntensity: 0.90,
-        roughness: 0.2,
-      });
-
-      // 4 Sides of the Ceiling-Flush Rectangular Perimeter Track Rail (no hanging wires)
-      const trackBars: [number, number, number, number][] = [
-        [trackSpan + 0.04, 0.038, 0, -halfTrack],
-        [trackSpan + 0.04, 0.038, 0, halfTrack],
-        [0.038, trackSpan + 0.04, -halfTrack, 0],
-        [0.038, trackSpan + 0.04, halfTrack, 0],
-      ];
-      trackBars.forEach(([tw, td, tx, tz]) => {
-        const railMesh = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.028, td), railSilverMat);
-        railMesh.position.set(tx, trackY, tz);
-        scene.add(railMesh);
-      });
-
-      // Articulated Cylindrical Track Spotlight Heads mounted directly to the ceiling track rail
-      const addTrackSpotlight = (lx: number, lz: number, aimYaw: number, aimTilt = 0.52) => {
-        const fixGroup = new THREE.Group();
-        fixGroup.position.set(lx, trackY - 0.014, lz);
-        fixGroup.rotation.y = aimYaw;
-
-        // Flush track adapter & short stem attached directly to ceiling rail
-        const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.020, 0.032), railSilverMat);
-        adapter.position.y = -0.006;
-        fixGroup.add(adapter);
-
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.032, 10), railSilverMat);
-        stem.position.y = -0.022;
-        fixGroup.add(stem);
-
-        // Swivel spotlight cylinder head
-        const headPivot = new THREE.Group();
-        headPivot.position.y = -0.042;
-        headPivot.rotation.x = aimTilt;
-        fixGroup.add(headPivot);
-
-        const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.115, 18), canWhiteMat);
-        headPivot.add(canBody);
-
-        const canBackCap = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.012, 16), railSilverMat);
-        canBackCap.position.y = 0.058;
-        headPivot.add(canBackCap);
-
-        const glowRing = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.035, 0.014, 16), bezelGlowMat);
-        glowRing.position.y = -0.055;
-        headPivot.add(glowRing);
-
-        const bulbDisk = new THREE.Mesh(new THREE.CircleGeometry(0.031, 16), lensGlowMat);
-        bulbDisk.rotation.x = Math.PI / 2;
-        bulbDisk.position.y = -0.063;
-        headPivot.add(bulbDisk);
-
-        scene.add(fixGroup);
-      };
-
-      // North rail spotlights (5 lamps aimed at North wall: aimYaw = 0)
-      [-1.55, -0.78, 0, 0.78, 1.55].forEach((lx) => addTrackSpotlight(lx, -halfTrack, 0, 0.54));
-      // West rail spotlights (4 lamps aimed at West wall: aimYaw = Math.PI / 2)
-      [-1.35, -0.45, 0.45, 1.35].forEach((lz) => addTrackSpotlight(-halfTrack, lz, Math.PI / 2, 0.54));
-      // East rail spotlights (4 lamps aimed at East wall: aimYaw = -Math.PI / 2)
-      [-1.35, -0.45, 0.45, 1.35].forEach((lz) => addTrackSpotlight(halfTrack, lz, -Math.PI / 2, 0.54));
-      // South rail spotlights (3 lamps aimed at South wall & Center Plinth)
-      [-1.1, 1.1].forEach((lx) => addTrackSpotlight(lx, halfTrack, Math.PI, 0.52));
-      addTrackSpotlight(0, halfTrack, 0, -0.42); // Center lamp angled toward the center guestbook pedestal
     }
 
-    // Monolithic Matte-White Center Cube Pedestal + Detailed Open Hardcover Guestbook Notebook (일반 유저 큐브에서는 방명록 제외)
+    // Guestbook Pedestal & Hardcover Book (V2 GLB at [2.68, 0, -0.62] for Artist/User Cubes; procedural center plinth for Cafe)
     clickableObjectsRef.current = [];
-    const pbX = isPlaza ? 2.35 : 0;
-    const pbY = isPlaza ? 0.08 : 0;
-    const pbZ = isPlaza ? 1.85 : 0;
-
-    // Subtle dark recessed shadow-gap base reveal under the white cube
-    const plinthShadowBase = new THREE.Mesh(
-      new THREE.BoxGeometry(0.61, 0.012, 0.61),
-      new THREE.MeshBasicMaterial({ color: 0x78716c })
-    );
-    plinthShadowBase.position.set(pbX, pbY + 0.006, pbZ);
-
-    // Pure monolithic matte-white cube pedestal (no dark wireframe outlines)
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.46, metalness: 0.01 });
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.42, 0.64), plinthMat);
-    plinth.position.set(pbX, pbY + 0.216, pbZ);
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-
-    const guestbookGroup = new THREE.Group();
-    guestbookGroup.position.set(pbX, pbY, pbZ);
-    guestbookGroup.rotation.y = 0.06; // Subtle natural angle on top of the cube like Reference Photo
-
-    // Reddish-brown leather hardcover binding
-    const gbCover = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.012, 0.27),
-      new THREE.MeshStandardMaterial({ color: 0x7c4631, roughness: 0.58 })
-    );
-    gbCover.position.set(0, 0.432, 0);
-    gbCover.castShadow = true;
-    guestbookGroup.add(gbCover);
-
-    // Detailed open book page texture with fine ruled lines & subtle spine shading
-    const pageCv = document.createElement('canvas');
-    pageCv.width = 256;
-    pageCv.height = 256;
-    const pgCtx = pageCv.getContext('2d')!;
-    const pgGrad = pgCtx.createLinearGradient(0, 0, 256, 0);
-    pgGrad.addColorStop(0, '#e8e0d2');
-    pgGrad.addColorStop(0.12, '#fcfaf5');
-    pgGrad.addColorStop(0.88, '#fdfbf7');
-    pgGrad.addColorStop(1, '#e2d9c8');
-    pgCtx.fillStyle = pgGrad;
-    pgCtx.fillRect(0, 0, 256, 256);
-    pgCtx.strokeStyle = 'rgba(160, 148, 134, 0.32)';
-    pgCtx.lineWidth = 2;
-    for (let ly = 36; ly <= 220; ly += 20) {
-      pgCtx.beginPath();
-      pgCtx.moveTo(24, ly);
-      pgCtx.lineTo(232, ly);
-      pgCtx.stroke();
-    }
-    const pageTex = new THREE.CanvasTexture(pageCv);
-    const gbPageMat = new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.82 });
-
-    const gbPageL = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
-    gbPageL.position.set(-0.090, 0.443, 0);
-    gbPageL.rotation.z = -0.04;
-    guestbookGroup.add(gbPageL);
-
-    const gbPageR = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
-    gbPageR.position.set(0.090, 0.443, 0);
-    gbPageR.rotation.z = 0.04;
-    guestbookGroup.add(gbPageR);
-
-    const gbRibbon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.012, 0.019, 0.26),
-      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45 })
-    );
-    gbRibbon.position.set(0, 0.445, 0.01);
-    guestbookGroup.add(gbRibbon);
+    const pbX = isPlaza ? 2.35 : isCustomCube ? GUESTBOOK_PLACEMENT_V2.position[0] : 0;
+    const pbY = isPlaza ? 0.08 : isCustomCube ? GUESTBOOK_PLACEMENT_V2.position[1] : 0;
+    const pbZ = isPlaza ? 1.85 : isCustomCube ? GUESTBOOK_PLACEMENT_V2.position[2] : 0;
 
     const gbCanvas = document.createElement('canvas');
     gbCanvas.width = 256; gbCanvas.height = 64;
@@ -1297,14 +1176,120 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     gbCtx.textBaseline = 'middle';
     gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
 
+    const gbLabelTex = new THREE.CanvasTexture(gbCanvas);
+    if (isCustomCube) {
+      gbLabelTex.colorSpace = THREE.SRGBColorSpace;
+    }
     const guestbookLabelMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(0.42, 0.105),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gbCanvas), transparent: true, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ map: gbLabelTex, transparent: true, side: THREE.DoubleSide })
     );
-    guestbookLabelMesh.position.set(0, 0.62, 0);
-    guestbookGroup.add(guestbookLabelMesh);
 
-    if (!isPlaza) {
+    if (isCustomCube) {
+      guestbookLabelMesh.position.set(pbX, 1.05, pbZ);
+      scene.add(guestbookLabelMesh);
+      clickableObjectsRef.current.push({ mesh: guestbookLabelMesh, type: 'guestbook', data: null });
+
+      let guestbookHitbox: THREE.Mesh | null = new THREE.Mesh(
+        new THREE.BoxGeometry(0.50, 0.84, 0.60),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      guestbookHitbox.position.set(pbX, 0.42, pbZ);
+      scene.add(guestbookHitbox);
+      clickableObjectsRef.current.push({ mesh: guestbookHitbox, type: 'guestbook', data: null });
+
+      loadGuestbookV2Template()
+        .then((template) => {
+          if (isSceneDisposed) return;
+          const gbModel = template.clone(true);
+          prepareGuestbookAssetV2(gbModel);
+          scene.add(gbModel);
+          gbModel.traverse((child) => {
+            const m = child as THREE.Mesh;
+            if (m.isMesh) {
+              clickableObjectsRef.current.push({ mesh: m, type: 'guestbook', data: null });
+            }
+          });
+          if (guestbookHitbox) {
+            const hbIdx = clickableObjectsRef.current.findIndex((o) => o.mesh === guestbookHitbox);
+            if (hbIdx >= 0) clickableObjectsRef.current.splice(hbIdx, 1);
+            scene.remove(guestbookHitbox);
+            guestbookHitbox.geometry.dispose();
+            (guestbookHitbox.material as THREE.Material).dispose();
+            guestbookHitbox = null;
+          }
+        })
+        .catch((err) => {
+          console.warn('[WhiteCube3D] Failed to load ARTPOP_Guestbook.glb:', err);
+        });
+    } else if (!isPlaza) {
+      // Cafe procedural center pedestal & open book
+      const plinthShadowBase = new THREE.Mesh(
+        new THREE.BoxGeometry(0.61, 0.012, 0.61),
+        new THREE.MeshBasicMaterial({ color: 0x78716c })
+      );
+      plinthShadowBase.position.set(pbX, pbY + 0.006, pbZ);
+
+      const plinthMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.46, metalness: 0.01 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.42, 0.64), plinthMat);
+      plinth.position.set(pbX, pbY + 0.216, pbZ);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+
+      const guestbookGroup = new THREE.Group();
+      guestbookGroup.position.set(pbX, pbY, pbZ);
+      guestbookGroup.rotation.y = 0.06;
+
+      const gbCover = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.012, 0.27),
+        new THREE.MeshStandardMaterial({ color: 0x7c4631, roughness: 0.58 })
+      );
+      gbCover.position.set(0, 0.432, 0);
+      gbCover.castShadow = true;
+      guestbookGroup.add(gbCover);
+
+      const pageCv = document.createElement('canvas');
+      pageCv.width = 256;
+      pageCv.height = 256;
+      const pgCtx = pageCv.getContext('2d')!;
+      const pgGrad = pgCtx.createLinearGradient(0, 0, 256, 0);
+      pgGrad.addColorStop(0, '#e8e0d2');
+      pgGrad.addColorStop(0.12, '#fcfaf5');
+      pgGrad.addColorStop(0.88, '#fdfbf7');
+      pgGrad.addColorStop(1, '#e2d9c8');
+      pgCtx.fillStyle = pgGrad;
+      pgCtx.fillRect(0, 0, 256, 256);
+      pgCtx.strokeStyle = 'rgba(160, 148, 134, 0.32)';
+      pgCtx.lineWidth = 2;
+      for (let ly = 36; ly <= 220; ly += 20) {
+        pgCtx.beginPath();
+        pgCtx.moveTo(24, ly);
+        pgCtx.lineTo(232, ly);
+        pgCtx.stroke();
+      }
+      const pageTex = new THREE.CanvasTexture(pageCv);
+      const gbPageMat = new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.82 });
+
+      const gbPageL = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
+      gbPageL.position.set(-0.090, 0.443, 0);
+      gbPageL.rotation.z = -0.04;
+      guestbookGroup.add(gbPageL);
+
+      const gbPageR = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.245), gbPageMat);
+      gbPageR.position.set(0.090, 0.443, 0);
+      gbPageR.rotation.z = 0.04;
+      guestbookGroup.add(gbPageR);
+
+      const gbRibbon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.012, 0.019, 0.26),
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45 })
+      );
+      gbRibbon.position.set(0, 0.445, 0.01);
+      guestbookGroup.add(gbRibbon);
+
+      guestbookLabelMesh.position.set(0, 0.62, 0);
+      guestbookGroup.add(guestbookLabelMesh);
+
       scene.add(plinthShadowBase);
       scene.add(plinth);
       scene.add(guestbookGroup);
@@ -1377,9 +1362,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       ivoryDoorHitbox.position.set(0, 1.09, 0.01);
       doorGroup.add(ivoryDoorHitbox);
 
-      const toSrgbChannel = (c: number) =>
-        c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055;
-
       const doorLoader = new GLTFLoader();
       doorLoader.load(
         '/models/ARTPOP_Door_Ivory_Slim.glb',
@@ -1389,40 +1371,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             return;
           }
           const doorModel = gltf.scene;
-          // 1.02m x 2.413m -> 0.918m x 2.172m while keeping the authored 12mm slim depth relief crisp
+          // 1.02m x 2.413m -> 0.918m x 2.172m (fits V2 East skirting gap [-2.38, -1.32] cleanly!)
           doorModel.scale.set(0.90, 0.90, 1.0);
-          // Rear contact plane is local glTF Z=0; place 4mm proud of wallE (local z = -0.01) for flush fit without z-fighting
+          // Rear contact plane is local glTF Z=0; place 4mm proud of Wall_East (inner face x = 3.00)
           doorModel.position.set(0, 0, -0.006);
 
-          const processedMats = new Set<THREE.Material>();
           doorModel.traverse((child) => {
             const mesh = child as THREE.Mesh;
             if (!mesh.isMesh) return;
             mesh.castShadow = false;
             mesh.receiveShadow = true;
-
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((mat) => {
-              if (!mat || processedMats.has(mat)) return;
-              processedMats.add(mat);
-              const stdMat = mat as THREE.MeshStandardMaterial;
-              if (stdMat.color) {
-                // Convert glTF linear baseColorFactor to sRGB for our linear-passthrough renderer
-                stdMat.color.setRGB(
-                  toSrgbChannel(stdMat.color.r),
-                  toSrgbChannel(stdMat.color.g),
-                  toSrgbChannel(stdMat.color.b)
-                );
-              }
-              if (typeof stdMat.metalness === 'number' && stdMat.metalness > 0.5) {
-                // Soften high-metalness brass for bright warm satin sheen without an environment map
-                stdMat.metalness = 0.42;
-                stdMat.roughness = Math.max(0.28, Math.min(0.42, (stdMat.roughness ?? 0.26) + 0.08));
-                stdMat.emissive = new THREE.Color(0x4a3010);
-                stdMat.emissiveIntensity = 0.16;
-              }
-              stdMat.needsUpdate = true;
-            });
 
             clickableObjectsRef.current.push({
               mesh,
@@ -1644,6 +1602,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     posterGroup.rotation.y = -Math.PI / 2;
 
     const posterTex = new THREE.CanvasTexture(posterCanvas);
+    if (isCustomCube) {
+      posterTex.colorSpace = THREE.SRGBColorSpace;
+    }
     const posterFront = new THREE.Mesh(
       new THREE.PlaneGeometry(posterW, posterH),
       new THREE.MeshBasicMaterial({ map: posterTex })
@@ -1699,6 +1660,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       showSpeechBubble,
       disposeSpeechTimer,
     } = build3DCharacterRig(user, 1.0);
+    if (isCustomCube) {
+      applySrgbToCubeTextures(characterGroup);
+    }
     showSpeechBubbleRef.current = showSpeechBubble;
     characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     characterGroup.rotation.y = charPosRef.current.angle;
@@ -1813,6 +1777,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           createdAt: '',
         };
         const rig = build3DCharacterRig(fakeProfile, 1.0);
+        if (isCustomCube) {
+          applySrgbToCubeTextures(rig.characterGroup);
+        }
         const peerY = Number.isFinite(payload.y) ? payload.y : 0;
         rig.characterGroup.position.set(payload.x, peerY, payload.z);
         rig.characterGroup.rotation.y = payload.angle;
@@ -1947,46 +1914,26 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
         const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth
 
-        const westCount = curArtist.artworks.filter((a) => a.wall === 'west').length;
-        const eastCount = curArtist.artworks.filter((a) => a.wall === 'east').length;
-        let migratedWestIdx = 0;
+        const resolvedLayout = resolveGalleryArtworkLayout(curArtist.artworks, {
+          gw: GW,
+          gd: GD,
+          gh: GH,
+          doorZ,
+          posterCenterZ,
+          posterW,
+        });
 
         curArtist.artworks.forEach((art) => {
-        const artW = Math.max(0.1, Math.min(GW - 0.16, art.widthMeter || 1.2));
-        const artH = Math.max(0.1, Math.min(GH - 0.2, art.heightMeter || 1.5));
-        const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
-
-        let effectiveWall: 'north' | 'east' | 'south' | 'west' =
-          art.wall === 'north' || art.wall === 'east' || art.wall === 'south' || art.wall === 'west'
-            ? art.wall
-            : 'north';
-        let uCoord =
-          effectiveWall === 'north' || effectiveWall === 'south'
-            ? art.wallPosition * (GW * 0.35)
-            : art.wallPosition * (GD * 0.35);
-
-        // If an East-wall artwork would overlap the centered poster or exit door, place it cleanly on the West wall
-        if (effectiveWall === 'east') {
-          const halfW = artW * 0.5 + 0.08;
-          const overlapsPoster = uCoord + halfW > posterCenterZ - posterW * 0.5 && uCoord - halfW < posterCenterZ + posterW * 0.5;
-          const overlapsDoor = uCoord + halfW > doorZ - 0.54 && uCoord - halfW < doorZ + 0.54;
-          if (overlapsPoster || overlapsDoor) {
-            effectiveWall = 'west';
-            if (westCount === 0 && eastCount === 1) {
-              uCoord = 0;
-            } else {
-              uCoord = migratedWestIdx % 2 === 0 ? -1.1 : 1.1;
-              migratedWestIdx++;
-            }
-          }
-        } else if (effectiveWall === 'west' && eastCount > 0 && westCount === 1 && art.wallPosition === 0) {
-          uCoord = 1.1;
-          migratedWestIdx = 0;
-        }
-
-        const wallSpan = effectiveWall === 'north' || effectiveWall === 'south' ? GW : GD;
-        const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - 0.08);
-        uCoord = Math.max(-maxSafeU, Math.min(maxSafeU, uCoord));
+        const slot = resolvedLayout.get(art.id);
+        const artW = slot ? slot.artW : Math.max(0.1, Math.min(GW - 0.16, art.widthMeter || 1.2));
+        const artH = slot ? slot.artH : Math.max(0.1, Math.min(GH - 0.2, art.heightMeter || 1.5));
+        const artY = slot ? slot.artY : Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+        const effectiveWall: 'north' | 'east' | 'south' | 'west' = slot
+          ? slot.wall
+          : art.wall === 'north' || art.wall === 'east' || art.wall === 'south' || art.wall === 'west'
+          ? art.wall
+          : 'north';
+        const uCoord = slot ? slot.u : 0;
 
         artworkResolvedCoords.set(art.id, { wall: effectiveWall, u: uCoord });
 
@@ -2052,6 +1999,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 46);
           }
           const labelTex = new THREE.CanvasTexture(labelCv);
+          if (isCustomCube) {
+            labelTex.colorSpace = THREE.SRGBColorSpace;
+          }
 
           const labelY = Math.max(-artY + 0.08, -(artH * 0.5 + 0.115));
           const labelCard = new THREE.Mesh(
@@ -2077,6 +2027,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           if (isSceneDisposed || myGen !== dynamicContentGen) {
             loadedTex.dispose();
             return;
+          }
+          if (isCustomCube) {
+            loadedTex.colorSpace = THREE.SRGBColorSpace;
           }
           canvasMat.map = loadedTex;
           canvasMat.needsUpdate = true;
@@ -2137,6 +2090,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       lCtx.fill();
 
       const tex = new THREE.CanvasTexture(cv);
+      if (isCustomCube) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+      }
       tex.userData.shared = true;
       tex.needsUpdate = true;
       return tex;
@@ -2754,7 +2710,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
                   }
                   const stdMat = mat as THREE.MeshStandardMaterial;
                   if (stdMat.map) {
-                    stdMat.map.colorSpace = THREE.NoColorSpace;
+                    stdMat.map.colorSpace = isCustomCube ? THREE.SRGBColorSpace : THREE.NoColorSpace;
                     stdMat.map.needsUpdate = true;
                   }
                 });
@@ -2829,7 +2785,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       };
 
       const isBlockedByDecorFurniture = (x: number, z: number, radius: number): boolean => {
-        if (Math.hypot(x - pbX, z - pbZ) < 0.58 + radius) return true;
+        if (isCustomCube) {
+          if (x >= pbX - 0.30 - radius && x <= pbX + 0.30 + radius && z >= pbZ - 0.34 - radius && z <= pbZ + 0.34 + radius) {
+            return true;
+          }
+        } else if (Math.hypot(x - pbX, z - pbZ) < 0.58 + radius) {
+          return true;
+        }
         for (let i = 0; i < decorObstacles.length; i++) {
           const ob = decorObstacles[i];
           if (x >= ob.minX - radius && x <= ob.maxX + radius && z >= ob.minZ - radius && z <= ob.maxZ + radius) {
@@ -3207,6 +3169,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           }
         });
       });
+      if (isCustomCube) {
+        applySrgbToCubeTextures(dynamicContentGroup);
+      }
     };
 
     rebuildDynamicContentRef.current = rebuildDynamicContent;
@@ -3675,6 +3640,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const obstacleBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> =
       isPlaza
         ? []
+        : isCustomCube
+        ? [{ minX: pbX - 0.40, maxX: pbX + 0.40, minZ: pbZ - 0.44, maxZ: pbZ + 0.44 }]
         : [{ minX: pbX - 0.53, maxX: pbX + 0.53, minZ: pbZ - 0.53, maxZ: pbZ + 0.53 }];
     if (isCafe) {
       obstacleBoxes.push(
@@ -4104,8 +4071,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('resize', handleResize);
+      if (!interiorV2Mounted) {
+        if (customWallSpec) {
+          if (customWallSpec.wallMat.map) customWallSpec.wallMat.map.dispose();
+          customWallSpec.wallMat.dispose();
+          if (customWallSpec.ceilMat.map) customWallSpec.ceilMat.map.dispose();
+          customWallSpec.ceilMat.dispose();
+        }
+        if (customFloorMat) {
+          if (customFloorMat.map) customFloorMat.map.dispose();
+          customFloorMat.dispose();
+        }
+      }
+      lightingV2Handle?.dispose();
+      lightingV2Handle = null;
       disposeObject3D(scene);
       renderer.dispose();
+      THREE.ColorManagement.enabled = true;
       container.innerHTML = '';
     };
   }, [roomBaseVisualKey, userVisualKey]);

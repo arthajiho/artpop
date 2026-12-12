@@ -63,25 +63,25 @@ export interface SeoulLightingJson {
 export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   tested_three_version: '0.169.0',
   renderer: {
-    toneMapping: 'AgXToneMapping',
-    toneMappingExposure: 1.06,
+    toneMapping: 'ACESFilmicToneMapping',
+    toneMappingExposure: 1.22,
     outputColorSpace: 'SRGBColorSpace',
     pixelRatioCap: 1.5,
-    shadowMap: 'PCFSoftShadowMap',
+    shadowMap: 'PCFShadowMap',
   },
   directional: {
     color: '#FFE0B2',
-    intensity: 2.45,
+    intensity: 4.3,
     offset_xyz: [-7.5, 8.2, 4.8],
-    shadowMapSize: 2048,
-    shadowOrthoHalfExtent: 16,
+    shadowMapSize: 1024,
+    shadowOrthoHalfExtent: 14,
     normalBias: 0.045,
     bias: -0.0003,
   },
   hemisphere: {
     sky: '#CFE0F0',
     ground: '#A89A82',
-    intensity: 1.55,
+    intensity: 2.82,
   },
   materials: {
     baseColorTexture: 'sRGB',
@@ -166,6 +166,100 @@ export interface SeoulLightingRig {
  * Uses exactly one directional sun + one hemisphere light (no duplicate ambient lights)
  * and dynamically adapts shadow frustum between runtime_shadow (±16) and overview (±62).
  */
+export const SEOUL_NON_BUILDING_SATURATION_FACTOR = 1.03; // +3% saturation for terrain/water/foliage/sky/backdrop only (excludes buildings)
+
+function linearChannelToSrgb(c: number): number {
+  const v = Math.max(0, Math.min(1, c));
+  return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+}
+
+function srgbChannelToLinear(c: number): number {
+  const v = Math.max(0, Math.min(1, c));
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * Luminance-preserving Rec.709 saturation boost on an sRGB hex string or numeric color.
+ */
+export function boostSrgbHexSaturation(
+  hex: string | number,
+  factor: number = SEOUL_NON_BUILDING_SATURATION_FACTOR
+): string {
+  const num =
+    typeof hex === 'number'
+      ? hex
+      : parseInt(String(hex).replace(/^#/, ''), 16);
+  if (!Number.isFinite(num)) return typeof hex === 'string' ? hex : '#ffffff';
+  const r = ((num >> 16) & 0xff) / 255;
+  const g = ((num >> 8) & 0xff) / 255;
+  const b = (num & 0xff) / 255;
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const nr = Math.round(Math.max(0, Math.min(1, luma + (r - luma) * factor)) * 255);
+  const ng = Math.round(Math.max(0, Math.min(1, luma + (g - luma) * factor)) * 255);
+  const nb = Math.round(Math.max(0, Math.min(1, luma + (b - luma) * factor)) * 255);
+  return `#${((nr << 16) | (ng << 8) | nb).toString(16).padStart(6, '0')}`;
+}
+
+/**
+ * Luminance-preserving Rec.709 saturation boost on a Three.js linear-space Color.
+ */
+function boostLinearThreeColorSaturation(
+  color: THREE.Color,
+  factor: number = SEOUL_NON_BUILDING_SATURATION_FACTOR
+): void {
+  const sr = linearChannelToSrgb(color.r);
+  const sg = linearChannelToSrgb(color.g);
+  const sb = linearChannelToSrgb(color.b);
+  const luma = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+  const nr = Math.max(0, Math.min(1, luma + (sr - luma) * factor));
+  const ng = Math.max(0, Math.min(1, luma + (sg - luma) * factor));
+  const nb = Math.max(0, Math.min(1, luma + (sb - luma) * factor));
+  color.setRGB(srgbChannelToLinear(nr), srgbChannelToLinear(ng), srgbChannelToLinear(nb));
+}
+
+/**
+ * Applies exact Rec.709 saturation boost once in-place to a non-building texture map (e.g., meadow/paver/limestone).
+ */
+function boostTextureSaturationOnce(
+  tex: THREE.Texture,
+  factor: number = SEOUL_NON_BUILDING_SATURATION_FACTOR
+): void {
+  if (!tex || tex.userData?.__satBoosted || typeof document === 'undefined') return;
+  try {
+    const img = tex.image as (HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined);
+    const w = img ? ('naturalWidth' in img && img.naturalWidth ? img.naturalWidth : img.width) : 0;
+    const h = img ? ('naturalHeight' in img && img.naturalHeight ? img.naturalHeight : img.height) : 0;
+    if (!img || !w || !h) return;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const nr = luma + (r - luma) * factor;
+      const ng = luma + (g - luma) * factor;
+      const nb = luma + (b - luma) * factor;
+      d[i] = nr < 0 ? 0 : nr > 255 ? 255 : Math.round(nr);
+      d[i + 1] = ng < 0 ? 0 : ng > 255 ? 255 : Math.round(ng);
+      d[i + 2] = nb < 0 ? 0 : nb > 255 ? 255 : Math.round(nb);
+    }
+    ctx.putImageData(imgData, 0, 0);
+    tex.image = cv;
+    tex.userData = tex.userData || {};
+    tex.userData.__satBoosted = true;
+    tex.needsUpdate = true;
+  } catch {
+    // Ignore CORS / headless canvas readback restrictions
+  }
+}
+
 export function configureSeoulLighting(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -177,9 +271,9 @@ export function configureSeoulLighting(
 
   let activeSpec: SeoulLightingJson = initialSpec;
 
-  // 5:00 PM late-afternoon clear blue-to-warm-cream sky dome & gentle golden mist (오후 5시)
-  scene.background = new THREE.Color(0xc5d8ea);
-  scene.fog = new THREE.FogExp2(0xe6decb, 0.0032);
+  // 5:00 PM late-afternoon clear blue-to-warm-cream sky dome & gentle golden mist (+3% non-building saturation)
+  scene.background = new THREE.Color(boostSrgbHexSaturation(0xc5d8ea));
+  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xe6decb), 0.0032);
   if (typeof document !== 'undefined') {
     const skyCv = document.createElement('canvas');
     skyCv.width = 4;
@@ -187,12 +281,12 @@ export function configureSeoulLighting(
     const sCtx = skyCv.getContext('2d');
     if (sCtx) {
       const grad = sCtx.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0.0, '#6c9fd0');
-      grad.addColorStop(0.24, '#9cc2e0');
-      grad.addColorStop(0.42, '#d8d5cc');
-      grad.addColorStop(0.50, '#f5dec0');
-      grad.addColorStop(0.58, '#cad4d8');
-      grad.addColorStop(1.0, '#86adc7');
+      grad.addColorStop(0.0, boostSrgbHexSaturation('#6c9fd0'));
+      grad.addColorStop(0.24, boostSrgbHexSaturation('#9cc2e0'));
+      grad.addColorStop(0.42, boostSrgbHexSaturation('#d8d5cc'));
+      grad.addColorStop(0.50, boostSrgbHexSaturation('#f5dec0'));
+      grad.addColorStop(0.58, boostSrgbHexSaturation('#cad4d8'));
+      grad.addColorStop(1.0, boostSrgbHexSaturation('#86adc7'));
       sCtx.fillStyle = grad;
       sCtx.fillRect(0, 0, 4, 256);
       const skyTex = new THREE.CanvasTexture(skyCv);
@@ -344,7 +438,7 @@ export function prepareSeoulTerrain(
     waterBaseRoughness = spec.water.roughness;
     waterRoughAmp = spec.water.animatedRoughnessAmplitude;
     waterMaterials.forEach((mat) => {
-      if (spec.water.color) mat.color.set(spec.water.color);
+      if (spec.water.color) mat.color.set(boostSrgbHexSaturation(spec.water.color));
       mat.roughness = spec.water.roughness;
       mat.metalness = spec.water.metalness;
       mat.needsUpdate = true;
@@ -390,9 +484,20 @@ export function prepareSeoulTerrain(
       if (mat.map) {
         mat.map.colorSpace = THREE.SRGBColorSpace;
         mat.map.anisotropy = 4;
+        boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
       }
       if (mat.normalMap) mat.normalMap.colorSpace = THREE.NoColorSpace;
       if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
+
+      if (!mat.userData.__satBoosted) {
+        if (!/river blue/i.test(mName) && !mat.map && mat.color) {
+          boostLinearThreeColorSaturation(mat.color, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+        }
+        if (mat.emissive && (mat.emissive.r > 0 || mat.emissive.g > 0 || mat.emissive.b > 0)) {
+          boostLinearThreeColorSaturation(mat.emissive, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+        }
+        mat.userData.__satBoosted = true;
+      }
 
       if (/river blue/i.test(mName)) {
         waterMaterials.add(mat);

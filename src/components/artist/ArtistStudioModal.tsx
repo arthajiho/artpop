@@ -30,6 +30,11 @@ import {
   optimizeArtworkImageToWebp,
   validateArtworkImageFile,
 } from '@/lib/imageOptimizer';
+import {
+  ARTWORK_GAP_M,
+  ARTWORK_MIN_FOOTPRINT_W,
+  resolveGalleryArtworkLayout,
+} from '@/lib/artworkWallLayout';
 
 interface ArtistStudioModalProps {
   isOpen: boolean;
@@ -144,12 +149,41 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
     if (found) {
       const installableWalls: Array<'north' | 'south' | 'west'> = ['north', 'south', 'west'];
-      const firstOpenWall =
-        installableWalls.find(
-          (w) => found.artworks.filter((aw) => aw.wall === w).length < MAX_ARTWORKS_PER_WALL
-        ) || 'north';
-      setArtWall(firstOpenWall);
-      setArtWallPos(0);
+      const computeInitialSpot = (targetArtist: Artist) => {
+        const resolvedExisting = resolveGalleryArtworkLayout(targetArtist.artworks || []);
+        const openWall =
+          installableWalls.find((w) => {
+            const count = targetArtist.artworks.filter((aw) => (resolvedExisting.get(aw.id)?.wall || aw.wall) === w).length;
+            return count < MAX_ARTWORKS_PER_WALL;
+          }) || 'north';
+        const onWall = targetArtist.artworks
+          .filter((aw) => (resolvedExisting.get(aw.id)?.wall || aw.wall) === openWall)
+          .map((aw) => {
+            const slot = resolvedExisting.get(aw.id);
+            return { u: slot ? slot.u : aw.wallPosition * 2.1, w: Math.max(slot ? slot.artW : aw.widthMeter || 1.2, ARTWORK_MIN_FOOTPRINT_W) };
+          });
+        const newW = 1.2;
+        const maxU = 6.0 * 0.5 - newW * 0.5 - 0.08;
+        const overlaps = (uVal: number) =>
+          onWall.some((ex) => Math.abs(uVal - ex.u) < (ex.w + newW) * 0.5 + ARTWORK_GAP_M - 0.001);
+        let initU = 0;
+        if (overlaps(0)) {
+          const cands: number[] = [];
+          onWall.forEach((ex) => {
+            const d = (ex.w + newW) * 0.5 + ARTWORK_GAP_M;
+            if (ex.u - d >= -maxU) cands.push(ex.u - d);
+            if (ex.u + d <= maxU) cands.push(ex.u + d);
+          });
+          if (!overlaps(-maxU)) cands.push(-maxU);
+          if (!overlaps(maxU)) cands.push(maxU);
+          const valid = cands.filter((c) => !overlaps(c)).sort((a, b) => Math.abs(a) - Math.abs(b));
+          if (valid.length > 0) initU = valid[0];
+        }
+        return { wall: openWall, posNorm: Number((initU / 2.1).toFixed(3)) };
+      };
+      const initSpot = computeInitialSpot(found);
+      setArtWall(initSpot.wall);
+      setArtWallPos(initSpot.posNorm);
       if (found.isUserRoom || !currentUser?.isArtist) {
         setStudioTab(initialTab === 'location' ? 'location' : 'shop');
       } else {
@@ -160,11 +194,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         fetchSingleArtistFromSupabase(found.id).then((liveArtist) => {
           if (cancelled || !liveArtist) return;
           setMyArtist(liveArtist);
-          const openWall =
-            installableWalls.find(
-              (w) => liveArtist.artworks.filter((aw) => aw.wall === w).length < MAX_ARTWORKS_PER_WALL
-            ) || 'north';
-          setArtWall(openWall);
+          const liveSpot = computeInitialSpot(liveArtist);
+          setArtWall(liveSpot.wall);
+          setArtWallPos(liveSpot.posNorm);
         });
       }
     } else if (currentUser) {
@@ -253,7 +285,6 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const CUBE_W = 6.0;
   const CUBE_H = 3.0;
   const WALL_SCALE = CUBE_W * 0.35; // 2.1m
-  const ARTWORK_GAP_M = 0.14;
 
   const computePhysicalMeters = (wStr: string, hStr: string) => {
     const rawW = parseFloat(wStr);
@@ -285,7 +316,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     excludeId: string | null = editingArtworkId
   ) => {
     if (!artistObj) return 0;
-    return artistObj.artworks.filter((aw) => aw.wall === wall && aw.id !== excludeId).length;
+    const resolved = resolveGalleryArtworkLayout(artistObj.artworks || []);
+    return artistObj.artworks.filter((aw) => (resolved.get(aw.id)?.wall || aw.wall) === wall && aw.id !== excludeId).length;
   };
 
   const getWallIntervals = (
@@ -294,13 +326,15 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     excludeId: string | null = editingArtworkId
   ) => {
     if (!artistObj) return [] as Array<{ u: number; w: number }>;
+    const resolved = resolveGalleryArtworkLayout(artistObj.artworks || []);
     return artistObj.artworks
-      .filter((aw) => aw.wall === wall && aw.id !== excludeId)
+      .filter((aw) => (resolved.get(aw.id)?.wall || aw.wall) === wall && aw.id !== excludeId)
       .map((aw) => {
-        const awW = Math.max(0.1, Math.min(CUBE_W - 0.16, aw.widthMeter || 1.2));
+        const slot = resolved.get(aw.id);
+        const awW = slot ? slot.artW : Math.max(0.1, Math.min(CUBE_W - 0.16, aw.widthMeter || 1.2));
         const maxExU = Math.max(0.02, CUBE_W * 0.5 - awW * 0.5 - 0.08);
-        const awU = Math.max(-maxExU, Math.min(maxExU, aw.wallPosition * WALL_SCALE));
-        return { u: awU, w: awW };
+        const awU = slot ? slot.u : Math.max(-maxExU, Math.min(maxExU, aw.wallPosition * WALL_SCALE));
+        return { u: awU, w: Math.max(awW, ARTWORK_MIN_FOOTPRINT_W) };
       });
   };
 
@@ -308,10 +342,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     u: number,
     w: number,
     intervals: Array<{ u: number; w: number }>
-  ) =>
-    intervals.some(
-      (ex) => Math.abs(u - ex.u) < (ex.w + w) * 0.5 + ARTWORK_GAP_M - 0.001
+  ) => {
+    const effW = Math.max(w, ARTWORK_MIN_FOOTPRINT_W);
+    return intervals.some(
+      (ex) => Math.abs(u - ex.u) < (ex.w + effW) * 0.5 + ARTWORK_GAP_M - 0.001
     );
+  };
 
   const resolveNonOverlappingU = (
     artistObj: Artist | null,
@@ -326,9 +362,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!doesOverlapIntervals(clampedDesired, newW, intervals)) {
       return { ok: true, u: clampedDesired };
     }
+    const effNewW = Math.max(newW, ARTWORK_MIN_FOOTPRINT_W);
     const candidates: number[] = [];
     intervals.forEach((ex) => {
-      const minDist = (ex.w + newW) * 0.5 + ARTWORK_GAP_M;
+      const minDist = (ex.w + effNewW) * 0.5 + ARTWORK_GAP_M;
       const leftCand = ex.u - minDist;
       const rightCand = ex.u + minDist;
       if (leftCand >= -maxU - 0.0001 && leftCand <= maxU + 0.0001) {
@@ -340,6 +377,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         if (!doesOverlapIntervals(c, newW, intervals)) candidates.push(c);
       }
     });
+    if (!doesOverlapIntervals(-maxU, newW, intervals)) candidates.push(-maxU);
+    if (!doesOverlapIntervals(maxU, newW, intervals)) candidates.push(maxU);
     if (candidates.length === 0) {
       return { ok: false, u: clampedDesired };
     }
@@ -1694,10 +1733,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                         원하는 벽면 입면도를 클릭하여 작품이 걸릴 위치를 지정하세요. (6.0m × 3.0m 기준 · 벽면당 최대 2점, 동쪽 벽 설치 불가)
                       </p>
                       <div className="grid grid-cols-2 gap-2.5">
-                        {WALL_DEFS.map((wDef) => {
+                        {(() => {
+                          const resolvedExistingLayout = resolveGalleryArtworkLayout(myArtist.artworks || []);
+                          return WALL_DEFS.map((wDef) => {
                           const isEastBlocked = wDef.id === 'east';
                           const existingOnWall = myArtist.artworks.filter(
-                            (aw) => aw.wall === wDef.id && aw.id !== editingArtworkId
+                            (aw) => (resolvedExistingLayout.get(aw.id)?.wall || aw.wall) === wDef.id && aw.id !== editingArtworkId
                           );
                           const isWallFull = !isEastBlocked && existingOnWall.length >= MAX_ARTWORKS_PER_WALL;
                           const isWallDisabled = isEastBlocked || isWallFull;
@@ -1789,11 +1830,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
                                 {/* Existing artworks on this wall */}
                                 {!isEastBlocked && existingOnWall.map((aw) => {
-                                  const awW = Math.max(0.1, Math.min(CUBE_W - 0.16, aw.widthMeter || 1.2));
-                                  const awH = Math.max(0.1, Math.min(CUBE_H - 0.2, aw.heightMeter || 1.5));
-                                  const awY = computeArtworkCenterY(awH);
+                                  const slot = resolvedExistingLayout.get(aw.id);
+                                  const awW = slot ? slot.artW : Math.max(0.1, Math.min(CUBE_W - 0.16, aw.widthMeter || 1.2));
+                                  const awH = slot ? slot.artH : Math.max(0.1, Math.min(CUBE_H - 0.2, aw.heightMeter || 1.5));
+                                  const awY = slot ? slot.artY : computeArtworkCenterY(awH);
                                   const maxSafeU = Math.max(0.02, CUBE_W * 0.5 - awW * 0.5 - 0.08);
-                                  const uExisting = Math.max(-maxSafeU, Math.min(maxSafeU, aw.wallPosition * WALL_SCALE));
+                                  const uExisting = slot ? slot.u : Math.max(-maxSafeU, Math.min(maxSafeU, aw.wallPosition * WALL_SCALE));
                                   const leftPct = uToLeftPct(uExisting);
                                   const wPct = (awW / CUBE_W) * 100;
                                   const hPct = (awH / CUBE_H) * 100;
@@ -1844,7 +1886,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                               </div>
                             </div>
                           );
-                        })}
+                        });
+                        })()}
                       </div>
                     </div>
 
