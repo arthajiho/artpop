@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { Artist, Artwork, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall } from '@/types';
+import { Artist, Artwork, ArtworkFrameStyle, ArtworkPlacementDraft, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall } from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
@@ -63,6 +63,10 @@ interface WhiteCube3DProps {
   selectedDecorItemId?: string | null;
   onSelectDecorItem?: (itemId: string | null) => void;
   onMoveDecorItem?: (itemId: string, placement: CubeDecorPlacement) => void;
+  artworkPlacementDraft?: ArtworkPlacementDraft | null;
+  artworkPlacementValid?: boolean;
+  onMoveArtworkPlacement?: (wall: 'north' | 'south' | 'west', wallPosition: number) => void;
+  artworkCameraFocusSeq?: number;
 }
 
 const normalizeMoveKey = (e: KeyboardEvent): string => {
@@ -101,6 +105,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   selectedDecorItemId = null,
   onSelectDecorItem,
   onMoveDecorItem,
+  artworkPlacementDraft = null,
+  artworkPlacementValid = true,
+  onMoveArtworkPlacement,
+  artworkCameraFocusSeq = 0,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const { user, isGuest, playSfx } = useUser();
@@ -119,6 +127,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onOpenStatement,
     onSelectDecorItem,
     onMoveDecorItem,
+    onMoveArtworkPlacement,
     playSfx,
   });
   useEffect(() => {
@@ -130,6 +139,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onOpenStatement,
       onSelectDecorItem,
       onMoveDecorItem,
+      onMoveArtworkPlacement,
       playSfx,
     };
   }, [
@@ -140,6 +150,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onOpenStatement,
     onSelectDecorItem,
     onMoveDecorItem,
+    onMoveArtworkPlacement,
     playSfx,
   ]);
 
@@ -151,8 +162,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     active: Boolean(isDecorPlacementMode),
     selectedId: selectedDecorItemId || null,
   };
+  const artworkPlacementRef = useRef<{
+    draft: ArtworkPlacementDraft | null;
+    valid: boolean;
+  }>({
+    draft: artworkPlacementDraft || null,
+    valid: artworkPlacementValid !== false,
+  });
+  artworkPlacementRef.current = {
+    draft: artworkPlacementDraft || null,
+    valid: artworkPlacementValid !== false,
+  };
   const applyDecorPlacementsRef = useRef<((decor?: Partial<CubeDecorConfig> | null) => void) | null>(null);
   const syncPlacementVisualsRef = useRef<(() => void) | null>(null);
+  const syncArtworkPlacementPreviewRef = useRef<(() => void) | null>(null);
+  const redrawWallPosterRef = useRef<((curArt: Artist) => void) | null>(null);
 
   const clickableObjectsRef = useRef<{ mesh: THREE.Mesh; type: 'artwork' | 'prop' | 'guestbook' | 'door' | 'poster' | 'character'; data: any }[]>([]);
   const isMouseDownRef = useRef(false);
@@ -242,10 +266,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           wallPosition: aw.wallPosition,
           widthMeter: aw.widthMeter,
           heightMeter: aw.heightMeter,
+          frameStyle: aw.frameStyle || 'none',
         }))
       ),
     [artist.artworks]
   );
+  const wallPosterVisualKey = `${artist.nickname || artist.name}|${artist.buildingName || ''}|${artist.bio || ''}|${artist.statement || ''}|${artist.themeColor || ''}|${(artist.artworks || []).length}`;
   const [sponsorExpiryTick, setSponsorExpiryTick] = useState(0);
 
   useEffect(() => {
@@ -1432,56 +1458,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     posterCanvas.width = 720;
     posterCanvas.height = 980;
     const pCtx = posterCanvas.getContext('2d')!;
-    const posterAccent = isPlaza ? '#0369a1' : isCafe ? '#78350f' : (artist.themeColor || '#2b3c53');
-
-    pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#ffffff' : '#fcf9f3';
-    pCtx.fillRect(0, 0, 720, 980);
-
-    // Top Header Band (일반 유저 큐브의 경우 상단 색상을 흰색 #ffffff 으로 설정)
-    pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
-    pCtx.fillRect(0, 0, 720, 184);
-
-    const posterOwnerName = artist.nickname || artist.name;
-    if (isUserRoom) {
-      pCtx.strokeStyle = '#e5ddd0';
-      pCtx.lineWidth = 2;
-      pCtx.beginPath();
-      pCtx.moveTo(48, 184);
-      pCtx.lineTo(672, 184);
-      pCtx.stroke();
-
-      pCtx.fillStyle = '#292524';
-      pCtx.font = 'bold 46px sans-serif';
-      pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
-
-      pCtx.fillStyle = '#78716c';
-      pCtx.font = '600 24px sans-serif';
-      pCtx.fillText(artist.buildingName || '', 58, 152);
-    } else {
-      pCtx.fillStyle = 'rgba(255,255,255,0.85)';
-      pCtx.font = 'bold 20px sans-serif';
-      pCtx.fillText(
-        isPlaza
-          ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
-          : isCafe
-          ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
-          : 'EXHIBITION POSTER  •  기획 초대전',
-        58,
-        72
-      );
-
-      pCtx.fillStyle = '#ffffff';
-      pCtx.font = 'bold 46px sans-serif';
-      pCtx.fillText(
-        isPlaza || isCafe ? `${artist.name}` : `${posterOwnerName} 작가전`,
-        58,
-        128
-      );
-
-      pCtx.fillStyle = 'rgba(255,255,255,0.92)';
-      pCtx.font = '600 22px sans-serif';
-      pCtx.fillText(artist.buildingName || '', 58, 166);
-    }
 
     const drawPosterWrappedText = (
       ctx: CanvasRenderingContext2D,
@@ -1517,78 +1493,141 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return startY + lines.length * lineHeight;
     };
 
-    pCtx.fillStyle = '#8c735e';
-    pCtx.font = 'bold 21px sans-serif';
-    pCtx.fillText(
-      isPlaza
-        ? '광장 소개  (PLAZA INFO)'
-        : isCafe
-        ? '카페 소개  (CAFE INFO)'
-        : isUserRoom
-        ? '프로필'
-        : '작가 소개  (ARTIST BIO)',
-      58,
-      244
-    );
+    const posterTex = new THREE.CanvasTexture(posterCanvas);
+    if (isCustomCube) {
+      posterTex.colorSpace = THREE.SRGBColorSpace;
+    }
 
-    pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
-    pCtx.fillRect(58, 258, 64, 4);
+    const renderWallPosterContent = (curArt: Artist) => {
+      const posterAccent = isPlaza ? '#0369a1' : isCafe ? '#78350f' : (curArt.themeColor || '#2b3c53');
+      pCtx.clearRect(0, 0, 720, 980);
+      pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#ffffff' : '#fcf9f3';
+      pCtx.fillRect(0, 0, 720, 980);
 
-    pCtx.fillStyle = '#292524';
-    pCtx.font = '26px sans-serif';
-    const bioDisplayText = isUserRoom ? (artist.bio || '프로필을 작성해보세요.') : artist.bio;
-    const afterBioY = drawPosterWrappedText(pCtx, bioDisplayText, 58, 304, 604, 40, 5);
+      // Top Header Band (일반 유저 큐브의 경우 상단 색상을 흰색 #ffffff 으로 설정)
+      pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
+      pCtx.fillRect(0, 0, 720, 184);
 
-    const stmtBoxY = Math.max(afterBioY + 26, 480);
-    const stmtBoxH = (isUserRoom ? 912 : 868) - stmtBoxY;
-    pCtx.fillStyle = '#f2ece1';
-    pCtx.roundRect(48, stmtBoxY, 624, stmtBoxH, 16);
-    pCtx.fill();
-    pCtx.strokeStyle = '#e3d2b9';
-    pCtx.lineWidth = 2;
-    pCtx.stroke();
+      const posterOwnerName = curArt.nickname || curArt.name;
+      if (isUserRoom) {
+        pCtx.strokeStyle = '#e5ddd0';
+        pCtx.lineWidth = 2;
+        pCtx.beginPath();
+        pCtx.moveTo(48, 184);
+        pCtx.lineTo(672, 184);
+        pCtx.stroke();
 
-    pCtx.fillStyle = '#7c4f24';
-    pCtx.font = 'bold 21px sans-serif';
-    pCtx.fillText(
-      isPlaza
-        ? '광장 인사말  (WELCOME NOTE)'
-        : isCafe
-        ? '오늘의 추천 & 안내  (CAFE NOTE)'
-        : isUserRoom
-        ? '인사말'
-        : '전시 서문  (ARTIST STATEMENT)',
-      74,
-      stmtBoxY + 46
-    );
+        pCtx.fillStyle = '#292524';
+        pCtx.font = 'bold 46px sans-serif';
+        pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
 
-    pCtx.fillStyle = '#3f2e21';
-    pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
-    const stmtDisplayText = isUserRoom
-      ? (artist.statement || '방문을 환영합니다!')
-      : `"${artist.statement}"`;
-    drawPosterWrappedText(pCtx, stmtDisplayText, 74, stmtBoxY + 96, 572, 40, 5);
+        pCtx.fillStyle = '#78716c';
+        pCtx.font = '600 24px sans-serif';
+        pCtx.fillText(curArt.buildingName || '', 58, 152);
+      } else {
+        pCtx.fillStyle = 'rgba(255,255,255,0.85)';
+        pCtx.font = 'bold 20px sans-serif';
+        pCtx.fillText(
+          isPlaza
+            ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
+            : isCafe
+            ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
+            : 'EXHIBITION POSTER  •  기획 초대전',
+          58,
+          72
+        );
 
-    if (!isUserRoom) {
-      pCtx.strokeStyle = '#e5ddd0';
-      pCtx.lineWidth = 2;
-      pCtx.beginPath();
-      pCtx.moveTo(58, 892);
-      pCtx.lineTo(662, 892);
-      pCtx.stroke();
+        pCtx.fillStyle = '#ffffff';
+        pCtx.font = 'bold 46px sans-serif';
+        pCtx.fillText(
+          isPlaza || isCafe ? `${curArt.name}` : `${posterOwnerName} 작가전`,
+          58,
+          128
+        );
 
-      pCtx.fillStyle = '#78716c';
+        pCtx.fillStyle = 'rgba(255,255,255,0.92)';
+        pCtx.font = '600 22px sans-serif';
+        pCtx.fillText(curArt.buildingName || '', 58, 166);
+      }
+
+      pCtx.fillStyle = '#8c735e';
       pCtx.font = 'bold 21px sans-serif';
       pCtx.fillText(
         isPlaza
-          ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
+          ? '광장 소개  (PLAZA INFO)'
           : isCafe
-          ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
-          : `전시 작품 ${artist.artworks.length}점  •  포스터 클릭 시 상세 보기`,
+          ? '카페 소개  (CAFE INFO)'
+          : isUserRoom
+          ? '프로필'
+          : '작가 소개  (ARTIST BIO)',
         58,
-        932
+        244
       );
-    }
+
+      pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
+      pCtx.fillRect(58, 258, 64, 4);
+
+      pCtx.fillStyle = '#292524';
+      pCtx.font = '26px sans-serif';
+      const bioDisplayText = isUserRoom ? (curArt.bio || '프로필을 작성해보세요.') : (curArt.bio || '');
+      const afterBioY = drawPosterWrappedText(pCtx, bioDisplayText, 58, 304, 604, 40, 5);
+
+      const stmtBoxY = Math.max(afterBioY + 26, 480);
+      const stmtBoxH = (isUserRoom ? 912 : 868) - stmtBoxY;
+      pCtx.beginPath();
+      pCtx.fillStyle = '#f2ece1';
+      pCtx.roundRect(48, stmtBoxY, 624, stmtBoxH, 16);
+      pCtx.fill();
+      pCtx.strokeStyle = '#e3d2b9';
+      pCtx.lineWidth = 2;
+      pCtx.stroke();
+
+      pCtx.fillStyle = '#7c4f24';
+      pCtx.font = 'bold 21px sans-serif';
+      pCtx.fillText(
+        isPlaza
+          ? '광장 인사말  (WELCOME NOTE)'
+          : isCafe
+          ? '오늘의 추천 & 안내  (CAFE NOTE)'
+          : isUserRoom
+          ? '인사말'
+          : '전시 서문  (ARTIST STATEMENT)',
+        74,
+        stmtBoxY + 46
+      );
+
+      pCtx.fillStyle = '#3f2e21';
+      pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
+      const stmtDisplayText = isUserRoom
+        ? (curArt.statement || '방문을 환영합니다!')
+        : `"${curArt.statement || ''}"`;
+      drawPosterWrappedText(pCtx, stmtDisplayText, 74, stmtBoxY + 96, 572, 40, 5);
+
+      if (!isUserRoom) {
+        pCtx.strokeStyle = '#e5ddd0';
+        pCtx.lineWidth = 2;
+        pCtx.beginPath();
+        pCtx.moveTo(58, 892);
+        pCtx.lineTo(662, 892);
+        pCtx.stroke();
+
+        pCtx.fillStyle = '#78716c';
+        pCtx.font = 'bold 21px sans-serif';
+        pCtx.fillText(
+          isPlaza
+            ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
+            : isCafe
+            ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
+            : `전시 작품 ${(curArt.artworks || []).length}점  •  포스터 클릭 시 상세 보기`,
+          58,
+          932
+        );
+      }
+      posterTex.needsUpdate = true;
+    };
+
+    renderWallPosterContent(artist);
+    redrawWallPosterRef.current = renderWallPosterContent;
 
     // Frameless Artist Profile Poster installed on the East Wall (포스터 좌측 문 모서리와 우측 벽면 모서리의 정중앙에 배치 + 크기 20% 축소)
     const doorRightEdgeZ = doorZ + 0.536;
@@ -1601,10 +1640,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
     posterGroup.rotation.y = -Math.PI / 2;
 
-    const posterTex = new THREE.CanvasTexture(posterCanvas);
-    if (isCustomCube) {
-      posterTex.colorSpace = THREE.SRGBColorSpace;
-    }
     const posterFront = new THREE.Mesh(
       new THREE.PlaneGeometry(posterW, posterH),
       new THREE.MeshBasicMaterial({ map: posterTex })
@@ -1876,6 +1911,225 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // 7. Hang Frameless Protruding Artworks on Walls (증분 업데이트 가능: 작품/후원 데이터 도착 시 씬·WebGL·Realtime 파괴 없이 갱신)
     const dynamicContentGroup = new THREE.Group();
     scene.add(dynamicContentGroup);
+    const artworkGroupById = new Map<string, THREE.Group>();
+
+    // Shared 3D Artwork Frame Materials (화이트 / 우드 / 블랙)
+    const createWoodFrameTexture = () => {
+      const cv = document.createElement('canvas');
+      cv.width = 256;
+      cv.height = 64;
+      const ctx = cv.getContext('2d')!;
+      ctx.fillStyle = '#a27446';
+      ctx.fillRect(0, 0, 256, 64);
+      for (let i = 0; i < 42; i++) {
+        const y = (i / 42) * 64;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(72, 44, 20, 0.16)' : 'rgba(218, 178, 130, 0.12)';
+        ctx.fillRect(0, y, 256, 1.5);
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      if (isCustomCube) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    const sharedFrameMaterials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial> = {
+      white: new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.38, metalness: 0.02 }),
+      wood: new THREE.MeshStandardMaterial({ map: createWoodFrameTexture(), color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
+      black: new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.44, metalness: 0.08 }),
+    };
+    const sharedFrameShadowLipMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.85 });
+
+    const appendArtworkFrameToGroup = (
+      artGroup: THREE.Group,
+      artW: number,
+      artH: number,
+      canvasDepth: number,
+      frameStyle: ArtworkFrameStyle = 'none'
+    ) => {
+      if (!frameStyle || frameStyle === 'none') return;
+      const mat = sharedFrameMaterials[frameStyle];
+      if (!mat) return;
+      const border = Math.max(0.032, Math.min(0.048, Math.min(artW, artH) * 0.048));
+      const gap = 0.006; // subtle floater shadow reveal around canvas
+      const frameDepth = canvasDepth + 0.014;
+      const zCenter = frameDepth * 0.5 + 0.002;
+      const outerW = artW + (border + gap) * 2;
+      const innerH = artH + gap * 2;
+
+      // Recessed dark floater reveal plate behind canvas
+      const lipMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(artW + gap * 2, artH + gap * 2, 0.012),
+        sharedFrameShadowLipMat
+      );
+      lipMesh.position.set(0, 0, 0.010);
+      artGroup.add(lipMesh);
+
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, border, frameDepth), mat);
+      topRail.position.set(0, artH * 0.5 + gap + border * 0.5, zCenter);
+      topRail.castShadow = true;
+      topRail.receiveShadow = true;
+      artGroup.add(topRail);
+
+      const botRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, border, frameDepth), mat);
+      botRail.position.set(0, -(artH * 0.5 + gap + border * 0.5), zCenter);
+      botRail.castShadow = true;
+      botRail.receiveShadow = true;
+      artGroup.add(botRail);
+
+      const leftRail = new THREE.Mesh(new THREE.BoxGeometry(border, innerH, frameDepth), mat);
+      leftRail.position.set(-(artW * 0.5 + gap + border * 0.5), 0, zCenter);
+      leftRail.castShadow = true;
+      leftRail.receiveShadow = true;
+      artGroup.add(leftRail);
+
+      const rightRail = new THREE.Mesh(new THREE.BoxGeometry(border, innerH, frameDepth), mat);
+      rightRail.position.set(artW * 0.5 + gap + border * 0.5, 0, zCenter);
+      rightRail.castShadow = true;
+      rightRail.receiveShadow = true;
+      artGroup.add(rightRail);
+    };
+
+    // Live 3D Artwork Direct-Wall Placement Preview Rig (mirrors Furniture Direct Placement UX!)
+    const artworkPreviewGroup = new THREE.Group();
+    artworkPreviewGroup.visible = false;
+    scene.add(artworkPreviewGroup);
+    let artworkPreviewPickMesh: THREE.Mesh | null = null;
+    let artworkPreviewTexUrl = '';
+    let artworkPreviewTex: THREE.Texture | null = null;
+    let artworkPreviewOutlineMat: THREE.MeshBasicMaterial | null = null;
+    let artworkPreviewSignature = '';
+    const artworkPreviewLoader = new THREE.TextureLoader();
+    artworkPreviewLoader.setCrossOrigin('anonymous');
+
+    const positionArtworkPreviewOnWall = (
+      wall: 'north' | 'south' | 'west',
+      wallPosition: number,
+      artW: number,
+      artH: number
+    ) => {
+      const WALL_SCALE = GW * 0.35;
+      const maxU = Math.max(0.02, GW * 0.5 - artW * 0.5 - 0.08);
+      const uCoord = Math.max(-maxU, Math.min(maxU, (wallPosition || 0) * WALL_SCALE));
+      const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+      if (wall === 'north') {
+        artworkPreviewGroup.position.set(uCoord, artY, -GD / 2 + 0.008);
+        artworkPreviewGroup.rotation.y = 0;
+      } else if (wall === 'south') {
+        artworkPreviewGroup.position.set(-uCoord, artY, GD / 2 - 0.008);
+        artworkPreviewGroup.rotation.y = Math.PI;
+      } else {
+        artworkPreviewGroup.position.set(-GW / 2 + 0.008, artY, uCoord);
+        artworkPreviewGroup.rotation.y = Math.PI / 2;
+      }
+    };
+
+    const syncArtworkPlacementPreview = () => {
+      const { draft, valid } = artworkPlacementRef.current;
+      // Restore visibility of any previously hidden static artwork being edited
+      artworkGroupById.forEach((grp, id) => {
+        grp.visible = !(draft && draft.mode === 'edit' && draft.artwork.id === id);
+      });
+
+      if (!draft || isUserRoom || isCafe || isPlaza) {
+        artworkPreviewGroup.visible = false;
+        artworkPreviewPickMesh = null;
+        return;
+      }
+
+      const aw = draft.artwork;
+      const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
+      const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
+      const safeWall: 'north' | 'south' | 'west' =
+        aw.wall === 'south' || aw.wall === 'west' ? aw.wall : 'north';
+      const frameStyle: ArtworkFrameStyle = aw.frameStyle || 'none';
+      const sig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${frameStyle}|${aw.imageUrl || ''}`;
+
+      if (sig !== artworkPreviewSignature) {
+        artworkPreviewSignature = sig;
+        while (artworkPreviewGroup.children.length > 0) {
+          const ch = artworkPreviewGroup.children[0];
+          artworkPreviewGroup.remove(ch);
+          ch.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (m.geometry) m.geometry.dispose();
+            const ms = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+            ms.forEach((mt) => {
+              if (
+                mt &&
+                mt !== sharedFrameMaterials.white &&
+                mt !== sharedFrameMaterials.wood &&
+                mt !== sharedFrameMaterials.black &&
+                mt !== sharedFrameShadowLipMat
+              ) {
+                mt.dispose();
+              }
+            });
+          });
+        }
+
+        const canvasDepth = 0.044;
+        const previewEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
+        const previewFaceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+
+        if (aw.imageUrl) {
+          if (aw.imageUrl === artworkPreviewTexUrl && artworkPreviewTex) {
+            previewFaceMat.map = artworkPreviewTex;
+            previewFaceMat.needsUpdate = true;
+          } else {
+            const loadUrl = aw.imageUrl;
+            artworkPreviewLoader.load(loadUrl, (loadedTex) => {
+              if (isSceneDisposed) {
+                loadedTex.dispose();
+                return;
+              }
+              if (isCustomCube) loadedTex.colorSpace = THREE.SRGBColorSpace;
+              if (artworkPreviewTex && artworkPreviewTex !== loadedTex) artworkPreviewTex.dispose();
+              artworkPreviewTex = loadedTex;
+              artworkPreviewTexUrl = loadUrl;
+              previewFaceMat.map = loadedTex;
+              previewFaceMat.needsUpdate = true;
+            });
+          }
+        }
+
+        const cMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(artW, artH, canvasDepth),
+          [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFaceMat, previewEdgeMat]
+        );
+        cMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+        artworkPreviewGroup.add(cMesh);
+        artworkPreviewPickMesh = cMesh;
+
+        appendArtworkFrameToGroup(artworkPreviewGroup, artW, artH, canvasDepth, frameStyle);
+
+        // Glowing placement outline frame (emerald = installable, rose = overlap/wall full)
+        const extraPad = frameStyle === 'none' ? 0.045 : 0.095;
+        const outW = artW + extraPad * 2;
+        const outH = artH + extraPad * 2;
+        const barT = 0.026;
+        artworkPreviewOutlineMat = new THREE.MeshBasicMaterial({
+          color: valid ? 0x10b981 : 0xf43f5e,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+        });
+        const mkBar = (bw: number, bh: number, bx: number, by: number) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), artworkPreviewOutlineMat!);
+          m.position.set(bx, by, canvasDepth + 0.022);
+          artworkPreviewGroup.add(m);
+        };
+        mkBar(outW, barT, 0, outH * 0.5);
+        mkBar(outW, barT, 0, -outH * 0.5);
+        mkBar(barT, outH, -outW * 0.5, 0);
+        mkBar(barT, outH, outW * 0.5, 0);
+      } else if (artworkPreviewOutlineMat) {
+        artworkPreviewOutlineMat.color.setHex(valid ? 0x10b981 : 0xf43f5e);
+      }
+
+      positionArtworkPreviewOnWall(safeWall, aw.wallPosition || 0, artW, artH);
+      artworkPreviewGroup.visible = true;
+    };
+    syncArtworkPlacementPreviewRef.current = syncArtworkPlacementPreview;
     let dynamicContentGen = 0;
     let lastAppliedDynamicKey = '';
     const propGroups: THREE.Group[] = [];
@@ -1906,6 +2160,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         west: [],
       };
       const artworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
+      artworkGroupById.clear();
 
       if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks)) {
         const textureLoader = new THREE.TextureLoader();
@@ -2048,6 +2303,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         canvasMesh.castShadow = true;
         canvasMesh.receiveShadow = true;
         artGroup.add(canvasMesh);
+
+        // Optional 3D gallery frame molding (없음 / 화이트 / 우드 / 블랙)
+        appendArtworkFrameToGroup(artGroup, artW, artH, canvasDepth, art.frameStyle || 'none');
+
+        const activeDraft = artworkPlacementRef.current.draft;
+        if (activeDraft && activeDraft.mode === 'edit' && activeDraft.artwork.id === art.id) {
+          artGroup.visible = false;
+        }
+        artworkGroupById.set(art.id, artGroup);
 
         dynamicContentGroup.add(artGroup);
 
@@ -3176,8 +3440,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     rebuildDynamicContentRef.current = rebuildDynamicContent;
     rebuildDynamicContent(latestArtistRef.current, latestSponsorshipsRef.current, latestDynamicKeyRef.current);
+    syncArtworkPlacementPreview();
 
-    // 9. Controls Handlers (including 3D Direct Furniture/Prop Drag & Click-to-Place Mode)
+    // 9. Controls Handlers (including 3D Direct Furniture/Prop & Artwork Wall Drag/Click-to-Place Mode)
     const raycaster = new THREE.Raycaster();
     const hoverRaycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
@@ -3190,6 +3455,32 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     let draggingDecorItemId: string | null = null;
     let dragDecorOffset = { x: 0, z: 0 };
     let lastDraggedPlacement: CubeDecorPlacement | null = null;
+    let isDraggingArtworkPreview = false;
+    let lastDraggedArtworkSpot: { wall: 'north' | 'south' | 'west'; wallPosition: number } | null = null;
+
+    const computeArtworkSpotFromWallRay = (): { wall: 'north' | 'south' | 'west'; wallPosition: number } | null => {
+      const draft = artworkPlacementRef.current.draft;
+      if (!draft) return null;
+      const wallHits = raycaster.intersectObjects(roomWallMeshes, false);
+      if (wallHits.length === 0) return null;
+      const hit = wallHits[0];
+      const wallId = hit.object.userData?.wallId as CubeDecorWall | undefined;
+      if (!wallId || wallId === 'east') return null;
+      const artW = Math.max(0.1, Math.min(GW - 0.16, draft.artwork.widthMeter || 1.2));
+      const WALL_SCALE = GW * 0.35;
+      const maxU = Math.max(0.02, GW * 0.5 - artW * 0.5 - 0.08);
+      const rawU =
+        wallId === 'north'
+          ? hit.point.x
+          : wallId === 'south'
+          ? -hit.point.x
+          : hit.point.z;
+      const clampedU = Math.max(-maxU, Math.min(maxU, rawU));
+      return {
+        wall: wallId,
+        wallPosition: Number((clampedU / WALL_SCALE).toFixed(3)),
+      };
+    };
 
     const getDecorItemIdFromObject = (obj: THREE.Object3D | null): string | null => {
       let cur: THREE.Object3D | null = obj;
@@ -3258,6 +3549,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       mouseDownPos = { x: e.clientX, y: e.clientY };
       prevMousePosRef.current = { x: e.clientX, y: e.clientY };
 
+      if (artworkPlacementRef.current.draft && artworkPreviewPickMesh && !isUserRoom && !isCafe && !isPlaza && e.button === 0) {
+        if (setMouseNdcFromClient(e.clientX, e.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const awHits = raycaster.intersectObject(artworkPreviewPickMesh, false);
+          if (awHits.length > 0) {
+            isDraggingArtworkPreview = true;
+            lastDraggedArtworkSpot = null;
+            callbacksRef.current.playSfx('click');
+            isMouseDownRef.current = false;
+            isPointerDownOnCanvas = false;
+            container.style.cursor = 'move';
+            return;
+          }
+        }
+      }
+
       if (placementModeRef.current.active && isCustomCube && decorPickMeshes.length > 0 && e.button === 0) {
         if (setMouseNdcFromClient(e.clientX, e.clientY)) {
           raycaster.setFromCamera(mouse, camera);
@@ -3298,6 +3605,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handlePointerMove = (e: MouseEvent) => {
+      if (isDraggingArtworkPreview && artworkPlacementRef.current.draft) {
+        if (setMouseNdcFromClient(e.clientX, e.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const spot = computeArtworkSpotFromWallRay();
+          if (spot) {
+            lastDraggedArtworkSpot = spot;
+            const aw = artworkPlacementRef.current.draft.artwork;
+            const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
+            const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
+            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
+            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+          }
+        }
+        container.style.cursor = 'move';
+        return;
+      }
+
       if (draggingDecorItemId && placementModeRef.current.active && isCustomCube) {
         if (setMouseNdcFromClient(e.clientX, e.clientY)) {
           raycaster.setFromCamera(mouse, camera);
@@ -3337,6 +3661,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         hoverRaycaster.setFromCamera(mouse, camera);
 
+        if (artworkPlacementRef.current.draft && !isUserRoom && !isCafe && !isPlaza) {
+          const awHits = artworkPreviewPickMesh ? hoverRaycaster.intersectObject(artworkPreviewPickMesh, false) : [];
+          container.style.cursor = awHits.length > 0 ? 'move' : 'crosshair';
+          return;
+        }
+
         if (placementModeRef.current.active && isCustomCube) {
           const dHits = decorPickMeshes.length > 0 ? hoverRaycaster.intersectObjects(decorPickMeshes, false) : [];
           container.style.cursor = dHits.length > 0 ? 'move' : placementModeRef.current.selectedId ? 'crosshair' : 'grab';
@@ -3371,6 +3701,20 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
+
+      // In Artwork Direct Wall Placement Mode, clicking/tapping on North/West/South 3D wall places the artwork there!
+      if (artworkPlacementRef.current.draft && !isUserRoom && !isCafe && !isPlaza) {
+        const spot = computeArtworkSpotFromWallRay();
+        if (spot) {
+          const aw = artworkPlacementRef.current.draft.artwork;
+          const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
+          const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
+          positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
+          callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+          callbacksRef.current.playSfx('click');
+        }
+        return;
+      }
 
       // In Placement Mode, clicking/tapping on empty floor/wall moves the currently selected item right to that spot!
       if (placementModeRef.current.active && isCustomCube) {
@@ -3411,6 +3755,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handlePointerUp = (e: MouseEvent) => {
+      if (isDraggingArtworkPreview) {
+        const finalSpot = lastDraggedArtworkSpot;
+        isDraggingArtworkPreview = false;
+        lastDraggedArtworkSpot = null;
+        container.style.cursor = 'crosshair';
+        if (finalSpot) {
+          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition);
+        }
+        return;
+      }
+
       if (draggingDecorItemId) {
         const movedId = draggingDecorItemId;
         const finalP = lastDraggedPlacement;
@@ -3481,6 +3836,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (canvasTouches.length !== 1) return;
       const t = canvasTouches[0];
 
+      // 0) In Artwork Wall Placement Mode, prioritize dragging the live artwork preview
+      if (artworkPlacementRef.current.draft && artworkPreviewPickMesh && !isUserRoom && !isCafe && !isPlaza) {
+        if (setMouseNdcFromClient(t.clientX, t.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          if (raycaster.intersectObject(artworkPreviewPickMesh, false).length > 0) {
+            e.preventDefault();
+            isDraggingArtworkPreview = true;
+            lastDraggedArtworkSpot = null;
+            return;
+          }
+        }
+      }
+
       // 1) In Placement Mode, prioritize dragging an equipped furniture/prop item
       if (placementModeRef.current.active && isCustomCube) {
         if (setMouseNdcFromClient(t.clientX, t.clientY)) {
@@ -3520,6 +3888,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handleTouchMove = (e: TouchEvent) => {
+      if (isDraggingArtworkPreview && e.touches.length === 1) {
+        e.preventDefault();
+        const t = e.touches[0];
+        if (setMouseNdcFromClient(t.clientX, t.clientY)) {
+          raycaster.setFromCamera(mouse, camera);
+          const spot = computeArtworkSpotFromWallRay();
+          if (spot && artworkPlacementRef.current.draft) {
+            lastDraggedArtworkSpot = spot;
+            const aw = artworkPlacementRef.current.draft.artwork;
+            const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
+            const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
+            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
+            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+          }
+        }
+        return;
+      }
+
       if (draggingDecorItemId && e.touches.length === 1) {
         e.preventDefault();
         const t = e.touches[0];
@@ -3577,6 +3963,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
+      if (isDraggingArtworkPreview) {
+        const finalSpot = lastDraggedArtworkSpot;
+        isDraggingArtworkPreview = false;
+        lastDraggedArtworkSpot = null;
+        if (finalSpot) {
+          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition);
+        }
+        return;
+      }
+
       if (draggingDecorItemId) {
         const movedId = draggingDecorItemId;
         const finalP = lastDraggedPlacement;
@@ -3915,7 +4311,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       characterGroup.rotation.y = charPosRef.current.angle;
       tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
       tagMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
-      charSpeechBubbleMesh.position.y = 0.94 + jumpY;
+      const selfCubeBubbleMult = Math.max(1.0, Math.min(2.1, cameraOrbitRef.current.distance / 3.2));
+      charSpeechBubbleMesh.scale.setScalar(1.4 * selfCubeBubbleMult);
+      charSpeechBubbleMesh.position.y = 0.94 + jumpY + (selfCubeBubbleMult - 1.0) * 0.22;
       charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
       guestbookLabelMesh.rotation.y = cameraOrbitRef.current.yaw;
 
@@ -3946,6 +4344,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
         peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        const peerCubeDist = Math.hypot(
+          camera.position.x - peer.motion.curX,
+          camera.position.y - (peer.motion.curY + 0.94),
+          camera.position.z - peer.motion.curZ
+        );
+        const peerCubeBubbleMult = Math.max(1.0, Math.min(2.1, peerCubeDist / 3.2));
+        peer.rig.charSpeechBubbleMesh.scale.setScalar(1.4 * peerCubeBubbleMult);
+        peer.rig.charSpeechBubbleMesh.position.y = 0.94 + (peerCubeBubbleMult - 1.0) * 0.22;
         peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
 
         if (peer.motion.isMoving) {
@@ -4059,6 +4465,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       triggerJumpRef.current = null;
       applyDecorPlacementsRef.current = null;
       syncPlacementVisualsRef.current = null;
+      syncArtworkPlacementPreviewRef.current = null;
+      redrawWallPosterRef.current = null;
+      if (artworkPreviewTex) {
+        artworkPreviewTex.dispose();
+        artworkPreviewTex = null;
+      }
+      if (sharedFrameMaterials.wood.map) sharedFrameMaterials.wood.map.dispose();
+      sharedFrameMaterials.white.dispose();
+      sharedFrameMaterials.wood.dispose();
+      sharedFrameMaterials.black.dispose();
+      sharedFrameShadowLipMat.dispose();
       container.removeEventListener('mousedown', handlePointerDown);
       container.removeEventListener('wheel', handleWheel);
       container.removeEventListener('touchstart', handleTouchStart);
@@ -4106,6 +4523,26 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   useEffect(() => {
     syncPlacementVisualsRef.current?.();
   }, [isDecorPlacementMode, selectedDecorItemId]);
+
+  // Instant live redraw of 3D East-Wall Poster when profile/greeting/cube-name/bio/statement changes
+  useEffect(() => {
+    redrawWallPosterRef.current?.(latestArtistRef.current);
+  }, [wallPosterVisualKey]);
+
+  // Live 3D Artwork Direct Wall Placement preview sync
+  useEffect(() => {
+    syncArtworkPlacementPreviewRef.current?.();
+  }, [artworkPlacementDraft, artworkPlacementValid]);
+
+  // Smoothly face the chosen wall whenever artist enters artwork placement or clicks a wall shortcut button
+  useEffect(() => {
+    if (!artworkPlacementDraft || !artworkCameraFocusSeq) return;
+    const w = artworkPlacementDraft.artwork.wall;
+    if (w === 'north') cameraOrbitRef.current.yaw = 0;
+    else if (w === 'west') cameraOrbitRef.current.yaw = Math.PI / 2;
+    else if (w === 'south') cameraOrbitRef.current.yaw = Math.PI;
+    cameraOrbitRef.current.pitch = 0.22;
+  }, [artworkCameraFocusSeq]);
 
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">

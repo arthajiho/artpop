@@ -3,7 +3,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
-import { Artist, Artwork, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall, SponsorshipRecord } from '@/types';
+import {
+  Artist,
+  Artwork,
+  ArtworkFrameStyle,
+  ArtworkPlacementDraft,
+  CubeDecorConfig,
+  CubeDecorPlacement,
+  CubeDecorWall,
+  SponsorshipRecord,
+} from '@/types';
 import {
   getCachedSingleArtist,
   getStoredArtists,
@@ -15,9 +24,18 @@ import {
   fetchSponsorshipsFromSupabase,
   upsertArtistMetaToSupabase,
   upsertArtistToSupabase,
+  upsertArtworkToSupabase,
+  uploadArtworkWebpToSupabaseStorage,
+  deleteArtworkImageFromSupabaseStorage,
+  isSupabaseConfigured,
   subscribeGalleryRealtime,
   normalizeArtistUuid,
 } from '@/lib/supabase';
+import {
+  ARTWORK_GAP_M,
+  ARTWORK_MIN_FOOTPRINT_W,
+  resolveGalleryArtworkLayout,
+} from '@/lib/artworkWallLayout';
 import {
   clampDecorPlacement,
   DECOR_PLACEMENT_SPECS,
@@ -201,6 +219,8 @@ const MemoizedGalleryChatBar = React.memo<GalleryChatBarProps>(({ chatInputRef, 
   return (
     <form
       onSubmit={handleSubmit}
+      onClick={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]"
     >
       <span className="text-sm">💬</span>
@@ -277,6 +297,10 @@ export default function GalleryPage() {
   const [selectedDecorItemId, setSelectedDecorItemId] = useState<string | null>(null);
   const [placementToast, setPlacementToast] = useState<string | null>(null);
   const placementToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [artworkPlacementDraft, setArtworkPlacementDraft] = useState<ArtworkPlacementDraft | null>(null);
+  const [reopenArtworkDraft, setReopenArtworkDraft] = useState<ArtworkPlacementDraft | null>(null);
+  const [artworkCameraFocusSeq, setArtworkCameraFocusSeq] = useState(0);
+  const [isSavingArtworkPlacement, setIsSavingArtworkPlacement] = useState(false);
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
   const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
   const [latestChat, setLatestChat] = useState<{ id: number; text: string } | null>(null);
@@ -294,6 +318,35 @@ export default function GalleryPage() {
     window.addEventListener('oag-open-char-profile', onOpenCharProfile);
     return () => window.removeEventListener('oag-open-char-profile', onOpenCharProfile);
   }, []);
+
+  // Immediately reflect live profile, nickname, greeting, gallery info, artwork, or decor edits
+  useEffect(() => {
+    if (!artistId) return;
+    const onArtistsUpdated = () => {
+      const nextList = getStoredArtists();
+      setAllArtistsList(nextList);
+      const cached = getCachedSingleArtist(artistId);
+      const fromList = nextList.find((a) => a.id === artistId) || null;
+      const latest = cached || fromList;
+      if (!latest) return;
+      setArtist((prev) => {
+        if (!prev) return latest;
+        const mergedArtworks =
+          Array.isArray(latest.artworks) && latest.artworks.length > 0
+            ? latest.artworks
+            : fromList && Array.isArray(fromList.artworks) && fromList.artworks.length > 0
+            ? fromList.artworks
+            : prev.artworks;
+        return {
+          ...prev,
+          ...latest,
+          artworks: mergedArtworks,
+        };
+      });
+    };
+    window.addEventListener('oag-artists-updated', onArtistsUpdated);
+    return () => window.removeEventListener('oag-artists-updated', onArtistsUpdated);
+  }, [artistId]);
 
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
@@ -753,6 +806,343 @@ export default function GalleryPage() {
     return () => window.removeEventListener('keydown', onPlacementKeyDown);
   }, [isDecorPlacementMode, handleCancelDecorPlacement, handleRotateSelectedDecor]);
 
+  // --- 3D Direct On-Wall Artwork Placement Handlers ---
+  const artworkPlacementCheck = React.useMemo(() => {
+    const wallCounts: Record<'north' | 'west' | 'south', number> = { north: 0, west: 0, south: 0 };
+    if (!artist || !artworkPlacementDraft) {
+      return { valid: true, reason: '', wallCounts };
+    }
+    const resolved = resolveGalleryArtworkLayout(artist.artworks || []);
+    const excludeId = artworkPlacementDraft.mode === 'edit' ? artworkPlacementDraft.artwork.id : '';
+    const existingByWall: Record<'north' | 'west' | 'south', Array<{ u: number; w: number }>> = {
+      north: [],
+      west: [],
+      south: [],
+    };
+    (artist.artworks || []).forEach((aw) => {
+      if (aw.id === excludeId) return;
+      const slot = resolved.get(aw.id);
+      const wId = (slot?.wall || aw.wall) as 'north' | 'east' | 'south' | 'west';
+      if (wId === 'north' || wId === 'west' || wId === 'south') {
+        wallCounts[wId]++;
+        existingByWall[wId].push({
+          u: slot ? slot.u : (aw.wallPosition || 0) * 2.1,
+          w: Math.max(slot ? slot.artW : aw.widthMeter || 1.2, ARTWORK_MIN_FOOTPRINT_W),
+        });
+      }
+    });
+
+    const curWall = (
+      artworkPlacementDraft.artwork.wall === 'west' || artworkPlacementDraft.artwork.wall === 'south'
+        ? artworkPlacementDraft.artwork.wall
+        : 'north'
+    ) as 'north' | 'west' | 'south';
+    if (wallCounts[curWall] >= 2) {
+      return { valid: false, reason: '해당 벽면은 최대 2점까지 설치 완료되었습니다.', wallCounts };
+    }
+    const artW = Math.max(0.1, Math.min(5.84, artworkPlacementDraft.artwork.widthMeter || 1.2));
+    const effW = Math.max(artW, ARTWORK_MIN_FOOTPRINT_W);
+    const maxU = Math.max(0.02, 3.0 - artW * 0.5 - 0.08);
+    const curU = Math.max(-maxU, Math.min(maxU, (artworkPlacementDraft.artwork.wallPosition || 0) * 2.1));
+    const overlaps = existingByWall[curWall].some(
+      (ex) => Math.abs(curU - ex.u) < (ex.w + effW) * 0.5 + ARTWORK_GAP_M - 0.005
+    );
+    if (overlaps) {
+      return { valid: false, reason: '기존 작품과 겹칩니다. 옆 공간이나 다른 벽면으로 옮겨주세요.', wallCounts };
+    }
+    return { valid: true, reason: '', wallCounts };
+  }, [artist, artworkPlacementDraft]);
+
+  const handleStartArtworkPlacement = useCallback(
+    (draft: ArtworkPlacementDraft) => {
+      setIsDecorPlacementMode(false);
+      setPlacementDraftDecor(null);
+      setSelectedDecorItemId(null);
+      setPreviewCubeDecor(null);
+      setIsStudioOpen(false);
+      setReopenArtworkDraft(null);
+      setArtworkPlacementDraft(draft);
+      setArtworkCameraFocusSeq((s) => s + 1);
+    },
+    []
+  );
+
+  const handleMoveArtworkPlacement = useCallback(
+    (wall: 'north' | 'south' | 'west', wallPosition: number) => {
+      setArtworkPlacementDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              artwork: {
+                ...prev.artwork,
+                wall,
+                wallPosition,
+              },
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  const handleSwitchArtworkWall = useCallback(
+    (targetWall: 'north' | 'south' | 'west') => {
+      if (!artist) return;
+      playSfx('click');
+      setArtworkPlacementDraft((prev) => {
+        if (!prev) return prev;
+        const resolved = resolveGalleryArtworkLayout(artist.artworks || []);
+        const excludeId = prev.mode === 'edit' ? prev.artwork.id : '';
+        const artW = Math.max(0.1, Math.min(5.84, prev.artwork.widthMeter || 1.2));
+        const effW = Math.max(artW, ARTWORK_MIN_FOOTPRINT_W);
+        const maxU = Math.max(0.02, 3.0 - artW * 0.5 - 0.08);
+        const onWall = (artist.artworks || [])
+          .filter((aw) => aw.id !== excludeId && (resolved.get(aw.id)?.wall || aw.wall) === targetWall)
+          .map((aw) => {
+            const slot = resolved.get(aw.id);
+            return {
+              u: slot ? slot.u : (aw.wallPosition || 0) * 2.1,
+              w: Math.max(slot ? slot.artW : aw.widthMeter || 1.2, ARTWORK_MIN_FOOTPRINT_W),
+            };
+          });
+        const overlaps = (uVal: number) =>
+          onWall.some((ex) => Math.abs(uVal - ex.u) < (ex.w + effW) * 0.5 + ARTWORK_GAP_M - 0.005);
+        let bestU = 0;
+        if (overlaps(0)) {
+          const cands: number[] = [];
+          onWall.forEach((ex) => {
+            const d = (ex.w + effW) * 0.5 + ARTWORK_GAP_M;
+            if (ex.u - d >= -maxU) cands.push(ex.u - d);
+            if (ex.u + d <= maxU) cands.push(ex.u + d);
+          });
+          if (!overlaps(-maxU)) cands.push(-maxU);
+          if (!overlaps(maxU)) cands.push(maxU);
+          const valid = cands.filter((c) => !overlaps(c)).sort((a, b) => Math.abs(a) - Math.abs(b));
+          if (valid.length > 0) bestU = valid[0];
+        }
+        return {
+          ...prev,
+          artwork: {
+            ...prev.artwork,
+            wall: targetWall,
+            wallPosition: Number((bestU / 2.1).toFixed(3)),
+          },
+        };
+      });
+      setArtworkCameraFocusSeq((s) => s + 1);
+    },
+    [artist, playSfx]
+  );
+
+  const handleNudgeArtworkPlacement = useCallback(
+    (deltaMeters: number) => {
+      playSfx('click');
+      setArtworkPlacementDraft((prev) => {
+        if (!prev) return prev;
+        const artW = Math.max(0.1, Math.min(5.84, prev.artwork.widthMeter || 1.2));
+        const maxU = Math.max(0.02, 3.0 - artW * 0.5 - 0.08);
+        const curU = (prev.artwork.wallPosition || 0) * 2.1;
+        const nextU = Math.max(-maxU, Math.min(maxU, curU + deltaMeters));
+        return {
+          ...prev,
+          artwork: {
+            ...prev.artwork,
+            wallPosition: Number((nextU / 2.1).toFixed(3)),
+          },
+        };
+      });
+    },
+    [playSfx]
+  );
+
+  const handleChangeArtworkPlacementFrame = useCallback(
+    (frameStyle: ArtworkFrameStyle) => {
+      playSfx('click');
+      setArtworkPlacementDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              artwork: {
+                ...prev.artwork,
+                frameStyle,
+              },
+            }
+          : prev
+      );
+    },
+    [playSfx]
+  );
+
+  const handleCancelArtworkPlacement = useCallback(() => {
+    setArtworkPlacementDraft((prev) => {
+      if (prev?.pendingFile && prev.artwork.imageUrl?.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(prev.artwork.imageUrl);
+        } catch {}
+      }
+      return null;
+    });
+    setReopenArtworkDraft(null);
+    playSfx('click');
+  }, [playSfx]);
+
+  const handleEditArtworkPlacementInfo = useCallback(() => {
+    if (!artworkPlacementDraft) return;
+    playSfx('click');
+    setReopenArtworkDraft(artworkPlacementDraft);
+    setArtworkPlacementDraft(null);
+    setStudioInitialTab('artworks');
+    setIsStudioOpen(true);
+  }, [artworkPlacementDraft, playSfx]);
+
+  const handleConfirmArtworkPlacement = useCallback(async () => {
+    if (!artist || !artworkPlacementDraft || isSavingArtworkPlacement) return;
+    if (!artworkPlacementCheck.valid) {
+      showPlacementToastMsg(artworkPlacementCheck.reason || '설치할 수 없는 위치입니다.');
+      return;
+    }
+
+    setIsSavingArtworkPlacement(true);
+    let uploadedPublicUrl: string | null = null;
+    try {
+      const draftAw = artworkPlacementDraft.artwork;
+      let finalImageUrl = draftAw.imageUrl;
+
+      if (artworkPlacementDraft.pendingFile) {
+        if (!isSupabaseConfigured) {
+          showPlacementToastMsg('Supabase Storage가 연결되지 않아 업로드할 수 없습니다.');
+          return;
+        }
+        const uploadRes = await uploadArtworkWebpToSupabaseStorage(
+          artist.id,
+          artworkPlacementDraft.pendingFile,
+          draftAw.id
+        );
+        if (!uploadRes.ok || !uploadRes.publicUrl) {
+          showPlacementToastMsg(uploadRes.error || '작품 이미지 업로드에 실패했습니다.');
+          return;
+        }
+        uploadedPublicUrl = uploadRes.publicUrl;
+        finalImageUrl = uploadRes.publicUrl;
+      }
+
+      const finalArtwork: Artwork = {
+        ...draftAw,
+        artistId: artist.id,
+        imageUrl: finalImageUrl,
+        frameStyle: draftAw.frameStyle || 'none',
+      };
+
+      const nextArtworks =
+        artworkPlacementDraft.mode === 'edit'
+          ? (artist.artworks || []).map((aw) => (aw.id === finalArtwork.id ? finalArtwork : aw))
+          : [...(artist.artworks || []), finalArtwork];
+
+      const updatedArtist: Artist = {
+        ...artist,
+        artworks: nextArtworks,
+      };
+
+      if (isSupabaseConfigured) {
+        if (artworkPlacementDraft.mode === 'create') {
+          const metaRes = await upsertArtistMetaToSupabase(updatedArtist);
+          if (!metaRes.ok) {
+            if (uploadedPublicUrl) await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+            showPlacementToastMsg(metaRes.error || '작가 정보 저장에 실패했습니다.');
+            return;
+          }
+        }
+        const awRes = await upsertArtworkToSupabase(finalArtwork);
+        if (!awRes.ok) {
+          if (uploadedPublicUrl) await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+          showPlacementToastMsg(awRes.error || '작품 저장에 실패했습니다.');
+          return;
+        }
+        if (
+          artworkPlacementDraft.mode === 'edit' &&
+          artworkPlacementDraft.previousImageUrl &&
+          artworkPlacementDraft.previousImageUrl !== finalImageUrl
+        ) {
+          void deleteArtworkImageFromSupabaseStorage(artworkPlacementDraft.previousImageUrl);
+        }
+        if (artworkPlacementDraft.mode === 'create') {
+          void fetch('/api/notify-artwork', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              member: {
+                nickname: user?.nickname || updatedArtist.nickname || updatedArtist.name,
+                email: user?.email || '',
+                userId: user?.id || '',
+                name: user?.name || '',
+              },
+              artist: {
+                artistId: updatedArtist.id,
+                stageName: updatedArtist.name || user?.nickname || '',
+                galleryName: updatedArtist.buildingName,
+                field: updatedArtist.artistField || user?.artistField || '',
+                instagram: updatedArtist.snsLinks?.instagram || user?.snsLinks?.instagram || '',
+                youtube: updatedArtist.snsLinks?.youtube || user?.snsLinks?.youtube || '',
+                homepage: updatedArtist.snsLinks?.homepage || user?.snsLinks?.homepage || '',
+                portfolioUrl: updatedArtist.portfolioUrl || '',
+                bio: updatedArtist.bio || '',
+                statement: updatedArtist.statement || '',
+              },
+              artwork: {
+                id: finalArtwork.id,
+                title: finalArtwork.title,
+                year: finalArtwork.year,
+                medium: finalArtwork.medium,
+                dimensions: finalArtwork.dimensions,
+                wall: finalArtwork.wall,
+                description: finalArtwork.description,
+              },
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      if (artworkPlacementDraft.pendingFile && draftAw.imageUrl?.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(draftAw.imageUrl);
+        } catch {}
+      }
+
+      const allArtists = getStoredArtists();
+      const nextAll = allArtists.some((a) => a.id === updatedArtist.id)
+        ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
+        : [...allArtists, updatedArtist];
+      saveArtistsToStorage(nextAll);
+      setArtist(updatedArtist);
+      setAllArtistsList(nextAll);
+      setArtworkPlacementDraft(null);
+      setReopenArtworkDraft(null);
+      window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+      playSfx('gift');
+      showPlacementToastMsg(
+        artworkPlacementDraft.mode === 'edit'
+          ? '작품 위치 및 설정이 저장되었습니다!'
+          : '작품이 벽면에 설치되었습니다!'
+      );
+    } finally {
+      setIsSavingArtworkPlacement(false);
+    }
+  }, [artist, artworkPlacementDraft, artworkPlacementCheck, isSavingArtworkPlacement, user, playSfx, showPlacementToastMsg]);
+
+  useEffect(() => {
+    if (!artworkPlacementDraft) return;
+    const onAwKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCancelArtworkPlacement();
+      }
+    };
+    window.addEventListener('keydown', onAwKeyDown);
+    return () => window.removeEventListener('keydown', onAwKeyDown);
+  }, [artworkPlacementDraft, handleCancelArtworkPlacement]);
+
   const handleEnterRandomUserRoom = useCallback(async () => {
     let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
     let userRooms = all.filter((a) => a.isUserRoom);
@@ -837,6 +1227,10 @@ export default function GalleryPage() {
         selectedDecorItemId={selectedDecorItemId}
         onSelectDecorItem={setSelectedDecorItemId}
         onMoveDecorItem={handleMoveDecorItem}
+        artworkPlacementDraft={artworkPlacementDraft}
+        artworkPlacementValid={artworkPlacementCheck.valid}
+        onMoveArtworkPlacement={handleMoveArtworkPlacement}
+        artworkCameraFocusSeq={artworkCameraFocusSeq}
       />
 
       {/* Top Left Gallery Header + Owner Settings & Direct Placement Buttons Underneath */}
@@ -853,6 +1247,130 @@ export default function GalleryPage() {
       {placementToast && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-lg animate-fadeIn pointer-events-none">
           ✨ {placementToast}
+        </div>
+      )}
+
+      {/* Floating Top-Center 3D Direct Artwork On-Wall Placement Control Bar */}
+      {artworkPlacementDraft && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
+          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-bold">
+                  🖼️ 작품 벽면 직접 배치
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    artworkPlacementCheck.valid
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : 'bg-rose-100 text-rose-700 border border-rose-300'
+                  }`}
+                >
+                  {artworkPlacementCheck.valid ? '설치 가능 ✓' : artworkPlacementCheck.reason}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleEditArtworkPlacementInfo}
+                  disabled={isSavingArtworkPlacement}
+                  className="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                >
+                  ← 정보 수정
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmArtworkPlacement}
+                  disabled={!artworkPlacementCheck.valid || isSavingArtworkPlacement}
+                  className="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-50 disabled:cursor-not-allowed text-[#fff9e6] font-bold text-[11px] shadow-xs"
+                >
+                  {isSavingArtworkPlacement ? '설치 중...' : '💾 여기에 설치'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelArtworkPlacement}
+                  disabled={isSavingArtworkPlacement}
+                  className="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-[#6b5038]">
+              원하는 3D 벽면을 클릭하거나 작품을 직접 드래그해 위치를 맞추세요. (빈 곳 드래그: 시점 회전 · 동쪽 벽 제외)
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e8ded1]">
+              {/* Wall selector & nudge */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { id: 'north', label: '북벽(정면)' },
+                  { id: 'west', label: '서벽(좌측)' },
+                  { id: 'south', label: '남벽(입구반대)' },
+                ] as const).map((w) => {
+                  const isAct = artworkPlacementDraft.artwork.wall === w.id;
+                  const cnt = artworkPlacementCheck.wallCounts[w.id];
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => handleSwitchArtworkWall(w.id)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                        isAct
+                          ? 'bg-[#7c4f24] text-white border-[#7c4f24]'
+                          : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'
+                      }`}
+                    >
+                      {w.label} <span className="opacity-80 font-mono text-[10px]">({cnt}/2)</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => handleNudgeArtworkPlacement(-0.18)}
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                >
+                  ◀ 좌
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNudgeArtworkPlacement(0.18)}
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                >
+                  우 ▶
+                </button>
+              </div>
+
+              {/* Live Frame Style Toggle */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10.5px] font-bold text-[#6b5038] mr-0.5">액자:</span>
+                {([
+                  { id: 'none', label: '없음', sw: 'bg-stone-100 border-dashed border-stone-400' },
+                  { id: 'white', label: '화이트', sw: 'bg-[#f8f6f2] border-stone-300' },
+                  { id: 'wood', label: '우드', sw: 'bg-[#a47649] border-[#78512b]' },
+                  { id: 'black', label: '블랙', sw: 'bg-[#1e1f22] border-stone-900' },
+                ] as const).map((fr) => {
+                  const isSel = (artworkPlacementDraft.artwork.frameStyle || 'none') === fr.id;
+                  return (
+                    <button
+                      key={fr.id}
+                      type="button"
+                      onClick={() => handleChangeArtworkPlacementFrame(fr.id)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border ${
+                        isSel
+                          ? 'bg-amber-600 text-white border-amber-700'
+                          : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-xs border inline-block ${fr.sw}`} />
+                      <span>{fr.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1312,6 +1830,7 @@ export default function GalleryPage() {
         isOpen={isStudioOpen}
         onClose={() => {
           setPreviewCubeDecor(null);
+          setReopenArtworkDraft(null);
           setIsStudioOpen(false);
         }}
         targetArtistId={artist.id}
@@ -1319,6 +1838,8 @@ export default function GalleryPage() {
         onArtistUpdated={(updated) => setArtist(updated)}
         onPreviewCubeDecor={setPreviewCubeDecor}
         onStartDecorPlacement={handleStartDecorPlacement}
+        onStartArtworkPlacement={handleStartArtworkPlacement}
+        initialArtworkDraft={reopenArtworkDraft}
       />
 
       {/* Character Profile Modal */}

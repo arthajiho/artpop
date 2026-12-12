@@ -282,6 +282,123 @@ export const SEOUL_SPAWN_POS = {
   angle: Math.PI,
 } as const;
 
+/**
+ * Crowded trees directly surrounding B-109 (0, -6.33) thinned out so the B-109 lawn stays airy
+ * (reduces 13 tightly clustered trees within 5.2u down to 4 balanced framing trees).
+ */
+export const THINNED_B109_TREE_IDS = new Set<string>([
+  'TREE_063',
+  'TREE_057',
+  'TREE_004',
+  'TREE_013',
+  'TREE_016',
+  'TREE_010',
+  'TREE_002',
+  'TREE_034',
+  'TREE_021',
+]);
+
+/**
+ * The 2 streetlamps directly in front of B-109 (0, -6.33) removed for a clean front approach.
+ */
+export const REMOVED_B109_LAMP_IDS = new Set<string>(['LAMP_124', 'LAMP_037']);
+
+/**
+ * Tightens collision radii on trees, bushes, lamps, benches, and props so avatars can walk
+ * comfortably close without hitting wide invisible boundaries while still preventing clipping.
+ */
+export function resolveSeoulObstacleRadius(ob: SeoulCircleObstacle): number {
+  switch (ob.kind) {
+    case 'Tree':
+      return Math.min(ob.radius, 0.14);
+    case 'Plant':
+      return Math.min(ob.radius, 0.11);
+    case 'Lamp':
+      return Math.min(ob.radius, 0.06);
+    case 'Bench':
+      return Math.min(ob.radius, 0.22);
+    case 'stone foundation':
+      return Math.min(ob.radius, 0.11);
+    case 'arch foundation':
+      return Math.min(ob.radius, 0.15);
+    case 'circle':
+      return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 0.96) : ob.radius * 0.75;
+    default:
+      return ob.radius * 0.65;
+  }
+}
+
+function simplifyRoadRing(pts: [number, number][], eps: number): [number, number][] {
+  if (pts.length <= 2) return pts;
+  let maxD = 0;
+  let idx = 0;
+  const [x1, y1] = pts[0];
+  const [x2, y2] = pts[pts.length - 1];
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i];
+    let t = len2 > 0 ? ((px - x1) * dx + (py - y1) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const d = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    if (d > maxD) {
+      maxD = d;
+      idx = i;
+    }
+  }
+  if (maxD > eps) {
+    const left = simplifyRoadRing(pts.slice(0, idx + 1), eps);
+    const right = simplifyRoadRing(pts.slice(idx), eps);
+    return left.slice(0, -1).concat(right);
+  }
+  return [pts[0], pts[pts.length - 1]];
+}
+
+export function buildSeoulMiniMapRoadsSvgD(paths?: SeoulPolygon2D[]): string {
+  if (!paths || paths.length === 0) return '';
+  const { minX, maxX, minZ, maxZ } = SEOUL_WORLD_BOUNDS;
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  const parts: string[] = [];
+  const encodeRing = (ring: [number, number][], eps: number) => {
+    if (!ring || ring.length < 3) return;
+    const svgPts: [number, number][] = ring.map(([wx, wz]) => [
+      ((wx - minX) / spanX) * 100,
+      ((wz - minZ) / spanZ) * 72,
+    ]);
+    const simp = simplifyRoadRing(svgPts, eps);
+    if (simp.length < 3) return;
+    parts.push(
+      'M' +
+        simp
+          .map(([x, y]) => `${x.toFixed(1).replace(/\.0$/, '')},${y.toFixed(1).replace(/\.0$/, '')}`)
+          .join('L') +
+        'Z'
+    );
+  };
+  for (let i = 0; i < paths.length; i++) {
+    const poly = paths[i];
+    const outer = poly?.outer;
+    if (!outer || outer.length < 3) continue;
+    // Skip tiny triangulation slivers (<0.25 world sq-units) while keeping the full road network & its 47 meadow holes
+    let area2 = 0;
+    for (let a = 0, b = outer.length - 1; a < outer.length; b = a++) {
+      area2 += (outer[b][0] + outer[a][0]) * (outer[b][1] - outer[a][1]);
+    }
+    if (Math.abs(area2) * 0.5 < 0.25) continue;
+    encodeRing(outer, 0.22);
+    const holes = poly.holes;
+    if (holes && holes.length > 0) {
+      for (let h = 0; h < holes.length; h++) {
+        encodeRing(holes[h], 0.22);
+      }
+    }
+  }
+  return parts.join('');
+}
+
 export const SEOUL_MINIMAP_SVG = {
   viewBox: '0 0 100 72',
   worldD:
@@ -401,12 +518,14 @@ export interface SeoulTerrainCollisionEngine {
   getBenchSupportHeight: (x: number, z: number, curJumpY: number) => number;
   setOccupiedBuildings: (slots: Array<{ id: string; x: number; z: number; size: number; yaw: number }>) => void;
   clampWalkableSpawn: (x: number, z: number) => { x: number; z: number };
+  minimapRoadsD: string;
 }
 
 export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerrainCollisionEngine {
   const worldPolys = (data.world || []).map(indexPolygon);
   const waterPolys = (data.water || []).map(indexPolygon);
   const pathPolys = (data.path || []).map(indexPolygon);
+  const minimapRoadsD = buildSeoulMiniMapRoadsSvgD(data.path || []);
   const bridges = data.bridges || [];
 
   // Spatial hash grid for circular obstacles and occupied buildings
@@ -429,7 +548,17 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
 
   const rawObstacles = data.obstacles || [];
   for (let i = 0; i < rawObstacles.length; i++) {
-    const ob = rawObstacles[i];
+    const rawOb = rawObstacles[i];
+    if (rawOb.kind === 'Tree' && THINNED_B109_TREE_IDS.has(rawOb.id)) {
+      continue;
+    }
+    if (rawOb.kind === 'Lamp' && REMOVED_B109_LAMP_IDS.has(rawOb.id)) {
+      continue;
+    }
+    const ob: SeoulCircleObstacle = {
+      ...rawOb,
+      radius: resolveSeoulObstacleRadius(rawOb),
+    };
     if (ob.kind === 'Bench') {
       benchObstacles.push(ob);
       continue;
@@ -454,7 +583,7 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
     for (let i = 0; i < buildingGrid.length; i++) buildingGrid[i].length = 0;
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
-      const half = s.size * 0.46;
+      const half = s.size * 0.43;
       const cosYaw = Math.cos(s.yaw);
       const sinYaw = Math.sin(s.yaw);
       const extent = (Math.abs(cosYaw) + Math.abs(sinYaw)) * half + 0.25;
@@ -609,7 +738,7 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
     curX: number,
     curZ: number,
     curJumpY: number,
-    avatarRadius = 0.14
+    avatarRadius = 0.11
   ): boolean => {
     // Bridges ALWAYS passable inside their railings
     const brNew = evaluateBridge(nx, nz, Math.min(avatarRadius, 0.14));
@@ -698,5 +827,6 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
     getBenchSupportHeight,
     setOccupiedBuildings,
     clampWalkableSpawn,
+    minimapRoadsD,
   };
 }

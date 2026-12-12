@@ -85,6 +85,15 @@ export interface UserProfile {
   createdAt: string;
 }
 
+export type ArtworkFrameStyle = 'none' | 'white' | 'wood' | 'black';
+
+export interface ArtworkPlacementDraft {
+  mode: 'create' | 'edit';
+  artwork: Artwork;
+  pendingFile?: File | null;
+  previousImageUrl?: string;
+}
+
 export interface Artwork {
   id: string;
   artistId: string;
@@ -98,6 +107,7 @@ export interface Artwork {
   wallPosition: number;
   widthMeter: number;
   heightMeter: number;
+  frameStyle?: ArtworkFrameStyle;
   sponsorshipCount: {
     postit?: number;
     bouquet: number;

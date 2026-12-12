@@ -1312,6 +1312,12 @@ function rowToArtwork(row: Record<string, any>): Artwork {
     wallPosition: typeof row.wall_position === 'number' ? row.wall_position : Number(row.wall_position || 0),
     widthMeter: typeof row.width_meter === 'number' ? row.width_meter : Number(row.width_meter || 1.2),
     heightMeter: typeof row.height_meter === 'number' ? row.height_meter : Number(row.height_meter || 1.5),
+    frameStyle:
+      row.frame_style === 'white' || row.frame_style === 'wood' || row.frame_style === 'black' || row.frame_style === 'none'
+        ? row.frame_style
+        : sc._frameStyle === 'white' || sc._frameStyle === 'wood' || sc._frameStyle === 'black' || sc._frameStyle === 'none'
+        ? sc._frameStyle
+        : 'none',
     sponsorshipCount: {
       postit: Number(sc.postit || 0),
       bouquet: Number(sc.bouquet || 0),
@@ -1327,6 +1333,21 @@ function rowToArtwork(row: Record<string, any>): Artwork {
 }
 
 function artworkToRow(aw: Artwork) {
+  const baseCounts = aw.sponsorshipCount || {
+    postit: 0,
+    bouquet: 0,
+    pot: 0,
+    coffee: 0,
+    paint: 0,
+    wreath: 0,
+    teddy: 0,
+    monstera: 0,
+    guestbook: 0,
+  };
+  const safeFrame =
+    aw.frameStyle === 'white' || aw.frameStyle === 'wood' || aw.frameStyle === 'black' || aw.frameStyle === 'none'
+      ? aw.frameStyle
+      : 'none';
   return {
     id: aw.id,
     artist_id: normalizeArtistUuid(aw.artistId),
@@ -1340,16 +1361,9 @@ function artworkToRow(aw: Artwork) {
     wall_position: aw.wallPosition ?? 0,
     width_meter: aw.widthMeter ?? 1.2,
     height_meter: aw.heightMeter ?? 1.5,
-    sponsorship_count: aw.sponsorshipCount || {
-      postit: 0,
-      bouquet: 0,
-      pot: 0,
-      coffee: 0,
-      paint: 0,
-      wreath: 0,
-      teddy: 0,
-      monstera: 0,
-      guestbook: 0,
+    sponsorship_count: {
+      ...baseCounts,
+      _frameStyle: safeFrame,
     },
   };
 }
@@ -1486,6 +1500,7 @@ export function getSponsorshipTimestampMs(rec: {
   id?: string;
   createdAtMs?: number;
   createdAtIso?: string;
+  created_at?: string;
   createdAt?: string;
   time?: string;
 } | null | undefined): number | null {
@@ -1493,8 +1508,9 @@ export function getSponsorshipTimestampMs(rec: {
   if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
     return rec.createdAtMs;
   }
-  if (rec.createdAtIso) {
-    const parsed = Date.parse(rec.createdAtIso);
+  const isoCandidate = rec.createdAtIso || rec.created_at;
+  if (isoCandidate) {
+    const parsed = Date.parse(String(isoCandidate).trim().replace(' ', 'T'));
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const rawId = String(rec.id || '');
@@ -1504,8 +1520,8 @@ export function getSponsorshipTimestampMs(rec: {
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const rawDate = String(rec.createdAt || rec.time || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}T/.test(rawDate)) {
-    const parsed = Date.parse(rawDate);
+  if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(rawDate)) {
+    const parsed = Date.parse(rawDate.replace(' ', 'T'));
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const krDateMatch = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawDate);
@@ -1513,6 +1529,13 @@ export function getSponsorshipTimestampMs(rec: {
     const parsed = new Date(Number(krDateMatch[1]), Number(krDateMatch[2]) - 1, Number(krDateMatch[3]), 23, 59, 59).getTime();
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
+  // Parse legacy Korean relative time labels so old records expire properly after 48h
+  const relDayMatch = /^(\d+)\s*일\s*전$/.exec(rawDate);
+  if (relDayMatch) return Date.now() - Number(relDayMatch[1]) * 24 * 60 * 60 * 1000;
+  const relHrMatch = /^(\d+)\s*시간\s*전$/.exec(rawDate);
+  if (relHrMatch) return Date.now() - Number(relHrMatch[1]) * 60 * 60 * 1000;
+  const relMinMatch = /^(\d+)\s*분\s*전$/.exec(rawDate);
+  if (relMinMatch) return Date.now() - Number(relMinMatch[1]) * 60 * 1000;
   return null;
 }
 
@@ -1523,6 +1546,7 @@ export function isSponsorItemActiveOnScene(
     type?: string;
     createdAtMs?: number;
     createdAtIso?: string;
+    created_at?: string;
     createdAt?: string;
     time?: string;
   } | null | undefined,
@@ -1532,7 +1556,8 @@ export function isSponsorItemActiveOnScene(
   const kind = rec.itemType || rec.type || 'bouquet';
   if (kind === 'guestbook') return false;
   const ts = getSponsorshipTimestampMs(rec);
-  if (ts !== null && nowMs - ts >= SPONSOR_ITEM_LIFETIME_MS) {
+  // Strict 48h expiry: any item missing a valid timestamp or >= 48h old is automatically removed from the 3D scene
+  if (ts === null || nowMs - ts >= SPONSOR_ITEM_LIFETIME_MS) {
     return false;
   }
   return true;
@@ -2305,8 +2330,15 @@ export const saveArtistsToStorage = (artists: Artist[]) => {
   artists.forEach((a) => {
     if (!a?.id) return;
     currentIds.add(a.id);
-    if ((Array.isArray(a.artworks) && a.artworks.length > 0) || memorySingleArtistCache.has(a.id)) {
+    const existingSingle = memorySingleArtistCache.get(a.id);
+    if (Array.isArray(a.artworks) && a.artworks.length > 0) {
       memorySingleArtistCache.set(a.id, a);
+    } else if (existingSingle) {
+      memorySingleArtistCache.set(a.id, {
+        ...existingSingle,
+        ...a,
+        artworks: existingSingle.artworks,
+      });
     }
   });
   Array.from(memorySingleArtistCache.keys()).forEach((cachedId) => {
@@ -3391,7 +3423,7 @@ export const addSponsorshipRecord = async (
   };
 
   // Update LocalStorage & unsynced queue immediately so room hops never lose the item
-  let updatedArtworkCountObj: Artwork['sponsorshipCount'] | null = null;
+  let updatedArtworkCountObj: (Artwork['sponsorshipCount'] & { _frameStyle?: string }) | null = null;
   if (typeof window !== 'undefined') {
     markSponsorshipUnsynced(resolvedArtistId, newRecord);
     try {
@@ -3412,7 +3444,10 @@ export const addSponsorshipRecord = async (
                 ...aw.sponsorshipCount,
                 [itemType]: (aw.sponsorshipCount[itemType] || 0) + 1,
               };
-              updatedArtworkCountObj = nextCounts;
+              updatedArtworkCountObj = {
+                ...nextCounts,
+                ...(aw.frameStyle ? { _frameStyle: aw.frameStyle } : {}),
+              };
               return {
                 ...aw,
                 sponsorshipCount: nextCounts,
@@ -4254,7 +4289,7 @@ export async function fetchMonthlyRankingsFromSupabase(
         b.giftCount - a.giftCount ||
         b.visitorCount - a.visitorCount
     )
-    .slice(0, 3);
+    .slice(0, 5);
 
   const rankedSponsors: MonthlySponsorRankEntry[] = Array.from(sponsorAgg.values())
     .map((s) => ({
@@ -4264,7 +4299,7 @@ export async function fetchMonthlyRankingsFromSupabase(
       supportedArtists: s.artists.size,
     }))
     .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
-    .slice(0, 3);
+    .slice(0, 5);
 
   return {
     monthLabel,

@@ -19,6 +19,7 @@ import {
   VILLAGE_PLAZA_UUID,
   upsertProfileInSupabase,
   updateProfileInSupabase,
+  upsertArtistMetaToSupabase,
   deleteProfileFromSupabase,
   subscribeProfileRealtime,
   startGlobalOnlinePresence,
@@ -499,6 +500,59 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : {}),
     };
     updateProfileInSupabase(prevUser.id, supabasePatch, Boolean(updatedUser.isArtist), prevUser.pw);
+
+    // Sync profile/greeting/cube-name/nickname/decor edits immediately to stored artists & active 3D views
+    const hasPublicMetaUpdate =
+      updated.nickname !== undefined ||
+      updated.name !== undefined ||
+      updated.buildingName !== undefined ||
+      updated.bio !== undefined ||
+      updated.statement !== undefined ||
+      updated.artistField !== undefined ||
+      updated.snsLinks !== undefined ||
+      updated.characterCustom !== undefined ||
+      updated.cubeDecor !== undefined;
+
+    if (hasPublicMetaUpdate && typeof window !== 'undefined') {
+      const storedArtists = getStoredArtists();
+      const targetArtistId = updatedUser.artistId ? normalizeArtistUuid(updatedUser.artistId) : '';
+      const prevNickLower = String(prevUser.nickname || '').trim().toLowerCase();
+      let matchedArtist: (typeof storedArtists)[number] | null = null;
+      const nextArtists = storedArtists.map((a) => {
+        const isMatch =
+          (Boolean(targetArtistId) && normalizeArtistUuid(a.id) === targetArtistId) ||
+          (Boolean(a.userId) && a.userId === prevUser.id) ||
+          (!a.isPlaza &&
+            !a.isCafe &&
+            Boolean(prevNickLower) &&
+            (String(a.nickname || '').trim().toLowerCase() === prevNickLower ||
+              String(a.name || '').trim().toLowerCase() === prevNickLower));
+        if (!isMatch) return a;
+        const nextDisplayNick = updatedUser.nickname || updatedUser.name || a.nickname || a.name;
+        const nextArtist = {
+          ...a,
+          name: nextDisplayNick,
+          nickname: nextDisplayNick,
+          ...(updated.buildingName !== undefined ? { buildingName: updated.buildingName } : {}),
+          ...(updated.bio !== undefined ? { bio: updated.bio } : {}),
+          ...(updated.statement !== undefined ? { statement: updated.statement } : {}),
+          ...(updated.artistField !== undefined ? { artistField: updated.artistField } : {}),
+          ...(updated.snsLinks !== undefined ? { snsLinks: updated.snsLinks } : {}),
+          ...(updated.characterCustom !== undefined ? { characterCustom: updatedUser.characterCustom } : {}),
+          ...(updated.cubeDecor !== undefined ? { cubeDecor: updatedUser.cubeDecor } : {}),
+        };
+        matchedArtist = nextArtist;
+        return nextArtist;
+      });
+      if (matchedArtist) {
+        saveArtistsToStorage(nextArtists);
+        const syncedArtist = matchedArtist as (typeof storedArtists)[number];
+        if (!syncedArtist.isUserRoom && !syncedArtist.isPlaza && !syncedArtist.isCafe) {
+          upsertArtistMetaToSupabase(syncedArtist);
+        }
+      }
+      window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+    }
   }, []);
 
   const broadcastCharacterLogout = useCallback((prevUser: UserProfile | null) => {

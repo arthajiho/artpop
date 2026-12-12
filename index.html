@@ -10,6 +10,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+  <script defer src="./public/libs/meshopt_decoder.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lights/RectAreaLightUniformsLib.js"></script>
   <script defer src="./public/models/SponsorModels.data.js"></script>
   <script defer src="./public/models/ARTPOP_Door_Ivory_Slim.data.js"></script>
@@ -669,9 +670,6 @@
           <div class="w-px h-4 bg-[#dfd2be] mx-0.5"></div>
           <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(0.50)" class="px-2 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] transition-colors">전체보기</button>
           <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(0.88)" class="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] transition-colors">기본</button>
-          <div class="w-px h-4 bg-[#dfd2be] mx-0.5"></div>
-          <button type="button" onclick="event.stopPropagation(); openSeoulPlotAtlasHtml()" title="A~E 구역 및 520개 부지 코드 지도 열기" class="px-2.5 py-1 rounded-xl bg-[#4a3525] hover:bg-[#352418] text-[#fff9e6] text-[11px] transition-colors">구역·부지 지도</button>
-          <button type="button" id="btnWmPlotCodes3D" onclick="event.stopPropagation(); toggleWmPlotCodes3DHtml()" title="3D 로드맵 위 부지 코드(A-001~E-088) 표시 토글" class="px-2 py-1 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] text-[#543b24] text-[11px] transition-colors">부지번호 OFF</button>
         </div>
 
         <!-- Right: Moved to #globalRightNavHud so it is always visible across WorldMap & Gallery/Cubes -->
@@ -715,7 +713,7 @@
       </div>
 
       <!-- Bottom Center: Character Live Chat Input Bar on Village Roadmap -->
-      <form onsubmit="handleWorldMapChatSubmit(event)" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
+      <form onsubmit="handleWorldMapChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
         <span class="text-sm">💬</span>
         <input type="text" id="worldMapChatInput" maxlength="40"
           onkeydown="handleGalleryChatInputKeyDown(event)"
@@ -726,17 +724,14 @@
         </button>
       </form>
 
-      <!-- Bottom Right: Seoul A-E 5-District Mini-Map (Clickable to open full 520-Plot Atlas) -->
-      <div class="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-auto select-none">
-        <button type="button" onclick="event.stopPropagation(); openSeoulPlotAtlasHtml()" title="클릭하여 A~E 구역 및 520개 부지 코드 지도 확대 보기"
-          class="text-left bg-white/95 hover:bg-white rounded-2xl p-1.5 sm:p-2.5 shadow-sm border-2 border-[#c2955d] hover:border-amber-600 transition-colors w-36 sm:w-52 cursor-pointer block">
-          <div class="flex items-center justify-between mb-1 sm:mb-1.5 px-0.5 gap-1">
-            <span class="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] flex items-center gap-1 truncate">
-              <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse inline-block shrink-0"></span>
-              <span class="sm:hidden">A-E 맵</span>
-              <span class="hidden sm:inline">서울 A-E 맵</span>
+      <!-- Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Artist's Own Cube if on roadmap) -->
+      <div class="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+        <div class="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
+          <div class="flex items-center justify-between mb-1 px-0.5 gap-1">
+            <span class="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
+            <span id="wmMiniLegendMyCube" class="hidden inline-flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-bold text-amber-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block"></span>내 큐브
             </span>
-            <span id="wmMiniMapCoords" class="text-[9px] sm:text-[10px] font-mono font-bold text-[#7c4f24] shrink-0">B · B-109</span>
           </div>
           <div id="wmMiniMapBoard" class="relative w-full aspect-[100/72] rounded-xl overflow-hidden bg-[#f4efe6] border border-[#c8b8a2]">
             <svg viewBox="0 0 100 72" preserveAspectRatio="none" class="absolute inset-0 w-full h-full">
@@ -746,45 +741,44 @@
                 </clipPath>
               </defs>
               <g clip-path="url(#seoulMiniWorldClipHtml)">
-                <path d="M0,0L44,0L45,11L48.4,16L47.2,22L48.6,28L49.8,35L50.2,41L49.5,47.6L45,47.5L30,42.5L15,37L0,31.5Z" fill="#d2b184"></path>
-                <path d="M44,0L45,11L48.4,16L47.2,22L48.6,28L49.8,35L50.2,41L49.5,47.6L55,47.8L60.8,47.2L61.2,41L63.2,37L61.5,32L75.8,28L73.2,22.5L81,18.5L82.2,14L84.5,10L84.5,0Z" fill="#98c672"></path>
-                <path d="M84.5,0L84.5,10L82.2,14L81,18.5L73.2,22.5L75.8,28L61.5,32L63.2,37L61.2,41L60.8,47.2L70,46.5L85,46L100,48.5L100,0Z" fill="#b9b6ca"></path>
-                <path d="M0,31.5L15,37L30,42.5L45,47.5L50.2,47.6L50.2,72L0,72Z" fill="#dcd37a"></path>
-                <path d="M50.2,47.6L55,47.8L70,46.5L85,46L100,48.5L100,72L50.2,72Z" fill="#95cbbd"></path>
+                <path d="M43.2,4.1L44.7,4.1L44.7,7.8L45.7,8.9L45.7,10.6L46.7,11.8L48.1,12.4L48.2,13.9L49.6,14.6L50.9,13.5L52.1,12.5L51.8,10.8L53,9.7L52.5,8L52.9,6.4L53.8,5.1L55.2,5.1L56.7,4.4L58.6,5.2L60.2,4.8L60.4,3.1L61.5,2.1L62.2,0.5L63.7,0L65.3,0.6L66.7,0.6L68.1,1.7L69.5,2.5L71.1,1.6L73.1,1.3L74.1,0.3L75.6,0.2L76.6,1.2L78,1.9L77.9,3.5L79,4.7L80.5,5.1L80.9,6.6L79.6,7.9L79.9,9.3L79.5,10.8L80.8,11.5L81.3,13L83,12.5L83,11L83.8,9.8L84,5.6L85.5,5.6L85.5,9.7L86.4,10.9L86.5,12.3L88.5,12.1L89.6,13.3L89.9,15.2L89.5,16.8L88.5,17.9L88.3,19.8L89.4,21.1L90.6,22.2L89.3,24.5L88.3,25.6L86.7,25.6L86.2,27.2L85,28.2L83.1,29.3L82.7,30.7L81.8,31.9L83.1,32.6L85,31.2L86.4,30.7L87.7,29.5L89.2,29.5L90.4,30.3L90.4,32L92.1,33.1L92.8,34.5L94.2,35L95.6,34.7L97.3,35.1L98.5,36.4L100,37.1L99.9,38.6L90.1,38.1L95.6,38.7L98.6,38.8L98.5,40.7L96.9,41.3L96.6,43.1L94.7,43.9L93.2,45.5L92.7,46.9L93.8,47.9L93.5,49.5L92.1,50.3L92.7,51.8L92.1,53.3L91.1,54.6L90,55.6L89,56.6L89.9,57.8L88.9,59.3L88,60.4L86.4,59.8L85,60.3L85,61.7L83,62L81.6,62.4L81,64.7L80.1,63.6L79.9,70.7L78.5,70.7L78.2,63.2L77.6,64.7L76.3,65.6L74.5,65.3L72.8,66L71.6,67L70.1,66.7L68.6,67.9L66.8,68.3L65.5,67.5L63.5,67.6L61.9,68.9L60.3,68.6L59.2,67.4L57.8,67.6L56.1,66.5L54.7,66.1L53.5,67L52.1,66.7L51,64.9L50.8,72L49.3,72L49.5,64.5L49.2,65.9L48,65L48.3,63.5L46.9,63.1L45.3,62.3L43.7,62.9L42.1,62.5L41.4,63.8L40.2,64.9L38.1,64L36.6,63.9L35.1,64.8L35.1,66.4L33.7,67.6L32.2,67.9L30.2,66.7L28,67.4L26.8,68.5L26.4,70.3L25.2,71.4L23.6,70.7L23.4,69.2L22,69.4L20.1,69.1L20,67.2L20.8,65.9L19.8,64.5L18.3,64L17.2,63.1L17.1,70.4L15.6,70.4L15.6,62.9L14.6,64.2L14.4,62.8L12.9,63.6L11.4,63.6L10.4,62.6L11,61.3L12.2,59.9L12.5,58L11.1,58.1L9.8,57L7.8,57.5L6.2,57.3L5.4,55.4L6.9,53.4L8,52.5L8.1,51L7.5,49.6L7.8,48L6.1,48.7L3.1,48.9L3,47.4L4.7,47.3L2.7,47.3L6.5,47L2.6,47.3L1.1,45.8L0.7,44.4L1.9,43.3L1.8,41.8L0.9,40.2L2.6,39.1L3.2,37.8L4.5,36.7L3.7,35.3L1.7,34.2L1.6,32.8L0.4,31.7L0.2,30.3L1.1,28.8L3.1,27.4L3.1,25.6L4,24.1L4.8,22.9L6.2,23L7.2,21.9L6.9,20.4L7.8,18.9L9.1,17.9L10.5,18.2L12,18L13.1,19.4L13.5,20.8L14.5,21.8L14.7,20.4L15.6,14.4L17.1,14.4L17.1,19.5L18.1,20.6L18.1,22.3L18.6,23.8L20.3,23.5L21.7,22.7L21.6,21.2L22.9,20.1L24.5,20.9L25.4,22.2L26.5,21L28,20.1L27.5,18.6L28,16.6L27.4,14.9L28.6,13.8L30.1,13.9L31.7,14.4L32.5,12.9L33.4,11.8L34.7,10.9L37,12.4L38.5,12.7L40.1,11.6L40.2,10L42.1,9.1L43.2,7.7L43.2,4.1Z" fill="#9ac46e"></path>
+                <path id="wmMiniMapRoadsPath" d="" fill="#f2e6d0" fill-rule="evenodd" stroke="#dfd0b6" stroke-width="0.14"></path>
               </g>
-              <path d="M43.2,4.1L44.7,4.1L44.7,7.8L45.7,8.9L45.7,10.6L46.7,11.8L48.1,12.4L48.2,13.9L49.6,14.6L50.9,13.5L52.1,12.5L51.8,10.8L53,9.7L52.5,8L52.9,6.4L53.8,5.1L55.2,5.1L56.7,4.4L58.6,5.2L60.2,4.8L60.4,3.1L61.5,2.1L62.2,0.5L63.7,0L65.3,0.6L66.7,0.6L68.1,1.7L69.5,2.5L71.1,1.6L73.1,1.3L74.1,0.3L75.6,0.2L76.6,1.2L78,1.9L77.9,3.5L79,4.7L80.5,5.1L80.9,6.6L79.6,7.9L79.9,9.3L79.5,10.8L80.8,11.5L81.3,13L83,12.5L83,11L83.8,9.8L84,5.6L85.5,5.6L85.5,9.7L86.4,10.9L86.5,12.3L88.5,12.1L89.6,13.3L89.9,15.2L89.5,16.8L88.5,17.9L88.3,19.8L89.4,21.1L90.6,22.2L89.3,24.5L88.3,25.6L86.7,25.6L86.2,27.2L85,28.2L83.1,29.3L82.7,30.7L81.8,31.9L83.1,32.6L85,31.2L86.4,30.7L87.7,29.5L89.2,29.5L90.4,30.3L90.4,32L92.1,33.1L92.8,34.5L94.2,35L95.6,34.7L97.3,35.1L98.5,36.4L100,37.1L99.9,38.6L90.1,38.1L95.6,38.7L98.6,38.8L98.5,40.7L96.9,41.3L96.6,43.1L94.7,43.9L93.2,45.5L92.7,46.9L93.8,47.9L93.5,49.5L92.1,50.3L92.7,51.8L92.1,53.3L91.1,54.6L90,55.6L89,56.6L89.9,57.8L88.9,59.3L88,60.4L86.4,59.8L85,60.3L85,61.7L83,62L81.6,62.4L81,64.7L80.1,63.6L79.9,70.7L78.5,70.7L78.2,63.2L77.6,64.7L76.3,65.6L74.5,65.3L72.8,66L71.6,67L70.1,66.7L68.6,67.9L66.8,68.3L65.5,67.5L63.5,67.6L61.9,68.9L60.3,68.6L59.2,67.4L57.8,67.6L56.1,66.5L54.7,66.1L53.5,67L52.1,66.7L51,64.9L50.8,72L49.3,72L49.5,64.5L49.2,65.9L48,65L48.3,63.5L46.9,63.1L45.3,62.3L43.7,62.9L42.1,62.5L41.4,63.8L40.2,64.9L38.1,64L36.6,63.9L35.1,64.8L35.1,66.4L33.7,67.6L32.2,67.9L30.2,66.7L28,67.4L26.8,68.5L26.4,70.3L25.2,71.4L23.6,70.7L23.4,69.2L22,69.4L20.1,69.1L20,67.2L20.8,65.9L19.8,64.5L18.3,64L17.2,63.1L17.1,70.4L15.6,70.4L15.6,62.9L14.6,64.2L14.4,62.8L12.9,63.6L11.4,63.6L10.4,62.6L11,61.3L12.2,59.9L12.5,58L11.1,58.1L9.8,57L7.8,57.5L6.2,57.3L5.4,55.4L6.9,53.4L8,52.5L8.1,51L7.5,49.6L7.8,48L6.1,48.7L3.1,48.9L3,47.4L4.7,47.3L2.7,47.3L6.5,47L2.6,47.3L1.1,45.8L0.7,44.4L1.9,43.3L1.8,41.8L0.9,40.2L2.6,39.1L3.2,37.8L4.5,36.7L3.7,35.3L1.7,34.2L1.6,32.8L0.4,31.7L0.2,30.3L1.1,28.8L3.1,27.4L3.1,25.6L4,24.1L4.8,22.9L6.2,23L7.2,21.9L6.9,20.4L7.8,18.9L9.1,17.9L10.5,18.2L12,18L13.1,19.4L13.5,20.8L14.5,21.8L14.7,20.4L15.6,14.4L17.1,14.4L17.1,19.5L18.1,20.6L18.1,22.3L18.6,23.8L20.3,23.5L21.7,22.7L21.6,21.2L22.9,20.1L24.5,20.9L25.4,22.2L26.5,21L28,20.1L27.5,18.6L28,16.6L27.4,14.9L28.6,13.8L30.1,13.9L31.7,14.4L32.5,12.9L33.4,11.8L34.7,10.9L37,12.4L38.5,12.7L40.1,11.6L40.2,10L42.1,9.1L43.2,7.7L43.2,4.1Z" fill="none" stroke="#46311d" stroke-width="1.0"></path>
               <path d="M88.7,48.6L87.4,48.8L86.3,47.9L84.8,47.6L83.4,47.3L81.7,47L79.3,47L77.9,47.1L75.4,47.5L74.1,47.7L72.3,48.2L70.8,48.3L69.3,48.4L67.8,48.2L66.1,48L63.7,48L62.3,47.9L60.9,48.2L59.4,48.5L58.1,48.8L56.1,49.1L54.9,49.3L53.5,49.7L51.7,50L48.9,50L47.5,49.9L46.3,50.3L44.8,49.2L43.1,49.1L41.9,48.8L40.6,48.4L39.2,47.9L37.4,47.2L35.9,46.5L34.5,45.8L33,45.6L31.6,44.7L30.2,44.2L28.8,43.7L27.6,43.4L26.4,43.1L25.1,42.8L23.8,42.9L22.6,41.9L21.2,41.6L19.9,41.2L18.7,40.8L17.5,40.4L15.5,39.5L12.6,38.1L11,37.8L9.7,36.6L8.3,35.9L6.1,34.9L4.8,34.3L3.3,33.6L2,33.1L0.6,31.8L0.2,30.5L1,29.6L2.5,29.2L3.6,29.7L4.9,30.2L6.2,30.7L7.6,31.3L8.9,31.9L10.4,32.6L11.7,32.6L13.1,33.9L14.3,34.4L15.6,35L17.4,35.8L18.8,36.3L20,36.7L21.2,37.1L22.7,37.6L24.2,37.4L25.7,38.5L26.9,38.9L28.2,39.3L29.4,39.7L30.6,40.1L31.8,40.4L33.1,40.5L34.5,41.6L35.7,42L36.8,42.5L37.9,43L39.2,43.5L40.4,44L41.6,44.3L42.9,44.7L44.1,45.1L45.3,45.2L46.6,44.8L47.8,45.7L49.3,45.9L50.9,46.1L53.3,46.1L54.5,45.7L56.3,45.8L57.6,45.6L59.2,45.5L60.4,45.2L61.6,45L63.8,44.9L65.1,44.7L69.5,44.6L70.7,44.6L72,44.4L73.6,43.9L75.1,43.9L76.4,43.7L78.1,43.5L82,43.4L83.3,43.5L84.6,43.7L85.9,44L87.7,43.9L89.2,45.1L90.5,45.5L91.7,46L92.7,46.8L93.6,47.7L93.8,49.2L92.6,49.8L90.9,49.5L89.6,49Z" fill="#2e95d8" stroke="#4a3826" stroke-width="0.45"></path>
-              <line x1="12.8" y1="33.1" x2="10.0" y2="37.4" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="25.3" y1="37.8" x2="22.9" y2="42.6" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="34.2" y1="40.8" x2="31.9" y2="45.3" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="47.3" y1="45.0" x2="45.2" y2="50.0" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="55.4" y1="45.3" x2="57.0" y2="49.5" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="62.7" y1="44.3" x2="64.7" y2="48.4" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="74.1" y1="43.5" x2="76.3" y2="47.8" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <line x1="88.9" y1="44.3" x2="86.7" y2="48.6" stroke="#efe2d2" stroke-width="1.45" stroke-linecap="round"></line>
-              <circle cx="54.5" cy="38.6" r="2.8" fill="#ebe0cf" stroke="#b5a38e" stroke-width="0.55"></circle>
-              <circle cx="54.5" cy="38.6" r="1.2" fill="#57a8d6"></circle>
-              <text x="28" y="25" text-anchor="middle" font-size="6.4" font-weight="900" fill="#46311d" opacity="0.72">A</text>
-              <text x="62" y="16" text-anchor="middle" font-size="6.4" font-weight="900" fill="#46311d" opacity="0.72">B</text>
-              <text x="82" y="29" text-anchor="middle" font-size="6.4" font-weight="900" fill="#46311d" opacity="0.72">C</text>
-              <text x="26" y="56" text-anchor="middle" font-size="6.4" font-weight="900" fill="#46311d" opacity="0.72">D</text>
-              <text x="74" y="59" text-anchor="middle" font-size="6.4" font-weight="900" fill="#46311d" opacity="0.72">E</text>
+              <line x1="12.8" y1="33.1" x2="10.0" y2="37.4" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="25.3" y1="37.8" x2="22.9" y2="42.6" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="34.2" y1="40.8" x2="31.9" y2="45.3" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="47.3" y1="45.0" x2="45.2" y2="50.0" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="55.4" y1="45.3" x2="57.0" y2="49.5" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="62.7" y1="44.3" x2="64.7" y2="48.4" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="74.1" y1="43.5" x2="76.3" y2="47.8" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <line x1="88.9" y1="44.3" x2="86.7" y2="48.6" stroke="#f4dec0" stroke-width="1.5" stroke-linecap="round"></line>
+              <path d="M43.2,4.1L44.7,4.1L44.7,7.8L45.7,8.9L45.7,10.6L46.7,11.8L48.1,12.4L48.2,13.9L49.6,14.6L50.9,13.5L52.1,12.5L51.8,10.8L53,9.7L52.5,8L52.9,6.4L53.8,5.1L55.2,5.1L56.7,4.4L58.6,5.2L60.2,4.8L60.4,3.1L61.5,2.1L62.2,0.5L63.7,0L65.3,0.6L66.7,0.6L68.1,1.7L69.5,2.5L71.1,1.6L73.1,1.3L74.1,0.3L75.6,0.2L76.6,1.2L78,1.9L77.9,3.5L79,4.7L80.5,5.1L80.9,6.6L79.6,7.9L79.9,9.3L79.5,10.8L80.8,11.5L81.3,13L83,12.5L83,11L83.8,9.8L84,5.6L85.5,5.6L85.5,9.7L86.4,10.9L86.5,12.3L88.5,12.1L89.6,13.3L89.9,15.2L89.5,16.8L88.5,17.9L88.3,19.8L89.4,21.1L90.6,22.2L89.3,24.5L88.3,25.6L86.7,25.6L86.2,27.2L85,28.2L83.1,29.3L82.7,30.7L81.8,31.9L83.1,32.6L85,31.2L86.4,30.7L87.7,29.5L89.2,29.5L90.4,30.3L90.4,32L92.1,33.1L92.8,34.5L94.2,35L95.6,34.7L97.3,35.1L98.5,36.4L100,37.1L99.9,38.6L90.1,38.1L95.6,38.7L98.6,38.8L98.5,40.7L96.9,41.3L96.6,43.1L94.7,43.9L93.2,45.5L92.7,46.9L93.8,47.9L93.5,49.5L92.1,50.3L92.7,51.8L92.1,53.3L91.1,54.6L90,55.6L89,56.6L89.9,57.8L88.9,59.3L88,60.4L86.4,59.8L85,60.3L85,61.7L83,62L81.6,62.4L81,64.7L80.1,63.6L79.9,70.7L78.5,70.7L78.2,63.2L77.6,64.7L76.3,65.6L74.5,65.3L72.8,66L71.6,67L70.1,66.7L68.6,67.9L66.8,68.3L65.5,67.5L63.5,67.6L61.9,68.9L60.3,68.6L59.2,67.4L57.8,67.6L56.1,66.5L54.7,66.1L53.5,67L52.1,66.7L51,64.9L50.8,72L49.3,72L49.5,64.5L49.2,65.9L48,65L48.3,63.5L46.9,63.1L45.3,62.3L43.7,62.9L42.1,62.5L41.4,63.8L40.2,64.9L38.1,64L36.6,63.9L35.1,64.8L35.1,66.4L33.7,67.6L32.2,67.9L30.2,66.7L28,67.4L26.8,68.5L26.4,70.3L25.2,71.4L23.6,70.7L23.4,69.2L22,69.4L20.1,69.1L20,67.2L20.8,65.9L19.8,64.5L18.3,64L17.2,63.1L17.1,70.4L15.6,70.4L15.6,62.9L14.6,64.2L14.4,62.8L12.9,63.6L11.4,63.6L10.4,62.6L11,61.3L12.2,59.9L12.5,58L11.1,58.1L9.8,57L7.8,57.5L6.2,57.3L5.4,55.4L6.9,53.4L8,52.5L8.1,51L7.5,49.6L7.8,48L6.1,48.7L3.1,48.9L3,47.4L4.7,47.3L2.7,47.3L6.5,47L2.6,47.3L1.1,45.8L0.7,44.4L1.9,43.3L1.8,41.8L0.9,40.2L2.6,39.1L3.2,37.8L4.5,36.7L3.7,35.3L1.7,34.2L1.6,32.8L0.4,31.7L0.2,30.3L1.1,28.8L3.1,27.4L3.1,25.6L4,24.1L4.8,22.9L6.2,23L7.2,21.9L6.9,20.4L7.8,18.9L9.1,17.9L10.5,18.2L12,18L13.1,19.4L13.5,20.8L14.5,21.8L14.7,20.4L15.6,14.4L17.1,14.4L17.1,19.5L18.1,20.6L18.1,22.3L18.6,23.8L20.3,23.5L21.7,22.7L21.6,21.2L22.9,20.1L24.5,20.9L25.4,22.2L26.5,21L28,20.1L27.5,18.6L28,16.6L27.4,14.9L28.6,13.8L30.1,13.9L31.7,14.4L32.5,12.9L33.4,11.8L34.7,10.9L37,12.4L38.5,12.7L40.1,11.6L40.2,10L42.1,9.1L43.2,7.7L43.2,4.1Z" fill="none" stroke="#46311d" stroke-width="1.0"></path>
             </svg>
+
+            <!-- Central Plaza Marker (Icon only, no text label) -->
+            <div style="left: 54.5%; top: 53.61%; transform: translate(-50%, -50%);" class="absolute z-[5] flex items-center justify-center">
+              <span class="w-3 h-3 rounded-full bg-sky-400/35 border border-sky-500/70 flex items-center justify-center">
+                <span class="w-1.5 h-1.5 rounded-full bg-sky-600 border border-white shadow-sm"></span>
+              </span>
+            </div>
+
+            <!-- Logged-in Artist's Own Cube Marker (shown ONLY when their cube is placed on the roadmap) -->
+            <div id="wmMiniMapMyCube" style="left: 54.5%; top: 53.61%; transform: translate(-50%, -50%);" class="hidden absolute z-10 flex flex-col items-center">
+              <span class="w-2.5 h-2.5 rounded-[3px] bg-amber-500 border-[1.5px] border-white shadow"></span>
+              <span class="mt-0.5 text-[7.5px] sm:text-[8.5px] font-bold text-[#92400e] bg-amber-50/95 border border-amber-300/80 px-1 py-px rounded shadow-sm leading-none whitespace-nowrap">내 큐브</span>
+            </div>
 
             <!-- Village Building Dots Container -->
             <div id="wmMiniMapDots" class="absolute inset-0 pointer-events-none"></div>
 
             <!-- Real-Time Player Current Location Pin (Updated via GPU translate3d without CSS transition) -->
-            <div id="wmMiniMapPlayerPin" style="left: 0; top: 0; transform: translate3d(76px, 50px, 0px) translate(-50%, -50%); transition: none; will-change: transform;" class="absolute z-10 flex items-center justify-center">
+            <div id="wmMiniMapPlayerPin" style="left: 0; top: 0; transform: translate3d(76px, 50px, 0px) translate(-50%, -50%); transition: none; will-change: transform;" class="absolute z-20 flex items-center justify-center">
               <span class="absolute w-4 h-4 rounded-full bg-rose-500/40 animate-ping"></span>
               <span class="relative w-2.5 h-2.5 rounded-full bg-rose-600 border-2 border-white"></span>
             </div>
           </div>
-          <div class="hidden sm:flex items-center justify-between mt-1 px-0.5 text-[9px] text-[#8c735e] font-semibold">
-            <span>클릭하여 520개 부지 코드 보기</span>
-            <span class="text-[#7c4f24]">확대 ↗</span>
-          </div>
-        </button>
+        </div>
       </div>
 
       <!-- Interactive ARTPOP / SEOUL A~E 520-Plot Address Atlas Modal -->
@@ -898,6 +892,24 @@
         </div>
       </div>
 
+      <!-- Floating Top-Center 3D Direct Artwork Wall Placement Control Bar -->
+      <div id="cubeArtworkPlacementBar" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
+        <div id="cubeArtworkPlacementCard" class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-emerald-500/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span id="cubeArtworkPlacementBadge" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">🖼️ 작품 직접 설치</span>
+              <span class="text-[11px] text-[#6b5038] font-medium">북·서·남 3D 벽면을 클릭하거나 작품을 드래그해 위치 지정 (빈 곳 드래그: 시점 회전)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="editArtworkPlacementInfoHtml()" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">← 정보 수정</button>
+              <button type="button" id="btnConfirmArtworkPlacement" onclick="confirmArtworkPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs disabled:opacity-50">💾 여기에 설치</button>
+              <button type="button" onclick="cancelArtworkPlacementModeHtml()" class="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]">취소</button>
+            </div>
+          </div>
+          <div id="cubeArtworkPlacementBarBody" class="space-y-2"></div>
+        </div>
+      </div>
+
       <!-- Gallery Header Tag (Top Left: Artist Name & Gallery Name + Owner Settings Button Directly Underneath) -->
       <div class="absolute top-5 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div class="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
@@ -953,7 +965,7 @@
       </div>
 
       <!-- Bottom Center: Character Live Chat Input Bar -->
-      <form onsubmit="handleGalleryChatSubmit(event)" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
+      <form onsubmit="handleGalleryChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
         <span class="text-sm">💬</span>
         <input type="text" id="galleryChatInput" maxlength="40"
           onkeydown="handleGalleryChatInputKeyDown(event)"
@@ -1493,10 +1505,44 @@
                 <p class="text-[10px] text-[#8c735e]">JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)</p>
               </div>
 
-              <!-- 4-Wall Interior Elevation View -->
+              <!-- Frame Style Selector (액자 설정: 없음/화이트/우드/블랙) -->
+              <input type="hidden" id="stArtFrameStyle" value="none" />
+              <div class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-[#4a3525]">액자 설정</span>
+                  <span id="stArtFrameBadge" class="text-[10px] font-semibold text-[#7c4f24]">없음 (무액자 캔버스)</span>
+                </div>
+                <div id="stArtFrameBtns" class="grid grid-cols-4 gap-2">
+                  <button type="button" data-frame="none" onclick="selectStudioArtFrameStyle('none')" class="st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-[#7c4f24] bg-white shadow-xs transition-all">
+                    <span class="w-8 h-6 rounded border border-dashed border-[#b6a48b] bg-[#f7f4ee] inline-block"></span>
+                    <span class="text-[11px] font-bold text-[#4a3525]">없음</span>
+                  </button>
+                  <button type="button" data-frame="white" onclick="selectStudioArtFrameStyle('white')" class="st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border border-[#dfd2be] bg-white/80 hover:border-[#b79a74] transition-all">
+                    <span class="w-8 h-6 rounded border-[3px] border-[#f4f1ea] ring-1 ring-stone-300 bg-[#e9e4db] inline-block"></span>
+                    <span class="text-[11px] font-bold text-[#4a3525]">화이트</span>
+                  </button>
+                  <button type="button" data-frame="wood" onclick="selectStudioArtFrameStyle('wood')" class="st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border border-[#dfd2be] bg-white/80 hover:border-[#b79a74] transition-all">
+                    <span class="w-8 h-6 rounded border-[3px] border-[#9c6b3b] bg-[#efe9df] inline-block"></span>
+                    <span class="text-[11px] font-bold text-[#4a3525]">우드</span>
+                  </button>
+                  <button type="button" data-frame="black" onclick="selectStudioArtFrameStyle('black')" class="st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border border-[#dfd2be] bg-white/80 hover:border-[#b79a74] transition-all">
+                    <span class="w-8 h-6 rounded border-[3px] border-[#1f2023] bg-[#efe9df] inline-block"></span>
+                    <span class="text-[11px] font-bold text-[#4a3525]">블랙</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 4-Wall Interior Elevation View (fallback outside cube) + Direct 3D Wall Placement Tip (inside cube) -->
               <input type="hidden" id="stArtWall" value="north" />
               <input type="hidden" id="stArtWallPos" value="0" />
-              <div class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
+              <div id="studioDirect3DPlacementTip" class="hidden p-3 rounded-xl bg-amber-50/90 border border-amber-200/90 text-[11px] text-[#5c4330] flex items-start gap-2">
+                <span class="text-sm leading-none mt-0.5">🖼️</span>
+                <div>
+                  <div class="font-bold text-[#4a3525]">3D 벽면에서 직접 위치 지정</div>
+                  <p class="text-[10px] text-[#7b624d] mt-0.5">아래 버튼을 누르면 창이 닫히고, 가구 배치처럼 실제 3D 큐브 벽면(북·서·남벽)을 클릭·드래그하며 작품과 액자 모습을 실시간 확인하면서 설치할 수 있습니다.</p>
+                </div>
+              </div>
+              <div id="studioWallElevationWrap" class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-bold text-[#4a3525]">벽면 내 위치 (4방향 벽면 입면도)</span>
                   <span id="studioElevationSelectionBadge" class="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-semibold">북쪽 벽(정면) · +0.0m</span>
@@ -1505,7 +1551,10 @@
                 <div id="studioWallElevationGrid" class="grid grid-cols-2 gap-2.5"></div>
               </div>
 
-              <button id="stArtSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">작품 갤러리에 걸기</button>
+              <div class="flex items-center gap-2">
+                <button id="stArtDirectPlaceBtn" type="button" onclick="handleStudioStartDirect3DPlacement()" class="hidden flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all">🖼️ 3D 벽면에 직접 배치하기</button>
+                <button id="stArtSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">작품 갤러리에 걸기</button>
+              </div>
             </form>
 
             <div class="space-y-2">
@@ -1582,7 +1631,7 @@
       <div class="px-5 py-4 bg-gradient-to-r from-[#f7efe3] to-[#f2e6d5] border-b border-[#e3d2b9] flex items-center justify-between">
         <div>
           <h3 id="monthlyRankingTitle" class="text-sm font-bold text-[#4a3525]">이달의 랭킹</h3>
-          <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 TOP 3 (1~3등)</p>
+          <p class="text-[11px] text-[#8c735e]">이달의 실시간 후원 기록 기준 TOP 5 (1~5위)</p>
         </div>
         <div class="flex items-center gap-1">
           <button type="button" onclick="refreshMonthlyRankingModal()" title="새로고침" class="p-1.5 rounded-lg text-[#7c4f24] hover:bg-black/5 text-xs font-bold">↻</button>
@@ -3140,7 +3189,16 @@
       return row;
     }
 
+    function sbNormalizeArtworkFrameStyle(raw) {
+      if (raw === 'white' || raw === 'wood' || raw === 'black') return raw;
+      return 'none';
+    }
+
     function sbArtworkToRow(artistId, aw) {
+      const baseCounts = aw.sponsorships || {
+        postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0,
+        wreath: 0, teddy: 0, monstera: 0, guestbook: 0
+      };
       return {
         id: aw.id,
         artist_id: sbNormalizeArtistUuid(artistId),
@@ -3154,9 +3212,9 @@
         wall_position: Number(aw.wallPos ?? 0),
         width_meter: Number(aw.w ?? 1.2),
         height_meter: Number(aw.h ?? 1.5),
-        sponsorship_count: aw.sponsorships || {
-          postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0,
-          wreath: 0, teddy: 0, monstera: 0, guestbook: 0
+        sponsorship_count: {
+          ...baseCounts,
+          _frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle)
         }
       };
     }
@@ -3175,6 +3233,7 @@
         wallPos: Number(row.wall_position ?? 0),
         w: Number(row.width_meter ?? 1.2),
         h: Number(row.height_meter ?? 1.5),
+        frameStyle: sbNormalizeArtworkFrameStyle(row.frame_style || sc._frameStyle),
         sponsorships: {
           postit: Number(sc.postit || 0),
           bouquet: Number(sc.bouquet || 0),
@@ -3664,8 +3723,10 @@
       if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
         return rec.createdAtMs;
       }
-      if (rec.createdAtIso) {
-        const parsed = Date.parse(rec.createdAtIso);
+      const isoCandidate = rec.createdAtIso || rec.created_at;
+      if (isoCandidate) {
+        const normalizedIso = String(isoCandidate).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+        const parsed = Date.parse(normalizedIso);
         if (Number.isFinite(parsed) && parsed > 0) return parsed;
       }
       const rawId = String(rec.id || '');
@@ -3675,14 +3736,26 @@
         if (Number.isFinite(parsed) && parsed > 0) return parsed;
       }
       const rawDate = String(rec.createdAt || rec.time || '').trim();
-      if (/^\d{4}-\d{2}-\d{2}T/.test(rawDate)) {
-        const parsed = Date.parse(rawDate);
+      if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(rawDate)) {
+        const parsed = Date.parse(rawDate.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
         if (Number.isFinite(parsed) && parsed > 0) return parsed;
       }
       const krDateMatch = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawDate);
       if (krDateMatch) {
         const parsed = new Date(Number(krDateMatch[1]), Number(krDateMatch[2]) - 1, Number(krDateMatch[3]), 23, 59, 59).getTime();
         if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      const daysAgoMatch = /^(\d+)\s*일\s*전$/.exec(rawDate);
+      if (daysAgoMatch) {
+        return Date.now() - Number(daysAgoMatch[1]) * 24 * 60 * 60 * 1000;
+      }
+      const hoursAgoMatch = /^(\d+)\s*시간\s*전$/.exec(rawDate);
+      if (hoursAgoMatch) {
+        return Date.now() - Number(hoursAgoMatch[1]) * 60 * 60 * 1000;
+      }
+      const minsAgoMatch = /^(\d+)\s*분\s*전$/.exec(rawDate);
+      if (minsAgoMatch) {
+        return Date.now() - Number(minsAgoMatch[1]) * 60 * 1000;
       }
       return null;
     }
@@ -3692,7 +3765,8 @@
       const kind = rec.type || rec.itemType || 'bouquet';
       if (kind === 'guestbook') return false;
       const ts = sbGetSponsorshipTimestampMs(rec);
-      if (ts !== null && nowMs - ts >= SB_SPONSOR_ITEM_LIFETIME_MS) {
+      // 모든 3D 후원 아이템은 48시간이 지나면 예외 없이 씬에서 사라지도록 엄격 만료 (방명록 기록은 영구 유지)
+      if (ts === null || nowMs - ts >= SB_SPONSOR_ITEM_LIFETIME_MS) {
         return false;
       }
       return true;
@@ -4082,7 +4156,11 @@
         await sbPersistSponsorshipRow(resolvedAid, prop);
         if (updatedArtwork && updatedArtwork.id) {
           try {
-            await sbClient.from('artworks').update({ sponsorship_count: updatedArtwork.sponsorships }).eq('id', updatedArtwork.id);
+            const payloadCounts = {
+              ...(updatedArtwork.sponsorships || {}),
+              _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle)
+            };
+            await sbClient.from('artworks').update({ sponsorship_count: payloadCounts }).eq('id', updatedArtwork.id);
           } catch (e) {}
         }
       })();
@@ -6559,6 +6637,7 @@
       wmSpeechCanvas = null;
       wmSpeechTex = null;
       wmSpeechBubbleMesh = null;
+      wmSelfTagUpdaterFn = null;
       wmJumpY = 0;
       wmJumpVel = 0;
       wmCurSupportY = 0;
@@ -6568,6 +6647,19 @@
       if (bldgLayer) bldgLayer.innerHTML = '';
 
       gRebuildArtworksFn = null;
+      gRedrawWallPosterFn = null;
+      gSelfTagUpdaterFn = null;
+      gSyncArtworkPlacementPreviewFn = null;
+      gFocusArtworkWallCameraFn = null;
+      if (gArtworkPlacementDraft?.pendingBlobUrl) {
+        try { URL.revokeObjectURL(gArtworkPlacementDraft.pendingBlobUrl); } catch (e) {}
+      }
+      gArtworkPlacementDraft = null;
+      const artPlBarLogout = document.getElementById('cubeArtworkPlacementBar');
+      if (artPlBarLogout) {
+        artPlBarLogout.classList.add('hidden');
+        artPlBarLogout.classList.remove('flex');
+      }
       if (gSponsorExpiryTimer) {
         clearTimeout(gSponsorExpiryTimer);
         gSponsorExpiryTimer = null;
@@ -7040,6 +7132,32 @@
 
       saveCurrentUserData((newPw && prevPw && prevPw !== newPw) ? prevPw : undefined);
       updateUserUI();
+
+      // 개인 프로필(닉네임·이름 등) 수정 시 로드맵·큐브·포스터·3D 이름표·열린 프로필 창에 즉시 반영
+      const ownedArt = getMyOwnedArtist();
+      if (ownedArt) {
+        ownedArt.nickname = nextNickname;
+        ownedArt.name = nextNickname;
+        saveArtistsData();
+        if (!ownedArt.isUserRoom) {
+          sbUpsertArtist(ownedArt);
+        }
+        if (currentArtist && currentArtist.id === ownedArt.id) {
+          currentArtist.nickname = nextNickname;
+          currentArtist.name = nextNickname;
+          refreshGalleryHeaderAndStrip(currentArtist);
+          if (typeof gRedrawWallPosterFn === 'function') gRedrawWallPosterFn(currentArtist);
+        }
+        if (!document.getElementById('viewWorldMap')?.classList.contains('hidden')) {
+          renderCottageBuildings();
+        }
+      }
+      if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(nextNickname);
+      if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(nextNickname);
+      const cpModal = document.getElementById('modalCharProfile');
+      if (cpModal && !cpModal.classList.contains('hidden') && currentCharProfileTarget && (currentCharProfileTarget._isSelf || (ownedArt && currentCharProfileTarget.id === ownedArt.id))) {
+        openCharProfileModal({ ...(ownedArt || currentCharProfileTarget), name: nextNickname, nickname: nextNickname, _isSelf: true });
+      }
       playTone('gift');
 
       notice.className = 'p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs';
@@ -7096,6 +7214,14 @@
         gCleanupPeersFn = null;
       }
       gRebuildArtworksFn = null;
+      gRedrawWallPosterFn = null;
+      gSelfTagUpdaterFn = null;
+      gSyncArtworkPlacementPreviewFn = null;
+      gFocusArtworkWallCameraFn = null;
+      if (gArtworkPlacementDraft?.pendingBlobUrl) {
+        try { URL.revokeObjectURL(gArtworkPlacementDraft.pendingBlobUrl); } catch (e) {}
+      }
+      gArtworkPlacementDraft = null;
       if (gSponsorExpiryTimer) {
         clearTimeout(gSponsorExpiryTimer);
         gSponsorExpiryTimer = null;
@@ -7113,6 +7239,11 @@
       if (plBarOnLeave) {
         plBarOnLeave.classList.add('hidden');
         plBarOnLeave.classList.remove('flex');
+      }
+      const artPlBarOnLeave = document.getElementById('cubeArtworkPlacementBar');
+      if (artPlBarOnLeave) {
+        artPlBarOnLeave.classList.add('hidden');
+        artPlBarOnLeave.classList.remove('flex');
       }
       if (selectedMapBuildingId) {
         const prevEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
@@ -7686,6 +7817,7 @@
     let wmSpeechTex = null;
     let wmSpeechBubbleMesh = null;
     let wmSpeechTimeout = null;
+    let wmSelfTagUpdaterFn = null;
     let wmClickableBuildings = [];
     let wmClickableMeshesOnly = [];
     let wmMeshToBuildingMap = new WeakMap();
@@ -7730,6 +7862,24 @@
         const galleryVisible = !document.getElementById('viewGallery')?.classList.contains('hidden');
         const worldMapVisible = !document.getElementById('viewWorldMap')?.classList.contains('hidden');
         const anyModalOpen = isAnyGalleryModalOpen();
+
+        if (galleryVisible && !anyModalOpen && gArtworkPlacementDraft) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelArtworkPlacementModeHtml();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            nudgeArtworkPlacementHtml(-0.15);
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            nudgeArtworkPlacementHtml(0.15);
+            return;
+          }
+        }
 
         if (galleryVisible && !anyModalOpen && gDecorPlacementMode) {
           if (e.key === 'Escape') {
@@ -8068,20 +8218,20 @@
 
       const scene = new THREE.Scene();
       wmScene = scene;
-      scene.background = new THREE.Color(boostSeoulSrgbHexSatHtml(0xc5d8ea));
-      scene.fog = new THREE.FogExp2(boostSeoulSrgbHexSatHtml(0xe6decb), 0.0032);
+      scene.background = new THREE.Color(boostSeoulSrgbHexSatHtml(0xcad8e5));
+      scene.fog = new THREE.FogExp2(boostSeoulSrgbHexSatHtml(0xeae0c8), 0.0032);
       try {
         const skyCv = document.createElement('canvas');
         skyCv.width = 4; skyCv.height = 256;
         const sCtx = skyCv.getContext('2d');
         if (sCtx) {
           const grad = sCtx.createLinearGradient(0, 0, 0, 256);
-          grad.addColorStop(0.0, boostSeoulSrgbHexSatHtml('#6c9fd0'));
-          grad.addColorStop(0.24, boostSeoulSrgbHexSatHtml('#9cc2e0'));
-          grad.addColorStop(0.42, boostSeoulSrgbHexSatHtml('#d8d5cc'));
-          grad.addColorStop(0.50, boostSeoulSrgbHexSatHtml('#f5dec0'));
-          grad.addColorStop(0.58, boostSeoulSrgbHexSatHtml('#cad4d8'));
-          grad.addColorStop(1.0, boostSeoulSrgbHexSatHtml('#86adc7'));
+          grad.addColorStop(0.0, boostSeoulSrgbHexSatHtml('#72a0cc'));
+          grad.addColorStop(0.24, boostSeoulSrgbHexSatHtml('#a2c3dc'));
+          grad.addColorStop(0.42, boostSeoulSrgbHexSatHtml('#ddd6c9'));
+          grad.addColorStop(0.50, boostSeoulSrgbHexSatHtml('#f7ddbb'));
+          grad.addColorStop(0.58, boostSeoulSrgbHexSatHtml('#cfd5d4'));
+          grad.addColorStop(1.0, boostSeoulSrgbHexSatHtml('#8cafc4'));
           sCtx.fillStyle = grad;
           sCtx.fillRect(0, 0, 4, 256);
           const skyTex = new THREE.CanvasTexture(skyCv);
@@ -8138,11 +8288,11 @@
         });
       };
 
-      // Exact ARTPOP_Lighting.json loader & 1:1 Three.js r128 <-> r169 calibrated 5:00 PM lighting rig (오후 5시)
+      // Exact ARTPOP_Lighting.json loader & 1:1 Three.js r128 <-> r169 calibrated 5:00 PM lighting rig (+2% warmer color temp)
       const DEFAULT_SEOUL_LIGHTING_HTML = {
         renderer: { toneMapping: 'ACESFilmicToneMapping', toneMappingExposure: 1.22, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFShadowMap' },
-        directional: { color: '#FFE0B2', intensity: 4.30, offset_xyz: [-7.5, 8.2, 4.8], shadowMapSize: 1024, shadowOrthoHalfExtent: 14, normalBias: 0.045, bias: -0.0003 },
-        hemisphere: { sky: '#CFE0F0', ground: '#A89A82', intensity: 2.82 },
+        directional: { color: '#FFDEA9', intensity: 4.30, offset_xyz: [-7.5, 8.2, 4.8], shadowMapSize: 1024, shadowOrthoHalfExtent: 14, normalBias: 0.045, bias: -0.0003 },
+        hemisphere: { sky: '#D4DFEA', ground: '#AD9B80', intensity: 2.82 },
         materials: { lampEmissiveStrength: 1.35, grassMetallic: 0, stoneMetallic: 0 },
         water: { color: '#3E82AE', roughness: 0.25, metalness: 0.08, animatedRoughnessAmplitude: 0.025 },
         overview: { shadowOrthoHalfExtent: 58, offsetMultiplier: 7, shadowMapSize: 1024, far: 200 },
@@ -8151,10 +8301,10 @@
       let activeSeoulLightingHtml = (window.__ARTPOP_SEOUL_DATA__ && window.__ARTPOP_SEOUL_DATA__.lighting) || DEFAULT_SEOUL_LIGHTING_HTML;
       let applyTerrainLightingHtml = null;
 
-      const hemiLight = new THREE.HemisphereLight(0xcfe0f0, 0xa89a82, 0.90);
+      const hemiLight = new THREE.HemisphereLight(0xd4dfea, 0xad9b80, 0.90);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xffe0b2, 1.37);
+      const sunLight = new THREE.DirectionalLight(0xffdea9, 1.37);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.width = 1024;
       sunLight.shadow.mapSize.height = 1024;
@@ -8373,10 +8523,78 @@
           Math.min(COLS - 1, Math.max(0, Math.floor(((wx - MINX) / (MAXX - MINX)) * COLS))),
           Math.min(ROWS - 1, Math.max(0, Math.floor(((wz - MINZ) / (MAXZ - MINZ)) * ROWS)))
         ];
+        const THINNED_B109_TREE_IDS_HTML = new Set([
+          'TREE_063', 'TREE_057', 'TREE_004', 'TREE_013', 'TREE_016',
+          'TREE_010', 'TREE_002', 'TREE_034', 'TREE_021'
+        ]);
+        const REMOVED_B109_LAMP_IDS_HTML = new Set(['LAMP_124', 'LAMP_037']);
+        const resolveSeoulObstacleRadiusHtml = (ob) => {
+          switch (ob.kind) {
+            case 'Tree': return Math.min(ob.radius, 0.14);
+            case 'Plant': return Math.min(ob.radius, 0.11);
+            case 'Lamp': return Math.min(ob.radius, 0.06);
+            case 'Bench': return Math.min(ob.radius, 0.22);
+            case 'stone foundation': return Math.min(ob.radius, 0.11);
+            case 'arch foundation': return Math.min(ob.radius, 0.15);
+            case 'circle': return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 0.96) : ob.radius * 0.75;
+            default: return ob.radius * 0.65;
+          }
+        };
+        const simplifyRoadRingHtml = (pts, eps) => {
+          if (pts.length <= 2) return pts;
+          let maxD = 0, idx = 0;
+          const x1 = pts[0][0], y1 = pts[0][1];
+          const x2 = pts[pts.length - 1][0], y2 = pts[pts.length - 1][1];
+          const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+          for (let i = 1; i < pts.length - 1; i++) {
+            const px = pts[i][0], py = pts[i][1];
+            const d = len2 === 0
+              ? Math.hypot(px - x1, py - y1)
+              : Math.abs(dy * px - dx * py + x2 * y1 - y2 * x1) / Math.sqrt(len2);
+            if (d > maxD) { maxD = d; idx = i; }
+          }
+          if (maxD > eps) {
+            const left = simplifyRoadRingHtml(pts.slice(0, idx + 1), eps);
+            const right = simplifyRoadRingHtml(pts.slice(idx), eps);
+            return left.slice(0, -1).concat(right);
+          }
+          return [pts[0], pts[pts.length - 1]];
+        };
+        const buildSeoulMiniMapRoadsSvgDHtml = (paths) => {
+          if (!paths || !paths.length) return '';
+          const { minX, maxX, minZ, maxZ } = SEOUL_WORLD_BOUNDS_HTML;
+          const spanX = maxX - minX, spanZ = maxZ - minZ;
+          const parts = [];
+          const encodeRing = (ring, eps) => {
+            if (!ring || ring.length < 3) return;
+            const svgPts = ring.map(([wx, wz]) => [((wx - minX) / spanX) * 100, ((wz - minZ) / spanZ) * 72]);
+            const simp = simplifyRoadRingHtml(svgPts, eps);
+            if (simp.length < 3) return;
+            parts.push('M' + simp.map(([x, y]) => x.toFixed(1).replace(/\.0$/, '') + ',' + y.toFixed(1).replace(/\.0$/, '')).join('L') + 'Z');
+          };
+          for (let i = 0; i < paths.length; i++) {
+            const poly = paths[i], outer = poly && poly.outer;
+            if (!outer || outer.length < 3) continue;
+            let area2 = 0;
+            for (let a = 0, b = outer.length - 1; a < outer.length; b = a++) {
+              area2 += (outer[b][0] + outer[a][0]) * (outer[b][1] - outer[a][1]);
+            }
+            if (Math.abs(area2) * 0.5 < 0.25) continue;
+            encodeRing(outer, 0.22);
+            if (poly.holes && poly.holes.length) {
+              for (let h = 0; h < poly.holes.length; h++) encodeRing(poly.holes[h], 0.22);
+            }
+          }
+          return parts.join('');
+        };
+        const minimapRoadsD = buildSeoulMiniMapRoadsSvgDHtml(data.path);
         const obsGrid = Array.from({ length: COLS * ROWS }, () => []);
         const bldGrid = Array.from({ length: COLS * ROWS }, () => []);
         const benchObs = [];
-        (data.obstacles || []).forEach(ob => {
+        (data.obstacles || []).forEach(rawOb => {
+          if (rawOb.kind === 'Tree' && THINNED_B109_TREE_IDS_HTML.has(rawOb.id)) return;
+          if (rawOb.kind === 'Lamp' && REMOVED_B109_LAMP_IDS_HTML.has(rawOb.id)) return;
+          const ob = Object.assign({}, rawOb, { radius: resolveSeoulObstacleRadiusHtml(rawOb) });
           if (ob.kind === 'Bench') { benchObs.push(ob); return; }
           const cx = ob.center_xz[0], cz = ob.center_xz[1], r = ob.radius + 0.25;
           const [x0, z0] = cell(cx - r, cz - r), [x1, z1] = cell(cx + r, cz + r);
@@ -8385,7 +8603,7 @@
         const setOccupiedBuildings = (slots) => {
           for (let i = 0; i < bldGrid.length; i++) bldGrid[i].length = 0;
           slots.forEach(s => {
-            const half = s.size * 0.46, cosY = Math.cos(s.yaw), sinY = Math.sin(s.yaw);
+            const half = s.size * 0.43, cosY = Math.cos(s.yaw), sinY = Math.sin(s.yaw);
             const ext = (Math.abs(cosY) + Math.abs(sinY)) * half + 0.25;
             const box = { cx: s.x, cz: s.z, half, cosY, sinY, minX: s.x - ext, maxX: s.x + ext, minZ: s.z - ext, maxZ: s.z + ext };
             const [x0, z0] = cell(box.minX, box.minZ), [x1, z1] = cell(box.maxX, box.maxZ);
@@ -8430,7 +8648,7 @@
           }
           return 0;
         };
-        const isPositionBlocked = (nx, nz, curX, curZ, curJumpY, r = 0.14) => {
+        const isPositionBlocked = (nx, nz, curX, curZ, curJumpY, r = 0.11) => {
           const brNew = evalBridge(nx, nz, Math.min(r, 0.14));
           if (brNew.onBridge) {
             const [gx, gz] = cell(nx, nz);
@@ -8486,7 +8704,7 @@
           if (!isPositionBlocked(x, z, x, z, 0, 0.16) && ptInAny(x, z, worldPolys)) return { x, z };
           return { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z };
         };
-        return { setOccupiedBuildings, getGroundHeight, getBenchSupportHeight, isPositionBlocked, clampWalkableSpawn };
+        return { setOccupiedBuildings, getGroundHeight, getBenchSupportHeight, isPositionBlocked, clampWalkableSpawn, minimapRoadsD };
       };
 
       const loadScriptOnceHtml = (srcUrl) => new Promise((resolve) => {
@@ -8714,7 +8932,7 @@
       };
 
       const loadSeoulGalleryV3TemplateHtml = () => {
-        if (window.__ARTPOP_GALLERY_V3_TEMPLATE__ && window.__ARTPOP_GALLERY_V3_TEMPLATE__.hasV3_175KB) {
+        if (window.__ARTPOP_GALLERY_V3_TEMPLATE__ && window.__ARTPOP_GALLERY_V3_TEMPLATE__.hasV3_33KB) {
           return Promise.resolve(window.__ARTPOP_GALLERY_V3_TEMPLATE__);
         }
         if (window.__ARTPOP_GALLERY_V3_PROMISE__) {
@@ -8835,7 +9053,7 @@
                 }
               }
 
-              const tpl = { parts, unitWidth, unitDepth, unitHeight, hasRoofSplit: true, hasIndexedLOD: true, hasV3_175KB: true };
+              const tpl = { parts, unitWidth, unitDepth, unitHeight, hasRoofSplit: true, hasIndexedLOD: true, hasV3_33KB: true };
               window.__ARTPOP_GALLERY_V3_TEMPLATE__ = tpl;
               finishDispose(tpl);
             } catch (e) {
@@ -8858,7 +9076,7 @@
 
           const fallbackToB64 = async () => {
             if (parseB64()) return;
-            await loadScriptOnceHtml('./public/models/Gallery_v3_175KB.data.js');
+            await loadScriptOnceHtml('./public/models/Gallery_v3_33KB.data.js');
             if (!parseB64()) finishDispose(null);
           };
 
@@ -8866,18 +9084,250 @@
             fallbackToB64();
           } else {
             gltfLoader.load(
-              './public/models/Gallery_v3_175KB.glb',
+              './public/models/Gallery_v3_33KB.glb',
               onLoaded,
               undefined,
-              () => gltfLoader.load('/models/Gallery_v3_175KB.glb', onLoaded, undefined, fallbackToB64)
+              () => gltfLoader.load('/models/Gallery_v3_33KB.glb', onLoaded, undefined, fallbackToB64)
             );
           }
         });
         return window.__ARTPOP_GALLERY_V3_PROMISE__;
       };
 
+      const SEOUL_CUSTOM_PLOT_BUILDING_SPECS_HTML = {
+        'A-109': {
+          glbPath: './public/models/ARTPop_VerbleStudio_144KB.glb',
+          altGlbPath: '/models/ARTPop_VerbleStudio_144KB.glb',
+          dataJsPath: './public/models/ARTPop_VerbleStudio_144KB.data.js',
+          b64Var: '__ARTPOP_VERBLE_STUDIO_GLB_B64__'
+        },
+        'B-111': {
+          glbPath: './public/models/VERDITER_BLUE_V2_194KB.glb',
+          altGlbPath: '/models/VERDITER_BLUE_V2_194KB.glb',
+          dataJsPath: './public/models/VERDITER_BLUE_V2_194KB.data.js',
+          b64Var: '__ARTPOP_VERDITER_BLUE_GLB_B64__'
+        }
+      };
+
+      const ensureMeshoptDecoderHtml = async () => {
+        if (!window.MeshoptDecoder) {
+          try {
+            await loadScriptOnceHtml('./public/libs/meshopt_decoder.js');
+          } catch (e) {}
+          if (!window.MeshoptDecoder) {
+            try {
+              await loadScriptOnceHtml('/libs/meshopt_decoder.js');
+            } catch (e) {}
+          }
+        }
+        if (window.MeshoptDecoder && window.MeshoptDecoder.ready) {
+          try { await window.MeshoptDecoder.ready; } catch (e) {}
+        }
+        return window.MeshoptDecoder || null;
+      };
+
+      const loadSingleSeoulCustomBuildingTemplateHtml = async (plotCode, spec) => {
+        if (typeof THREE.GLTFLoader !== 'function') return null;
+        const meshopt = await ensureMeshoptDecoderHtml();
+        return new Promise((resolve) => {
+          const gltfLoader = new THREE.GLTFLoader();
+          let draco = null;
+          if (typeof THREE.DRACOLoader === 'function') {
+            draco = new THREE.DRACOLoader();
+            draco.setDecoderPath(
+              window.location.protocol === 'file:'
+                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+                : './public/draco/'
+            );
+            gltfLoader.setDRACOLoader(draco);
+          }
+          if (meshopt && typeof gltfLoader.setMeshoptDecoder === 'function') {
+            gltfLoader.setMeshoptDecoder(meshopt);
+          }
+
+          const finishDispose = (val) => {
+            if (draco) { try { draco.dispose(); } catch (e) {} }
+            resolve(val);
+          };
+
+          const onLoaded = (gltf) => {
+            try {
+              const root = gltf.scene;
+              root.updateMatrixWorld(true);
+              const rawParts = [];
+              const overallBox = new THREE.Box3();
+              const tmpBox = new THREE.Box3();
+              const tmpSize = new THREE.Vector3();
+
+              root.traverse((obj) => {
+                if (!obj.isMesh || !obj.geometry) return;
+                const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+                if (!mat) return;
+                const mName = String(mat.name || '');
+
+                const bakedGeo = obj.geometry.clone();
+                bakedGeo.applyMatrix4(obj.matrixWorld);
+                bakedGeo.computeBoundingBox();
+                if (bakedGeo.boundingBox) {
+                  tmpBox.copy(bakedGeo.boundingBox);
+                  tmpBox.getSize(tmpSize);
+                  const isGiantBackdrop =
+                    /studio\s*(floor|background)/i.test(mName) ||
+                    ((tmpSize.x > 30 || tmpSize.z > 30) && tmpSize.y < 0.25);
+                  if (isGiantBackdrop) {
+                    bakedGeo.dispose();
+                    return;
+                  }
+                  overallBox.union(tmpBox);
+                } else if (/studio\s*(floor|background)/i.test(mName)) {
+                  bakedGeo.dispose();
+                  return;
+                }
+
+                const isGlass = Boolean(mat.transparent || /glass|glazing/i.test(mName));
+                const isLamp = /warm\s*(lamp|emissive|diffuser)/i.test(mName);
+                const isSign = /sign/i.test(mName);
+                if (isGlass) mat.depthWrite = false;
+                if (isLamp && typeof mat.emissiveIntensity === 'number') {
+                  mat.emissiveIntensity = Math.max(2.0, mat.emissiveIntensity || 2.0);
+                }
+                if (THREE.sRGBEncoding) {
+                  if (mat.map && mat.map.encoding !== THREE.sRGBEncoding) {
+                    mat.map.encoding = THREE.sRGBEncoding;
+                    mat.map.needsUpdate = true;
+                  }
+                  if (mat.emissiveMap && mat.emissiveMap.encoding !== THREE.sRGBEncoding) {
+                    mat.emissiveMap.encoding = THREE.sRGBEncoding;
+                    mat.emissiveMap.needsUpdate = true;
+                  }
+                }
+                mat.needsUpdate = true;
+                rawParts.push({ geo: bakedGeo, mat, isGlass, isLamp, isSign });
+              });
+
+              if (rawParts.length === 0 || overallBox.isEmpty()) {
+                finishDispose(null);
+                return;
+              }
+
+              const size = new THREE.Vector3();
+              const center = new THREE.Vector3();
+              overallBox.getSize(size);
+              overallBox.getCenter(center);
+              const maxFootprint = Math.max(0.001, size.x, size.z);
+              const unitScale = 0.96 / maxFootprint;
+              const unitWidth = Math.max(0.6, size.x * unitScale);
+              const unitDepth = Math.max(0.6, size.z * unitScale);
+              const unitHeight = Math.max(0.75, size.y * unitScale);
+              const normMat = new THREE.Matrix4()
+                .makeScale(unitScale, unitScale, unitScale)
+                .multiply(new THREE.Matrix4().makeTranslation(-center.x, -overallBox.min.y, -center.z));
+
+              const parts = rawParts.map(({ geo, mat, isGlass, isLamp, isSign }) => {
+                geo.applyMatrix4(normMat);
+                geo.computeBoundingBox();
+                geo.computeBoundingSphere();
+                geo.userData.shared = true;
+                mat.userData.shared = true;
+                if (mat.map) mat.map.userData = Object.assign({}, mat.map.userData, { shared: true });
+                if (mat.emissiveMap) mat.emissiveMap.userData = Object.assign({}, mat.emissiveMap.userData, { shared: true });
+                return {
+                  geometry: geo,
+                  material: mat,
+                  receiveShadow: !isGlass && !isLamp && !isSign
+                };
+              });
+
+              finishDispose({ plotCode, parts, unitWidth, unitDepth, unitHeight });
+            } catch (e) {
+              console.warn('[WorldMap] Failed to normalize custom building ' + plotCode + ':', e);
+              finishDispose(null);
+            }
+          };
+
+          const parseB64 = () => {
+            const rawB64 = window[spec.b64Var];
+            if (typeof rawB64 === 'string' && rawB64.length > 0) {
+              try {
+                const bin = atob(rawB64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                gltfLoader.parse(bytes.buffer, '', onLoaded, () => finishDispose(null));
+                return true;
+              } catch (e) {}
+            }
+            return false;
+          };
+
+          const fallbackToB64 = async () => {
+            if (parseB64()) return;
+            try { await loadScriptOnceHtml(spec.dataJsPath); } catch (e) {}
+            if (!parseB64()) finishDispose(null);
+          };
+
+          if (window.location.protocol === 'file:') {
+            fallbackToB64();
+          } else {
+            gltfLoader.load(
+              spec.glbPath,
+              onLoaded,
+              undefined,
+              () => gltfLoader.load(spec.altGlbPath, onLoaded, undefined, fallbackToB64)
+            );
+          }
+        });
+      };
+
+      const loadSeoulCustomBuildingTemplatesHtml = () => {
+        if (window.__ARTPOP_CUSTOM_BUILDINGS_CACHE__) {
+          return Promise.resolve(window.__ARTPOP_CUSTOM_BUILDINGS_CACHE__);
+        }
+        if (window.__ARTPOP_CUSTOM_BUILDINGS_PROMISE__) {
+          return window.__ARTPOP_CUSTOM_BUILDINGS_PROMISE__;
+        }
+        const entries = Object.entries(SEOUL_CUSTOM_PLOT_BUILDING_SPECS_HTML);
+        window.__ARTPOP_CUSTOM_BUILDINGS_PROMISE__ = Promise.all(
+          entries.map(([code, spec]) => loadSingleSeoulCustomBuildingTemplateHtml(code, spec))
+        ).then((results) => {
+          const out = {};
+          for (let i = 0; i < results.length; i++) {
+            const tpl = results[i];
+            if (tpl) out[tpl.plotCode] = tpl;
+          }
+          if (Object.keys(out).length > 0) {
+            window.__ARTPOP_CUSTOM_BUILDINGS_CACHE__ = out;
+          } else {
+            window.__ARTPOP_CUSTOM_BUILDINGS_PROMISE__ = null;
+          }
+          return out;
+        });
+        return window.__ARTPOP_CUSTOM_BUILDINGS_PROMISE__;
+      };
+
+      const instantiateSeoulCustomBuildingHtml = (template, slot) => {
+        const [wx, wy, wz] = slot.position_xyz;
+        const sc = Math.max(0.5, Number(slot.size_units) || 1);
+        const group = new THREE.Group();
+        group.name = 'SEOUL_CUSTOM_BUILDING_' + template.plotCode;
+        group.position.set(wx, wy, wz);
+        group.rotation.set(0, slot.yaw_y_rad_for_model_front_plus_z, 0);
+        group.scale.set(sc, sc, sc);
+        for (let i = 0; i < template.parts.length; i++) {
+          const part = template.parts[i];
+          const mesh = new THREE.Mesh(part.geometry, part.material);
+          mesh.castShadow = false;
+          mesh.receiveShadow = part.receiveShadow;
+          mesh.matrixAutoUpdate = false;
+          mesh.updateMatrix();
+          group.add(mesh);
+        }
+        group.matrixAutoUpdate = false;
+        group.updateMatrix();
+        return group;
+      };
+
       // Unified Full-Detail Frustum-Culled InstancedMesh + 12-tri Shadow Proxy + Instanced Click Hitbox (mirrors src/lib/seoulTerrain.ts)
-      const createSeoulBuildingLODControllerHtml = (template, slots, roofHexBySlotIndex, clickableTargets) => {
+      const createSeoulBuildingLODControllerHtml = (template, slots, roofHexBySlotIndex, clickableTargets, excludedDetailSlotIndices) => {
         const group = new THREE.Group();
         const totalSlots = slots.length;
         if (totalSlots === 0) {
@@ -8916,7 +9366,7 @@
         }
         const initColor = slotRoofColors[0] || new THREE.Color(0x4c5872).convertSRGBToLinear();
 
-        // FULL-DETAIL Gallery_v3_175KB Shared InstancedMesh Pool (6 draw calls for ALL visible buildings at any distance!)
+        // FULL-DETAIL Gallery_v3_33KB Shared InstancedMesh Pool (6 draw calls for ALL visible buildings at any distance!)
         const detailMeshes = [];
         if (template && template.parts && template.parts.length > 0) {
           for (let pIdx = 0; pIdx < template.parts.length; pIdx++) {
@@ -9043,6 +9493,8 @@
               shadowProxyInst.setMatrixAt(shadowCount++, mat);
             }
 
+            if (excludedDetailSlotIndices && excludedDetailSlotIndices.has(i)) continue;
+
             tmpSphere.center.set(sx, slotY[i], sz);
             tmpSphere.radius = slotRadius[i];
             if (!frustum.intersectsSphere(tmpSphere)) continue;
@@ -9073,12 +9525,20 @@
         return { group, clickableMesh, clickableEntries, updateLOD };
       };
 
-      // Async Load 520 Plot List (A-001..E-088) + Collision JSON + Gallery_v3_175KB.glb
-      Promise.all([loadSeoulJsonBundleHtml(), loadSeoulGalleryV3TemplateHtml()]).then(([bundle, galleryV3Template]) => {
+      // Async Load 520 Plot List (A-001..E-088) + Collision JSON + Gallery_v3_33KB.glb + Custom Plot GLBs (A-109, B-111)
+      Promise.all([
+        loadSeoulJsonBundleHtml(),
+        loadSeoulGalleryV3TemplateHtml(),
+        loadSeoulCustomBuildingTemplatesHtml().catch(() => ({}))
+      ]).then(([bundle, galleryV3Template, customBuildingTemplates]) => {
         if (wmScene !== scene || !bundle || !bundle.plotList || !bundle.collision) return;
         if (bundle.lighting) applySeoulLightingSpecHtml(bundle.lighting);
         seoulCollisionHtml = createSeoulCollisionHtml(bundle.collision);
         wmLatestCollisionHtml = seoulCollisionHtml;
+        const miniRoadsPathEl = document.getElementById('wmMiniMapRoadsPath');
+        if (miniRoadsPathEl && seoulCollisionHtml.minimapRoadsD) {
+          miniRoadsPathEl.setAttribute('d', seoulCollisionHtml.minimapRoadsD);
+        }
 
         const allPlots = (bundle.plotList.plots || []).filter(p => p.active !== false);
         wmLoadedSeoulPlots = allPlots;
@@ -9115,16 +9575,55 @@
 
         wmAssignedPlotCodeSet = new Set(sceneAssignedPlotCodesHtml);
 
-        // Pass 3: Render ALL 520 buildings using unified 2-tier Distance LOD InstancedMesh + Shadow Proxy + Instanced Click Hitbox
+        // Update '내 큐브' minimap marker ONLY when the logged-in artist's own cube actually appears on the roadmap
+        const myCubePinEl = document.getElementById('wmMiniMapMyCube');
+        const myCubeLegendEl = document.getElementById('wmMiniLegendMyCube');
+        let resolvedMyCubePlot = null;
+        if (currentUser) {
+          assignedByCode.forEach((assignedArt, plotCode) => {
+            if (resolvedMyCubePlot) return;
+            if (assignedArt.isPlaza || assignedArt.isCafe || assignedArt.isUserRoom) return;
+            const matchesMe =
+              (Boolean(currentUser.artistId) && assignedArt.id === currentUser.artistId) ||
+              (Boolean(assignedArt.userId) && assignedArt.userId === currentUser.id) ||
+              (currentUser.isArtist &&
+                Boolean(currentUser.nickname) &&
+                (assignedArt.nickname === currentUser.nickname || assignedArt.name === currentUser.nickname));
+            if (matchesMe) resolvedMyCubePlot = plotByCode.get(plotCode) || null;
+          });
+        }
+        if (myCubePinEl) {
+          if (resolvedMyCubePlot) {
+            const { minX, maxX, minZ, maxZ } = SEOUL_WORLD_BOUNDS_HTML;
+            const cXPct = Math.max(2, Math.min(98, ((resolvedMyCubePlot.x - minX) / (maxX - minX)) * 100));
+            const cZPct = Math.max(2, Math.min(98, ((resolvedMyCubePlot.z - minZ) / (maxZ - minZ)) * 100));
+            myCubePinEl.style.left = cXPct.toFixed(2) + '%';
+            myCubePinEl.style.top = cZPct.toFixed(2) + '%';
+            myCubePinEl.classList.remove('hidden');
+            if (myCubeLegendEl) myCubeLegendEl.classList.remove('hidden');
+          } else {
+            myCubePinEl.classList.add('hidden');
+            if (myCubeLegendEl) myCubeLegendEl.classList.add('hidden');
+          }
+        }
+
+        // Pass 3: Render ALL 520 buildings using unified 2-tier Distance LOD InstancedMesh + Custom Plot GLBs (A-109, B-111) + Shadow Proxy + Instanced Click Hitbox
         const unitHeight = galleryV3Template ? galleryV3Template.unitHeight : 1.02;
         const allBuildingSlots = [];
         const roofHexBySlotIndex = [];
         const clickableTargets = [];
+        const excludedDetailSlotIndices = new Set();
+        const customBuildingGroups = [];
 
         for (let i = 0; i < allPlots.length; i++) {
           const plot = allPlots[i];
           const slot = plotToSlotHtml(plot);
           allBuildingSlots.push(slot);
+          const customTpl = customBuildingTemplates ? customBuildingTemplates[plot.code] : null;
+          if (customTpl) {
+            excludedDetailSlotIndices.add(i);
+            customBuildingGroups.push(instantiateSeoulCustomBuildingHtml(customTpl, slot));
+          }
           occupiedList.push({ id: plot.code, x: plot.x, z: plot.z, size: plot.w, yaw: plot.yawRad });
 
           const assigned = assignedByCode.get(plot.code);
@@ -9134,7 +9633,7 @@
           );
           if (linkedArtist) {
             const slotScale = Math.max(0.5, plot.w || 1);
-            const roofH = unitHeight * slotScale;
+            const roofH = (customTpl ? customTpl.unitHeight : unitHeight) * slotScale;
             clickableTargets.push({
               slotIndex: i,
               artId: linkedArtist.id,
@@ -9153,8 +9652,12 @@
           galleryV3Template,
           allBuildingSlots,
           roofHexBySlotIndex,
-          clickableTargets
+          clickableTargets,
+          excludedDetailSlotIndices
         );
+        for (let cIdx = 0; cIdx < customBuildingGroups.length; cIdx++) {
+          wmBuildingLODHtml.group.add(customBuildingGroups[cIdx]);
+        }
         scene.add(wmBuildingLODHtml.group);
         wmClickableBuildingsInstMesh = wmBuildingLODHtml.clickableMesh;
         wmClickableBuildingEntries = wmBuildingLODHtml.clickableEntries;
@@ -9280,7 +9783,455 @@
           };
           applyTerrainLightingHtml(activeSeoulLightingHtml);
 
-          // Runtime 16-unit zone instancing for repeated props (trees, lamps, benches, bridge rails) + distance culling
+          // Upgrade outdoor Seoul props before draw-call batching:
+          // 1) Remove 2 streetlamps directly in front of B-109 (LAMP_124, LAMP_037)
+          // 2) Thin crowded B-109 trees (9 removed -> 63 remain) & upgrade all trees to crisp botanical leafy InstancedMeshes (5 draw calls)
+          // 3) Upgrade all 80 small bush clumps (PLANT_*) to crisp multi-leaf wildflower InstancedMeshes (7 draw calls)
+          // 4) Replace all 40 benches (BENCH_*) with sleek backless park benches preserving exact world transforms (2 draw calls)
+          const detailedTreeBatches = new Set();
+          (() => {
+            const THINNED_B109_TREES = new Set([
+              'TREE_063', 'TREE_057', 'TREE_004', 'TREE_013', 'TREE_016',
+              'TREE_010', 'TREE_002', 'TREE_034', 'TREE_021'
+            ]);
+            const REMOVED_B109_LAMPS = new Set(['LAMP_124', 'LAMP_037']);
+            const TREE_RE = /^(TREE_\d+)(?:_\d+)?$/i;
+            const PLANT_RE = /^(PLANT_\d+)(?:_\d+)?$/i;
+            const BENCH_RE = /^(BENCH_\d+)(?:_\d+)?$/i;
+            const LAMP_RE = /^(LAMP_\d+)(?:_\d+)?$/i;
+            const resolvePropId = (obj, re) => {
+              let cur = obj;
+              while (cur) {
+                const m = String(cur.name || '').match(re);
+                if (m) return m[1].toUpperCase();
+                cur = cur.parent;
+              }
+              return null;
+            };
+            const mergeSimpleGeos = (geos) => {
+              let totalVerts = 0;
+              for (let i = 0; i < geos.length; i++) totalVerts += geos[i].attributes.position.count;
+              const posArr = new Float32Array(totalVerts * 3);
+              const normArr = new Float32Array(totalVerts * 3);
+              let off = 0;
+              for (let i = 0; i < geos.length; i++) {
+                const pA = geos[i].attributes.position;
+                const nA = geos[i].attributes.normal;
+                for (let k = 0; k < pA.count; k++) {
+                  posArr[off] = pA.getX(k);
+                  posArr[off + 1] = pA.getY(k);
+                  posArr[off + 2] = pA.getZ(k);
+                  normArr[off] = nA ? nA.getX(k) : 0;
+                  normArr[off + 1] = nA ? nA.getY(k) : 1;
+                  normArr[off + 2] = nA ? nA.getZ(k) : 0;
+                  off += 3;
+                }
+              }
+              const merged = new THREE.BufferGeometry();
+              merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+              merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+              merged.computeBoundingSphere();
+              return merged;
+            };
+            const buildGeoFromRaw = (posArr, normArr) => {
+              const g = new THREE.BufferGeometry();
+              g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posArr), 3));
+              g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normArr), 3));
+              g.computeBoundingSphere();
+              return g;
+            };
+            const createWoodSeg = (x0, y0, z0, x1, y1, z1, rBot, rTop, segs, seed) => {
+              const s = new THREE.Vector3(x0, y0, z0);
+              const e = new THREE.Vector3(x1, y1, z1);
+              const dir = new THREE.Vector3().subVectors(e, s);
+              const len = Math.max(0.01, dir.length());
+              const cyl = new THREE.CylinderGeometry(rTop, rBot, len, segs, 1, false);
+              const pos = cyl.attributes.position;
+              for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+                const ang = Math.atan2(vz, vx);
+                const ridge = 1 + 0.065 * Math.sin(ang * 3 + seed + vy * 5.0);
+                pos.setXYZ(i, vx * ridge, vy, vz * ridge);
+              }
+              cyl.computeVertexNormals();
+              const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+              const mid = new THREE.Vector3().addVectors(s, e).multiplyScalar(0.5);
+              cyl.applyMatrix4(new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1)));
+              const out = cyl.index ? cyl.toNonIndexed() : cyl.clone();
+              if (!out.attributes.normal) out.computeVertexNormals();
+              cyl.dispose();
+              return out;
+            };
+            const appendLeafBlade = (posOut, normOut, ox, oy, oz, yaw, pitch, roll, length, width, archY, tipDrop, thickness, upBias = 0.25) => {
+              const hw = width * 0.5;
+              const localPts = [
+                [0, 0, 0],
+                [-hw, archY * 0.45, length * 0.42],
+                [hw, archY * 0.45, length * 0.42],
+                [0, archY + thickness, length * 0.46],
+                [0, archY - thickness, length * 0.46],
+                [0, tipDrop, length]
+              ];
+              const rotMat = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+              const worldPts = localPts.map(([lx, ly, lz]) => {
+                const v = new THREE.Vector3(lx, ly, lz).applyMatrix4(rotMat);
+                v.x += ox; v.y += oy; v.z += oz;
+                return v;
+              });
+              const tris = [[0,1,3],[0,3,2],[1,5,3],[3,5,2],[0,4,1],[0,2,4],[1,4,5],[4,2,5]];
+              const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+              for (let t = 0; t < tris.length; t++) {
+                const a = worldPts[tris[t][0]], b = worldPts[tris[t][1]], c = worldPts[tris[t][2]];
+                e1.subVectors(b, a);
+                e2.subVectors(c, a);
+                n.crossVectors(e1, e2).normalize();
+                n.y += upBias;
+                n.normalize();
+                posOut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+                normOut.push(n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
+              }
+            };
+            const appendLeafRosette = (posOut, normOut, cx, cy, cz, scale, seed, outerCnt, upperCnt) => {
+              for (let i = 0; i < outerCnt; i++) {
+                const yaw = (i / outerCnt) * Math.PI * 2 + seed * 1.13 + Math.sin(i * 2.3 + seed) * 0.16;
+                const pitch = -(0.12 + ((i * 17 + Math.round(seed * 10)) % 10) * 0.032);
+                const roll = Math.sin(i * 3.1 + seed) * 0.28;
+                const len = scale * (0.86 + ((i * 23 + Math.round(seed * 7)) % 11) * 0.028);
+                const wid = len * (0.46 + ((i * 13) % 5) * 0.025);
+                appendLeafBlade(posOut, normOut, cx + Math.sin(yaw) * scale * 0.08, cy - scale * 0.04, cz + Math.cos(yaw) * scale * 0.08, yaw, pitch, roll, len, wid, len * 0.17, -len * 0.06, wid * 0.15, 0.24);
+              }
+              for (let i = 0; i < upperCnt; i++) {
+                const yaw = (i / upperCnt) * Math.PI * 2 + seed * 2.07 + Math.PI / upperCnt;
+                const pitch = -(0.54 + ((i * 19 + Math.round(seed * 5)) % 9) * 0.042);
+                const roll = Math.cos(i * 2.7 + seed) * 0.24;
+                const len = scale * (0.72 + ((i * 29 + Math.round(seed * 9)) % 9) * 0.026);
+                const wid = len * 0.48;
+                appendLeafBlade(posOut, normOut, cx, cy + scale * 0.04, cz, yaw, pitch, roll, len, wid, len * 0.19, len * 0.02, wid * 0.16, 0.34);
+              }
+            };
+            const appendFlower = (posOut, normOut, cx, cy, cz, pLen, pW, baseYaw, tiltP) => {
+              for (let p = 0; p < 5; p++) {
+                const yaw = baseYaw + (p / 5) * Math.PI * 2;
+                appendLeafBlade(posOut, normOut, cx, cy, cz, yaw, -0.36 + tiltP * Math.cos(yaw - baseYaw), 0, pLen, pW, pLen * 0.18, pLen * 0.04, pW * 0.18, 0.45);
+              }
+            };
+            const buildDetailedTreeGeos = () => {
+              if (window.__ARTPOP_DETAILED_TREE_GEOS_V2__) return window.__ARTPOP_DETAILED_TREE_GEOS_V2__;
+              const barkParts = [
+                createWoodSeg(0.0, -0.02, 0.0, 0.008, 0.22, 0.005, 0.076, 0.056, 9, 0.4),
+                createWoodSeg(0.008, 0.20, 0.005, -0.012, 0.46, -0.007, 0.057, 0.043, 8, 1.3),
+                createWoodSeg(-0.012, 0.44, -0.007, 0.006, 0.72, 0.004, 0.044, 0.030, 8, 2.2),
+                createWoodSeg(0.006, 0.69, 0.004, -0.015, 1.04, -0.009, 0.029, 0.013, 7, 3.1),
+                createWoodSeg(0.0, 0.50, 0.0, 0.30, 0.80, 0.18, 0.028, 0.013, 6, 4.1),
+                createWoodSeg(-0.01, 0.54, -0.01, -0.32, 0.86, -0.14, 0.027, 0.013, 6, 5.2),
+                createWoodSeg(-0.01, 0.47, 0.0, -0.22, 0.76, 0.28, 0.026, 0.012, 6, 6.3),
+                createWoodSeg(0.0, 0.59, 0.0, 0.24, 0.90, -0.25, 0.025, 0.012, 6, 7.4),
+                createWoodSeg(0.0, 0.66, 0.0, 0.04, 0.96, 0.25, 0.022, 0.011, 6, 7.9),
+                createWoodSeg(0.16, 0.66, 0.09, 0.35, 0.95, -0.04, 0.015, 0.008, 5, 8.1),
+                createWoodSeg(-0.17, 0.71, -0.08, -0.30, 1.04, 0.11, 0.015, 0.008, 5, 9.2),
+                createWoodSeg(-0.10, 0.62, 0.14, 0.05, 0.88, 0.34, 0.014, 0.007, 5, 10.3),
+                createWoodSeg(0.12, 0.75, -0.12, -0.06, 1.06, -0.26, 0.014, 0.007, 5, 11.1),
+                createWoodSeg(-0.01, 0.86, -0.01, 0.16, 1.18, 0.10, 0.015, 0.007, 5, 12.0)
+              ];
+              const rootAngles = [0.22, 1.48, 2.74, 4.02, 5.26];
+              for (let i = 0; i < rootAngles.length; i++) {
+                const a = rootAngles[i], rOut = 0.135 + (i % 2) * 0.018;
+                barkParts.push(createWoodSeg(Math.cos(a) * rOut, -0.025, Math.sin(a) * rOut, Math.cos(a) * 0.028, 0.135, Math.sin(a) * 0.028, 0.033, 0.021, 6, i * 1.1));
+              }
+              const barkGeo = mergeSimpleGeos(barkParts);
+              barkParts.forEach(g => g.dispose());
+
+              const buildTier = (specs) => {
+                const pos = [], norm = [];
+                for (let i = 0; i < specs.length; i++) {
+                  const s = specs[i];
+                  appendLeafRosette(pos, norm, s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
+                }
+                return buildGeoFromRaw(pos, norm);
+              };
+              const f0 = buildTier([
+                [0.34, 0.90, 0.20, 0.26, 6.1, 7, 4], [-0.35, 0.94, -0.15, 0.27, 7.2, 7, 4],
+                [-0.24, 0.85, 0.30, 0.25, 8.3, 7, 4], [0.26, 0.99, -0.27, 0.25, 9.4, 7, 4],
+                [0.34, 0.95, -0.05, 0.23, 10.5, 6, 4], [-0.04, 0.92, 0.32, 0.24, 11.6, 6, 4],
+                [0.0, 1.05, 0.01, 0.27, 12.7, 7, 4]
+              ]);
+              const f1 = buildTier([
+                [0.26, 1.08, 0.15, 0.24, 13.2, 6, 4], [-0.27, 1.12, -0.10, 0.25, 14.3, 6, 4],
+                [-0.18, 1.01, 0.24, 0.23, 15.4, 6, 4], [0.20, 1.17, -0.18, 0.22, 16.5, 6, 4],
+                [-0.07, 1.11, -0.24, 0.22, 17.6, 6, 4], [0.08, 1.15, 0.23, 0.22, 18.7, 6, 4],
+                [-0.02, 1.24, 0.02, 0.24, 19.8, 6, 4]
+              ]);
+              const f2 = buildTier([
+                [-0.03, 1.38, 0.03, 0.21, 20.4, 6, 4], [-0.22, 1.24, 0.11, 0.19, 21.5, 5, 4],
+                [0.17, 1.28, 0.08, 0.19, 22.6, 5, 4], [-0.13, 1.15, 0.25, 0.18, 23.7, 5, 3],
+                [0.14, 1.24, -0.16, 0.18, 24.8, 5, 3], [-0.01, 1.48, 0.01, 0.15, 25.9, 5, 3]
+              ]);
+              const f3 = buildTier([
+                [0.29, 0.77, 0.18, 0.23, 1.1, 6, 4], [-0.31, 0.82, -0.14, 0.24, 2.2, 6, 4],
+                [-0.22, 0.74, 0.27, 0.22, 3.3, 6, 4], [0.23, 0.87, -0.24, 0.22, 4.4, 6, 4],
+                [0.01, 0.82, -0.01, 0.25, 5.5, 6, 4]
+              ]);
+              window.__ARTPOP_DETAILED_TREE_GEOS_V2__ = { barkGeo, foliageGeos: [f0, f1, f2, f3] };
+              return window.__ARTPOP_DETAILED_TREE_GEOS_V2__;
+            };
+            const buildDetailedPlantGeos = () => {
+              if (window.__ARTPOP_DETAILED_PLANT_GEOS__) return window.__ARTPOP_DETAILED_PLANT_GEOS__;
+              const fPos = [[], [], [], []], fNorm = [[], [], [], []];
+              for (let i = 0; i < 10; i++) {
+                const yaw = (i / 10) * Math.PI * 2 + 0.18;
+                appendLeafBlade(fPos[3], fNorm[3], Math.sin(yaw) * 0.025, 0.015, Math.cos(yaw) * 0.025, yaw, -(0.22 + (i % 3) * 0.07), Math.sin(i * 2.1) * 0.18, 0.21 + (i % 3) * 0.022, 0.088 + (i % 2) * 0.012, 0.048, -0.018, 0.014, 0.26);
+              }
+              for (let i = 0; i < 12; i++) {
+                const yaw = (i / 12) * Math.PI * 2 + 0.42;
+                appendLeafBlade(fPos[0], fNorm[0], Math.sin(yaw) * 0.02, 0.032, Math.cos(yaw) * 0.02, yaw, -(0.52 + (i % 3) * 0.11), Math.cos(i * 2.5) * 0.2, 0.19 + (i % 4) * 0.018, 0.076 + (i % 2) * 0.01, 0.046, -0.008, 0.013, 0.3);
+              }
+              for (let i = 0; i < 10; i++) {
+                const yaw = (i / 10) * Math.PI * 2 + 0.77;
+                appendLeafBlade(fPos[1], fNorm[1], Math.sin(yaw) * 0.016, 0.056, Math.cos(yaw) * 0.016, yaw, -(0.84 + (i % 3) * 0.11), Math.sin(i * 3.0) * 0.18, 0.155 + (i % 3) * 0.018, 0.064, 0.04, 0.004, 0.011, 0.36);
+              }
+              for (let i = 0; i < 7; i++) {
+                const yaw = (i / 7) * Math.PI * 2 + 0.31;
+                appendLeafBlade(fPos[2], fNorm[2], Math.sin(yaw) * 0.012, 0.082, Math.cos(yaw) * 0.012, yaw, -(1.12 + (i % 2) * 0.14), Math.cos(i * 1.9) * 0.15, 0.125 + (i % 2) * 0.022, 0.05, 0.032, 0.008, 0.01, 0.42);
+              }
+              const pPos = [[], [], []], pNorm = [[], [], []];
+              [[0.09,0.21,-0.07,0.044,0.4],[-0.04,0.24,-0.10,0.040,1.3],[0.14,0.18,0.03,0.038,2.2],[0.03,0.25,-0.02,0.042,3.1],[-0.08,0.20,-0.04,0.036,4.0]]
+                .forEach(f => appendFlower(pPos[0], pNorm[0], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.18));
+              [[-0.11,0.22,0.05,0.043,0.7],[-0.14,0.18,-0.06,0.038,1.8],[-0.06,0.25,0.11,0.040,2.6],[-0.02,0.23,0.04,0.037,3.7],[-0.12,0.20,0.12,0.036,4.8]]
+                .forEach(f => appendFlower(pPos[1], pNorm[1], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.2));
+              [[0.08,0.24,0.10,0.042,0.2],[0.13,0.20,0.13,0.037,1.5],[0.02,0.26,0.08,0.040,2.9],[0.09,0.22,0.01,0.036,4.3]]
+                .forEach(f => appendFlower(pPos[2], pNorm[2], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.16));
+              window.__ARTPOP_DETAILED_PLANT_GEOS__ = {
+                foliageGeos: fPos.map((p, idx) => buildGeoFromRaw(p, fNorm[idx])),
+                petalGeos: pPos.map((p, idx) => buildGeoFromRaw(p, pNorm[idx]))
+              };
+              return window.__ARTPOP_DETAILED_PLANT_GEOS__;
+            };
+            const buildBacklessBenchGeos = () => {
+              if (window.__ARTPOP_BACKLESS_BENCH_GEOS__) return window.__ARTPOP_BACKLESS_BENCH_GEOS__;
+              const mkBox = (w, h, d, x, y, z, rx = 0) => {
+                const b = new THREE.BoxGeometry(w, h, d);
+                if (rx !== 0) b.rotateX(rx);
+                b.translate(x, y, z);
+                const out = b.index ? b.toNonIndexed() : b.clone();
+                if (!out.attributes.normal) out.computeVertexNormals();
+                b.dispose();
+                return out;
+              };
+              const woodParts = [
+                mkBox(0.64, 0.028, 0.064, 0, 0.236, -0.076),
+                mkBox(0.64, 0.028, 0.064, 0, 0.236, 0.0),
+                mkBox(0.64, 0.028, 0.064, 0, 0.236, 0.076)
+              ];
+              const woodGeo = mergeSimpleGeos(woodParts);
+              woodParts.forEach(g => g.dispose());
+              const ironParts = [];
+              [-1, 1].forEach(side => {
+                const sx = side * 0.235;
+                ironParts.push(mkBox(0.032, 0.218, 0.032, sx, 0.114, -0.088, 0.08));
+                ironParts.push(mkBox(0.032, 0.218, 0.032, sx, 0.114, 0.088, -0.08));
+                ironParts.push(mkBox(0.048, 0.014, 0.052, sx, 0.007, -0.098));
+                ironParts.push(mkBox(0.048, 0.014, 0.052, sx, 0.007, 0.098));
+                ironParts.push(mkBox(0.036, 0.024, 0.212, sx, 0.212, 0.0));
+                ironParts.push(mkBox(0.024, 0.020, 0.172, sx, 0.078, 0.0));
+              });
+              ironParts.push(mkBox(0.45, 0.020, 0.024, 0, 0.194, 0.0));
+              const ironGeo = mergeSimpleGeos(ironParts);
+              ironParts.forEach(g => g.dispose());
+              window.__ARTPOP_BACKLESS_BENCH_GEOS__ = { woodGeo, ironGeo };
+              return window.__ARTPOP_BACKLESS_BENCH_GEOS__;
+            };
+
+            terrain.updateMatrixWorld(true);
+            const invT = new THREE.Matrix4().copy(terrain.matrixWorld).invert();
+            const treePositions = new Map();
+            const plantPositions = new Map();
+            const benchMatrices = new Map();
+            const objsToRemove = new Set();
+            const matByName = new Map();
+            terrain.traverse(o => {
+              if (!o.isMesh) return;
+              const ms = Array.isArray(o.material) ? o.material : [o.material];
+              ms.forEach(m => { if (m && m.name && !matByName.has(m.name)) matByName.set(m.name, m); });
+
+              const lid = resolvePropId(o, LAMP_RE);
+              if (lid && REMOVED_B109_LAMPS.has(lid)) {
+                objsToRemove.add(o);
+                if (o.parent && /^LAMP_\d+$/i.test(o.parent.name || '')) objsToRemove.add(o.parent);
+                return;
+              }
+              const tid = resolvePropId(o, TREE_RE);
+              if (tid) {
+                objsToRemove.add(o);
+                if (o.parent && /^TREE_\d+$/i.test(o.parent.name || '')) objsToRemove.add(o.parent);
+                if (!treePositions.has(tid)) {
+                  const anchor = o.parent && /^TREE_\d+$/i.test(o.parent.name || '') ? o.parent : o;
+                  treePositions.set(tid, new THREE.Vector3().setFromMatrixPosition(anchor.matrixWorld));
+                }
+                return;
+              }
+              const pid = resolvePropId(o, PLANT_RE);
+              if (pid) {
+                objsToRemove.add(o);
+                if (o.parent && /^PLANT_\d+$/i.test(o.parent.name || '')) objsToRemove.add(o.parent);
+                if (!plantPositions.has(pid)) {
+                  const anchor = o.parent && /^PLANT_\d+$/i.test(o.parent.name || '') ? o.parent : o;
+                  plantPositions.set(pid, new THREE.Vector3().setFromMatrixPosition(anchor.matrixWorld));
+                }
+                return;
+              }
+              const bid = resolvePropId(o, BENCH_RE);
+              if (bid) {
+                objsToRemove.add(o);
+                if (o.parent && /^BENCH_\d+$/i.test(o.parent.name || '')) objsToRemove.add(o.parent);
+                if (!benchMatrices.has(bid)) {
+                  const anchor = o.parent && /^BENCH_\d+$/i.test(o.parent.name || '') ? o.parent : o;
+                  benchMatrices.set(bid, new THREE.Matrix4().multiplyMatrices(invT, anchor.matrixWorld));
+                }
+              }
+            });
+
+            objsToRemove.forEach(o => { if (o.parent) o.parent.remove(o); });
+
+            const mkFb = (hex, r, met = 0) => new THREE.MeshStandardMaterial({ color: new THREE.Color(boostSeoulSrgbHexSatHtml(hex)), roughness: r, metalness: met });
+            const barkMat = matByName.get('Bark') || mkFb('#6e4f34', 0.88);
+            const foliageMats = [
+              matByName.get('Foliage 0') || mkFb('#67823d', 0.78),
+              matByName.get('Foliage 1') || mkFb('#7f9447', 0.76),
+              matByName.get('Foliage 2') || mkFb('#98a954', 0.74),
+              matByName.get('Foliage 3') || mkFb('#5c783a', 0.80)
+            ];
+            const petalMats = [
+              matByName.get('Petals 0') || mkFb('#d8cbb6', 0.65),
+              matByName.get('Petals 1') || mkFb('#9f89b2', 0.65),
+              matByName.get('Petals 2') || mkFb('#c9ae64', 0.65)
+            ];
+            const oakMat = matByName.get('Honey oak') || mkFb('#93704c', 0.72);
+            const ironMat = matByName.get('Charcoal iron') || mkFb('#3e3d3f', 0.55, 0.35);
+
+            const dummy = new THREE.Object3D();
+            const relM = new THREE.Matrix4();
+
+            // A. 63 Crisp Botanical Leafy Trees
+            const survivingTrees = [];
+            treePositions.forEach((pos, id) => {
+              if (THINNED_B109_TREES.has(id)) return;
+              survivingTrees.push({ id, num: parseInt(id.slice(5), 10) || (survivingTrees.length + 1), pos });
+            });
+            if (survivingTrees.length > 0) {
+              const geos = buildDetailedTreeGeos();
+              const mats = survivingTrees.map(({ num, pos }) => {
+                const yaw = (num * 2.3999632) % (Math.PI * 2);
+                const sXZ = 0.90 + ((num * 37) % 21) * 0.01;
+                const sY = 0.92 + ((num * 53) % 23) * 0.01;
+                const tiltX = (((num * 19) % 11) - 5) * 0.006;
+                const tiltZ = (((num * 29) % 11) - 5) * 0.006;
+                dummy.position.copy(pos);
+                dummy.rotation.set(tiltX, yaw, tiltZ);
+                dummy.scale.set(sXZ, sY, sXZ);
+                dummy.updateMatrix();
+                return relM.multiplyMatrices(invT, dummy.matrix).clone();
+              });
+              const treeGroup = new THREE.Group();
+              treeGroup.name = 'SEOUL_DETAILED_TREES';
+              [
+                { name: 'SEOUL_TREES_BARK', geo: geos.barkGeo, mat: barkMat },
+                { name: 'SEOUL_TREES_FOLIAGE_0', geo: geos.foliageGeos[0], mat: foliageMats[0] },
+                { name: 'SEOUL_TREES_FOLIAGE_1', geo: geos.foliageGeos[1], mat: foliageMats[1] },
+                { name: 'SEOUL_TREES_FOLIAGE_2', geo: geos.foliageGeos[2], mat: foliageMats[2] },
+                { name: 'SEOUL_TREES_FOLIAGE_3', geo: geos.foliageGeos[3], mat: foliageMats[3] }
+              ].forEach(sp => {
+                const inst = new THREE.InstancedMesh(sp.geo, sp.mat, survivingTrees.length);
+                inst.name = sp.name;
+                inst.castShadow = true;
+                inst.receiveShadow = true;
+                inst.frustumCulled = false;
+                inst.userData.isDetailedTreeBatch = true;
+                for (let i = 0; i < mats.length; i++) inst.setMatrixAt(i, mats[i]);
+                inst.instanceMatrix.needsUpdate = true;
+                inst.matrixAutoUpdate = false;
+                inst.updateMatrix();
+                treeGroup.add(inst);
+                detailedTreeBatches.add(inst);
+              });
+              treeGroup.matrixAutoUpdate = false;
+              treeGroup.updateMatrix();
+              terrain.add(treeGroup);
+            }
+
+            // B. 80 Crisp Botanical Wildflower Bushes
+            if (plantPositions.size > 0) {
+              const pGeos = buildDetailedPlantGeos();
+              const plantMats = [];
+              plantPositions.forEach((pos, id) => {
+                const num = parseInt(id.slice(6), 10) || (plantMats.length + 1);
+                const yaw = (num * 2.3999632) % (Math.PI * 2);
+                const sXZ = 0.90 + ((num * 31) % 23) * 0.01;
+                const sY = 0.92 + ((num * 47) % 21) * 0.01;
+                dummy.position.copy(pos);
+                dummy.rotation.set(0, yaw, 0);
+                dummy.scale.set(sXZ, sY, sXZ);
+                dummy.updateMatrix();
+                plantMats.push(relM.multiplyMatrices(invT, dummy.matrix).clone());
+              });
+              const plantGroup = new THREE.Group();
+              plantGroup.name = 'SEOUL_DETAILED_PLANTS';
+              [
+                { name: 'SEOUL_PLANTS_FOLIAGE_0', geo: pGeos.foliageGeos[0], mat: foliageMats[0] },
+                { name: 'SEOUL_PLANTS_FOLIAGE_1', geo: pGeos.foliageGeos[1], mat: foliageMats[1] },
+                { name: 'SEOUL_PLANTS_FOLIAGE_2', geo: pGeos.foliageGeos[2], mat: foliageMats[2] },
+                { name: 'SEOUL_PLANTS_FOLIAGE_3', geo: pGeos.foliageGeos[3], mat: foliageMats[3] },
+                { name: 'SEOUL_PLANTS_PETALS_0', geo: pGeos.petalGeos[0], mat: petalMats[0] },
+                { name: 'SEOUL_PLANTS_PETALS_1', geo: pGeos.petalGeos[1], mat: petalMats[1] },
+                { name: 'SEOUL_PLANTS_PETALS_2', geo: pGeos.petalGeos[2], mat: petalMats[2] }
+              ].forEach(sp => {
+                const inst = new THREE.InstancedMesh(sp.geo, sp.mat, plantMats.length);
+                inst.name = sp.name;
+                inst.castShadow = false;
+                inst.receiveShadow = true;
+                inst.frustumCulled = false;
+                inst.userData.isDetailedTreeBatch = true;
+                for (let i = 0; i < plantMats.length; i++) inst.setMatrixAt(i, plantMats[i]);
+                inst.instanceMatrix.needsUpdate = true;
+                inst.matrixAutoUpdate = false;
+                inst.updateMatrix();
+                plantGroup.add(inst);
+                detailedTreeBatches.add(inst);
+              });
+              plantGroup.matrixAutoUpdate = false;
+              plantGroup.updateMatrix();
+              terrain.add(plantGroup);
+            }
+
+            // C. 40 Backless Park Benches preserving exact original world transforms
+            if (benchMatrices.size > 0) {
+              const bGeos = buildBacklessBenchGeos();
+              const bList = Array.from(benchMatrices.values());
+              const benchGroup = new THREE.Group();
+              benchGroup.name = 'SEOUL_BACKLESS_BENCHES';
+              [
+                { name: 'SEOUL_BENCHES_WOOD', geo: bGeos.woodGeo, mat: oakMat },
+                { name: 'SEOUL_BENCHES_IRON', geo: bGeos.ironGeo, mat: ironMat }
+              ].forEach(sp => {
+                const inst = new THREE.InstancedMesh(sp.geo, sp.mat, bList.length);
+                inst.name = sp.name;
+                inst.castShadow = true;
+                inst.receiveShadow = true;
+                inst.frustumCulled = false;
+                inst.userData.isDetailedTreeBatch = true;
+                for (let i = 0; i < bList.length; i++) inst.setMatrixAt(i, bList[i]);
+                inst.instanceMatrix.needsUpdate = true;
+                inst.matrixAutoUpdate = false;
+                inst.updateMatrix();
+                benchGroup.add(inst);
+                detailedTreeBatches.add(inst);
+              });
+              benchGroup.matrixAutoUpdate = false;
+              benchGroup.updateMatrix();
+              terrain.add(benchGroup);
+            }
+          })();
+
+          // Runtime 16-unit zone instancing for repeated props (lamps, benches, bridge rails) + distance culling
           terrain.updateMatrixWorld(true);
           const invRoot = new THREE.Matrix4().copy(terrain.matrixWorld).invert();
           const relMat = new THREE.Matrix4();
@@ -9288,7 +10239,7 @@
           const allStatic = [];
           const geoCount = new Map();
           terrain.traverse(o => {
-            if (o.isMesh && !fountainMeshes.has(o) && !Array.isArray(o.material) && o.geometry) {
+            if (o.isMesh && !o.isInstancedMesh && !fountainMeshes.has(o) && !detailedTreeBatches.has(o) && !Array.isArray(o.material) && o.geometry) {
               allStatic.push(o);
               geoCount.set(o.geometry.uuid, (geoCount.get(o.geometry.uuid) || 0) + 1);
             }
@@ -9437,6 +10388,7 @@
       wmSpeechCanvas = wmCharRig.speechCanvas;
       wmSpeechTex = wmCharRig.speechTex;
       wmSpeechBubbleMesh = wmCharRig.speechBubbleMesh;
+      wmSelfTagUpdaterFn = wmCharRig.updateNameTag || null;
 
       // Register Clickable Characters (self + live synced remote players)
       wmClickableCharMeshes = [];
@@ -9570,7 +10522,7 @@
         if (peer.speechTimer) clearTimeout(peer.speechTimer);
         peer.speechTimer = setTimeout(() => {
           if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
-        }, 2000);
+        }, 3000);
       };
 
       const handleWmPeerLeave = (leftPeerId, leftUserId) => {
@@ -9611,7 +10563,7 @@
 
       const isWmPositionBlocked = (nx, nz, curX, curZ, curJumpY = 0) => {
         if (seoulCollisionHtml) {
-          if (seoulCollisionHtml.isPositionBlocked(nx, nz, curX, curZ, curJumpY, 0.14)) return true;
+          if (seoulCollisionHtml.isPositionBlocked(nx, nz, curX, curZ, curJumpY, 0.11)) return true;
         } else if (Math.hypot(nx, nz) < 1.24 && Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
           return true;
         }
@@ -9631,8 +10583,8 @@
       const miniBoardEl = document.getElementById('wmMiniMapBoard');
       const miniPinEl = document.getElementById('wmMiniMapPlayerPin');
       const miniCoordsEl = document.getElementById('wmMiniMapCoords');
-      let cachedMiniMapW = miniBoardEl ? miniBoardEl.clientWidth : 150;
-      let cachedMiniMapH = miniBoardEl ? miniBoardEl.clientHeight : 131;
+      let cachedMiniMapW = (miniBoardEl && miniBoardEl.clientWidth) || 150;
+      let cachedMiniMapH = (miniBoardEl && miniBoardEl.clientHeight) || 108;
       let lastMiniCoordText = '';
       let lastMiniMapX = Infinity;
       let lastMiniMapZ = Infinity;
@@ -9661,8 +10613,9 @@
       wmResizeHandler = () => {
         viewW = container.clientWidth || window.innerWidth || 1200;
         viewH = container.clientHeight || (window.innerHeight - 64) || 800;
-        cachedMiniMapW = miniBoardEl ? miniBoardEl.clientWidth : 150;
-        cachedMiniMapH = miniBoardEl ? miniBoardEl.clientHeight : 131;
+        cachedMiniMapW = (miniBoardEl && miniBoardEl.clientWidth) || 150;
+        cachedMiniMapH = (miniBoardEl && miniBoardEl.clientHeight) || 108;
+        lastMiniMapX = Infinity;
         camera.aspect = viewW / Math.max(1, viewH);
         camera.fov = computeWorldMapFovHtml(wmOrbit.distance, camera.aspect);
         camera.updateProjectionMatrix();
@@ -9796,7 +10749,9 @@
           wmCharRig.tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + wmJumpY;
           wmCharRig.tagMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
           if (wmSpeechBubbleMesh) {
-            wmSpeechBubbleMesh.position.y = 0.94 + wmJumpY;
+            const wmBubbleScaleMult = Math.max(1.0, Math.min(2.65, wmOrbit.distance / 5.2));
+            wmSpeechBubbleMesh.scale.setScalar(wmBubbleScaleMult);
+            wmSpeechBubbleMesh.position.y = 0.94 + wmJumpY + (wmBubbleScaleMult - 1) * 0.24;
             wmSpeechBubbleMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
           }
 
@@ -9827,6 +10782,14 @@
             peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
             peer.rig.tagMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
             if (peer.rig.speechBubbleMesh) {
+              const peerCamDist = Math.hypot(
+                camera.position.x - peer.motion.curX,
+                camera.position.y - (peer.motion.curY + 0.94),
+                camera.position.z - peer.motion.curZ
+              );
+              const peerBubbleMult = Math.max(1.0, Math.min(2.65, peerCamDist / 5.2));
+              peer.rig.speechBubbleMesh.scale.setScalar(peerBubbleMult);
+              peer.rig.speechBubbleMesh.position.y = 0.94 + (peerBubbleMult - 1) * 0.24;
               peer.rig.speechBubbleMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
             }
             if (peer.motion.isMoving) {
@@ -9858,7 +10821,7 @@
           camera.position.set(camX, camYNow, camZNow);
           camera.lookAt(wmCharPos.x, lookAtY, wmCharPos.z);
 
-          // Full-detail frustum-culled Gallery_v3_175KB instancing (all distances detailed!) + small-prop culling + 1024px shadow follow
+          // Full-detail frustum-culled Gallery_v3_33KB instancing (all distances detailed!) + small-prop culling + 1024px shadow follow
           const wmIsOverview = wmOrbit.distance >= 12.5;
           if (wmBuildingLODHtml) {
             wmBuildingLODHtml.updateLOD(camera, wmCharPos.x, wmCharPos.z, wmIsOverview);
@@ -10348,6 +11311,12 @@
     let gResizeHandler = null;
     let gCleanupPeersFn = null;
     let gRebuildArtworksFn = null;
+    let gRedrawWallPosterFn = null;
+    let gSelfTagUpdaterFn = null;
+    let gArtworkPlacementDraft = null;
+    let gArtworkPlacementSaving = false;
+    let gSyncArtworkPlacementPreviewFn = null;
+    let gFocusArtworkWallCameraFn = null;
     let gSponsorExpiryTimer = null;
     let gDecorObstacles = [];
     let gPreviewCubeDecor = null;
@@ -10452,11 +11421,11 @@
       if (charSpeechTimeout) clearTimeout(charSpeechTimeout);
       charSpeechTimeout = setTimeout(() => {
         if (charSpeechBubbleMesh) charSpeechBubbleMesh.visible = false;
-      }, 2000);
+      }, 3000);
       if (wmSpeechTimeout) clearTimeout(wmSpeechTimeout);
       wmSpeechTimeout = setTimeout(() => {
         if (wmSpeechBubbleMesh) wmSpeechBubbleMesh.visible = false;
-      }, 2000);
+      }, 3000);
     }
 
     const MODAL_OVERLAY_IDS = [
@@ -10626,6 +11595,16 @@
       if (plBarOnEnter) {
         plBarOnEnter.classList.add('hidden');
         plBarOnEnter.classList.remove('flex');
+      }
+      if (gArtworkPlacementDraft?.pendingBlobUrl) {
+        try { URL.revokeObjectURL(gArtworkPlacementDraft.pendingBlobUrl); } catch (e) {}
+      }
+      gArtworkPlacementDraft = null;
+      gArtworkPlacementSaving = false;
+      const artPlBarOnEnter = document.getElementById('cubeArtworkPlacementBar');
+      if (artPlBarOnEnter) {
+        artPlBarOnEnter.classList.add('hidden');
+        artPlBarOnEnter.classList.remove('flex');
       }
       currentArtist = targetArtist;
       if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
@@ -11619,19 +12598,26 @@
       const tagCanvas = document.createElement('canvas');
       tagCanvas.width = 256; tagCanvas.height = 64;
       const tagCtx = tagCanvas.getContext('2d');
-      tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
-      tagCtx.roundRect(10, 10, 236, 44, 18);
-      tagCtx.fill();
-      tagCtx.strokeStyle = isGuestMannequin ? '#cbd5e1' : '#fbbf24';
-      tagCtx.lineWidth = 3.5;
-      tagCtx.stroke();
-      tagCtx.fillStyle = '#fffbeb';
-      tagCtx.font = 'bold 22px sans-serif';
-      tagCtx.textAlign = 'center';
-      tagCtx.textBaseline = 'middle';
-      tagCtx.fillText(nicknameOverride || (isGuestMannequin ? '관람객' : (currentUser?.nickname || '관람객')), 128, 32);
-
       const tagTex = new THREE.CanvasTexture(tagCanvas);
+      const drawTagLabel = (labelText) => {
+        if (!tagCtx) return;
+        tagCtx.clearRect(0, 0, 256, 64);
+        tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
+        tagCtx.beginPath();
+        tagCtx.roundRect(10, 10, 236, 44, 18);
+        tagCtx.fill();
+        tagCtx.strokeStyle = isGuestMannequin ? '#cbd5e1' : '#fbbf24';
+        tagCtx.lineWidth = 3.5;
+        tagCtx.stroke();
+        tagCtx.fillStyle = '#fffbeb';
+        tagCtx.font = 'bold 22px sans-serif';
+        tagCtx.textAlign = 'center';
+        tagCtx.textBaseline = 'middle';
+        tagCtx.fillText(labelText || '관람객', 128, 32);
+        tagTex.needsUpdate = true;
+      };
+      drawTagLabel(nicknameOverride || (isGuestMannequin ? '관람객' : (currentUser?.nickname || '관람객')));
+
       const tagMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.42, 0.105),
         new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
@@ -11662,7 +12648,7 @@
         tagMesh.scale.setScalar(1.3);
         charSpeechBubbleMesh.scale.setScalar(1.4);
       }
-      return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, speechCanvas: charSpeechCanvas, speechTex: charSpeechTex, speechBubbleMesh: charSpeechBubbleMesh };
+      return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, updateNameTag: drawTagLabel, speechCanvas: charSpeechCanvas, speechTex: charSpeechTex, speechBubbleMesh: charSpeechBubbleMesh };
     }
 
     // ================= 3D CUBE DECOR BUILDERS (벽지 · 바닥 · 조명 · 인테리어 · 소품) =================
@@ -12725,6 +13711,10 @@
         gCleanupPeersFn = null;
       }
       gRebuildArtworksFn = null;
+      gRedrawWallPosterFn = null;
+      gSelfTagUpdaterFn = null;
+      gSyncArtworkPlacementPreviewFn = null;
+      gFocusArtworkWallCameraFn = null;
       if (gSponsorExpiryTimer) {
         clearTimeout(gSponsorExpiryTimer);
         gSponsorExpiryTimer = null;
@@ -13872,47 +14862,8 @@
       posterCanvas.width = 720;
       posterCanvas.height = 980;
       const pCtx = posterCanvas.getContext('2d');
-      const posterAccent = isPlaza ? '#0369a1' : isCafe ? '#78350f' : (artist.roofColor || '#2b3c53');
-
-      pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#ffffff' : '#fcf9f3';
-      pCtx.fillRect(0, 0, 720, 980);
-
-      // Top Header Band (일반 유저 큐브의 경우 상단 색상을 흰색 #ffffff 으로 설정)
-      pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
-      pCtx.fillRect(0, 0, 720, 184);
-
-      const posterOwnerName = artist.nickname || artist.name;
-      if (isUserRoom) {
-        pCtx.strokeStyle = '#e5ddd0';
-        pCtx.lineWidth = 2;
-        pCtx.beginPath();
-        pCtx.moveTo(48, 184);
-        pCtx.lineTo(672, 184);
-        pCtx.stroke();
-
-        pCtx.fillStyle = '#292524';
-        pCtx.font = 'bold 46px sans-serif';
-        pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
-
-        pCtx.fillStyle = '#78716c';
-        pCtx.font = '600 24px sans-serif';
-        pCtx.fillText(artist.buildingName || '', 58, 152);
-      } else {
-        pCtx.fillStyle = 'rgba(255,255,255,0.85)';
-        pCtx.font = 'bold 20px sans-serif';
-        pCtx.fillText(
-          isPlaza ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내' : isCafe ? '☕ VILLAGE ROASTERY  •  마을 카페 안내' : 'EXHIBITION POSTER  •  기획 초대전',
-          58, 72
-        );
-
-        pCtx.fillStyle = '#ffffff';
-        pCtx.font = 'bold 46px sans-serif';
-        pCtx.fillText(isPlaza || isCafe ? `${artist.name}` : `${posterOwnerName} 작가전`, 58, 128);
-
-        pCtx.fillStyle = 'rgba(255,255,255,0.92)';
-        pCtx.font = '600 22px sans-serif';
-        pCtx.fillText(artist.buildingName || '', 58, 166);
-      }
+      const posterTex = new THREE.CanvasTexture(posterCanvas);
+      if (isCustomCube) posterTex.encoding = THREE.sRGBEncoding;
 
       const drawPosterWrappedText = (ctx, text, x, startY, maxWidth, lineHeight, maxLines) => {
         if (!text) return startY;
@@ -13940,55 +14891,107 @@
         return startY + lines.length * lineHeight;
       };
 
-      pCtx.fillStyle = '#8c735e';
-      pCtx.font = 'bold 21px sans-serif';
-      pCtx.fillText(isPlaza ? '광장 소개  (PLAZA INFO)' : isCafe ? '카페 소개  (CAFE INFO)' : isUserRoom ? '프로필' : '작가 소개  (ARTIST BIO)', 58, 244);
+      const redrawGalleryWallPoster = (artData) => {
+        const cur = artData || artist;
+        if (!pCtx || !cur) return;
+        const posterAccent = isPlaza ? '#0369a1' : isCafe ? '#78350f' : (cur.roofColor && cur.roofColor !== 'auto' ? cur.roofColor : '#2b3c53');
 
-      pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
-      pCtx.fillRect(58, 258, 64, 4);
+        pCtx.clearRect(0, 0, 720, 980);
+        pCtx.fillStyle = isPlaza ? '#f0f9ff' : isCafe ? '#fcf6ec' : isUserRoom ? '#ffffff' : '#fcf9f3';
+        pCtx.fillRect(0, 0, 720, 980);
 
-      pCtx.fillStyle = '#292524';
-      pCtx.font = '26px sans-serif';
-      const bioDisplayText = isUserRoom ? (artist.bio || '프로필을 작성해보세요.') : artist.bio;
-      const afterBioY = drawPosterWrappedText(pCtx, bioDisplayText, 58, 304, 604, 40, 5);
+        // Top Header Band (일반 유저 큐브의 경우 상단 색상을 흰색 #ffffff 으로 설정)
+        pCtx.fillStyle = isUserRoom ? '#ffffff' : posterAccent;
+        pCtx.fillRect(0, 0, 720, 184);
 
-      const stmtBoxY = Math.max(afterBioY + 26, 480);
-      const stmtBoxH = (isUserRoom ? 912 : 868) - stmtBoxY;
-      pCtx.fillStyle = '#f2ece1';
-      pCtx.roundRect(48, stmtBoxY, 624, stmtBoxH, 16);
-      pCtx.fill();
-      pCtx.strokeStyle = '#e3d2b9';
-      pCtx.lineWidth = 2;
-      pCtx.stroke();
+        const posterOwnerName = cur.nickname || cur.name || '';
+        if (isUserRoom) {
+          pCtx.strokeStyle = '#e5ddd0';
+          pCtx.lineWidth = 2;
+          pCtx.beginPath();
+          pCtx.moveTo(48, 184);
+          pCtx.lineTo(672, 184);
+          pCtx.stroke();
 
-      pCtx.fillStyle = '#7c4f24';
-      pCtx.font = 'bold 21px sans-serif';
-      pCtx.fillText(isPlaza ? '광장 인사말  (WELCOME NOTE)' : isCafe ? '오늘의 추천 & 안내  (CAFE NOTE)' : isUserRoom ? '인사말' : '전시 서문  (ARTIST STATEMENT)', 74, stmtBoxY + 46);
+          pCtx.fillStyle = '#292524';
+          pCtx.font = 'bold 46px sans-serif';
+          pCtx.fillText(`${posterOwnerName}의 방`, 58, 102);
 
-      pCtx.fillStyle = '#3f2e21';
-      pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
-      const stmtDisplayText = isUserRoom ? (artist.statement || '방문을 환영합니다!') : `"${artist.statement}"`;
-      drawPosterWrappedText(pCtx, stmtDisplayText, 74, stmtBoxY + 96, 572, 40, 5);
+          pCtx.fillStyle = '#78716c';
+          pCtx.font = '600 24px sans-serif';
+          pCtx.fillText(cur.buildingName || '', 58, 152);
+        } else {
+          pCtx.fillStyle = 'rgba(255,255,255,0.85)';
+          pCtx.font = 'bold 20px sans-serif';
+          pCtx.fillText(
+            isPlaza ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내' : isCafe ? '☕ VILLAGE ROASTERY  •  마을 카페 안내' : 'EXHIBITION POSTER  •  기획 초대전',
+            58, 72
+          );
 
-      if (!isUserRoom) {
-        pCtx.strokeStyle = '#e5ddd0';
-        pCtx.lineWidth = 2;
+          pCtx.fillStyle = '#ffffff';
+          pCtx.font = 'bold 46px sans-serif';
+          pCtx.fillText(isPlaza || isCafe ? `${cur.name}` : `${posterOwnerName} 작가전`, 58, 128);
+
+          pCtx.fillStyle = 'rgba(255,255,255,0.92)';
+          pCtx.font = '600 22px sans-serif';
+          pCtx.fillText(cur.buildingName || '', 58, 166);
+        }
+
+        pCtx.fillStyle = '#8c735e';
+        pCtx.font = 'bold 21px sans-serif';
+        pCtx.fillText(isPlaza ? '광장 소개  (PLAZA INFO)' : isCafe ? '카페 소개  (CAFE INFO)' : isUserRoom ? '프로필' : '작가 소개  (ARTIST BIO)', 58, 244);
+
+        pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
+        pCtx.fillRect(58, 258, 64, 4);
+
+        pCtx.fillStyle = '#292524';
+        pCtx.font = '26px sans-serif';
+        const bioDisplayText = isUserRoom ? (cur.bio || '프로필을 작성해보세요.') : (cur.bio || '');
+        const afterBioY = drawPosterWrappedText(pCtx, bioDisplayText, 58, 304, 604, 40, 5);
+
+        const stmtBoxY = Math.max(afterBioY + 26, 480);
+        const stmtBoxH = (isUserRoom ? 912 : 868) - stmtBoxY;
+        pCtx.fillStyle = '#f2ece1';
         pCtx.beginPath();
-        pCtx.moveTo(58, 892);
-        pCtx.lineTo(662, 892);
+        pCtx.roundRect(48, stmtBoxY, 624, stmtBoxH, 16);
+        pCtx.fill();
+        pCtx.strokeStyle = '#e3d2b9';
+        pCtx.lineWidth = 2;
         pCtx.stroke();
 
-        pCtx.fillStyle = '#78716c';
+        pCtx.fillStyle = '#7c4f24';
         pCtx.font = 'bold 21px sans-serif';
-        pCtx.fillText(
-          isPlaza
-            ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
-            : isCafe
-            ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
-            : `전시 작품 ${artist.artworks.length}점  •  포스터 클릭 시 상세 보기`,
-          58, 932
-        );
-      }
+        pCtx.fillText(isPlaza ? '광장 인사말  (WELCOME NOTE)' : isCafe ? '오늘의 추천 & 안내  (CAFE NOTE)' : isUserRoom ? '인사말' : '전시 서문  (ARTIST STATEMENT)', 74, stmtBoxY + 46);
+
+        pCtx.fillStyle = '#3f2e21';
+        pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
+        const stmtDisplayText = isUserRoom ? (cur.statement || '방문을 환영합니다!') : `"${cur.statement || ''}"`;
+        drawPosterWrappedText(pCtx, stmtDisplayText, 74, stmtBoxY + 96, 572, 40, 5);
+
+        if (!isUserRoom) {
+          pCtx.strokeStyle = '#e5ddd0';
+          pCtx.lineWidth = 2;
+          pCtx.beginPath();
+          pCtx.moveTo(58, 892);
+          pCtx.lineTo(662, 892);
+          pCtx.stroke();
+
+          pCtx.fillStyle = '#78716c';
+          pCtx.font = 'bold 21px sans-serif';
+          const artCount = Array.isArray(cur.artworks) ? cur.artworks.length : 0;
+          pCtx.fillText(
+            isPlaza
+              ? '⛲ 중앙 광장  •  클릭 시 선물·포스트잇 남기기'
+              : isCafe
+              ? '☕ 아트 빌리지 카페  •  클릭 시 선물·포스트잇 남기기'
+              : `전시 작품 ${artCount}점  •  포스터 클릭 시 상세 보기`,
+            58, 932
+          );
+        }
+        posterTex.needsUpdate = true;
+      };
+      redrawGalleryWallPoster(artist);
+      gRedrawWallPosterFn = redrawGalleryWallPoster;
 
       // Frameless Artist Profile Poster installed on the East Wall (포스터 좌측 문 모서리와 우측 벽면 모서리의 정중앙에 배치 + 크기 20% 축소)
       const doorRightEdgeZ = doorZ + 0.536;
@@ -14001,8 +15004,6 @@
       posterGroup.position.set(GW / 2 - 0.008, posterY, posterCenterZ);
       posterGroup.rotation.y = -Math.PI / 2;
 
-      const posterTex = new THREE.CanvasTexture(posterCanvas);
-      if (isCustomCube) posterTex.encoding = THREE.sRGBEncoding;
       const updatePosterArtworkCount = (artCount) => {
         if (isUserRoom || isPlaza || isCafe) return;
         pCtx.fillStyle = '#fcf9f3';
@@ -14036,6 +15037,7 @@
       charSpeechCanvas = galleryRig.speechCanvas;
       charSpeechTex = galleryRig.speechTex;
       charSpeechBubbleMesh = galleryRig.speechBubbleMesh;
+      gSelfTagUpdaterFn = galleryRig.updateNameTag || null;
       const { girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh } = galleryRig;
       characterGroup.position.set(charPos.x, 0, charPos.z);
       characterGroup.rotation.y = charPos.angle;
@@ -14172,7 +15174,7 @@
         if (peer.speechTimer) clearTimeout(peer.speechTimer);
         peer.speechTimer = setTimeout(() => {
           if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
-        }, 2000);
+        }, 3000);
       };
 
       const handleGPeerLeave = (leftPeerId, leftUserId) => {
@@ -14201,16 +15203,126 @@
         onPeerLeave: handleGPeerLeave
       });
 
-      // 7. HANG FRAMELESS PROTRUDING ARTWORKS ON WALLS (증분 갱신 가능: 작품 도착 시 WebGL/Realtime 재초기화 없이 벽면만 갱신)
+      // 7. HANG ARTWORKS ON WALLS + 3D FRAME STYLES (없음/화이트/우드/블랙) + LIVE 3D ON-WALL PLACEMENT PREVIEW
       const gArtworkGroup = new THREE.Group();
       gScene.add(gArtworkGroup);
+      const gArtworkPreviewGroup = new THREE.Group();
+      gArtworkPreviewGroup.visible = false;
+      gScene.add(gArtworkPreviewGroup);
+      const gArtworkGroupById = new Map();
       let gArtworkGen = 0;
+      let gArtworkPreviewGen = 0;
+
+      const buildWoodFrameTexHtml = () => {
+        const wCv = document.createElement('canvas');
+        wCv.width = 256;
+        wCv.height = 256;
+        const wCtx = wCv.getContext('2d');
+        if (wCtx) {
+          wCtx.fillStyle = '#a27446';
+          wCtx.fillRect(0, 0, 256, 256);
+          for (let y = 0; y < 256; y += 2) {
+            const wave = Math.sin(y * 0.14) * 10 + Math.cos(y * 0.045) * 6;
+            const alpha = 0.08 + ((y * 17) % 10) * 0.012;
+            wCtx.fillStyle = y % 4 === 0 ? `rgba(68, 42, 20, ${alpha.toFixed(3)})` : `rgba(196, 152, 102, ${(alpha * 0.6).toFixed(3)})`;
+            wCtx.fillRect(0, y, 256, 1.5);
+            if (y % 18 === 0) {
+              wCtx.fillStyle = 'rgba(58, 34, 15, 0.12)';
+              wCtx.fillRect(Math.max(0, 20 + wave), y, 180, 1);
+            }
+          }
+        }
+        const tex = new THREE.CanvasTexture(wCv);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
+        tex.userData.shared = true;
+        return tex;
+      };
+
+      const gFrameWoodTex = buildWoodFrameTexHtml();
+      const gSharedFrameMaterials = {
+        white: new THREE.MeshStandardMaterial({
+          color: isCustomCube ? new THREE.Color(0xf6f4ef).convertSRGBToLinear() : 0xf6f4ef,
+          roughness: 0.44,
+          metalness: 0.04
+        }),
+        wood: new THREE.MeshStandardMaterial({
+          map: gFrameWoodTex,
+          color: isCustomCube ? new THREE.Color(0xe9d3b8).convertSRGBToLinear() : 0xe9d3b8,
+          roughness: 0.56,
+          metalness: 0.03
+        }),
+        black: new THREE.MeshStandardMaterial({
+          color: isCustomCube ? new THREE.Color(0x1d1e21).convertSRGBToLinear() : 0x1d1e21,
+          roughness: 0.36,
+          metalness: 0.12
+        })
+      };
+      const gFrameRecessGapMat = new THREE.MeshStandardMaterial({
+        color: isCustomCube ? new THREE.Color(0x262422).convertSRGBToLinear() : 0x262422,
+        roughness: 0.85,
+        metalness: 0.0
+      });
+      gSharedFrameMaterials.white.userData.shared = true;
+      gSharedFrameMaterials.wood.userData.shared = true;
+      gSharedFrameMaterials.black.userData.shared = true;
+      gFrameRecessGapMat.userData.shared = true;
+
+      const appendArtworkFrameToGroupHtml = (targetGroup, artW, artH, canvasDepth, rawFrameStyle) => {
+        const style = sbNormalizeArtworkFrameStyle(rawFrameStyle);
+        if (style === 'none') return;
+        const mat = gSharedFrameMaterials[style];
+        if (!mat) return;
+        const railW = Math.max(0.026, Math.min(0.046, Math.min(artW, artH) * 0.034));
+        const gap = 0.008;
+        const frameDepth = canvasDepth + 0.016;
+        const outerW = artW + (gap + railW) * 2;
+        const outerH = artH + (gap + railW) * 2;
+        const frameZ = frameDepth * 0.5 + 0.002;
+
+        // Recessed shadow floater backing behind canvas & rails
+        const floaterBack = new THREE.Mesh(
+          new THREE.BoxGeometry(artW + gap * 2, artH + gap * 2, 0.012),
+          gFrameRecessGapMat
+        );
+        floaterBack.position.set(0, 0, 0.006);
+        targetGroup.add(floaterBack);
+
+        // Top & Bottom rails
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, railW, frameDepth), mat);
+        topRail.position.set(0, artH * 0.5 + gap + railW * 0.5, frameZ);
+        topRail.castShadow = true;
+        topRail.receiveShadow = true;
+        targetGroup.add(topRail);
+
+        const botRail = new THREE.Mesh(new THREE.BoxGeometry(outerW, railW, frameDepth), mat);
+        botRail.position.set(0, -(artH * 0.5 + gap + railW * 0.5), frameZ);
+        botRail.castShadow = true;
+        botRail.receiveShadow = true;
+        targetGroup.add(botRail);
+
+        // Left & Right rails
+        const sideH = Math.max(0.02, outerH - railW * 2);
+        const leftRail = new THREE.Mesh(new THREE.BoxGeometry(railW, sideH, frameDepth), mat);
+        leftRail.position.set(-(artW * 0.5 + gap + railW * 0.5), 0, frameZ);
+        leftRail.castShadow = true;
+        leftRail.receiveShadow = true;
+        targetGroup.add(leftRail);
+
+        const rightRail = new THREE.Mesh(new THREE.BoxGeometry(railW, sideH, frameDepth), mat);
+        rightRail.position.set(artW * 0.5 + gap + railW * 0.5, 0, frameZ);
+        rightRail.castShadow = true;
+        rightRail.receiveShadow = true;
+        targetGroup.add(rightRail);
+      };
 
       const buildGalleryWallArtworks = (curArtist, isIncrementalUpdate = false) => {
         if (gScene !== activeGallerySceneRef) return;
         const myGen = ++gArtworkGen;
 
         clickableMeshes = clickableMeshes.filter(o => o.type !== 'artwork');
+        gArtworkGroupById.clear();
         while (gArtworkGroup.children.length > 0) {
           const child = gArtworkGroup.children[0];
           gArtworkGroup.remove(child);
@@ -14372,7 +15484,11 @@
             canvas.receiveShadow = true;
             artGroup.add(canvas);
 
+            // Optional 3D gallery floater frame (없음/화이트/우드/블랙)
+            appendArtworkFrameToGroupHtml(artGroup, artW, artH, canvasDepth, aw.frameStyle);
+
             gArtworkGroup.add(artGroup);
+            gArtworkGroupById.set(aw.id, artGroup);
 
             clickableMeshes.push({ mesh: canvas, type: 'artwork', data: aw });
           });
@@ -14381,6 +15497,124 @@
         if (isIncrementalUpdate && !isPlaza) {
           renderGallerySponsoredProps();
         }
+        if (typeof gSyncArtworkPlacementPreviewFn === 'function') {
+          gSyncArtworkPlacementPreviewFn();
+        }
+      };
+
+      const computeArtworkWallTransformHtml = (wall, uCoord, artY) => {
+        const pos = new THREE.Vector3(0, artY, 0);
+        let rotY = 0;
+        if (wall === 'north') {
+          pos.set(uCoord, artY, -GD / 2 + 0.004);
+          rotY = 0;
+        } else if (wall === 'east') {
+          pos.set(GW / 2 - 0.004, artY, uCoord);
+          rotY = -Math.PI / 2;
+        } else if (wall === 'south') {
+          pos.set(-uCoord, artY, GD / 2 - 0.004);
+          rotY = Math.PI;
+        } else if (wall === 'west') {
+          pos.set(-GW / 2 + 0.004, artY, uCoord);
+          rotY = Math.PI / 2;
+        }
+        return { pos, rotY };
+      };
+
+      const syncArtworkPlacementPreviewHtml = () => {
+        if (gScene !== activeGallerySceneRef) return;
+        const myPrevGen = ++gArtworkPreviewGen;
+
+        while (gArtworkPreviewGroup.children.length > 0) {
+          const ch = gArtworkPreviewGroup.children[0];
+          gArtworkPreviewGroup.remove(ch);
+          disposeThreeObject(ch);
+        }
+        gArtworkGroupById.forEach(grp => { grp.visible = true; });
+
+        if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork || !isCustomCube) {
+          gArtworkPreviewGroup.visible = false;
+          return;
+        }
+
+        const draft = gArtworkPlacementDraft;
+        const aw = draft.artwork;
+        if (draft.mode === 'edit' && aw.id && gArtworkGroupById.has(aw.id)) {
+          gArtworkGroupById.get(aw.id).visible = false;
+        }
+
+        const artW = Math.max(0.1, Math.min(GW - 0.16, Number(aw.w || 1.2)));
+        const artH = Math.max(0.1, Math.min(GH - 0.2, Number(aw.h || 1.5)));
+        const artY = computeStudioArtCenterY(artH);
+        const wall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
+        const uCoord = clampStudioWallPos(wall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, artW);
+        const { pos, rotY } = computeArtworkWallTransformHtml(wall, uCoord, artY);
+
+        gArtworkPreviewGroup.position.copy(pos);
+        gArtworkPreviewGroup.rotation.y = rotY;
+        gArtworkPreviewGroup.visible = true;
+
+        const check = evaluateArtworkPlacementDraftHtml();
+        const isValid = check.valid;
+        const accentHex = isValid ? 0x10b981 : 0xf43f5e;
+        const canvasDepth = 0.044;
+
+        const previewEdgeMat = new THREE.MeshStandardMaterial({
+          color: isCustomCube ? new THREE.Color(0xe6e2da).convertSRGBToLinear() : 0xe6e2da,
+          roughness: 0.62
+        });
+        const previewFrontMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.42
+        });
+        const previewImgSrc = draft.pendingBlobUrl || aw.imageUrl || '';
+        if (previewImgSrc) {
+          const prevLoader = new THREE.TextureLoader();
+          prevLoader.setCrossOrigin('anonymous');
+          prevLoader.load(previewImgSrc, (tex) => {
+            if (gScene !== activeGallerySceneRef || myPrevGen !== gArtworkPreviewGen) {
+              try { tex.dispose(); } catch (e) {}
+              return;
+            }
+            if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
+            previewFrontMat.map = tex;
+            previewFrontMat.needsUpdate = true;
+          });
+        }
+        const previewCanvasMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(artW, artH, canvasDepth),
+          [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFrontMat, previewEdgeMat]
+        );
+        previewCanvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.008);
+        previewCanvasMesh.userData.isArtworkPreview = true;
+        gArtworkPreviewGroup.add(previewCanvasMesh);
+
+        appendArtworkFrameToGroupHtml(gArtworkPreviewGroup, artW, artH, canvasDepth, aw.frameStyle);
+
+        // Glowing emerald/rose valid/invalid guide frame around preview
+        const framePad = sbNormalizeArtworkFrameStyle(aw.frameStyle) === 'none' ? 0.04 : 0.11;
+        const outlineBox = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(artW + framePad, artH + framePad, canvasDepth + 0.045)),
+          new THREE.LineBasicMaterial({ color: accentHex, transparent: true, opacity: 0.96 })
+        );
+        outlineBox.position.set(0, 0, canvasDepth * 0.5 + 0.012);
+        gArtworkPreviewGroup.add(outlineBox);
+
+        const glowBacking = new THREE.Mesh(
+          new THREE.PlaneGeometry(artW + framePad + 0.03, artH + framePad + 0.03),
+          new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: isValid ? 0.14 : 0.24, side: THREE.DoubleSide, depthWrite: false })
+        );
+        glowBacking.position.set(0, 0, 0.005);
+        gArtworkPreviewGroup.add(glowBacking);
+      };
+
+      gSyncArtworkPlacementPreviewFn = syncArtworkPlacementPreviewHtml;
+      gFocusArtworkWallCameraFn = (wall) => {
+        if (wall === 'north') cameraOrbit.yaw = 0;
+        else if (wall === 'west') cameraOrbit.yaw = Math.PI / 2;
+        else if (wall === 'south') cameraOrbit.yaw = Math.PI;
+        cameraOrbit.pitch = 0.24;
+        cameraOrbit.distance = Math.max(cameraOrbit.distance, 3.6);
       };
 
       gRebuildArtworksFn = (updatedArtist) => buildGalleryWallArtworks(updatedArtist, true);
@@ -14399,8 +15633,37 @@
       let mouseDownPos = { x: 0, y: 0 };
       let dragDistance = 0;
       let draggingDecorId = null;
+      let draggingArtworkPlacement = false;
       let dragDecorOffset = { x: 0, z: 0 };
       let lastDraggedPlacement = null;
+      const artworkPlaceWallMeshes = [wallN, wallS, wallW];
+
+      const computeArtworkWallHitFromRayHtml = () => {
+        if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return null;
+        const wHits = raycaster.intersectObjects(artworkPlaceWallMeshes, false);
+        if (wHits.length === 0) return null;
+        const hit = wHits[0];
+        const wallId = hit.object.userData?.wallId;
+        if (wallId !== 'north' && wallId !== 'south' && wallId !== 'west') return null;
+        const rawU = wallId === 'north' ? hit.point.x : wallId === 'south' ? -hit.point.x : hit.point.z;
+        const artW = Math.max(0.1, Math.min(GW - 0.16, Number(gArtworkPlacementDraft.artwork.w || 1.2)));
+        const clampedU = clampStudioWallPos(wallId, rawU, artW);
+        return {
+          wall: wallId,
+          wallPos: Number((clampedU / STUDIO_WALL_SCALE).toFixed(3))
+        };
+      };
+
+      const applyArtworkPlacementRayMoveHtml = (playClick = false) => {
+        const hit = computeArtworkWallHitFromRayHtml();
+        if (!hit || !gArtworkPlacementDraft) return false;
+        gArtworkPlacementDraft.artwork.wall = hit.wall;
+        gArtworkPlacementDraft.artwork.wallPos = hit.wallPos;
+        syncArtworkPlacementPreviewHtml();
+        renderArtworkPlacementBarHtml();
+        if (playClick) playTone('click');
+        return true;
+      };
 
       const getDecorItemIdFromObj = (obj) => {
         let cur = obj;
@@ -14456,6 +15719,20 @@
         mouseDownPos = { x: e.clientX, y: e.clientY };
         prevMouse = { x: e.clientX, y: e.clientY };
 
+        if (gArtworkPlacementDraft && isCustomCube && gArtworkPreviewGroup.visible && e.button === 0) {
+          if (setMouseVecFromClient(e.clientX, e.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const artHits = raycaster.intersectObjects(gArtworkPreviewGroup.children, true);
+            if (artHits.length > 0) {
+              draggingArtworkPlacement = true;
+              playTone('click');
+              isMouseDown = false;
+              container.style.cursor = 'move';
+              return;
+            }
+          }
+        }
+
         if (gDecorPlacementMode && isCustomCube && gDecorPickMeshes.length > 0 && e.button === 0) {
           if (setMouseVecFromClient(e.clientX, e.clientY)) {
             raycaster.setFromCamera(mouseVec, gCamera);
@@ -14489,6 +15766,11 @@
       };
 
       window.onmouseup = () => {
+        if (draggingArtworkPlacement) {
+          draggingArtworkPlacement = false;
+          container.style.cursor = 'grab';
+          return;
+        }
         if (draggingDecorId) {
           const movedId = draggingDecorId;
           const finalP = lastDraggedPlacement;
@@ -14505,6 +15787,14 @@
       };
 
       window.onmousemove = (e) => {
+        if (draggingArtworkPlacement && gArtworkPlacementDraft && isCustomCube) {
+          if (setMouseVecFromClient(e.clientX, e.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            applyArtworkPlacementRayMoveHtml(false);
+          }
+          container.style.cursor = 'move';
+          return;
+        }
         if (draggingDecorId && gDecorPlacementMode && isCustomCube) {
           if (setMouseVecFromClient(e.clientX, e.clientY)) {
             raycaster.setFromCamera(mouseVec, gCamera);
@@ -14540,6 +15830,11 @@
       const handleGalleryCanvasTapAtHtml = (clientX, clientY) => {
         if (!setMouseVecFromClient(clientX, clientY)) return;
         raycaster.setFromCamera(mouseVec, gCamera);
+
+        if (gArtworkPlacementDraft && isCustomCube) {
+          applyArtworkPlacementRayMoveHtml(true);
+          return;
+        }
 
         if (gDecorPlacementMode && isCustomCube) {
           if (gSelectedDecorItemId && gDecorItemRoots.has(gSelectedDecorItemId)) {
@@ -14610,6 +15905,7 @@
         if (canvasTouches.length >= 2) {
           gActiveTouchId = null;
           draggingDecorId = null;
+          draggingArtworkPlacement = false;
           gPinchStartDist = Math.hypot(
             canvasTouches[0].clientX - canvasTouches[1].clientX,
             canvasTouches[0].clientY - canvasTouches[1].clientY
@@ -14620,6 +15916,19 @@
         }
         if (canvasTouches.length !== 1) return;
         const t = canvasTouches[0];
+
+        if (gArtworkPlacementDraft && isCustomCube && gArtworkPreviewGroup.visible) {
+          if (setMouseVecFromClient(t.clientX, t.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            const artHits = raycaster.intersectObjects(gArtworkPreviewGroup.children, true);
+            if (artHits.length > 0) {
+              e.preventDefault();
+              draggingArtworkPlacement = true;
+              playTone('click');
+              return;
+            }
+          }
+        }
 
         if (gDecorPlacementMode && isCustomCube) {
           if (setMouseVecFromClient(t.clientX, t.clientY)) {
@@ -14655,6 +15964,15 @@
       };
 
       window._galleryTouchMoveFn = (e) => {
+        if (draggingArtworkPlacement && gArtworkPlacementDraft && e.touches.length === 1) {
+          e.preventDefault();
+          const t = e.touches[0];
+          if (setMouseVecFromClient(t.clientX, t.clientY)) {
+            raycaster.setFromCamera(mouseVec, gCamera);
+            applyArtworkPlacementRayMoveHtml(false);
+          }
+          return;
+        }
         if (draggingDecorId && e.touches.length === 1) {
           e.preventDefault();
           const t = e.touches[0];
@@ -14707,6 +16025,10 @@
       };
 
       window._galleryTouchEndFn = (e) => {
+        if (draggingArtworkPlacement) {
+          draggingArtworkPlacement = false;
+          return;
+        }
         if (draggingDecorId) {
           const movedId = draggingDecorId;
           const finalP = lastDraggedPlacement;
@@ -14993,7 +16315,9 @@
           tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + jumpY;
           tagMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
           if (charSpeechBubbleMesh) {
-            charSpeechBubbleMesh.position.y = 0.94 + jumpY;
+            const gBubbleScaleMult = Math.max(1.0, Math.min(2.1, cameraOrbit.distance / 3.2));
+            charSpeechBubbleMesh.scale.setScalar(gBubbleScaleMult);
+            charSpeechBubbleMesh.position.y = 0.94 + jumpY + (gBubbleScaleMult - 1) * 0.22;
             charSpeechBubbleMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
           }
           if (guestbookLabelMesh) {
@@ -15027,6 +16351,14 @@
             peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
             peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
             if (peer.rig.speechBubbleMesh) {
+              const gPeerCamDist = Math.hypot(
+                gCamera.position.x - peer.motion.curX,
+                gCamera.position.y - (peer.motion.curY + 0.94),
+                gCamera.position.z - peer.motion.curZ
+              );
+              const gPeerBubbleMult = Math.max(1.0, Math.min(2.1, gPeerCamDist / 3.2));
+              peer.rig.speechBubbleMesh.scale.setScalar(gPeerBubbleMult);
+              peer.rig.speechBubbleMesh.position.y = 0.94 + (gPeerBubbleMult - 1) * 0.22;
               peer.rig.speechBubbleMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
             }
             if (peer.motion.isMoving) {
@@ -16927,7 +18259,7 @@
       currentArtist.buildingName = document.getElementById('stEditBuildingName').value.trim() || currentArtist.buildingName;
       currentArtist.bio = document.getElementById('stEditBio').value.trim();
       currentArtist.statement = document.getElementById('stEditStatement').value.trim();
-      syncStudioChanges(currentArtist);
+      syncStudioChanges(currentArtist, false, 'meta');
       playTone('gift');
       closeStatementModal();
     }
@@ -16977,10 +18309,13 @@
       }
     }
 
-    function openArtistStudioModal(initialTab = 'artworks') {
+    function openArtistStudioModal(initialTab = 'artworks', preserveArtworkDraft = false) {
       if (!currentUser) return;
       if (gDecorPlacementMode) {
         cancelDecorPlacementModeHtml(true);
+      }
+      if (!preserveArtworkDraft && gArtworkPlacementDraft) {
+        cancelArtworkPlacementModeHtml(true);
       }
       playTone('click');
       document.getElementById('studioNotice').classList.add('hidden');
@@ -17079,7 +18414,9 @@
           switchStudioTab(initialTab === 'location' ? 'location' : 'shop');
         } else {
           const isArtworksMode = initialTab === 'artworks';
-          cancelEditStudioArtwork(true);
+          if (!preserveArtworkDraft) {
+            cancelEditStudioArtwork(true);
+          }
           const iconEl = document.getElementById('studioHeaderIcon');
           if (iconEl) {
             if (isArtworksMode) {
@@ -17646,6 +18983,7 @@
 
     function startDecorPlacementModeHtml(initialItemId) {
       if (!currentArtist || !currentUser || currentUser.artistId !== currentArtist.id || currentArtist.isCafe || currentArtist.isPlaza) return;
+      if (gArtworkPlacementDraft) cancelArtworkPlacementModeHtml(true);
       clearCubeDecorPreviewStateHtml(true);
       document.getElementById('modalArtistStudio')?.classList.add('hidden');
       const baseDecor = sbNormalizeCubeDecor(currentArtist.cubeDecor || currentUser.cubeDecor);
@@ -18069,7 +19407,7 @@
       enterGallery(newArtistId);
     }
 
-    function syncStudioChanges(myArt, skipSupabase = false) {
+    function syncStudioChanges(myArt, skipSupabase = false, mode = 'full') {
       saveArtistsData();
       if (!skipSupabase && !myArt.isUserRoom) {
         sbUpsertArtist(myArt);
@@ -18087,7 +19425,31 @@
       if (currentArtist && currentArtist.id === myArt.id && !document.getElementById('viewGallery').classList.contains('hidden')) {
         currentArtist = myArt;
         refreshGalleryHeaderAndStrip(currentArtist);
-        init3DGallery(currentArtist, true);
+        if (mode === 'meta') {
+          if (typeof gRedrawWallPosterFn === 'function') {
+            gRedrawWallPosterFn(currentArtist);
+          } else {
+            init3DGallery(currentArtist, true);
+          }
+        } else if (mode === 'artworks') {
+          if (typeof gRebuildArtworksFn === 'function') {
+            gRebuildArtworksFn(currentArtist);
+            if (typeof gRedrawWallPosterFn === 'function') gRedrawWallPosterFn(currentArtist);
+          } else {
+            init3DGallery(currentArtist, true);
+          }
+        } else {
+          init3DGallery(currentArtist, true);
+        }
+      }
+      const cpModal = document.getElementById('modalCharProfile');
+      if (cpModal && !cpModal.classList.contains('hidden') && currentCharProfileTarget && currentCharProfileTarget.id === myArt.id) {
+        const cpBldg = document.getElementById('cpBuildingName');
+        const cpBio = document.getElementById('cpBio');
+        const cpStmt = document.getElementById('cpStatement');
+        if (cpBldg) cpBldg.innerText = myArt.buildingName || '';
+        if (cpBio) cpBio.innerText = myArt.bio || (myArt.isUserRoom ? '프로필을 작성해보세요.' : '');
+        if (cpStmt) cpStmt.innerText = myArt.statement || (myArt.isUserRoom ? '방문을 환영합니다!' : '');
       }
     }
 
@@ -18110,16 +19472,487 @@
     let studioIsOptimizingArt = false;
     let studioIsSubmittingArt = false;
 
+    const STUDIO_FRAME_STYLE_LABELS = {
+      none: '없음 (무액자 캔버스)',
+      white: '화이트 액자',
+      wood: '우드 액자',
+      black: '블랙 액자'
+    };
+    const STUDIO_FRAME_STYLE_SHORT = {
+      none: '없음',
+      white: '화이트',
+      wood: '우드',
+      black: '블랙'
+    };
+
+    function isInOwn3DCubeForArtworkPlacementHtml() {
+      const myArt = getMyOwnedArtist();
+      return Boolean(
+        myArt &&
+        currentUser &&
+        currentUser.isArtist &&
+        !myArt.isUserRoom &&
+        currentArtist &&
+        currentArtist.id === myArt.id &&
+        !currentArtist.isCafe &&
+        !currentArtist.isPlaza &&
+        !document.getElementById('viewGallery')?.classList.contains('hidden')
+      );
+    }
+
+    function selectStudioArtFrameStyle(style) {
+      const norm = sbNormalizeArtworkFrameStyle(style);
+      const hiddenEl = document.getElementById('stArtFrameStyle');
+      if (hiddenEl) hiddenEl.value = norm;
+      const badgeEl = document.getElementById('stArtFrameBadge');
+      if (badgeEl) badgeEl.innerText = STUDIO_FRAME_STYLE_LABELS[norm] || STUDIO_FRAME_STYLE_LABELS.none;
+      document.querySelectorAll('#stArtFrameBtns .st-frame-btn').forEach(btn => {
+        const isSel = btn.getAttribute('data-frame') === norm;
+        btn.className = isSel
+          ? 'st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-[#7c4f24] bg-white shadow-xs transition-all'
+          : 'st-frame-btn flex flex-col items-center gap-1 p-2 rounded-xl border border-[#dfd2be] bg-white/80 hover:border-[#b79a74] transition-all';
+      });
+    }
+
     function updateStudioArtworkSubmitButtonState() {
       const submitBtn = document.getElementById('stArtSubmitBtn');
+      const directBtn = document.getElementById('stArtDirectPlaceBtn');
+      const elevWrap = document.getElementById('studioWallElevationWrap');
+      const directTip = document.getElementById('studioDirect3DPlacementTip');
+      const canDirect3D = isInOwn3DCubeForArtworkPlacementHtml();
+      const isBusy = Boolean(studioIsOptimizingArt || studioIsSubmittingArt);
+
+      if (elevWrap) elevWrap.classList.toggle('hidden', canDirect3D);
+      if (directTip) directTip.classList.toggle('hidden', !canDirect3D);
+
+      if (directBtn) {
+        directBtn.classList.toggle('hidden', !canDirect3D);
+        directBtn.disabled = isBusy;
+        if (studioIsOptimizingArt) {
+          directBtn.innerText = '이미지 WebP 최적화 중...';
+        } else if (studioIsSubmittingArt) {
+          directBtn.innerText = '저장 중...';
+        } else {
+          directBtn.innerText = studioEditingArtworkId ? '🖼️ 3D 벽면에서 위치·설치하기' : '🖼️ 3D 벽면에 직접 배치하기';
+        }
+      }
+
       if (!submitBtn) return;
-      submitBtn.disabled = Boolean(studioIsOptimizingArt || studioIsSubmittingArt);
-      if (studioIsOptimizingArt) {
-        submitBtn.innerText = '이미지 WebP 최적화 중...';
-      } else if (studioIsSubmittingArt) {
-        submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장 중...' : '작품 업로드 및 등록 중...';
+      submitBtn.disabled = isBusy;
+      if (canDirect3D) {
+        if (studioEditingArtworkId) {
+          submitBtn.classList.remove('hidden');
+          submitBtn.className = 'px-4 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-bold transition-all flex-shrink-0';
+          submitBtn.innerText = studioIsSubmittingArt ? '저장 중...' : '정보만 저장';
+        } else {
+          submitBtn.classList.add('hidden');
+        }
       } else {
-        submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장' : '작품 갤러리에 걸기';
+        submitBtn.classList.remove('hidden');
+        submitBtn.className = 'w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow';
+        if (studioIsOptimizingArt) {
+          submitBtn.innerText = '이미지 WebP 최적화 중...';
+        } else if (studioIsSubmittingArt) {
+          submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장 중...' : '작품 업로드 및 등록 중...';
+        } else {
+          submitBtn.innerText = studioEditingArtworkId ? '작품 수정 저장' : '작품 갤러리에 걸기';
+        }
+      }
+    }
+
+    function evaluateArtworkPlacementDraftHtml() {
+      const myArt = getMyOwnedArtist();
+      if (!myArt || !gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) {
+        return { valid: false, reason: '배치할 작품 정보가 없습니다.' };
+      }
+      const aw = gArtworkPlacementDraft.artwork;
+      const excludeId = gArtworkPlacementDraft.mode === 'edit' ? aw.id : null;
+      const wall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
+      const count = getStudioWallCount(myArt, wall, excludeId);
+      if (count >= STUDIO_MAX_PER_WALL) {
+        return { valid: false, reason: '해당 벽면은 최대 2점까지 설치 완료되었습니다. 다른 벽면을 선택해주세요.' };
+      }
+      const artW = Math.max(0.1, Math.min(STUDIO_CUBE_W - 0.16, Number(aw.w || 1.2)));
+      const u = clampStudioWallPos(wall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, artW);
+      const intervals = getStudioWallIntervals(myArt, wall, excludeId);
+      const half = artW * 0.5;
+      const overlap = intervals.some(iv => (u - half) < (iv.max + STUDIO_ARTWORK_GAP_M) && (u + half) > (iv.min - STUDIO_ARTWORK_GAP_M));
+      if (overlap) {
+        return { valid: false, reason: '기존 작품과 겹칩니다. 작품을 좌우로 드래그하거나 다른 벽면으로 옮겨주세요.' };
+      }
+      return { valid: true, reason: '' };
+    }
+
+    function renderArtworkPlacementBarHtml() {
+      const bar = document.getElementById('cubeArtworkPlacementBar');
+      const card = document.getElementById('cubeArtworkPlacementCard');
+      const badge = document.getElementById('cubeArtworkPlacementBadge');
+      const confirmBtn = document.getElementById('btnConfirmArtworkPlacement');
+      const body = document.getElementById('cubeArtworkPlacementBarBody');
+      if (!bar || !body) return;
+
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+        return;
+      }
+
+      bar.classList.remove('hidden');
+      bar.classList.add('flex');
+
+      const draft = gArtworkPlacementDraft;
+      const aw = draft.artwork;
+      const myArt = getMyOwnedArtist();
+      const excludeId = draft.mode === 'edit' ? aw.id : null;
+      const check = evaluateArtworkPlacementDraftHtml();
+      const curWall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
+      const curU = clampStudioWallPos(curWall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, Number(aw.w || 1.2));
+      const curFrame = sbNormalizeArtworkFrameStyle(aw.frameStyle);
+
+      if (card) {
+        card.className = `pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 ${check.valid ? 'border-emerald-500/90' : 'border-rose-500/90'} shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full`;
+      }
+      if (badge) {
+        badge.className = `px-2 py-0.5 rounded-full ${check.valid ? 'bg-emerald-600' : 'bg-rose-600'} text-white text-[10px] font-bold`;
+        badge.innerText = draft.mode === 'edit' ? '🖼️ 작품 위치 수정' : '🖼️ 작품 직접 설치';
+      }
+      if (confirmBtn) {
+        confirmBtn.disabled = !check.valid || gArtworkPlacementSaving;
+        confirmBtn.innerText = gArtworkPlacementSaving
+          ? '저장 중...'
+          : (draft.mode === 'edit' ? '💾 이 위치로 저장' : '💾 여기에 설치');
+        confirmBtn.className = check.valid
+          ? 'px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs disabled:opacity-50'
+          : 'px-3 py-1 rounded-xl bg-rose-500 text-white font-bold text-[11px] shadow-xs opacity-60 cursor-not-allowed';
+      }
+
+      const wallBtnsHtml = [
+        ['north', '북벽(정면)'],
+        ['west', '서벽(좌측)'],
+        ['south', '남벽(후면)']
+      ].map(([wid, label]) => {
+        const cnt = getStudioWallCount(myArt, wid, excludeId);
+        const isSel = curWall === wid;
+        const isFull = cnt >= STUDIO_MAX_PER_WALL;
+        return `<button type="button" onclick="switchArtworkPlacementWallHtml('${wid}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${isSel ? 'bg-[#7c4f24] text-white border-[#7c4f24]' : isFull ? 'bg-stone-100 text-stone-400 border-stone-200' : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'}">${label} <span class="text-[10px] opacity-80">${cnt}/2</span></button>`;
+      }).join('');
+
+      const frameBtnsHtml = [
+        ['none', '없음'],
+        ['white', '화이트'],
+        ['wood', '우드'],
+        ['black', '블랙']
+      ].map(([fid, label]) => {
+        const isSel = curFrame === fid;
+        return `<button type="button" onclick="setArtworkPlacementFrameHtml('${fid}')" class="px-2 py-1 rounded-lg text-[11px] font-bold border transition-all ${isSel ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'}">${label}</button>`;
+      }).join('');
+
+      const titleText = (aw.title || '').trim() || '제목 없는 작품';
+      const dimText = aw.dimensions || `${Math.round((aw.w || 1.2) * 100)} x ${Math.round((aw.h || 1.5) * 100)} cm`;
+
+      body.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e8ded1]">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="font-bold text-[#4a3525] max-w-[140px] truncate">${titleText}</span>
+            <span class="text-[10px] text-[#8c735e]">(${dimText})</span>
+            ${wallBtnsHtml}
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="nudgeArtworkPlacementHtml(-0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">◀ 좌</button>
+            <span class="px-1.5 text-[10px] font-mono text-[#6b5038]">${curU >= 0 ? '+' : ''}${curU.toFixed(1)}m</span>
+            <button type="button" onclick="nudgeArtworkPlacementHtml(0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">우 ▶</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e8ded1]">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] font-bold text-[#5c4330]">액자:</span>
+            ${frameBtnsHtml}
+          </div>
+          ${check.valid
+            ? `<span class="text-[11px] font-semibold text-emerald-700">✓ 설치 가능한 위치입니다</span>`
+            : `<span class="text-[11px] font-semibold text-rose-600">⚠ ${check.reason}</span>`}
+        </div>
+      `;
+    }
+
+    function startArtworkPlacementModeHtml(draft) {
+      if (!isInOwn3DCubeForArtworkPlacementHtml() || !draft || !draft.artwork) return;
+      if (gDecorPlacementMode) cancelDecorPlacementModeHtml(true);
+      clearCubeDecorPreviewStateHtml(true);
+      if (gArtworkPlacementDraft?.pendingBlobUrl && gArtworkPlacementDraft.pendingBlobUrl !== draft.pendingBlobUrl) {
+        try { URL.revokeObjectURL(gArtworkPlacementDraft.pendingBlobUrl); } catch (e) {}
+      }
+      gArtworkPlacementDraft = draft;
+      gArtworkPlacementSaving = false;
+      document.getElementById('modalArtistStudio')?.classList.add('hidden');
+      const targetWall = (draft.artwork.wall === 'north' || draft.artwork.wall === 'south' || draft.artwork.wall === 'west') ? draft.artwork.wall : 'north';
+      if (typeof gFocusArtworkWallCameraFn === 'function') gFocusArtworkWallCameraFn(targetWall);
+      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
+      renderArtworkPlacementBarHtml();
+      playTone('click');
+    }
+
+    function handleStudioStartDirect3DPlacement() {
+      if (studioIsOptimizingArt || studioIsSubmittingArt) return;
+      const myArt = getMyOwnedArtist();
+      if (!myArt) return;
+      if (!currentUser || !currentUser.isArtist || myArt.isUserRoom) {
+        showStudioErrorNotice('일반 회원 내 큐브(개인 방)에서는 작품을 등록할 수 없습니다. 작가 가입 계정만 작품 전시가 가능합니다.');
+        return;
+      }
+
+      const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
+      if (!hasValidSize) {
+        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+        return;
+      }
+
+      const manualImgUrl = studioPendingWebpFile ? '' : (document.getElementById('stArtImgUrl')?.value || '').trim();
+      if (!studioPendingWebpFile && !manualImgUrl) {
+        showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
+        return;
+      }
+      if (!studioPendingWebpFile && manualImgUrl.toLowerCase().startsWith('blob:')) {
+        showStudioErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
+        return;
+      }
+
+      const isEdit = Boolean(studioEditingArtworkId);
+      const existingTarget = isEdit ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
+      const frameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
+
+      // Find initial clean wall & non-overlapping spot for preview
+      let initWall = (document.getElementById('stArtWall')?.value || 'north');
+      if (initWall === 'east') initWall = 'north';
+      if (getStudioWallCount(myArt, initWall, studioEditingArtworkId) >= STUDIO_MAX_PER_WALL) {
+        initWall = pickNextAvailableStudioWall(myArt);
+      }
+      const rawU = clampStudioWallPos(initWall, Number(document.getElementById('stArtWallPos')?.value || 0), w);
+      let resolvedSpot = resolveNonOverlappingStudioU(myArt, initWall, rawU, w, studioEditingArtworkId);
+      if (!resolvedSpot.ok) {
+        for (const candWall of ['north', 'west', 'south']) {
+          if (getStudioWallCount(myArt, candWall, studioEditingArtworkId) >= STUDIO_MAX_PER_WALL) continue;
+          const trySpot = resolveNonOverlappingStudioU(myArt, candWall, 0, w, studioEditingArtworkId);
+          if (trySpot.ok) {
+            initWall = candWall;
+            resolvedSpot = trySpot;
+            break;
+          }
+        }
+      }
+      const initWallPos = Number((resolvedSpot.u / STUDIO_WALL_SCALE).toFixed(3));
+
+      const nextArtwork = {
+        ...(existingTarget || {}),
+        id: studioEditingArtworkId || ('art-' + Date.now()),
+        title: (document.getElementById('stArtTitle')?.value || '').trim(),
+        year: (document.getElementById('stArtYear')?.value || '').trim(),
+        medium: (document.getElementById('stArtMedium')?.value || '').trim(),
+        dimensions: `${wCm} x ${hCm} cm`,
+        desc: (document.getElementById('stArtDesc')?.value || '').trim(),
+        imageUrl: studioPendingWebpFile ? (studioPendingBlobUrl || existingTarget?.imageUrl || '') : manualImgUrl,
+        wall: initWall,
+        wallPos: initWallPos,
+        w,
+        h,
+        frameStyle,
+        sponsorships: existingTarget?.sponsorships || { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+      };
+
+      const draftPendingFile = studioPendingWebpFile || null;
+      const draftBlobUrl = draftPendingFile ? URL.createObjectURL(draftPendingFile) : null;
+
+      startArtworkPlacementModeHtml({
+        mode: isEdit ? 'edit' : 'create',
+        artwork: nextArtwork,
+        pendingFile: draftPendingFile,
+        pendingBlobUrl: draftBlobUrl,
+        previousImageUrl: existingTarget?.imageUrl || ''
+      });
+    }
+
+    function startMoveExistingArtwork3DHtml(artId) {
+      const myArt = getMyOwnedArtist();
+      if (!myArt) return;
+      const aw = myArt.artworks.find(item => item.id === artId);
+      if (!aw) return;
+      if (!isInOwn3DCubeForArtworkPlacementHtml()) {
+        startEditStudioArtwork(artId);
+        return;
+      }
+      const resolvedLayout = resolveGalleryArtworkLayoutHtml(myArt.artworks);
+      const slot = resolvedLayout.get(aw.id);
+      const safeWall = (slot ? slot.wall : aw.wall) === 'east' ? 'north' : ((slot ? slot.wall : aw.wall) || 'north');
+      const safeU = slot ? slot.u : Number(aw.wallPos || 0) * STUDIO_WALL_SCALE;
+      startArtworkPlacementModeHtml({
+        mode: 'edit',
+        artwork: {
+          ...aw,
+          wall: safeWall,
+          wallPos: Number((safeU / STUDIO_WALL_SCALE).toFixed(3)),
+          frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle)
+        },
+        pendingFile: null,
+        pendingBlobUrl: null,
+        previousImageUrl: aw.imageUrl || ''
+      });
+    }
+
+    function switchArtworkPlacementWallHtml(wall) {
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return;
+      if (wall !== 'north' && wall !== 'south' && wall !== 'west') return;
+      const myArt = getMyOwnedArtist();
+      const aw = gArtworkPlacementDraft.artwork;
+      const excludeId = gArtworkPlacementDraft.mode === 'edit' ? aw.id : null;
+      const resolved = resolveNonOverlappingStudioU(myArt, wall, 0, Number(aw.w || 1.2), excludeId);
+      aw.wall = wall;
+      aw.wallPos = Number((resolved.u / STUDIO_WALL_SCALE).toFixed(3));
+      if (typeof gFocusArtworkWallCameraFn === 'function') gFocusArtworkWallCameraFn(wall);
+      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
+      renderArtworkPlacementBarHtml();
+      playTone('click');
+    }
+
+    function nudgeArtworkPlacementHtml(deltaMeters) {
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return;
+      const aw = gArtworkPlacementDraft.artwork;
+      const curWall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
+      const curU = Number(aw.wallPos || 0) * STUDIO_WALL_SCALE;
+      const nextU = clampStudioWallPos(curWall, curU + deltaMeters, Number(aw.w || 1.2));
+      aw.wallPos = Number((nextU / STUDIO_WALL_SCALE).toFixed(3));
+      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
+      renderArtworkPlacementBarHtml();
+      playTone('click');
+    }
+
+    function setArtworkPlacementFrameHtml(style) {
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return;
+      gArtworkPlacementDraft.artwork.frameStyle = sbNormalizeArtworkFrameStyle(style);
+      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
+      renderArtworkPlacementBarHtml();
+      playTone('click');
+    }
+
+    function editArtworkPlacementInfoHtml() {
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return;
+      const draft = gArtworkPlacementDraft;
+      const aw = draft.artwork;
+      const myArt = getMyOwnedArtist();
+      // Restore form fields from draft so user can edit details without losing work
+      studioEditingArtworkId = draft.mode === 'edit' ? aw.id : null;
+      document.getElementById('stArtTitle').value = aw.title || '';
+      document.getElementById('stArtYear').value = aw.year || '';
+      document.getElementById('stArtMedium').value = aw.medium || '';
+      document.getElementById('stArtWidthCm').value = String(Math.round((aw.w || 1.2) * 100));
+      document.getElementById('stArtHeightCm').value = String(Math.round((aw.h || 1.5) * 100));
+      document.getElementById('stArtDesc').value = aw.desc || '';
+      selectStudioArtFrameStyle(aw.frameStyle || 'none');
+      document.getElementById('stArtWall').value = aw.wall || 'north';
+      document.getElementById('stArtWallPos').value = (Number(aw.wallPos || 0) * STUDIO_WALL_SCALE).toFixed(2);
+      if (draft.pendingFile) {
+        revokeStudioPendingBlobUrl();
+        studioPendingWebpFile = draft.pendingFile;
+        studioArtFileName = draft.pendingFile.name;
+        studioPendingBlobUrl = URL.createObjectURL(draft.pendingFile);
+        const kbLabel = `${Math.max(1, Math.round(draft.pendingFile.size / 1024))}KB`;
+        document.getElementById('stArtImgUrl').value = `${draft.pendingFile.name} (${kbLabel} WebP 최적화 완료)`;
+      } else {
+        document.getElementById('stArtImgUrl').value = aw.imageUrl || '';
+      }
+      const heading = document.getElementById('stArtFormHeading');
+      if (heading) heading.innerText = studioEditingArtworkId ? '작품 정보 수정하기' : '+ 새 작품 등록하기';
+      const cancelBtn = document.getElementById('stArtCancelEditBtn');
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !studioEditingArtworkId);
+
+      cancelArtworkPlacementModeHtml(true);
+      openArtistStudioModal('artworks', true);
+      updateStudioArtworkSubmitButtonState();
+      renderStudioArtworkList();
+      if (myArt) renderStudio4WallElevation();
+    }
+
+    function cancelArtworkPlacementModeHtml(silent = false) {
+      if (gArtworkPlacementDraft?.pendingBlobUrl) {
+        try { URL.revokeObjectURL(gArtworkPlacementDraft.pendingBlobUrl); } catch (e) {}
+      }
+      gArtworkPlacementDraft = null;
+      gArtworkPlacementSaving = false;
+      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
+      renderArtworkPlacementBarHtml();
+      if (!silent) playTone('click');
+    }
+
+    async function confirmArtworkPlacementModeHtml() {
+      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork || gArtworkPlacementSaving) return;
+      const myArt = getMyOwnedArtist();
+      if (!myArt) return;
+      const check = evaluateArtworkPlacementDraftHtml();
+      if (!check.valid) {
+        showDecorPlacementToastHtml(check.reason || '설치할 수 없는 위치입니다.');
+        return;
+      }
+
+      const draft = gArtworkPlacementDraft;
+      const aw = draft.artwork;
+      gArtworkPlacementSaving = true;
+      renderArtworkPlacementBarHtml();
+
+      let uploadedPublicUrl = null;
+      try {
+        let finalImgUrl = aw.imageUrl || '';
+        if (draft.pendingFile) {
+          const uploadRes = await sbUploadArtworkWebpToStorage(myArt.id, draft.pendingFile, aw.id);
+          if (!uploadRes.ok || !uploadRes.publicUrl) {
+            alert(uploadRes.error || 'WebP 작품 이미지를 Supabase Storage에 업로드하지 못했습니다.');
+            gArtworkPlacementSaving = false;
+            renderArtworkPlacementBarHtml();
+            return;
+          }
+          uploadedPublicUrl = uploadRes.publicUrl;
+          finalImgUrl = uploadRes.publicUrl;
+        }
+
+        const savedAw = {
+          ...aw,
+          imageUrl: finalImgUrl,
+          frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle)
+        };
+        const saveRes = await sbUpsertSingleArtwork(myArt, savedAw);
+        if (!saveRes.ok) {
+          if (uploadedPublicUrl) await sbDeleteArtworkImageFromStorage(uploadedPublicUrl);
+          alert(saveRes.error || '작품 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+          gArtworkPlacementSaving = false;
+          renderArtworkPlacementBarHtml();
+          return;
+        }
+
+        if (draft.mode === 'edit') {
+          const existing = myArt.artworks.find(item => item.id === savedAw.id);
+          if (existing) {
+            Object.assign(existing, savedAw);
+          } else {
+            myArt.artworks.push(savedAw);
+          }
+          if (draft.previousImageUrl && draft.previousImageUrl !== finalImgUrl) {
+            sbDeleteArtworkImageFromStorage(draft.previousImageUrl);
+          }
+        } else {
+          myArt.artworks.push(savedAw);
+        }
+
+        cancelArtworkPlacementModeHtml(true);
+        cancelEditStudioArtwork(true, false);
+        syncStudioChanges(myArt, true, 'artworks');
+        renderStudioArtworkList();
+        playTone('gift');
+        showDecorPlacementToastHtml(
+          draft.mode === 'edit'
+            ? (savedAw.title ? `'${savedAw.title}' 위치와 액자가 저장되었습니다!` : '작품 위치가 저장되었습니다!')
+            : (savedAw.title ? `'${savedAw.title}' 작품이 벽면에 설치되었습니다!` : '작품이 벽면에 설치되었습니다!')
+        );
+      } finally {
+        gArtworkPlacementSaving = false;
+        renderArtworkPlacementBarHtml();
       }
     }
 
@@ -18255,6 +20088,7 @@
       if (fileInput) fileInput.value = '';
       document.getElementById('stArtWall').value = nextWall;
       document.getElementById('stArtWallPos').value = initSpot.u.toFixed(2);
+      selectStudioArtFrameStyle('none');
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
       if (!silent) {
         playTone('click');
@@ -18294,6 +20128,7 @@
       const editMeters = editSlot ? editSlot.u : (Number(aw.wallPos || 0) * STUDIO_WALL_SCALE);
       document.getElementById('stArtWall').value = safeWall;
       document.getElementById('stArtWallPos').value = Number(editMeters || 0).toFixed(2);
+      selectStudioArtFrameStyle(aw.frameStyle || 'none');
 
       const heading = document.getElementById('stArtFormHeading');
       if (heading) heading.innerText = '작품 정보 수정하기';
@@ -18598,6 +20433,10 @@
     async function handleStudioAddArtwork(e) {
       e.preventDefault();
       if (studioIsOptimizingArt || studioIsSubmittingArt) return;
+      if (!studioEditingArtworkId && isInOwn3DCubeForArtworkPlacementHtml()) {
+        handleStudioStartDirect3DPlacement();
+        return;
+      }
       const myArt = getMyOwnedArtist();
       if (!myArt) return;
       if (!currentUser || !currentUser.isArtist || myArt.isUserRoom) {
@@ -18639,6 +20478,7 @@
       const nextYear = document.getElementById('stArtYear').value.trim();
       const nextMedium = document.getElementById('stArtMedium').value.trim();
       const nextDesc = document.getElementById('stArtDesc').value.trim();
+      const nextFrameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
       const targetArtId = studioEditingArtworkId || ('art-' + Date.now());
 
       studioIsSubmittingArt = true;
@@ -18671,7 +20511,8 @@
                 wall,
                 wallPos,
                 w,
-                h
+                h,
+                frameStyle: nextFrameStyle
               }
             : null;
           if (updatedAw) {
@@ -18686,7 +20527,7 @@
           if (previousImageUrl && previousImageUrl !== finalImgUrl) {
             sbDeleteArtworkImageFromStorage(previousImageUrl);
           }
-          syncStudioChanges(myArt, true);
+          syncStudioChanges(myArt, true, 'artworks');
           cancelEditStudioArtwork(true, false);
           renderStudioArtworkList();
           renderStudio4WallElevation();
@@ -18707,6 +20548,7 @@
           wallPos,
           w,
           h,
+          frameStyle: nextFrameStyle,
           sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
         };
 
@@ -18718,7 +20560,7 @@
         }
 
         myArt.artworks.push(newAw);
-        syncStudioChanges(myArt, true);
+        syncStudioChanges(myArt, true, 'artworks');
         cancelEditStudioArtwork(true, false);
         renderStudioArtworkList();
         renderStudio4WallElevation();
@@ -18755,7 +20597,7 @@
       if (studioEditingArtworkId === artId) {
         cancelEditStudioArtwork(true);
       }
-      syncStudioChanges(myArt);
+      syncStudioChanges(myArt, false, 'artworks');
       renderStudioArtworkList();
       renderStudio4WallElevation();
       playTone('click');
@@ -18771,10 +20613,13 @@
         return;
       }
 
+      const canMove3D = isInOwn3DCubeForArtworkPlacementHtml();
       box.innerHTML = myArt.artworks.map(aw => {
         const isEditing = studioEditingArtworkId === aw.id;
         const cleanTitle = (aw.title || '').trim();
-        const subMeta = [(aw.medium || '').trim(), (aw.dimensions || '').trim()].filter(Boolean).join(' · ');
+        const frameKey = sbNormalizeArtworkFrameStyle(aw.frameStyle);
+        const frameBadge = frameKey !== 'none' ? `액자: ${STUDIO_FRAME_STYLE_SHORT[frameKey]}` : '';
+        const subMeta = [(aw.medium || '').trim(), (aw.dimensions || '').trim(), frameBadge].filter(Boolean).join(' · ');
         return `
           <div class="p-3 rounded-xl bg-white border ${isEditing ? 'border-[#7c4f24] ring-1 ring-[#7c4f24]/30' : 'border-[#e3d2b9]'} flex items-center gap-3">
             <img src="${aw.imageUrl}" class="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
@@ -18783,6 +20628,7 @@
               ${subMeta ? `<div class="text-[10px] text-[#8c735e] truncate">${subMeta}</div>` : ''}
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">
+              ${canMove3D ? `<button type="button" onclick="startMoveExistingArtwork3DHtml('${aw.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-semibold">📍 이동</button>` : ''}
               <button type="button" onclick="startEditStudioArtwork('${aw.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] text-[11px] font-semibold">수정</button>
               <button type="button" onclick="openDeleteStudioArtworkConfirm('${aw.id}')" class="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-semibold">삭제</button>
             </div>
@@ -18836,7 +20682,7 @@
       myArt.bio = document.getElementById('stGalBio').value.trim();
       myArt.statement = document.getElementById('stGalStatement').value.trim();
 
-      syncStudioChanges(myArt);
+      syncStudioChanges(myArt, false, 'meta');
       document.getElementById('studioHeaderTitle').innerText = `${myArt.buildingName} — 내 큐브 설정`;
       playTone('gift');
       showStudioNotice(myArt.isUserRoom ? '내 큐브 정보가 저장되었습니다!' : '갤러리 정보가 저장되었습니다!');
@@ -19362,7 +21208,7 @@
           };
         })
         .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount || b.visitors - a.visitors)
-        .slice(0, 3);
+        .slice(0, 5);
 
       const rankedSponsors = Array.from(sponsorAgg.values())
         .map(s => ({
@@ -19372,7 +21218,7 @@
           supportedArtists: s.artists.size
         }))
         .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
-        .slice(0, 3);
+        .slice(0, 5);
 
       return { monthLabel, artists: rankedArtists, sponsors: rankedSponsors };
     }
@@ -19493,7 +21339,7 @@
       };
 
       if (monthlyRankingTab === 'artists') {
-        const list = (monthlyRankingData.artists || []).slice(0, 3);
+        const list = (monthlyRankingData.artists || []).slice(0, 5);
         if (list.length === 0) {
           body.innerHTML = `
             <div class="py-12 text-center space-y-1.5">
@@ -19505,7 +21351,13 @@
           return;
         }
         body.innerHTML = list.map((entry, idx) => {
-          const badgeCls = idx === 0 ? 'bg-amber-500 text-white' : idx === 1 ? 'bg-stone-500 text-white' : 'bg-orange-400 text-white';
+          const badgeCls = idx === 0
+            ? 'bg-amber-500 text-white'
+            : idx === 1
+            ? 'bg-stone-500 text-white'
+            : idx === 2
+            ? 'bg-orange-400 text-white'
+            : 'bg-[#d8c7b3] text-[#4a3525]';
           return `
           <button type="button" onclick="visitRankedArtistHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
             <div class="flex items-center gap-3 min-w-0">
@@ -19515,7 +21367,7 @@
               <div class="min-w-0">
                 <div class="font-bold text-[#3f2c1e] truncate flex items-center gap-1.5">
                   <span>${escapeRankingHtml(entry.name)} 작가</span>
-                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${badgeCls}">${idx + 1}등</span>
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${badgeCls}">${idx + 1}위</span>
                 </div>
                 <div class="text-[11px] text-[#8c735e] truncate">
                   ${escapeRankingHtml(entry.buildingName)} · 후원 ${entry.giftCount}건 · 팬 ${entry.uniqueSponsors}명
@@ -19529,7 +21381,7 @@
         `;
         }).join('');
       } else {
-        const list = (monthlyRankingData.sponsors || []).slice(0, 3);
+        const list = (monthlyRankingData.sponsors || []).slice(0, 5);
         if (list.length === 0) {
           body.innerHTML = `
             <div class="py-12 text-center space-y-1.5">
@@ -19541,8 +21393,14 @@
           return;
         }
         body.innerHTML = list.map((entry, idx) => {
-          const badgeCls = idx === 0 ? 'bg-rose-500 text-white' : idx === 1 ? 'bg-stone-500 text-white' : 'bg-orange-400 text-white';
-          const badgeTxt = idx === 0 ? '1등 · 후원왕' : `${idx + 1}등`;
+          const badgeCls = idx === 0
+            ? 'bg-rose-500 text-white'
+            : idx === 1
+            ? 'bg-stone-500 text-white'
+            : idx === 2
+            ? 'bg-orange-400 text-white'
+            : 'bg-[#d8c7b3] text-[#4a3525]';
+          const badgeTxt = idx === 0 ? '1위 · 후원왕' : `${idx + 1}위`;
           return `
           <button type="button" onclick="openRankedSponsorProfileHtml(${idx})" class="w-full p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99] ${cardStyle(idx)}">
             <div class="flex items-center gap-3 min-w-0">
@@ -20215,7 +22073,7 @@
         myArt.statement = newStmt;
       }
       saveArtistsData();
-      syncStudioChanges(myArt);
+      syncStudioChanges(myArt, false, 'meta');
       playTone('gift');
       openCharProfileModal({ ...myArt, _isSelf: true });
     }

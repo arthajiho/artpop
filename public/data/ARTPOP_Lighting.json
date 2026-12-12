@@ -8,7 +8,7 @@
     "shadowMap": "PCFShadowMap"
   },
   "directional": {
-    "color": "#FFE0B2",
+    "color": "#FFDEA9",
     "intensity": 4.3,
     "offset_xyz": [
       -7.5,
@@ -21,8 +21,8 @@
     "bias": -0.0003
   },
   "hemisphere": {
-    "sky": "#CFE0F0",
-    "ground": "#A89A82",
+    "sky": "#D4DFEA",
+    "ground": "#AD9B80",
     "intensity": 2.82
   },
   "materials": {

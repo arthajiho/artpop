@@ -2,7 +2,15 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Artist, Artwork, CubeDecorCategory, CubeDecorConfig, CubeDecorItem } from '@/types';
+import {
+  Artist,
+  Artwork,
+  ArtworkFrameStyle,
+  ArtworkPlacementDraft,
+  CubeDecorCategory,
+  CubeDecorConfig,
+  CubeDecorItem,
+} from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
   CUBE_DECOR_CATEGORIES,
@@ -44,9 +52,22 @@ interface ArtistStudioModalProps {
   onArtistUpdated?: (updatedArtist: Artist) => void;
   onPreviewCubeDecor?: (previewDecor: CubeDecorConfig | null) => void;
   onStartDecorPlacement?: (initialItemId?: string) => void;
+  onStartArtworkPlacement?: (draft: ArtworkPlacementDraft) => void;
+  initialArtworkDraft?: ArtworkPlacementDraft | null;
 }
 
 const MAX_ARTWORKS_PER_WALL = 2;
+
+const ARTWORK_FRAME_OPTIONS: Array<{
+  id: ArtworkFrameStyle;
+  label: string;
+  swatchClass: string;
+}> = [
+  { id: 'none', label: '없음', swatchClass: 'bg-stone-100 border-dashed border-stone-400' },
+  { id: 'white', label: '화이트', swatchClass: 'bg-[#f8f6f2] border-stone-300 shadow-inner' },
+  { id: 'wood', label: '우드', swatchClass: 'bg-[#a47649] border-[#78512b]' },
+  { id: 'black', label: '블랙', swatchClass: 'bg-[#1e1f22] border-stone-900' },
+];
 
 export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   isOpen,
@@ -56,6 +77,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   onArtistUpdated,
   onPreviewCubeDecor,
   onStartDecorPlacement,
+  onStartArtworkPlacement,
+  initialArtworkDraft = null,
 }) => {
   const router = useRouter();
   const { user, updateProfile, playSfx } = useUser();
@@ -102,6 +125,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
   const [artWall, setArtWall] = useState<'north' | 'east' | 'south' | 'west'>('north');
   const [artWallPos, setArtWallPos] = useState<number>(0);
+  const [artFrameStyle, setArtFrameStyle] = useState<ArtworkFrameStyle>('none');
 
   const revokePendingBlobUrl = () => {
     if (pendingBlobUrlRef.current) {
@@ -138,7 +162,33 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setPendingArtworkFile(null);
     revokePendingBlobUrl();
     setIsOptimizingArtwork(false);
+    setArtFrameStyle('none');
     if (fileInputRef.current) fileInputRef.current.value = '';
+
+    // Restore draft if returning from 3D Direct Wall Placement via '정보 수정'
+    if (initialArtworkDraft) {
+      const aw = initialArtworkDraft.artwork;
+      setEditingArtworkId(initialArtworkDraft.mode === 'edit' ? aw.id : null);
+      setArtTitle(aw.title || '');
+      setArtYear(aw.year || '');
+      setArtMedium(aw.medium || '');
+      const dimMatch = (aw.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
+      setArtWidthCm(String(dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.widthMeter || 1.2) * 100)));
+      setArtHeightCm(String(dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.heightMeter || 1.5) * 100)));
+      setArtDesc(aw.description || '');
+      setArtFrameStyle(aw.frameStyle || 'none');
+      setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
+      setArtWallPos(aw.wallPosition || 0);
+      if (initialArtworkDraft.pendingFile) {
+        setPendingArtworkFile(initialArtworkDraft.pendingFile);
+        setPendingPreviewUrl(aw.imageUrl || '');
+        setArtFileName(`${initialArtworkDraft.pendingFile.name} (WebP 최적화 완료)`);
+        setArtImgUrl(initialArtworkDraft.previousImageUrl || '');
+      } else {
+        setArtImgUrl(aw.imageUrl || '');
+        setArtFileName('');
+      }
+    }
     let cancelled = false;
     const allArtists = getStoredArtists();
     const resolvedId = targetArtistId || currentUser?.artistId;
@@ -181,9 +231,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         }
         return { wall: openWall, posNorm: Number((initU / 2.1).toFixed(3)) };
       };
-      const initSpot = computeInitialSpot(found);
-      setArtWall(initSpot.wall);
-      setArtWallPos(initSpot.posNorm);
+      if (!initialArtworkDraft) {
+        const initSpot = computeInitialSpot(found);
+        setArtWall(initSpot.wall);
+        setArtWallPos(initSpot.posNorm);
+      }
       if (found.isUserRoom || !currentUser?.isArtist) {
         setStudioTab(initialTab === 'location' ? 'location' : 'shop');
       } else {
@@ -194,9 +246,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         fetchSingleArtistFromSupabase(found.id).then((liveArtist) => {
           if (cancelled || !liveArtist) return;
           setMyArtist(liveArtist);
-          const liveSpot = computeInitialSpot(liveArtist);
-          setArtWall(liveSpot.wall);
-          setArtWallPos(liveSpot.posNorm);
+          if (!initialArtworkDraft) {
+            const liveSpot = computeInitialSpot(liveArtist);
+            setArtWall(liveSpot.wall);
+            setArtWallPos(liveSpot.posNorm);
+          }
         });
       }
     } else if (currentUser) {
@@ -500,6 +554,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setArtFileName('');
     setArtWall(nextWall);
     setArtWallPos(Number((resolved.u / WALL_SCALE).toFixed(3)));
+    setArtFrameStyle('none');
     setErrorNotice(null);
   };
 
@@ -524,7 +579,99 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setArtFileName('');
     setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
     setArtWallPos(aw.wallPosition || 0);
+    setArtFrameStyle(aw.frameStyle || 'none');
     modalBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLaunchDirectWallPlacement = () => {
+    if (!myArtist || !onStartArtworkPlacement || isSubmittingArtwork || isOptimizingArtwork) return;
+    setErrorNotice(null);
+
+    const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
+    if (!hasValidSize) {
+      setNotice(null);
+      setErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+      return;
+    }
+
+    const cleanImg = artImgUrl.trim();
+    const previewOrUrl = pendingArtworkFile ? (pendingPreviewUrl || URL.createObjectURL(pendingArtworkFile)) : cleanImg;
+    if (!previewOrUrl) {
+      setNotice(null);
+      setErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
+      return;
+    }
+    if (!pendingArtworkFile && cleanImg.toLowerCase().startsWith('blob:')) {
+      setNotice(null);
+      setErrorNotice('임시 이미지 링크(blob:)는 저장할 수 없습니다. 이미지 파일을 다시 선택해주세요.');
+      return;
+    }
+
+    // Pick initial wall & non-overlapping position across north / west / south
+    const installableWalls: Array<'north' | 'west' | 'south'> = ['north', 'west', 'south'];
+    let chosenWall: 'north' | 'west' | 'south' =
+      artWall === 'south' || artWall === 'west' ? artWall : 'north';
+    let chosenPos = artWallPos;
+
+    const tryWall = (w: 'north' | 'west' | 'south', desiredNorm: number) => {
+      if (getWallCountExcludingEdit(myArtist, w, editingArtworkId) >= MAX_ARTWORKS_PER_WALL) return null;
+      const desiredU = clampSafeWallPos(w, desiredNorm, widthMeter) * WALL_SCALE;
+      const res = resolveNonOverlappingU(myArtist, w, desiredU, widthMeter, editingArtworkId);
+      if (!res.ok) return null;
+      return Number((res.u / WALL_SCALE).toFixed(3));
+    };
+
+    const currentAttempt = tryWall(chosenWall, chosenPos);
+    if (currentAttempt !== null) {
+      chosenPos = currentAttempt;
+    } else {
+      let foundAlt = false;
+      for (const w of installableWalls) {
+        const altPos = tryWall(w, 0);
+        if (altPos !== null) {
+          chosenWall = w;
+          chosenPos = altPos;
+          foundAlt = true;
+          break;
+        }
+      }
+      if (!foundAlt) {
+        setNotice(null);
+        setErrorNotice('설치 가능한 벽면 공간이 가득 찼습니다. (최대 6점 · 벽면당 2점) 기존 작품을 정리하거나 크기를 줄여주세요.');
+        return;
+      }
+    }
+
+    const prevArtwork = editingArtworkId ? myArtist.artworks.find((aw) => aw.id === editingArtworkId) : undefined;
+    const draftArtwork: Artwork = {
+      id: editingArtworkId || `art-${Date.now()}`,
+      artistId: myArtist.id,
+      title: artTitle.trim(),
+      year: artYear.trim(),
+      medium: artMedium.trim(),
+      dimensions: `${wCm} x ${hCm} cm`,
+      description: artDesc.trim(),
+      imageUrl: previewOrUrl,
+      wall: chosenWall,
+      wallPosition: chosenPos,
+      widthMeter,
+      heightMeter,
+      frameStyle: artFrameStyle,
+      sponsorshipCount: prevArtwork?.sponsorshipCount || { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
+    };
+
+    // Hand ownership of blob URL to GalleryPage placement flow so unmount/close does not revoke it prematurely
+    if (pendingArtworkFile) {
+      pendingBlobUrlRef.current = null;
+    }
+
+    playSfx('click');
+    onStartArtworkPlacement({
+      mode: editingArtworkId ? 'edit' : 'create',
+      artwork: draftArtwork,
+      pendingFile: pendingArtworkFile,
+      previousImageUrl: prevArtwork?.imageUrl || '',
+    });
   };
 
   const handleAddArtwork = async (e: React.FormEvent) => {
@@ -617,6 +764,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                   wallPosition: safePos,
                   widthMeter,
                   heightMeter,
+                  frameStyle: artFrameStyle,
                 }
               : aw
           ),
@@ -660,6 +808,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         wallPosition: safePos,
         widthMeter,
         heightMeter,
+        frameStyle: artFrameStyle,
         sponsorshipCount: { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
       };
 
@@ -1717,7 +1866,74 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       <p className="text-[10px] text-[#8c735e]">{ARTWORK_UPLOAD_HELPER_TEXT}</p>
                     </div>
 
-                    {/* 4-Wall Interior Elevation View */}
+                    {/* Artwork Frame Style Selector (없음 / 화이트 / 우드 / 블랙) */}
+                    <div className="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[#4a3525]">액자 설정</span>
+                        <span className="text-[10px] text-[#8c735e]">
+                          선택됨: <strong className="text-[#5c4330]">{ARTWORK_FRAME_OPTIONS.find((f) => f.id === artFrameStyle)?.label || '없음'}</strong>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {ARTWORK_FRAME_OPTIONS.map((opt) => {
+                          const selected = artFrameStyle === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                playSfx('click');
+                                setArtFrameStyle(opt.id);
+                              }}
+                              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border text-[11px] font-bold transition-all ${
+                                selected
+                                  ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-xs'
+                                  : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:border-[#a3815b]'
+                              }`}
+                            >
+                              <span className={`w-3.5 h-3.5 rounded-sm border flex-shrink-0 ${opt.swatchClass}`} />
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {onStartArtworkPlacement ? (
+                      <div className="space-y-2">
+                        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
+                          <span>📐</span>
+                          <span>
+                            작품 정보와 액자를 선택한 뒤 아래 버튼을 누르면 <strong>3D 큐브 벽면에서 직접 위치를 지정하며 설치</strong>할 수 있습니다. (벽면당 최대 2점, 동쪽 벽 제외)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isSubmittingArtwork || isOptimizingArtwork}
+                            onClick={handleLaunchDirectWallPlacement}
+                            className="flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold shadow"
+                          >
+                            {isOptimizingArtwork
+                              ? '이미지 WebP 최적화 중...'
+                              : editingArtworkId
+                              ? '🖼️ 3D 벽면에서 위치·설치하기'
+                              : '🖼️ 3D 벽면에 직접 배치하기'}
+                          </button>
+                          {editingArtworkId && (
+                            <button
+                              type="submit"
+                              disabled={isSubmittingArtwork || isOptimizingArtwork}
+                              className="px-4 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] disabled:opacity-60 text-[#4a3525] font-bold"
+                            >
+                              {isSubmittingArtwork ? '저장 중...' : '정보만 저장'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                    {/* 4-Wall Interior Elevation View (Fallback when opened outside 3D Cube) */}
                     <div className="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#4a3525]">벽면 내 위치 (4방향 벽면 입면도)</span>
@@ -1906,6 +2122,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                         ? '작품 수정 저장'
                         : '작품 갤러리에 걸기'}
                     </button>
+                      </>
+                    )}
                   </form>
 
                   {/* Existing Artworks List */}
@@ -1917,7 +2135,12 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       </div>
                     ) : (
                       myArtist.artworks.map((aw) => {
-                        const subMeta = [aw.medium?.trim(), aw.dimensions?.trim()].filter(Boolean).join(' · ');
+                        const frameLabel = ARTWORK_FRAME_OPTIONS.find((f) => f.id === (aw.frameStyle || 'none'))?.label;
+                        const subMeta = [
+                          aw.medium?.trim(),
+                          aw.dimensions?.trim(),
+                          frameLabel && frameLabel !== '없음' ? `${frameLabel} 액자` : null,
+                        ].filter(Boolean).join(' · ');
                         return (
                         <div
                           key={aw.id}
@@ -1935,6 +2158,28 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 flex-shrink-0">
+                            {onStartArtworkPlacement && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('click');
+                                  onStartArtworkPlacement({
+                                    mode: 'edit',
+                                    artwork: {
+                                      ...aw,
+                                      wall: aw.wall === 'east' ? 'north' : aw.wall,
+                                      frameStyle: aw.frameStyle || 'none',
+                                    },
+                                    pendingFile: null,
+                                    previousImageUrl: aw.imageUrl,
+                                  });
+                                }}
+                                title="3D 벽면에서 작품 위치 직접 이동"
+                                className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold"
+                              >
+                                📍 이동
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleStartEditArtwork(aw)}

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   createSeoulTerrainCollision,
+  REMOVED_B109_LAMP_IDS,
   SeoulBuildingSlot,
   SeoulCollisionData,
   SeoulPlotListData,
   SeoulTerrainCollisionEngine,
+  THINNED_B109_TREE_IDS,
 } from '@/lib/seoulCollision';
 
 export interface SeoulLightingJson {
@@ -70,7 +73,7 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
     shadowMap: 'PCFShadowMap',
   },
   directional: {
-    color: '#FFE0B2',
+    color: '#FFDEA9',
     intensity: 4.3,
     offset_xyz: [-7.5, 8.2, 4.8],
     shadowMapSize: 1024,
@@ -79,8 +82,8 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
     bias: -0.0003,
   },
   hemisphere: {
-    sky: '#CFE0F0',
-    ground: '#A89A82',
+    sky: '#D4DFEA',
+    ground: '#AD9B80',
     intensity: 2.82,
   },
   materials: {
@@ -271,9 +274,9 @@ export function configureSeoulLighting(
 
   let activeSpec: SeoulLightingJson = initialSpec;
 
-  // 5:00 PM late-afternoon clear blue-to-warm-cream sky dome & gentle golden mist (+3% non-building saturation)
-  scene.background = new THREE.Color(boostSrgbHexSaturation(0xc5d8ea));
-  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xe6decb), 0.0032);
+  // 5:00 PM late-afternoon clear blue-to-warm-cream sky dome & gentle golden mist (+3% non-building saturation, +2% warmer color temp)
+  scene.background = new THREE.Color(boostSrgbHexSaturation(0xcad8e5));
+  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xeae0c8), 0.0032);
   if (typeof document !== 'undefined') {
     const skyCv = document.createElement('canvas');
     skyCv.width = 4;
@@ -281,12 +284,12 @@ export function configureSeoulLighting(
     const sCtx = skyCv.getContext('2d');
     if (sCtx) {
       const grad = sCtx.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0.0, boostSrgbHexSaturation('#6c9fd0'));
-      grad.addColorStop(0.24, boostSrgbHexSaturation('#9cc2e0'));
-      grad.addColorStop(0.42, boostSrgbHexSaturation('#d8d5cc'));
-      grad.addColorStop(0.50, boostSrgbHexSaturation('#f5dec0'));
-      grad.addColorStop(0.58, boostSrgbHexSaturation('#cad4d8'));
-      grad.addColorStop(1.0, boostSrgbHexSaturation('#86adc7'));
+      grad.addColorStop(0.0, boostSrgbHexSaturation('#72a0cc'));
+      grad.addColorStop(0.24, boostSrgbHexSaturation('#a2c3dc'));
+      grad.addColorStop(0.42, boostSrgbHexSaturation('#ddd6c9'));
+      grad.addColorStop(0.50, boostSrgbHexSaturation('#f7ddbb'));
+      grad.addColorStop(0.58, boostSrgbHexSaturation('#cfd5d4'));
+      grad.addColorStop(1.0, boostSrgbHexSaturation('#8cafc4'));
       sCtx.fillStyle = grad;
       sCtx.fillRect(0, 0, 4, 256);
       const skyTex = new THREE.CanvasTexture(skyCv);
@@ -406,6 +409,7 @@ export function configureSeoulLighting(
 export interface PreparedSeoulTerrain {
   animateWater: (elapsedSeconds: number) => void;
   fountainMeshes: THREE.Mesh[];
+  detailedTreeMeshes: THREE.InstancedMesh[];
   applyLightingSpec: (spec: SeoulLightingJson) => void;
 }
 
@@ -414,6 +418,861 @@ const NO_SHADOW_CAST_RE =
 
 const SMALL_TERRAIN_PROP_RE =
   /^(PLANT_|BENCH_|LAMP_|Bank finial|Bank iron post|Bank handrail|Rounded bank coping)|baluster|bronze corner|ivory glass|square pyramidal cap/i;
+
+interface DetailedTreeGeometries {
+  barkGeo: THREE.BufferGeometry;
+  foliageGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+}
+
+interface DetailedPlantGeometries {
+  foliageGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  petalGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+}
+
+interface BacklessBenchGeometries {
+  woodGeo: THREE.BufferGeometry;
+  ironGeo: THREE.BufferGeometry;
+}
+
+let cachedDetailedTreeGeos: DetailedTreeGeometries | null = null;
+let cachedDetailedPlantGeos: DetailedPlantGeometries | null = null;
+let cachedBacklessBenchGeos: BacklessBenchGeometries | null = null;
+
+function createNormalizedNonIndexedPart(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  for (const attr of Object.keys(g.attributes)) {
+    if (attr !== 'position' && attr !== 'normal') {
+      g.deleteAttribute(attr);
+    }
+  }
+  if (!g.attributes.normal) {
+    g.computeVertexNormals();
+  }
+  return g;
+}
+
+function createWoodBranchSegment(
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  rBottom: number,
+  rTop: number,
+  radialSegs: number,
+  barkSeed: number
+): THREE.BufferGeometry {
+  const start = new THREE.Vector3(x0, y0, z0);
+  const end = new THREE.Vector3(x1, y1, z1);
+  const dir = new THREE.Vector3().subVectors(end, start);
+  const len = Math.max(0.01, dir.length());
+  const cyl = new THREE.CylinderGeometry(rTop, rBottom, len, radialSegs, 1, false);
+  const pos = cyl.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const ang = Math.atan2(vz, vx);
+    const ridge = 1 + 0.065 * Math.sin(ang * 3 + barkSeed + vy * 5.0);
+    pos.setXYZ(i, vx * ridge, vy, vz * ridge);
+  }
+  cyl.computeVertexNormals();
+  const up = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
+  const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+  const mat = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
+  cyl.applyMatrix4(mat);
+  const out = createNormalizedNonIndexedPart(cyl);
+  cyl.dispose();
+  return out;
+}
+
+/**
+ * Appends a watertight, double-convex, midrib-folded 3D pointed botanical leaf blade (8 triangles, strictly CCW outward).
+ * Eliminates blobby/stubby sphere silhouettes while remaining 100% compatible with single-sided FrontSide PBR materials.
+ */
+function appendCurvedLeafBlade(
+  posOut: number[],
+  normOut: number[],
+  ox: number,
+  oy: number,
+  oz: number,
+  yaw: number,
+  pitch: number,
+  roll: number,
+  length: number,
+  width: number,
+  archY: number,
+  tipDrop: number,
+  thickness: number,
+  upBias = 0.25
+): void {
+  const hw = width * 0.5;
+  const localPts: [number, number, number][] = [
+    [0, 0, 0], // 0: base petiole
+    [-hw, archY * 0.45, length * 0.42], // 1: left blade edge
+    [hw, archY * 0.45, length * 0.42], // 2: right blade edge
+    [0, archY + thickness, length * 0.46], // 3: upper midrib ridge
+    [0, archY - thickness, length * 0.46], // 4: lower midrib keel
+    [0, tipDrop, length], // 5: gracefully arched pointed tip
+  ];
+
+  const euler = new THREE.Euler(pitch, yaw, roll, 'YXZ');
+  const rotMat = new THREE.Matrix4().makeRotationFromEuler(euler);
+  const worldPts = localPts.map(([lx, ly, lz]) => {
+    const v = new THREE.Vector3(lx, ly, lz).applyMatrix4(rotMat);
+    v.x += ox;
+    v.y += oy;
+    v.z += oz;
+    return v;
+  });
+
+  // 8 CCW outward-facing triangles (4 upper blade + 4 lower blade)
+  const tris: [number, number, number][] = [
+    [0, 1, 3],
+    [0, 3, 2],
+    [1, 5, 3],
+    [3, 5, 2],
+    [0, 4, 1],
+    [0, 2, 4],
+    [1, 4, 5],
+    [4, 2, 5],
+  ];
+
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (let t = 0; t < tris.length; t++) {
+    const a = worldPts[tris[t][0]];
+    const b = worldPts[tris[t][1]];
+    const c = worldPts[tris[t][2]];
+    e1.subVectors(b, a);
+    e2.subVectors(c, a);
+    n.crossVectors(e1, e2).normalize();
+    // Subtle sunlit skyward normal lift for soft painterly stylized leaf lighting
+    n.y += upBias;
+    n.normalize();
+    posOut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    normOut.push(n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
+  }
+}
+
+/**
+ * Appends a lush feathery 2-tier botanical leaf-spray rosette (9..12 individually angled pointed 3D leaves)
+ * fanning outward & upward from a branch tip so canopies read as crisp leafy sprays instead of round lumps.
+ */
+function appendLeafSprayRosette(
+  posOut: number[],
+  normOut: number[],
+  cx: number,
+  cy: number,
+  cz: number,
+  scale: number,
+  seed: number,
+  outerCount: number,
+  upperCount: number
+): void {
+  // Outer fanning spray ring
+  for (let i = 0; i < outerCount; i++) {
+    const frac = i / outerCount;
+    const yaw = frac * Math.PI * 2 + seed * 1.13 + Math.sin(i * 2.3 + seed) * 0.16;
+    const pitch = -(0.12 + ((i * 17 + Math.round(seed * 10)) % 10) * 0.032);
+    const roll = Math.sin(i * 3.1 + seed) * 0.28;
+    const len = scale * (0.86 + ((i * 23 + Math.round(seed * 7)) % 11) * 0.028);
+    const wid = len * (0.46 + ((i * 13) % 5) * 0.025);
+    const archY = len * 0.17;
+    const tipDrop = -len * 0.06;
+    const thick = wid * 0.15;
+    appendCurvedLeafBlade(
+      posOut,
+      normOut,
+      cx + Math.sin(yaw) * scale * 0.08,
+      cy - scale * 0.04,
+      cz + Math.cos(yaw) * scale * 0.08,
+      yaw,
+      pitch,
+      roll,
+      len,
+      wid,
+      archY,
+      tipDrop,
+      thick,
+      0.24
+    );
+  }
+
+  // Upper sunlit crown spray ring
+  for (let i = 0; i < upperCount; i++) {
+    const frac = i / upperCount;
+    const yaw = frac * Math.PI * 2 + seed * 2.07 + Math.PI / upperCount;
+    const pitch = -(0.54 + ((i * 19 + Math.round(seed * 5)) % 9) * 0.042);
+    const roll = Math.cos(i * 2.7 + seed) * 0.24;
+    const len = scale * (0.72 + ((i * 29 + Math.round(seed * 9)) % 9) * 0.026);
+    const wid = len * 0.48;
+    const archY = len * 0.19;
+    const tipDrop = len * 0.02;
+    const thick = wid * 0.16;
+    appendCurvedLeafBlade(
+      posOut,
+      normOut,
+      cx,
+      cy + scale * 0.04,
+      cz,
+      yaw,
+      pitch,
+      roll,
+      len,
+      wid,
+      archY,
+      tipDrop,
+      thick,
+      0.34
+    );
+  }
+}
+
+/**
+ * Appends a delicate 5-petal star-cup wildflower blossom built from 5 mini arched 3D petals.
+ */
+function appendWildflowerBlossom(
+  posOut: number[],
+  normOut: number[],
+  cx: number,
+  cy: number,
+  cz: number,
+  petalLen: number,
+  petalW: number,
+  baseYaw: number,
+  tiltPitch: number
+): void {
+  for (let p = 0; p < 5; p++) {
+    const yaw = baseYaw + (p / 5) * Math.PI * 2;
+    appendCurvedLeafBlade(
+      posOut,
+      normOut,
+      cx,
+      cy,
+      cz,
+      yaw,
+      -0.36 + tiltPitch * Math.cos(yaw - baseYaw),
+      0,
+      petalLen,
+      petalW,
+      petalLen * 0.18,
+      petalLen * 0.04,
+      petalW * 0.18,
+      0.45
+    );
+  }
+}
+
+function buildBufferGeometryFromRawArrays(posArr: number[], normArr: number[]): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds crisp botanical 3D tree geometries shared across all Seoul WorldMap trees:
+ * - Sculpted 5-root buttresses, sleek curved tapered trunk, 5 spreading primary boughs & 5 forked twigs (Bark)
+ * - 4 color-tiered airy botanical leaf-spray rosettes (~250 crisp pointed curved 3D leaves per tree, zero blobby spheres)
+ */
+function buildDetailedSeoulTreeGeometries(): DetailedTreeGeometries {
+  if (cachedDetailedTreeGeos) return cachedDetailedTreeGeos;
+
+  const barkParts: THREE.BufferGeometry[] = [];
+  // Sleek gracefully curved tapered trunk (y = -0.02 .. 1.00)
+  barkParts.push(createWoodBranchSegment(0.0, -0.02, 0.0, 0.008, 0.22, 0.005, 0.076, 0.056, 9, 0.4));
+  barkParts.push(createWoodBranchSegment(0.008, 0.20, 0.005, -0.012, 0.46, -0.007, 0.057, 0.043, 8, 1.3));
+  barkParts.push(createWoodBranchSegment(-0.012, 0.44, -0.007, 0.006, 0.72, 0.004, 0.044, 0.030, 8, 2.2));
+  barkParts.push(createWoodBranchSegment(0.006, 0.69, 0.004, -0.015, 1.04, -0.009, 0.029, 0.013, 7, 3.1));
+
+  // 5 flared surface root buttresses gripping the meadow
+  const rootAngles = [0.22, 1.48, 2.74, 4.02, 5.26];
+  for (let i = 0; i < rootAngles.length; i++) {
+    const a = rootAngles[i];
+    const rOut = 0.135 + (i % 2) * 0.018;
+    barkParts.push(
+      createWoodBranchSegment(
+        Math.cos(a) * rOut,
+        -0.025,
+        Math.sin(a) * rOut,
+        Math.cos(a) * 0.028,
+        0.135,
+        Math.sin(a) * 0.028,
+        0.033,
+        0.021,
+        6,
+        i * 1.1
+      )
+    );
+  }
+
+  // 5 spreading primary boughs + 5 forked secondary twigs visible beneath & between foliage tiers
+  barkParts.push(createWoodBranchSegment(0.0, 0.50, 0.0, 0.30, 0.80, 0.18, 0.028, 0.013, 6, 4.1));
+  barkParts.push(createWoodBranchSegment(-0.01, 0.54, -0.01, -0.32, 0.86, -0.14, 0.027, 0.013, 6, 5.2));
+  barkParts.push(createWoodBranchSegment(-0.01, 0.47, 0.0, -0.22, 0.76, 0.28, 0.026, 0.012, 6, 6.3));
+  barkParts.push(createWoodBranchSegment(0.0, 0.59, 0.0, 0.24, 0.90, -0.25, 0.025, 0.012, 6, 7.4));
+  barkParts.push(createWoodBranchSegment(0.0, 0.66, 0.0, 0.04, 0.96, 0.25, 0.022, 0.011, 6, 7.9));
+
+  barkParts.push(createWoodBranchSegment(0.16, 0.66, 0.09, 0.35, 0.95, -0.04, 0.015, 0.008, 5, 8.1));
+  barkParts.push(createWoodBranchSegment(-0.17, 0.71, -0.08, -0.30, 1.04, 0.11, 0.015, 0.008, 5, 9.2));
+  barkParts.push(createWoodBranchSegment(-0.10, 0.62, 0.14, 0.05, 0.88, 0.34, 0.014, 0.007, 5, 10.3));
+  barkParts.push(createWoodBranchSegment(0.12, 0.75, -0.12, -0.06, 1.06, -0.26, 0.014, 0.007, 5, 11.1));
+  barkParts.push(createWoodBranchSegment(-0.01, 0.86, -0.01, 0.16, 1.18, 0.10, 0.015, 0.007, 5, 12.0));
+
+  const barkGeo = mergeGeometries(barkParts, false);
+  barkParts.forEach((g) => g.dispose());
+  if (!barkGeo) throw new Error('Failed to build detailed Seoul tree bark geometry');
+  barkGeo.computeBoundingSphere();
+
+  type RosetteSpec = [number, number, number, number, number, number, number]; // cx, cy, cz, scale, seed, outerCnt, upperCnt
+
+  // Foliage 3: Deep forest-olive lower underside leafy sprays
+  const f3Rosettes: RosetteSpec[] = [
+    [0.29, 0.77, 0.18, 0.23, 1.1, 6, 4],
+    [-0.31, 0.82, -0.14, 0.24, 2.2, 6, 4],
+    [-0.22, 0.74, 0.27, 0.22, 3.3, 6, 4],
+    [0.23, 0.87, -0.24, 0.22, 4.4, 6, 4],
+    [0.01, 0.82, -0.01, 0.25, 5.5, 6, 4],
+  ];
+
+  // Foliage 0: Rich mid-canopy main leafy boughs
+  const f0Rosettes: RosetteSpec[] = [
+    [0.34, 0.90, 0.20, 0.26, 6.1, 7, 4],
+    [-0.35, 0.94, -0.15, 0.27, 7.2, 7, 4],
+    [-0.24, 0.85, 0.30, 0.25, 8.3, 7, 4],
+    [0.26, 0.99, -0.27, 0.25, 9.4, 7, 4],
+    [0.34, 0.95, -0.05, 0.23, 10.5, 6, 4],
+    [-0.04, 0.92, 0.32, 0.24, 11.6, 6, 4],
+    [0.0, 1.05, 0.01, 0.27, 12.7, 7, 4],
+  ];
+
+  // Foliage 1: Bright sunlit spring-green upper leafy boughs
+  const f1Rosettes: RosetteSpec[] = [
+    [0.26, 1.08, 0.15, 0.24, 13.2, 6, 4],
+    [-0.27, 1.12, -0.10, 0.25, 14.3, 6, 4],
+    [-0.18, 1.01, 0.24, 0.23, 15.4, 6, 4],
+    [0.20, 1.17, -0.18, 0.22, 16.5, 6, 4],
+    [-0.07, 1.11, -0.24, 0.22, 17.6, 6, 4],
+    [0.08, 1.15, 0.23, 0.22, 18.7, 6, 4],
+    [-0.02, 1.24, 0.02, 0.24, 19.8, 6, 4],
+  ];
+
+  // Foliage 2: Golden-lime sunlit crown apex & outer tip sprays
+  const f2Rosettes: RosetteSpec[] = [
+    [-0.03, 1.38, 0.03, 0.21, 20.4, 6, 4],
+    [-0.22, 1.24, 0.11, 0.19, 21.5, 5, 4],
+    [0.17, 1.28, 0.08, 0.19, 22.6, 5, 4],
+    [-0.13, 1.15, 0.25, 0.18, 23.7, 5, 3],
+    [0.14, 1.24, -0.16, 0.18, 24.8, 5, 3],
+    [-0.01, 1.48, 0.01, 0.15, 25.9, 5, 3],
+  ];
+
+  const buildRosetteTier = (specs: RosetteSpec[]): THREE.BufferGeometry => {
+    const pos: number[] = [];
+    const norm: number[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      appendLeafSprayRosette(pos, norm, s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
+    }
+    return buildBufferGeometryFromRawArrays(pos, norm);
+  };
+
+  cachedDetailedTreeGeos = {
+    barkGeo,
+    foliageGeos: [
+      buildRosetteTier(f0Rosettes),
+      buildRosetteTier(f1Rosettes),
+      buildRosetteTier(f2Rosettes),
+      buildRosetteTier(f3Rosettes),
+    ],
+  };
+  return cachedDetailedTreeGeos;
+}
+
+/**
+ * Builds detailed sculpted flowering garden bush geometries (PLANT_001..PLANT_080):
+ * - 39 crisp radiating arched 3D botanical leaf blades across 4 green tiers
+ * - 14 delicate 5-petal star wildflowers across Petals 0 (cream), Petals 1 (lavender), Petals 2 (gold)
+ */
+function buildDetailedSeoulPlantGeometries(): DetailedPlantGeometries {
+  if (cachedDetailedPlantGeos) return cachedDetailedPlantGeos;
+
+  const fPos: [number[], number[], number[], number[]] = [[], [], [], []];
+  const fNorm: [number[], number[], number[], number[]] = [[], [], [], []];
+
+  // Foliage 3 (tier 3): 10 wide low-arching base leaves hugging the grass
+  for (let i = 0; i < 10; i++) {
+    const yaw = (i / 10) * Math.PI * 2 + 0.18;
+    const len = 0.21 + (i % 3) * 0.022;
+    const wid = 0.088 + (i % 2) * 0.012;
+    appendCurvedLeafBlade(
+      fPos[3],
+      fNorm[3],
+      Math.sin(yaw) * 0.025,
+      0.015,
+      Math.cos(yaw) * 0.025,
+      yaw,
+      -(0.22 + (i % 3) * 0.07),
+      Math.sin(i * 2.1) * 0.18,
+      len,
+      wid,
+      0.048,
+      -0.018,
+      0.014,
+      0.26
+    );
+  }
+
+  // Foliage 0 (tier 0): 12 lush mid-height arched garden leaves
+  for (let i = 0; i < 12; i++) {
+    const yaw = (i / 12) * Math.PI * 2 + 0.42;
+    const len = 0.19 + (i % 4) * 0.018;
+    const wid = 0.076 + (i % 2) * 0.01;
+    appendCurvedLeafBlade(
+      fPos[0],
+      fNorm[0],
+      Math.sin(yaw) * 0.02,
+      0.032,
+      Math.cos(yaw) * 0.02,
+      yaw,
+      -(0.52 + (i % 3) * 0.11),
+      Math.cos(i * 2.5) * 0.2,
+      len,
+      wid,
+      0.046,
+      -0.008,
+      0.013,
+      0.3
+    );
+  }
+
+  // Foliage 1 (tier 1): 10 bright upper sunlit leaves
+  for (let i = 0; i < 10; i++) {
+    const yaw = (i / 10) * Math.PI * 2 + 0.77;
+    const len = 0.155 + (i % 3) * 0.018;
+    const wid = 0.064;
+    appendCurvedLeafBlade(
+      fPos[1],
+      fNorm[1],
+      Math.sin(yaw) * 0.016,
+      0.056,
+      Math.cos(yaw) * 0.016,
+      yaw,
+      -(0.84 + (i % 3) * 0.11),
+      Math.sin(i * 3.0) * 0.18,
+      len,
+      wid,
+      0.04,
+      0.004,
+      0.011,
+      0.36
+    );
+  }
+
+  // Foliage 2 (tier 2): 7 crisp golden-lime central shoots
+  for (let i = 0; i < 7; i++) {
+    const yaw = (i / 7) * Math.PI * 2 + 0.31;
+    const len = 0.125 + (i % 2) * 0.022;
+    const wid = 0.05;
+    appendCurvedLeafBlade(
+      fPos[2],
+      fNorm[2],
+      Math.sin(yaw) * 0.012,
+      0.082,
+      Math.cos(yaw) * 0.012,
+      yaw,
+      -(1.12 + (i % 2) * 0.14),
+      Math.cos(i * 1.9) * 0.15,
+      len,
+      wid,
+      0.032,
+      0.008,
+      0.01,
+      0.42
+    );
+  }
+
+  // Delicate 5-petal star wildflower blossoms perched organically across the shrub
+  const pPos: [number[], number[], number[]] = [[], [], []];
+  const pNorm: [number[], number[], number[]] = [[], [], []];
+
+  // Petals 0: Cream-white blossoms (5)
+  const p0Flowers: [number, number, number, number, number][] = [
+    [0.09, 0.21, -0.07, 0.044, 0.4],
+    [-0.04, 0.24, -0.10, 0.040, 1.3],
+    [0.14, 0.18, 0.03, 0.038, 2.2],
+    [0.03, 0.25, -0.02, 0.042, 3.1],
+    [-0.08, 0.20, -0.04, 0.036, 4.0],
+  ];
+  for (let i = 0; i < p0Flowers.length; i++) {
+    const f = p0Flowers[i];
+    appendWildflowerBlossom(pPos[0], pNorm[0], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.18);
+  }
+
+  // Petals 1: Lavender-purple blossoms (5)
+  const p1Flowers: [number, number, number, number, number][] = [
+    [-0.11, 0.22, 0.05, 0.043, 0.7],
+    [-0.14, 0.18, -0.06, 0.038, 1.8],
+    [-0.06, 0.25, 0.11, 0.040, 2.6],
+    [-0.02, 0.23, 0.04, 0.037, 3.7],
+    [-0.12, 0.20, 0.12, 0.036, 4.8],
+  ];
+  for (let i = 0; i < p1Flowers.length; i++) {
+    const f = p1Flowers[i];
+    appendWildflowerBlossom(pPos[1], pNorm[1], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.2);
+  }
+
+  // Petals 2: Warm golden-yellow blossoms (4)
+  const p2Flowers: [number, number, number, number, number][] = [
+    [0.08, 0.24, 0.10, 0.042, 0.2],
+    [0.13, 0.20, 0.13, 0.037, 1.5],
+    [0.02, 0.26, 0.08, 0.040, 2.9],
+    [0.09, 0.22, 0.01, 0.036, 4.3],
+  ];
+  for (let i = 0; i < p2Flowers.length; i++) {
+    const f = p2Flowers[i];
+    appendWildflowerBlossom(pPos[2], pNorm[2], f[0], f[1], f[2], f[3], f[3] * 0.56, f[4], 0.16);
+  }
+
+  cachedDetailedPlantGeos = {
+    foliageGeos: [
+      buildBufferGeometryFromRawArrays(fPos[0], fNorm[0]),
+      buildBufferGeometryFromRawArrays(fPos[1], fNorm[1]),
+      buildBufferGeometryFromRawArrays(fPos[2], fNorm[2]),
+      buildBufferGeometryFromRawArrays(fPos[3], fNorm[3]),
+    ],
+    petalGeos: [
+      buildBufferGeometryFromRawArrays(pPos[0], pNorm[0]),
+      buildBufferGeometryFromRawArrays(pPos[1], pNorm[1]),
+      buildBufferGeometryFromRawArrays(pPos[2], pNorm[2]),
+    ],
+  };
+  return cachedDetailedPlantGeos;
+}
+
+/**
+ * Builds clean backless park bench geometries (BENCH_001..BENCH_040):
+ * - Honey oak: 3 spaced horizontal seat planks (top flush at y = 0.250 matching collision bench_seats)
+ * - Charcoal iron: 2 sculpted cast-iron leg frames + under-seat stretcher (ZERO backrest or back posts)
+ */
+function buildBacklessSeoulBenchGeometries(): BacklessBenchGeometries {
+  if (cachedBacklessBenchGeos) return cachedBacklessBenchGeos;
+
+  const makeBox = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0): THREE.BufferGeometry => {
+    const box = new THREE.BoxGeometry(w, h, d);
+    if (rx !== 0) box.rotateX(rx);
+    box.translate(x, y, z);
+    const out = createNormalizedNonIndexedPart(box);
+    box.dispose();
+    return out;
+  };
+
+  // Honey oak: 3 sleek spaced horizontal seat planks (width 0.64, top at y = 0.250)
+  const woodParts: THREE.BufferGeometry[] = [
+    makeBox(0.64, 0.028, 0.064, 0, 0.236, -0.076),
+    makeBox(0.64, 0.028, 0.064, 0, 0.236, 0.0),
+    makeBox(0.64, 0.028, 0.064, 0, 0.236, 0.076),
+  ];
+  const woodGeo = mergeGeometries(woodParts, false);
+  woodParts.forEach((g) => g.dispose());
+  if (!woodGeo) throw new Error('Failed to build backless bench wood geometry');
+  woodGeo.computeBoundingSphere();
+
+  // Charcoal iron: 2 symmetric cast-iron leg frames at x = ±0.235 + under-seat longitudinal tie bar (no backrest!)
+  const ironParts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const sx = side * 0.235;
+    // Slightly splayed front & rear legs (y = 0.008 .. 0.222)
+    ironParts.push(makeBox(0.032, 0.218, 0.032, sx, 0.114, -0.088, 0.08));
+    ironParts.push(makeBox(0.032, 0.218, 0.032, sx, 0.114, 0.088, -0.08));
+    // Ground foot pads sitting flush at y = 0
+    ironParts.push(makeBox(0.048, 0.014, 0.052, sx, 0.007, -0.098));
+    ironParts.push(makeBox(0.048, 0.014, 0.052, sx, 0.007, 0.098));
+    // Top under-seat saddle rail & lower cross brace
+    ironParts.push(makeBox(0.036, 0.024, 0.212, sx, 0.212, 0.0));
+    ironParts.push(makeBox(0.024, 0.020, 0.172, sx, 0.078, 0.0));
+  }
+  // Longitudinal tie beam connecting both leg frames under the center plank
+  ironParts.push(makeBox(0.45, 0.020, 0.024, 0, 0.194, 0.0));
+
+  const ironGeo = mergeGeometries(ironParts, false);
+  ironParts.forEach((g) => g.dispose());
+  if (!ironGeo) throw new Error('Failed to build backless bench iron geometry');
+  ironGeo.computeBoundingSphere();
+
+  cachedBacklessBenchGeos = { woodGeo, ironGeo };
+  return cachedBacklessBenchGeos;
+}
+
+function resolvePropIdFromObject(obj: THREE.Object3D, pattern: RegExp): string | null {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    const m = (cur.name || '').match(pattern);
+    if (m) return m[1].toUpperCase();
+    cur = cur.parent;
+  }
+  return null;
+}
+
+const TREE_ID_RE = /^(TREE_\d+)(?:_\d+)?$/i;
+const PLANT_ID_RE = /^(PLANT_\d+)(?:_\d+)?$/i;
+const BENCH_ID_RE = /^(BENCH_\d+)(?:_\d+)?$/i;
+const LAMP_ID_RE = /^(LAMP_\d+)(?:_\d+)?$/i;
+
+/**
+ * Upgrades Seoul terrain outdoor props in a single pass before draw-call batching:
+ * 1) Removes the 2 streetlamps directly in front of B-109 (LAMP_124, LAMP_037)
+ * 2) Thins crowded B-109 trees (9 removed -> 63 remain) & upgrades all trees to crisp botanical leafy InstancedMeshes (5 draw calls)
+ * 3) Upgrades all 80 small bush clumps (PLANT_001..080) to crisp multi-leaf wildflower InstancedMeshes (7 draw calls)
+ * 4) Replaces all 40 benches (BENCH_001..040) with sleek backless park benches preserving exact world transforms (2 draw calls)
+ */
+function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[] {
+  terrain.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(terrain.matrixWorld).invert();
+
+  const treePositions = new Map<string, THREE.Vector3>();
+  const plantPositions = new Map<string, THREE.Vector3>();
+  const benchMatrices = new Map<string, THREE.Matrix4>();
+  const objectsToRemove = new Set<THREE.Object3D>();
+  const matByName = new Map<string, THREE.Material>();
+
+  terrain.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh) return;
+
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i];
+      if (mat && mat.name && !matByName.has(mat.name)) {
+        matByName.set(mat.name, mat);
+      }
+    }
+
+    // 1. Remove the 2 streetlamps directly in front of B-109
+    const lampId = resolvePropIdFromObject(m, LAMP_ID_RE);
+    if (lampId && REMOVED_B109_LAMP_IDS.has(lampId)) {
+      objectsToRemove.add(m);
+      if (m.parent && /^LAMP_\d+$/i.test(m.parent.name || '')) {
+        objectsToRemove.add(m.parent);
+      }
+      return;
+    }
+
+    // 2. Collect all TREE_* nodes
+    const treeId = resolvePropIdFromObject(m, TREE_ID_RE);
+    if (treeId) {
+      objectsToRemove.add(m);
+      if (m.parent && /^TREE_\d+$/i.test(m.parent.name || '')) {
+        objectsToRemove.add(m.parent);
+      }
+      if (!treePositions.has(treeId)) {
+        const anchor = m.parent && /^TREE_\d+$/i.test(m.parent.name || '') ? m.parent : m;
+        treePositions.set(treeId, new THREE.Vector3().setFromMatrixPosition(anchor.matrixWorld));
+      }
+      return;
+    }
+
+    // 3. Collect all PLANT_* bush clumps
+    const plantId = resolvePropIdFromObject(m, PLANT_ID_RE);
+    if (plantId) {
+      objectsToRemove.add(m);
+      if (m.parent && /^PLANT_\d+$/i.test(m.parent.name || '')) {
+        objectsToRemove.add(m.parent);
+      }
+      if (!plantPositions.has(plantId)) {
+        const anchor = m.parent && /^PLANT_\d+$/i.test(m.parent.name || '') ? m.parent : m;
+        plantPositions.set(plantId, new THREE.Vector3().setFromMatrixPosition(anchor.matrixWorld));
+      }
+      return;
+    }
+
+    // 4. Collect all BENCH_* nodes with exact world transform (position + orientation)
+    const benchId = resolvePropIdFromObject(m, BENCH_ID_RE);
+    if (benchId) {
+      objectsToRemove.add(m);
+      if (m.parent && /^BENCH_\d+$/i.test(m.parent.name || '')) {
+        objectsToRemove.add(m.parent);
+      }
+      if (!benchMatrices.has(benchId)) {
+        const anchor = m.parent && /^BENCH_\d+$/i.test(m.parent.name || '') ? m.parent : m;
+        benchMatrices.set(benchId, new THREE.Matrix4().multiplyMatrices(invRoot, anchor.matrixWorld));
+      }
+    }
+  });
+
+  // Remove replaced / deleted original meshes cleanly before instancing
+  objectsToRemove.forEach((obj) => {
+    obj.parent?.remove(obj);
+  });
+
+  const fallbackMat = (hex: string, roughness: number, metalness = 0) =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(boostSrgbHexSaturation(hex)),
+      roughness,
+      metalness,
+    });
+
+  const barkMat = matByName.get('Bark') || fallbackMat('#6e4f34', 0.88);
+  const foliageMats: [THREE.Material, THREE.Material, THREE.Material, THREE.Material] = [
+    matByName.get('Foliage 0') || fallbackMat('#67823d', 0.78),
+    matByName.get('Foliage 1') || fallbackMat('#7f9447', 0.76),
+    matByName.get('Foliage 2') || fallbackMat('#98a954', 0.74),
+    matByName.get('Foliage 3') || fallbackMat('#5c783a', 0.80),
+  ];
+  const petalMats: [THREE.Material, THREE.Material, THREE.Material] = [
+    matByName.get('Petals 0') || fallbackMat('#d8cbb6', 0.65),
+    matByName.get('Petals 1') || fallbackMat('#9f89b2', 0.65),
+    matByName.get('Petals 2') || fallbackMat('#c9ae64', 0.65),
+  ];
+  const oakMat = matByName.get('Honey oak') || fallbackMat('#93704c', 0.72);
+  const ironMat = matByName.get('Charcoal iron') || fallbackMat('#3e3d3f', 0.55, 0.35);
+
+  const instancedMeshes: THREE.InstancedMesh[] = [];
+  const dummy = new THREE.Object3D();
+  const relMat = new THREE.Matrix4();
+
+  // --- A. 63 Crisp Botanical Leafy Trees (5 InstancedMeshes) ---
+  const survivingTrees: Array<{ id: string; num: number; pos: THREE.Vector3 }> = [];
+  treePositions.forEach((pos, id) => {
+    if (THINNED_B109_TREE_IDS.has(id)) return;
+    const num = parseInt(id.slice(5), 10) || survivingTrees.length + 1;
+    survivingTrees.push({ id, num, pos });
+  });
+
+  if (survivingTrees.length > 0) {
+    const geos = buildDetailedSeoulTreeGeometries();
+    const treeGroup = new THREE.Group();
+    treeGroup.name = 'SEOUL_DETAILED_TREES';
+
+    const treeSpecs: Array<{ name: string; geo: THREE.BufferGeometry; mat: THREE.Material }> = [
+      { name: 'SEOUL_TREES_BARK', geo: geos.barkGeo, mat: barkMat },
+      { name: 'SEOUL_TREES_FOLIAGE_0', geo: geos.foliageGeos[0], mat: foliageMats[0] },
+      { name: 'SEOUL_TREES_FOLIAGE_1', geo: geos.foliageGeos[1], mat: foliageMats[1] },
+      { name: 'SEOUL_TREES_FOLIAGE_2', geo: geos.foliageGeos[2], mat: foliageMats[2] },
+      { name: 'SEOUL_TREES_FOLIAGE_3', geo: geos.foliageGeos[3], mat: foliageMats[3] },
+    ];
+
+    const matrices: THREE.Matrix4[] = survivingTrees.map(({ num, pos }) => {
+      const yaw = (num * 2.3999632) % (Math.PI * 2);
+      const sXZ = 0.90 + ((num * 37) % 21) * 0.01;
+      const sY = 0.92 + ((num * 53) % 23) * 0.01;
+      const tiltX = (((num * 19) % 11) - 5) * 0.006;
+      const tiltZ = (((num * 29) % 11) - 5) * 0.006;
+      dummy.position.copy(pos);
+      dummy.rotation.set(tiltX, yaw, tiltZ);
+      dummy.scale.set(sXZ, sY, sXZ);
+      dummy.updateMatrix();
+      return relMat.multiplyMatrices(invRoot, dummy.matrix).clone();
+    });
+
+    for (let s = 0; s < treeSpecs.length; s++) {
+      const sp = treeSpecs[s];
+      const inst = new THREE.InstancedMesh(sp.geo, sp.mat, survivingTrees.length);
+      inst.name = sp.name;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.userData.isDetailedTreeBatch = true;
+      for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
+      treeGroup.add(inst);
+      instancedMeshes.push(inst);
+    }
+    treeGroup.matrixAutoUpdate = false;
+    treeGroup.updateMatrix();
+    terrain.add(treeGroup);
+  }
+
+  // --- B. 80 Crisp Botanical Wildflower Bushes (7 InstancedMeshes) ---
+  if (plantPositions.size > 0) {
+    const pGeos = buildDetailedSeoulPlantGeometries();
+    const plantGroup = new THREE.Group();
+    plantGroup.name = 'SEOUL_DETAILED_PLANTS';
+
+    const plantMats: THREE.Matrix4[] = [];
+    plantPositions.forEach((pos, id) => {
+      const num = parseInt(id.slice(6), 10) || plantMats.length + 1;
+      const yaw = (num * 2.3999632) % (Math.PI * 2);
+      const sXZ = 0.90 + ((num * 31) % 23) * 0.01;
+      const sY = 0.92 + ((num * 47) % 21) * 0.01;
+      dummy.position.copy(pos);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sXZ, sY, sXZ);
+      dummy.updateMatrix();
+      plantMats.push(relMat.multiplyMatrices(invRoot, dummy.matrix).clone());
+    });
+
+    const plantSpecs: Array<{ name: string; geo: THREE.BufferGeometry; mat: THREE.Material }> = [
+      { name: 'SEOUL_PLANTS_FOLIAGE_0', geo: pGeos.foliageGeos[0], mat: foliageMats[0] },
+      { name: 'SEOUL_PLANTS_FOLIAGE_1', geo: pGeos.foliageGeos[1], mat: foliageMats[1] },
+      { name: 'SEOUL_PLANTS_FOLIAGE_2', geo: pGeos.foliageGeos[2], mat: foliageMats[2] },
+      { name: 'SEOUL_PLANTS_FOLIAGE_3', geo: pGeos.foliageGeos[3], mat: foliageMats[3] },
+      { name: 'SEOUL_PLANTS_PETALS_0', geo: pGeos.petalGeos[0], mat: petalMats[0] },
+      { name: 'SEOUL_PLANTS_PETALS_1', geo: pGeos.petalGeos[1], mat: petalMats[1] },
+      { name: 'SEOUL_PLANTS_PETALS_2', geo: pGeos.petalGeos[2], mat: petalMats[2] },
+    ];
+
+    for (let s = 0; s < plantSpecs.length; s++) {
+      const sp = plantSpecs[s];
+      const inst = new THREE.InstancedMesh(sp.geo, sp.mat, plantMats.length);
+      inst.name = sp.name;
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.userData.isDetailedTreeBatch = true;
+      for (let i = 0; i < plantMats.length; i++) inst.setMatrixAt(i, plantMats[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
+      plantGroup.add(inst);
+      instancedMeshes.push(inst);
+    }
+    plantGroup.matrixAutoUpdate = false;
+    plantGroup.updateMatrix();
+    terrain.add(plantGroup);
+  }
+
+  // --- C. 40 Backless Park Benches (2 InstancedMeshes, preserving exact original transforms) ---
+  if (benchMatrices.size > 0) {
+    const bGeos = buildBacklessSeoulBenchGeometries();
+    const benchGroup = new THREE.Group();
+    benchGroup.name = 'SEOUL_BACKLESS_BENCHES';
+    const bList = Array.from(benchMatrices.values());
+
+    const benchSpecs: Array<{ name: string; geo: THREE.BufferGeometry; mat: THREE.Material }> = [
+      { name: 'SEOUL_BENCHES_WOOD', geo: bGeos.woodGeo, mat: oakMat },
+      { name: 'SEOUL_BENCHES_IRON', geo: bGeos.ironGeo, mat: ironMat },
+    ];
+
+    for (let s = 0; s < benchSpecs.length; s++) {
+      const sp = benchSpecs[s];
+      const inst = new THREE.InstancedMesh(sp.geo, sp.mat, bList.length);
+      inst.name = sp.name;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.userData.isDetailedTreeBatch = true;
+      for (let i = 0; i < bList.length; i++) inst.setMatrixAt(i, bList[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
+      benchGroup.add(inst);
+      instancedMeshes.push(inst);
+    }
+    benchGroup.matrixAutoUpdate = false;
+    benchGroup.updateMatrix();
+    terrain.add(benchGroup);
+  }
+
+  return instancedMeshes;
+}
 
 /**
  * Prepares imported ARTPOP_Seoul_Terrain_V1.glb materials, shadows, water animation,
@@ -515,6 +1374,7 @@ export function prepareSeoulTerrain(
   });
 
   applyMaterialSpec(initialSpec);
+  const detailedTreeMeshes = upgradeSeoulTerrainTrees(terrain);
 
   const animateWater = (elapsedSeconds: number) => {
     const wave =
@@ -529,7 +1389,7 @@ export function prepareSeoulTerrain(
     });
   };
 
-  return { animateWater, fountainMeshes, applyLightingSpec: applyMaterialSpec };
+  return { animateWater, fountainMeshes, detailedTreeMeshes, applyLightingSpec: applyMaterialSpec };
 }
 
 export interface OptimizedSeoulTerrainResult {
@@ -571,7 +1431,13 @@ export function optimizeSeoulTerrainDrawCalls(
   const allMeshes: THREE.Mesh[] = [];
   terrain.traverse((obj) => {
     const m = obj as THREE.Mesh;
-    if (m.isMesh && !keepSeparate.has(m) && !Array.isArray(m.material) && m.geometry) {
+    if (
+      m.isMesh &&
+      !(m as THREE.InstancedMesh).isInstancedMesh &&
+      !keepSeparate.has(m) &&
+      !Array.isArray(m.material) &&
+      m.geometry
+    ) {
       allMeshes.push(m);
     }
   });
@@ -866,7 +1732,7 @@ export function loadCachedSeoulTerrainBundle(
               try {
                 const terrainOpt = optimizeSeoulTerrainDrawCalls(
                   terrain,
-                  new Set<THREE.Object3D>(prepared.fountainMeshes)
+                  new Set<THREE.Object3D>([...prepared.fountainMeshes, ...prepared.detailedTreeMeshes])
                 );
                 markTreeShared(terrain);
                 resolve({ scene: terrain, prepared, terrainOpt });
@@ -925,6 +1791,7 @@ export function preloadSeoulWorldAssets(): void {
   loadCachedSeoulPlotList().catch(() => {});
   loadCachedSeoulCollisionEngine().catch(() => {});
   loadSeoulGalleryV3Template().catch(() => {});
+  loadSeoulCustomBuildingTemplates().catch(() => {});
   loadCachedSeoulTerrainBundle().catch(() => {});
 }
 
@@ -1147,7 +2014,7 @@ function splitNormalizedGalleryRoofGeometry(
 }
 
 /**
- * Loads & normalizes /models/Gallery_v3_175KB.glb once (Draco WASM, 171KB, ~22k tris),
+ * Loads & normalizes /models/Gallery_v3_33KB.glb once (Draco WASM, 32KB, ~3.6k tris),
  * strips the 200m 'Studio background' backdrop primitive, bakes node transforms,
  * seats base flush at Y = 0, centers XZ at (0, 0), scales max footprint to 0.96 units (1x1 slot),
  * and splits the slate roof shingles into an instance-colorable indexed mesh preserving 3D shingle detail.
@@ -1165,7 +2032,7 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
     loader.setDRACOLoader(draco);
 
     loader.load(
-      '/models/Gallery_v3_175KB.glb',
+      '/models/Gallery_v3_33KB.glb',
       (gltf) => {
         try {
           const root = gltf.scene;
@@ -1295,6 +2162,204 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
   return cachedGalleryV3Promise;
 }
 
+export const SEOUL_CUSTOM_PLOT_BUILDING_MODELS: Record<string, string> = {
+  'A-109': '/models/ARTPop_VerbleStudio_144KB.glb',
+  'B-111': '/models/VERDITER_BLUE_V2_194KB.glb',
+};
+
+export interface SeoulCustomBuildingPart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  receiveShadow: boolean;
+}
+
+export interface SeoulCustomBuildingTemplate {
+  plotCode: string;
+  parts: SeoulCustomBuildingPart[];
+  unitWidth: number;
+  unitDepth: number;
+  unitHeight: number;
+}
+
+let cachedCustomBuildingTemplatesPromise: Promise<Record<string, SeoulCustomBuildingTemplate>> | null = null;
+
+function loadSingleSeoulCustomBuildingTemplate(
+  plotCode: string,
+  modelUrl: string
+): Promise<SeoulCustomBuildingTemplate | null> {
+  return new Promise((resolve) => {
+    THREE.ColorManagement.enabled = true;
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('/draco/');
+    draco.setDecoderConfig({ type: 'wasm' });
+    draco.setWorkerLimit(1);
+
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    const startLoad = () => {
+      loader.load(
+        modelUrl,
+        (gltf) => {
+          try {
+            const root = gltf.scene;
+            root.updateMatrixWorld(true);
+
+            const rawParts: Array<{
+              geo: THREE.BufferGeometry;
+              mat: THREE.Material;
+              isGlass: boolean;
+              isLamp: boolean;
+              isSign: boolean;
+            }> = [];
+            const overallBox = new THREE.Box3();
+            const tmpBox = new THREE.Box3();
+            const tmpSize = new THREE.Vector3();
+
+            root.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.isMesh || !mesh.geometry) return;
+              const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+              if (!mat) return;
+              const mName = String(mat.name || '');
+
+              const bakedGeo = mesh.geometry.clone();
+              bakedGeo.applyMatrix4(mesh.matrixWorld);
+              bakedGeo.computeBoundingBox();
+              if (bakedGeo.boundingBox) {
+                tmpBox.copy(bakedGeo.boundingBox);
+                tmpBox.getSize(tmpSize);
+                const isGiantBackdrop =
+                  /studio\s*(floor|background)/i.test(mName) ||
+                  ((tmpSize.x > 30 || tmpSize.z > 30) && tmpSize.y < 0.25);
+                if (isGiantBackdrop) {
+                  bakedGeo.dispose();
+                  return;
+                }
+                overallBox.union(tmpBox);
+              } else if (/studio\s*(floor|background)/i.test(mName)) {
+                bakedGeo.dispose();
+                return;
+              }
+
+              const stdMat = mat as THREE.MeshStandardMaterial;
+              const isGlass = Boolean(stdMat.transparent || /glass|glazing/i.test(mName));
+              const isLamp = /warm\s*(lamp|emissive|diffuser)/i.test(mName);
+              const isSign = /sign/i.test(mName);
+              if (isGlass) {
+                stdMat.depthWrite = false;
+              }
+              if (isLamp && typeof stdMat.emissiveIntensity === 'number') {
+                stdMat.emissiveIntensity = Math.max(1.8, stdMat.emissiveIntensity || 1.8);
+              }
+              stdMat.needsUpdate = true;
+
+              rawParts.push({ geo: bakedGeo, mat: stdMat, isGlass, isLamp, isSign });
+            });
+
+            if (rawParts.length === 0 || overallBox.isEmpty()) {
+              draco.dispose();
+              resolve(null);
+              return;
+            }
+
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            overallBox.getSize(size);
+            overallBox.getCenter(center);
+
+            const maxFootprint = Math.max(0.001, size.x, size.z);
+            const unitScale = 0.96 / maxFootprint;
+            const unitWidth = Math.max(0.6, size.x * unitScale);
+            const unitDepth = Math.max(0.6, size.z * unitScale);
+            const unitHeight = Math.max(0.75, size.y * unitScale);
+            const normMat = new THREE.Matrix4()
+              .makeScale(unitScale, unitScale, unitScale)
+              .multiply(new THREE.Matrix4().makeTranslation(-center.x, -overallBox.min.y, -center.z));
+
+            const parts: SeoulCustomBuildingPart[] = rawParts.map(({ geo, mat, isGlass, isLamp, isSign }) => {
+              geo.applyMatrix4(normMat);
+              geo.computeBoundingBox();
+              geo.computeBoundingSphere();
+              geo.userData.shared = true;
+              mat.userData.shared = true;
+              const std = mat as THREE.MeshStandardMaterial;
+              if (std.map) std.map.userData = { ...(std.map.userData || {}), shared: true };
+              if (std.emissiveMap) std.emissiveMap.userData = { ...(std.emissiveMap.userData || {}), shared: true };
+              return {
+                geometry: geo,
+                material: mat,
+                receiveShadow: !isGlass && !isLamp && !isSign,
+              };
+            });
+
+            draco.dispose();
+            resolve({ plotCode, parts, unitWidth, unitDepth, unitHeight });
+          } catch (err) {
+            console.warn(`[WorldMap] Failed to normalize custom building ${plotCode} (${modelUrl}):`, err);
+            draco.dispose();
+            resolve(null);
+          }
+        },
+        undefined,
+        (err) => {
+          console.warn(`[WorldMap] Failed to load custom building ${plotCode} (${modelUrl}):`, err);
+          draco.dispose();
+          resolve(null);
+        }
+      );
+    };
+
+    Promise.resolve(MeshoptDecoder.ready).then(startLoad, startLoad);
+  });
+}
+
+export function loadSeoulCustomBuildingTemplates(): Promise<Record<string, SeoulCustomBuildingTemplate>> {
+  if (cachedCustomBuildingTemplatesPromise) return cachedCustomBuildingTemplatesPromise;
+  const entries = Object.entries(SEOUL_CUSTOM_PLOT_BUILDING_MODELS);
+  cachedCustomBuildingTemplatesPromise = Promise.all(
+    entries.map(([code, url]) => loadSingleSeoulCustomBuildingTemplate(code, url))
+  ).then((results) => {
+    const out: Record<string, SeoulCustomBuildingTemplate> = {};
+    for (let i = 0; i < results.length; i++) {
+      const tpl = results[i];
+      if (tpl) out[tpl.plotCode] = tpl;
+    }
+    if (Object.keys(out).length === 0) {
+      cachedCustomBuildingTemplatesPromise = null;
+    }
+    return out;
+  });
+  return cachedCustomBuildingTemplatesPromise;
+}
+
+export function instantiateSeoulCustomBuilding(
+  template: SeoulCustomBuildingTemplate,
+  slot: SeoulBuildingSlot
+): THREE.Group {
+  const [wx, wy, wz] = slot.position_xyz;
+  const sc = Math.max(0.5, Number(slot.size_units) || 1);
+  const group = new THREE.Group();
+  group.name = `SEOUL_CUSTOM_BUILDING_${template.plotCode}`;
+  group.position.set(wx, wy, wz);
+  group.rotation.set(0, slot.yaw_y_rad_for_model_front_plus_z, 0);
+  group.scale.set(sc, sc, sc);
+
+  for (let i = 0; i < template.parts.length; i++) {
+    const part = template.parts[i];
+    const mesh = new THREE.Mesh(part.geometry, part.material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = part.receiveShadow;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    group.add(mesh);
+  }
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
+  return group;
+}
+
 export interface SeoulClickableTargetSpec<T = unknown> {
   slotIndex: number;
   worldX: number;
@@ -1319,7 +2384,7 @@ export interface SeoulBuildingLODController<T = unknown> {
 
 /**
  * Unified Full-Detail Frustum-Culled InstancedMesh + Shadow Proxy + Instanced Click Hitbox controller for all 520 Seoul buildings:
- * - EVERY building inside the camera view renders in 100% full Gallery_v3_175KB.glb detail at ALL distances (no near/far low-poly swap!).
+ * - EVERY building inside the camera view renders in 100% full Gallery_v3_33KB.glb detail at ALL distances (no near/far low-poly swap!).
  * - Off-screen / behind-camera buildings are tightly frustum-culled into 6 shared InstancedMeshes (6 draw calls total vs 144!).
  * - Shadow Proxy (<= 13u walk / <= 34u overview, max 84): 1 shared InstancedMesh (12-tri invisible box with castShadow=true).
  * - Clickable Hitboxes: 1 shared InstancedMesh (material.visible=false -> 0 draw calls) mapping hit.instanceId -> clickableEntries[instanceId].
@@ -1329,7 +2394,8 @@ export function createSeoulBuildingLODController<T = unknown>(
   template: SeoulGalleryV3Template | null,
   slots: SeoulBuildingSlot[],
   roofHexBySlotIndex?: number[],
-  clickableTargets: SeoulClickableTargetSpec<T>[] = []
+  clickableTargets: SeoulClickableTargetSpec<T>[] = [],
+  excludedDetailSlotIndices?: Set<number>
 ): SeoulBuildingLODController<T> {
   const group = new THREE.Group();
   group.name = 'SEOUL_GALLERY_INSTANCED_ROOT';
@@ -1382,7 +2448,7 @@ export function createSeoulBuildingLODController<T = unknown>(
 
   const initColor = slotRoofColors[0] || new THREE.Color(0x4c5872);
 
-  // === FULL-DETAIL Gallery_v3_175KB Shared InstancedMesh Pool (6 draw calls for ALL visible buildings at any distance!) ===
+  // === FULL-DETAIL Gallery_v3_33KB Shared InstancedMesh Pool (6 draw calls for ALL visible buildings at any distance!) ===
   const detailMeshes: Array<{ mesh: THREE.InstancedMesh; isRoof: boolean }> = [];
   if (template && template.parts.length > 0) {
     for (let pIdx = 0; pIdx < template.parts.length; pIdx++) {
@@ -1565,6 +2631,8 @@ export function createSeoulBuildingLODController<T = unknown>(
         shadowProxyInst.setMatrixAt(shadowCount, mat);
         shadowCount++;
       }
+
+      if (excludedDetailSlotIndices && excludedDetailSlotIndices.has(i)) continue;
 
       tmpSphere.center.set(sx, slotY[i], sz);
       tmpSphere.radius = slotRadius[i];

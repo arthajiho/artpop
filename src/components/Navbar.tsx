@@ -251,6 +251,16 @@ export const Navbar: React.FC = React.memo(() => {
     }
 
     updateProfile(payload);
+    if (myProfileTarget?.isSelf) {
+      setMyProfileTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: cleanNickname,
+            }
+          : prev
+      );
+    }
     playSfx('gift');
     setIsNoticeError(false);
     setUpdateNotice('회원 정보가 성공적으로 수정되었습니다!');

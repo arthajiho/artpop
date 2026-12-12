@@ -92,7 +92,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
               {rankings.monthLabel} 랭킹
             </h3>
             <p className="text-[11px] text-[#8c735e]">
-              이달의 실시간 후원 기록 기준 TOP 3 (1~3등)
+              이달의 실시간 후원 기록 기준 TOP 5 (1~5위)
             </p>
           </div>
           <div className="flex items-center gap-1">
@@ -171,7 +171,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                 <p className="text-[11px] text-[#8c735e]">작가님들의 갤러리에 첫 응원을 선물해보세요!</p>
               </div>
             ) : (
-              rankings.artists.slice(0, 3).map((entry, idx) => (
+              rankings.artists.slice(0, 5).map((entry, idx) => (
                 <button
                   key={entry.artistId}
                   type="button"
@@ -191,10 +191,12 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                               ? 'bg-amber-500 text-white'
                               : idx === 1
                               ? 'bg-stone-500 text-white'
-                              : 'bg-orange-400 text-white'
+                              : idx === 2
+                              ? 'bg-orange-400 text-white'
+                              : 'bg-[#d8c7b3] text-[#4a3525]'
                           }`}
                         >
-                          {idx + 1}등
+                          {idx + 1}위
                         </span>
                       </div>
                       <div className="text-[11px] text-[#8c735e] truncate">
@@ -217,7 +219,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
               <p className="text-[11px] text-[#8c735e]">이달의 첫 번째 후원왕 주인공이 되어보세요!</p>
             </div>
           ) : (
-            rankings.sponsors.slice(0, 3).map((entry, idx) => (
+            rankings.sponsors.slice(0, 5).map((entry, idx) => (
               <button
                 key={`${entry.nickname}-${idx}`}
                 type="button"
@@ -242,10 +244,12 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
                             ? 'bg-rose-500 text-white'
                             : idx === 1
                             ? 'bg-stone-500 text-white'
-                            : 'bg-orange-400 text-white'
+                            : idx === 2
+                            ? 'bg-orange-400 text-white'
+                            : 'bg-[#d8c7b3] text-[#4a3525]'
                         }`}
                       >
-                        {idx === 0 ? '1등 · 후원왕' : `${idx + 1}등`}
+                        {idx === 0 ? '1위 · 후원왕' : `${idx + 1}위`}
                       </span>
                     </div>
                     <div className="text-[11px] text-[#8c735e] truncate">

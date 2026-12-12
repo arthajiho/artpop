@@ -26,17 +26,13 @@ import {
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { disposeObject3D } from '@/lib/threeCleanup';
 import {
-  findNearestSeoulPlot,
   normalizeSeoulPlotCode,
-  resolvePlotWalkableApproach,
   SEOUL_MINIMAP_SVG,
   SEOUL_SPAWN_POS,
   SEOUL_WORLD_BOUNDS,
-  SEOUL_ZONE_META,
   SeoulBuildingSlot,
   SeoulPlotEntry,
   SeoulTerrainCollisionEngine,
-  SeoulZoneId,
   worldToSeoulMiniMapPct,
 } from '@/lib/seoulCollision';
 import {
@@ -44,14 +40,17 @@ import {
   configureSeoulLighting,
   createSeoulBuildingLODController,
   DEFAULT_SEOUL_LIGHTING_JSON,
+  instantiateSeoulCustomBuilding,
   loadCachedSeoulCollisionEngine,
   loadCachedSeoulPlotList,
   loadCachedSeoulTerrainBundle,
+  loadSeoulCustomBuildingTemplates,
   loadSeoulGalleryV3Template,
   loadSeoulLightingJSON,
   resolveSeoulRoofColorHex,
   SeoulBuildingLODController,
   SeoulClickableTargetSpec,
+  SeoulCustomBuildingTemplate,
   SeoulLightingJson,
 } from '@/lib/seoulTerrain';
 import * as THREE from 'three';
@@ -59,10 +58,6 @@ import { build3DCharacterRig } from './build3DCharacterRig';
 import type { CharacterProfileTarget } from './CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
 
-const SeoulPlotAtlasModal = dynamic(
-  () => import('./SeoulPlotAtlasModal').then((m) => m.SeoulPlotAtlasModal),
-  { ssr: false }
-);
 const CharacterProfileModal = dynamic(
   () => import('./CharacterProfileModal').then((m) => m.CharacterProfileModal),
   { ssr: false }
@@ -255,13 +250,10 @@ interface ZoomControlsProps {
   zoomLabelRef: React.MutableRefObject<HTMLSpanElement | null>;
   onStepZoom: (delta: number) => void;
   onSetZoom: (targetZoom: number) => void;
-  showPlotCodes3D: boolean;
-  onTogglePlotCodes3D: () => void;
-  onOpenPlotAtlas: () => void;
 }
 
 const MemoizedZoomControls = React.memo<ZoomControlsProps>(
-  ({ zoomLabelRef, onStepZoom, onSetZoom, showPlotCodes3D, onTogglePlotCodes3D, onOpenPlotAtlas }) => (
+  ({ zoomLabelRef, onStepZoom, onSetZoom }) => (
     <div className="pointer-events-auto bg-[#fffdf9] px-2.5 py-1.5 rounded-2xl shadow-sm border border-[#dfd2be] flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#543b24]">
       <button
         type="button"
@@ -308,33 +300,6 @@ const MemoizedZoomControls = React.memo<ZoomControlsProps>(
         className="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px]"
       >
         기본
-      </button>
-      <div className="w-px h-4 bg-[#dfd2be] mx-0.5" />
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenPlotAtlas();
-        }}
-        className="px-2.5 py-1 rounded-xl bg-[#4a3520] hover:bg-[#352515] text-[#fff8eb] text-[11px]"
-        title="A~E 구역 및 520개 부지 주소 지도 열기"
-      >
-        구역·부지 지도
-      </button>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onTogglePlotCodes3D();
-        }}
-        className={`px-2.5 py-1 rounded-xl text-[11px] border transition-colors ${
-          showPlotCodes3D
-            ? 'bg-emerald-600 text-white border-emerald-700'
-            : 'bg-[#f8f3ea] hover:bg-[#efe6d7] text-[#5c4329] border-[#dfd2be]'
-        }`}
-        title="3D 로드맵 위 부지 코드 번호 표시 켜기/끄기"
-      >
-        부지번호 {showPlotCodes3D ? 'ON' : 'OFF'}
       </button>
     </div>
   )
@@ -877,6 +842,8 @@ const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendCh
   return (
     <form
       onSubmit={handleSubmit}
+      onClick={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-stone-200"
     >
       <span className="text-sm">💬</span>
@@ -919,39 +886,31 @@ const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendCh
 });
 MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
 
-// 6. Memoized Static A-E Seoul Mini-Map HUD (Clickable to open full 520-plot Atlas; pin updated via GPU translate3d)
+// 6. Memoized Non-Clickable Roadmap Silhouette Mini-Map HUD (No zones, no zoom/click; shows self, plaza, and artist's own cube if on map)
 interface MiniMapProps {
   miniMapPinRef: React.MutableRefObject<HTMLDivElement | null>;
-  miniMapCoordsRef: React.MutableRefObject<HTMLSpanElement | null>;
-  onOpenAtlas: () => void;
+  roadPathsD: string;
+  myCubePos: { xPct: number; zPct: number } | null;
 }
 
-const MINI_ZONE_IDS: SeoulZoneId[] = ['A', 'B', 'C', 'D', 'E'];
+const PLAZA_XPCT = SEOUL_MINIMAP_SVG.plaza[0];
+const PLAZA_ZPCT = (SEOUL_MINIMAP_SVG.plaza[1] / 72) * 100;
 
-const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoordsRef, onOpenAtlas }) => (
-  <div className="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-auto select-none">
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpenAtlas();
-      }}
-      title="클릭하여 A~E 구역 및 520개 부지 코드 지도 확대 보기"
-      className="text-left bg-white/95 hover:bg-white rounded-2xl p-1.5 sm:p-2.5 shadow-sm border-2 border-[#c2955d] hover:border-amber-600 transition-colors w-36 sm:w-52 cursor-pointer block"
-    >
-      <div className="flex items-center justify-between mb-1 sm:mb-1.5 px-0.5 gap-1">
-        <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] flex items-center gap-1 truncate">
-          <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 animate-pulse inline-block shrink-0" />
-          <span className="sm:hidden">A-E 맵</span>
-          <span className="hidden sm:inline">서울 A-E 맵</span>
-        </span>
-        <span ref={miniMapCoordsRef} className="text-[9px] sm:text-[10px] font-mono font-bold text-[#7c4f24] shrink-0">
-          B · B-109
-        </span>
+const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, myCubePos }) => (
+  <div className="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+    <div className="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
+      <div className="flex items-center justify-between mb-1 px-0.5 gap-1">
+        <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
+        {myCubePos && (
+          <span className="inline-flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-bold text-amber-700 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block" />
+            내 큐브
+          </span>
+        )}
       </div>
 
       <div className="relative w-full aspect-[100/72] rounded-xl overflow-hidden bg-[#f4efe6] border border-[#c8b8a2]">
-        {/* Clipped 5 Color-Coded A-E Districts, Han River, 8 Bridges & Central Plaza SVG */}
+        {/* Clean Seoul Roadmap Silhouette: Uniform Meadow + Actual Curving Roads + Han River + 8 Bridges */}
         <svg
           viewBox={SEOUL_MINIMAP_SVG.viewBox}
           preserveAspectRatio="none"
@@ -963,11 +922,17 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoords
             </clipPath>
           </defs>
           <g clipPath="url(#seoulMiniWorldClip)">
-            {MINI_ZONE_IDS.map((zid) => (
-              <path key={zid} d={SEOUL_ZONE_META[zid].svgD} fill={SEOUL_ZONE_META[zid].fill} />
-            ))}
+            <path d={SEOUL_MINIMAP_SVG.worldD} fill="#9ac46e" />
+            {roadPathsD && (
+              <path
+                d={roadPathsD}
+                fill="#f2e6d0"
+                fillRule="evenodd"
+                stroke="#dfd0b6"
+                strokeWidth="0.14"
+              />
+            )}
           </g>
-          <path d={SEOUL_MINIMAP_SVG.worldD} fill="none" stroke="#46311d" strokeWidth="1.0" />
           <path d={SEOUL_MINIMAP_SVG.waterD} fill="#2e95d8" stroke="#4a3826" strokeWidth="0.45" />
           {SEOUL_MINIMAP_SVG.bridges.map((br) => (
             <line
@@ -981,34 +946,39 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoords
               strokeLinecap="round"
             />
           ))}
-          <circle
-            cx={SEOUL_MINIMAP_SVG.plaza[0]}
-            cy={SEOUL_MINIMAP_SVG.plaza[1]}
-            r="3.2"
-            fill="#98c672"
-            stroke="#efe1cb"
-            strokeWidth="0.9"
-          />
-          <circle
-            cx={SEOUL_MINIMAP_SVG.plaza[0]}
-            cy={SEOUL_MINIMAP_SVG.plaza[1]}
-            r="1.2"
-            fill="#3898d4"
-          />
-          {MINI_ZONE_IDS.map((zid) => (
-            <text
-              key={`mz-${zid}`}
-              x={SEOUL_ZONE_META[zid].labelPos[0]}
-              y={SEOUL_ZONE_META[zid].labelPos[1] + 1.5}
-              textAnchor="middle"
-              fontSize="6.5"
-              fontWeight="900"
-              fill="rgba(43,30,16,0.62)"
-            >
-              {zid}
-            </text>
-          ))}
+          <path d={SEOUL_MINIMAP_SVG.worldD} fill="none" stroke="#46311d" strokeWidth="1.0" />
         </svg>
+
+        {/* Central Plaza Marker (Icon only, no text label) */}
+        <div
+          style={{
+            left: `${PLAZA_XPCT}%`,
+            top: `${PLAZA_ZPCT}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className="absolute z-[5] flex items-center justify-center"
+        >
+          <span className="w-3 h-3 rounded-full bg-sky-400/35 border border-sky-500/70 flex items-center justify-center">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-600 border border-white shadow-sm" />
+          </span>
+        </div>
+
+        {/* Logged-in Artist's Own Cube Marker (shown ONLY when their cube is actually placed on the roadmap) */}
+        {myCubePos && (
+          <div
+            style={{
+              left: `${myCubePos.xPct}%`,
+              top: `${myCubePos.zPct}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-10 flex flex-col items-center"
+          >
+            <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 border-[1.5px] border-white shadow" />
+            <span className="mt-0.5 text-[7.5px] sm:text-[8.5px] font-bold text-[#92400e] bg-amber-50/95 border border-amber-300/80 px-1 py-px rounded shadow-sm leading-none whitespace-nowrap">
+              내 큐브
+            </span>
+          </div>
+        )}
 
         {/* Real-Time Player Current Location Pin (Updated via GPU translate3d without CSS transition) */}
         <div
@@ -1020,17 +990,13 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, miniMapCoords
             transition: 'none',
             willChange: 'transform',
           }}
-          className="absolute z-10 flex items-center justify-center"
+          className="absolute z-20 flex items-center justify-center"
         >
           <span className="absolute w-4 h-4 rounded-full bg-rose-500/40 animate-ping" />
           <span className="relative w-2.5 h-2.5 rounded-full bg-rose-600 border-2 border-white" />
         </div>
       </div>
-      <div className="mt-1 hidden sm:flex items-center justify-between text-[9px] text-stone-500 px-0.5">
-        <span>클릭 시 520개 부지 코드 확대</span>
-        <span className="font-bold text-amber-700">확대 ↗</span>
-      </div>
-    </button>
+    </div>
   </div>
 ));
 MemoizedMiniMap.displayName = 'MemoizedMiniMap';
@@ -1051,13 +1017,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
   const [isTerrainLoading, setIsTerrainLoading] = useState(true);
-  const [isPlotAtlasOpen, setIsPlotAtlasOpen] = useState(false);
-  const [showPlotCodes3D, setShowPlotCodes3D] = useState(false);
-  const showPlotCodes3DRef = useRef(false);
-  const [seoulPlots, setSeoulPlots] = useState<SeoulPlotEntry[]>([]);
-  const [plotArtistMap, setPlotArtistMap] = useState<Map<string, Artist>>(() => new Map());
+  const [minimapRoadsD, setMinimapRoadsD] = useState('');
+  const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const collisionEngineRef = useRef<SeoulTerrainCollisionEngine | null>(null);
-  const teleportRefreshRef = useRef<(() => void) | null>(null);
   const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v2_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
@@ -1139,7 +1101,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
   }, [saveWorldMapReturnState]);
   const miniMapPinRef = useRef<HTMLDivElement | null>(null);
-  const miniMapCoordsRef = useRef<HTMLSpanElement | null>(null);
 
   // Use Set<string> for immediate, zero-latency keyboard movement tracking
   const keysPressedRef = useRef<Set<string>>(new Set());
@@ -1224,32 +1185,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyZoomToCamera(zoomRef.current + delta);
     },
     [applyZoomToCamera]
-  );
-
-  const handleTogglePlotCodes3D = useCallback(() => {
-    setShowPlotCodes3D((prev) => {
-      const next = !prev;
-      showPlotCodes3DRef.current = next;
-      return next;
-    });
-    playSfx('click');
-  }, [playSfx]);
-
-  const handleOpenPlotAtlas = useCallback(() => {
-    playSfx('click');
-    setIsPlotAtlasOpen(true);
-  }, [playSfx]);
-
-  const handleTeleportToPlot = useCallback(
-    (plot: SeoulPlotEntry) => {
-      const target = resolvePlotWalkableApproach(plot, collisionEngineRef.current);
-      charPosRef.current.x = target.x;
-      charPosRef.current.z = target.z;
-      charPosRef.current.angle = target.angle;
-      teleportRefreshRef.current?.();
-      playSfx('click');
-    },
-    [playSfx]
   );
 
   const handleMobileJump = useCallback(() => {
@@ -1633,57 +1568,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const grandArtist = villageArtists.find((a) => a.isGrand && !a.isPlaza && !a.isCafe);
     const galleryArtists = villageArtists.filter((a) => !a.isPlaza && !a.isCafe && a.id !== grandArtist?.id);
 
-    // Reusable 3D Plot Code Badge Pool (shows crisp A-001..E-088 codes over the 36 nearest plots when '부지번호 ON')
-    let loadedSeoulPlots: SeoulPlotEntry[] = [];
-    const PLOT_SPRITE_POOL_SIZE = 36;
-    const plotBadgeMatCache = new Map<string, THREE.SpriteMaterial>();
-    const plotSpritePool: THREE.Sprite[] = [];
-    for (let i = 0; i < PLOT_SPRITE_POOL_SIZE; i++) {
-      const sp = new THREE.Sprite();
-      sp.visible = false;
-      sp.scale.set(0.72, 0.25, 1);
-      sp.renderOrder = 22;
-      scene.add(sp);
-      plotSpritePool.push(sp);
-    }
-    const getPlotCodeSpriteMat = (plot: SeoulPlotEntry, isOccupied: boolean): THREE.SpriteMaterial => {
-      const key = `${plot.code}_${isOccupied ? 1 : 0}`;
-      const cached = plotBadgeMatCache.get(key);
-      if (cached) return cached;
-      const cv = document.createElement('canvas');
-      cv.width = 256;
-      cv.height = 88;
-      const ctx = cv.getContext('2d')!;
-      const zm = SEOUL_ZONE_META[plot.zone];
-      ctx.fillStyle = isOccupied ? '#ea580c' : zm.badgeBg;
-      ctx.beginPath();
-      ctx.roundRect(6, 6, 244, 76, 24);
-      ctx.fill();
-      ctx.strokeStyle = isOccupied ? '#fff7ed' : zm.stroke;
-      ctx.lineWidth = 6;
-      ctx.stroke();
-      ctx.fillStyle = isOccupied ? '#ffffff' : zm.badgeText;
-      ctx.font = '900 40px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(plot.code, 128, 46);
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      const mat = new THREE.SpriteMaterial({
-        map: tex,
-        transparent: true,
-        depthTest: true,
-        depthWrite: false,
-        fog: false,
-      });
-      plotBadgeMatCache.set(key, mat);
-      return mat;
-    };
-    const assignedPlotCodeSet = new Set<string>();
-    let lastPlotPoolUpdatePerf = 0;
-    let lastPlotPoolVisible = false;
-
     const plotToBuildingSlot = (p: SeoulPlotEntry): SeoulBuildingSlot => ({
       id: p.v3Id,
       type: p.type,
@@ -1694,23 +1578,27 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       yaw_y_rad_for_model_front_plus_z: p.yawRad,
     });
 
-    // Session-cached parallel load: Seoul 520 Plot List + Collision Engine + Gallery_v3_175KB.glb
+    // Session-cached parallel load: Seoul 520 Plot List + Collision Engine + Gallery_v3_33KB.glb + Custom Plot GLBs (A-109, B-111)
     Promise.all([
       loadCachedSeoulPlotList(),
       loadCachedSeoulCollisionEngine(),
       loadSeoulGalleryV3Template().catch((err) => {
-        console.warn('[WorldMap] Failed to load Gallery_v3_175KB.glb, falling back to LOD:', err);
+        console.warn('[WorldMap] Failed to load Gallery_v3_33KB.glb, falling back to LOD:', err);
         return null;
       }),
+      loadSeoulCustomBuildingTemplates().catch((err) => {
+        console.warn('[WorldMap] Failed to load custom plot building GLBs:', err);
+        return {} as Record<string, SeoulCustomBuildingTemplate>;
+      }),
     ])
-      .then(([plotListData, cachedCollisionEngine, galleryV3Template]) => {
+      .then(([plotListData, cachedCollisionEngine, galleryV3Template, customBuildingTemplates]) => {
         if (isSceneDisposed) return;
 
         collisionEngine = cachedCollisionEngine;
         collisionEngineRef.current = collisionEngine;
+        setMinimapRoadsD(cachedCollisionEngine.minimapRoadsD || '');
 
         const allPlots = (plotListData.plots || []).filter((p) => p.active !== false);
-        loadedSeoulPlots = allPlots;
         const plotByCode = new Map<string, SeoulPlotEntry>();
         for (let i = 0; i < allPlots.length; i++) plotByCode.set(allPlots[i].code, allPlots[i]);
 
@@ -1729,7 +1617,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             !assignedByPlotCode.has(code)
           ) {
             assignedByPlotCode.set(code, artist);
-            assignedPlotCodeSet.add(code);
           }
         });
 
@@ -1738,20 +1625,47 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           const cafeCode = normalizeSeoulPlotCode(cafeArtist.plotCode) || 'A-108';
           if (plotByCode.has(cafeCode) && !assignedByPlotCode.has(cafeCode)) {
             assignedByPlotCode.set(cafeCode, cafeArtist);
-            assignedPlotCodeSet.add(cafeCode);
           }
         }
 
-        // Pass 3: Render ALL 520 roadmap buildings (100% always visible via 2-tier Gallery_v3_175KB LOD + Shadow Proxy + Instanced Hitbox)
+        // Compute logged-in artist's own cube position on the minimap ONLY if their cube actually appears on the roadmap
+        let resolvedMyCubePos: { xPct: number; zPct: number } | null = null;
+        if (user) {
+          assignedByPlotCode.forEach((assignedArtist, plotCode) => {
+            if (resolvedMyCubePos) return;
+            if (assignedArtist.isPlaza || assignedArtist.isCafe || assignedArtist.isUserRoom) return;
+            const matchesMe =
+              (Boolean(user.artistId) && assignedArtist.id === user.artistId) ||
+              (Boolean(assignedArtist.userId) && assignedArtist.userId === user.id) ||
+              (user.isArtist &&
+                Boolean(user.nickname) &&
+                (assignedArtist.nickname === user.nickname || assignedArtist.name === user.nickname));
+            if (matchesMe) {
+              const p = plotByCode.get(plotCode);
+              if (p) resolvedMyCubePos = worldToSeoulMiniMapPct(p.x, p.z);
+            }
+          });
+        }
+        setMyCubePos(resolvedMyCubePos);
+
+        // Pass 3: Render ALL 520 roadmap buildings (100% always visible via full-detail Gallery_v3_33KB InstancedMesh + Custom Plot GLBs at A-109 / B-111 + Shadow Proxy + Instanced Hitbox)
         const unitHeight = galleryV3Template ? galleryV3Template.unitHeight : 1.02;
         const allBuildingSlots: SeoulBuildingSlot[] = [];
         const roofHexBySlotIndex: number[] = [];
         const clickableTargets: SeoulClickableTargetSpec<Artist>[] = [];
+        const excludedDetailSlotIndices = new Set<number>();
+        const customBuildingGroups: THREE.Group[] = [];
 
         for (let i = 0; i < allPlots.length; i++) {
           const plot = allPlots[i];
           const slot = plotToBuildingSlot(plot);
           allBuildingSlots.push(slot);
+
+          const customTpl = customBuildingTemplates ? customBuildingTemplates[plot.code] : undefined;
+          if (customTpl) {
+            excludedDetailSlotIndices.add(i);
+            customBuildingGroups.push(instantiateSeoulCustomBuilding(customTpl, slot));
+          }
 
           occupiedCollisionList.push({
             id: plot.code,
@@ -1768,7 +1682,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           );
           if (linkedArtist) {
             const slotScale = Math.max(0.5, plot.w || 1);
-            const roofH = unitHeight * slotScale;
+            const roofH = (customTpl ? customTpl.unitHeight : unitHeight) * slotScale;
             clickableTargets.push({
               slotIndex: i,
               worldX: plot.x,
@@ -1787,15 +1701,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           galleryV3Template,
           allBuildingSlots,
           roofHexBySlotIndex,
-          clickableTargets
+          clickableTargets,
+          excludedDetailSlotIndices
         );
+        for (let cIdx = 0; cIdx < customBuildingGroups.length; cIdx++) {
+          buildingLODController.group.add(customBuildingGroups[cIdx]);
+        }
         scene.add(buildingLODController.group);
         clickableBuildingsInstMeshRef.current = buildingLODController.clickableMesh;
         clickableBuildingEntriesRef.current = buildingLODController.clickableEntries;
 
         collisionEngine.setOccupiedBuildings(occupiedCollisionList);
-        setSeoulPlots(allPlots);
-        setPlotArtistMap(new Map(assignedByPlotCode));
 
         // Validate player spawn against Seoul terrain polygons & obstacles
         const safeSpawn = collisionEngine.clampWalkableSpawn(charPosRef.current.x, charPosRef.current.z);
@@ -2063,7 +1979,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number, curJumpY: number): boolean => {
       if (collisionEngine) {
-        if (collisionEngine.isPositionBlocked(nx, nz, curX, curZ, curJumpY, 0.14)) {
+        if (collisionEngine.isPositionBlocked(nx, nz, curX, curZ, curJumpY, 0.11)) {
           return true;
         }
       } else {
@@ -2328,11 +2244,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     let viewW = w;
     let viewH = h;
     let cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
-    let cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
-    let lastMiniMapCoordText = '';
+    let cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 108;
     let lastMiniMapX = Infinity;
     let lastMiniMapZ = Infinity;
-    let lastMiniMapPlotCount = -1;
     let lastSelectedTagKey = '';
     let lastTagCullX = Infinity;
     let lastTagCullZ = Infinity;
@@ -2340,13 +2254,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     let lastTagCullCount = -1;
     const ROOF_TAG_CULL_R2 = 18.0 * 18.0;
     const LIVE_BADGE_CULL_R2 = 18.0 * 18.0;
-    const plotRankBuffer: Array<{ p: SeoulPlotEntry; d2: number }> = [];
 
     const handleResize = () => {
       viewW = container.clientWidth || 1200;
       viewH = container.clientHeight || 800;
       cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
-      cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
+      cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 108;
+      lastMiniMapX = Infinity;
       camera.aspect = viewW / Math.max(1, viewH);
       camera.fov = computeWorldMapFov(wmOrbitRef.current.distance, camera.aspect);
       camera.updateProjectionMatrix();
@@ -2481,7 +2395,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       charRig.characterGroup.rotation.y = cPos.angle;
       charRig.tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
       charRig.tagMesh.rotation.y = orbit.yaw - cPos.angle;
-      charRig.charSpeechBubbleMesh.position.y = 0.94 + jumpY;
+      const selfBubbleScaleMult = Math.max(1.0, Math.min(2.65, orbit.distance / 5.2));
+      charRig.charSpeechBubbleMesh.scale.setScalar(1.4 * selfBubbleScaleMult);
+      charRig.charSpeechBubbleMesh.position.y = 0.94 + jumpY + (selfBubbleScaleMult - 1.0) * 0.24;
       charRig.charSpeechBubbleMesh.rotation.y = orbit.yaw - cPos.angle;
 
       // 60ms (~16Hz) real-time position+velocity broadcast + 60fps Snapshot Interpolation of remote peers
@@ -2511,6 +2427,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
         peer.rig.tagMesh.rotation.y = orbit.yaw - peer.motion.curAngle;
+        const peerCamDist = Math.hypot(
+          camera.position.x - peer.motion.curX,
+          camera.position.y - (peer.motion.curY + 0.94),
+          camera.position.z - peer.motion.curZ
+        );
+        const peerBubbleScaleMult = Math.max(1.0, Math.min(2.65, peerCamDist / 5.2));
+        peer.rig.charSpeechBubbleMesh.scale.setScalar(1.4 * peerBubbleScaleMult);
+        peer.rig.charSpeechBubbleMesh.position.y = 0.94 + (peerBubbleScaleMult - 1.0) * 0.24;
         peer.rig.charSpeechBubbleMesh.rotation.y = orbit.yaw - peer.motion.curAngle;
 
         if (peer.motion.isMoving) {
@@ -2543,72 +2467,23 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(cPos.x, lookAtY, cPos.z);
 
-      // Full-detail frustum-culled Gallery_v3_175KB instancing (all distances detailed!) + small-prop culling + 1024px shadow follow
+      // Full-detail frustum-culled Gallery_v3_33KB instancing (all distances detailed!) + small-prop culling + 1024px shadow follow
       const isOverview = orbit.distance >= 12.5;
       buildingLODController?.updateLOD(camera, cPos.x, cPos.z, isOverview);
       updateTerrainVisibilityFn?.(cPos.x, cPos.z, isOverview);
       lightingRig.follow(cPos.x, cPos.z, false, isOverview);
 
-      // Update Real-Time Player Location Pin + Live Nearest Plot Code ONLY when player moves (> 0.2u)
+      // Update Real-Time Player Location Pin ONLY when player moves (> 0.2u)
       if (miniMapPinRef.current) {
         const mmDx = cPos.x - lastMiniMapX;
         const mmDz = cPos.z - lastMiniMapZ;
-        if (mmDx * mmDx + mmDz * mmDz > 0.04 || loadedSeoulPlots.length !== lastMiniMapPlotCount) {
+        if (mmDx * mmDx + mmDz * mmDz > 0.04) {
           lastMiniMapX = cPos.x;
           lastMiniMapZ = cPos.z;
-          lastMiniMapPlotCount = loadedSeoulPlots.length;
           const { xPct: mxPct, zPct: mzPct } = worldToSeoulMiniMapPct(cPos.x, cPos.z);
           const pinPx = (mxPct / 100) * cachedMiniMapW;
           const pinPy = (mzPct / 100) * cachedMiniMapH;
           miniMapPinRef.current.style.transform = `translate3d(${pinPx.toFixed(1)}px, ${pinPy.toFixed(1)}px, 0px) translate(-50%, -50%)`;
-          if (miniMapCoordsRef.current) {
-            const nearest = loadedSeoulPlots.length > 0 ? findNearestSeoulPlot(cPos.x, cPos.z, loadedSeoulPlots) : null;
-            const nextCoordText = nearest ? `${nearest.zone} · ${nearest.code}` : `${Math.round(mxPct)}, ${Math.round(mzPct)}`;
-            if (nextCoordText !== lastMiniMapCoordText) {
-              lastMiniMapCoordText = nextCoordText;
-              miniMapCoordsRef.current.textContent = nextCoordText;
-            }
-          }
-        }
-      }
-
-      // Update 3D floating plot code badges around player when '부지번호 ON' (zero per-frame heap allocation)
-      const wantPlotBadges = showPlotCodes3DRef.current && loadedSeoulPlots.length > 0;
-      if (!wantPlotBadges && lastPlotPoolVisible) {
-        lastPlotPoolVisible = false;
-        for (let i = 0; i < plotSpritePool.length; i++) plotSpritePool[i].visible = false;
-      } else if (wantPlotBadges && (nowPerf - lastPlotPoolUpdatePerf > 200 || !lastPlotPoolVisible)) {
-        lastPlotPoolVisible = true;
-        lastPlotPoolUpdatePerf = nowPerf;
-        let rankCount = 0;
-        const maxR2 = 22 * 22;
-        for (let i = 0; i < loadedSeoulPlots.length; i++) {
-          const p = loadedSeoulPlots[i];
-          const dx = p.x - cPos.x;
-          const dz = p.z - cPos.z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 <= maxR2) {
-            if (rankCount < plotRankBuffer.length) {
-              plotRankBuffer[rankCount].p = p;
-              plotRankBuffer[rankCount].d2 = d2;
-            } else {
-              plotRankBuffer.push({ p, d2 });
-            }
-            rankCount++;
-          }
-        }
-        plotRankBuffer.length = rankCount;
-        plotRankBuffer.sort((a, b) => a.d2 - b.d2);
-        for (let i = 0; i < plotSpritePool.length; i++) {
-          const sp = plotSpritePool[i];
-          if (i < rankCount) {
-            const p = plotRankBuffer[i].p;
-            sp.material = getPlotCodeSpriteMat(p, assignedPlotCodeSet.has(p.code));
-            sp.position.set(p.x, p.w >= 1.8 ? 2.55 : 1.38, p.z);
-            sp.visible = true;
-          } else {
-            sp.visible = false;
-          }
         }
       }
 
@@ -2714,26 +2589,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       animateWaterFn?.(t);
       renderer.render(scene, camera);
     };
-    teleportRefreshRef.current = () => {
-      const tx = charPosRef.current.x;
-      const tz = charPosRef.current.z;
-      const ty = getTerrainHeight(tx, tz);
-      charRig.characterGroup.position.set(tx, ty, tz);
-      charRig.characterGroup.rotation.y = charPosRef.current.angle;
-      const isOv = wmOrbitRef.current.distance >= 12.5;
-      buildingLODController?.updateLOD(camera, tx, tz, isOv, true);
-      updateTerrainVisibilityFn?.(tx, tz, isOv, true);
-      lightingRig.follow(tx, tz, true, isOv);
-      lastMiniMapX = Infinity;
-      lastTagCullX = Infinity;
-    };
 
     animateMap();
 
     return () => {
       isSceneDisposed = true;
       collisionEngineRef.current = null;
-      teleportRefreshRef.current = null;
       cancelAnimationFrame(animId);
       // Detach session-cached terrain BEFORE disposing scene so re-entry stays instant!
       if (attachedTerrainScene) {
@@ -2787,9 +2648,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           zoomLabelRef={zoomLabelRef}
           onStepZoom={handleStepZoom}
           onSetZoom={applyZoomToCamera}
-          showPlotCodes3D={showPlotCodes3D}
-          onTogglePlotCodes3D={handleTogglePlotCodes3D}
-          onOpenPlotAtlas={handleOpenPlotAtlas}
         />
 
         <MemoizedSearchPanel
@@ -2825,25 +2683,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       {/* Bottom Center: Isolated Memoized Character Chat Bar */}
       <MemoizedMapChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
 
-      {/* Bottom Right: Memoized A-E Seoul Mini-Map (Clickable to open full 520-plot Atlas) */}
+      {/* Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Own Cube if on map) */}
       <MemoizedMiniMap
         miniMapPinRef={miniMapPinRef}
-        miniMapCoordsRef={miniMapCoordsRef}
-        onOpenAtlas={handleOpenPlotAtlas}
+        roadPathsD={minimapRoadsD}
+        myCubePos={myCubePos}
       />
-
-      {/* Interactive A~E 520-Plot Code Atlas Modal (Lazy-mounted ONLY when opened) */}
-      {isPlotAtlasOpen && (
-        <SeoulPlotAtlasModal
-          isOpen={isPlotAtlasOpen}
-          onClose={() => setIsPlotAtlasOpen(false)}
-          plots={seoulPlots}
-          plotArtistMap={plotArtistMap}
-          playerPos={{ x: charPosRef.current.x, z: charPosRef.current.z }}
-          onTeleportToPlot={handleTeleportToPlot}
-          onEnterGallery={handleEnterGallery}
-        />
-      )}
     </div>
   );
 });
