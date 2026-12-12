@@ -8035,11 +8035,23 @@
         });
       };
 
-      // Exact V3 Lighting calibrated for Three.js r128 (One Hemisphere + One Focus-Following Sun, no duplicate AmbientLight)
-      const hemiLight = new THREE.HemisphereLight(0xd9e1e6, 0x8f8a75, 0.52);
+      // Exact ARTPOP_Lighting.json loader & Three.js r128 calibrated lighting rig (runtime_shadow ±16 / overview ±62)
+      const DEFAULT_SEOUL_LIGHTING_HTML = {
+        renderer: { toneMapping: 'AgXToneMapping', toneMappingExposure: 1.0, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFSoftShadowMap' },
+        directional: { color: '#F3DDB6', intensity: 2.0, offset_xyz: [-6, 10, 4], shadowMapSize: 2048, shadowOrthoHalfExtent: 16, normalBias: 0.045, bias: -0.0003 },
+        hemisphere: { sky: '#D9E1E6', ground: '#8F8A75', intensity: 1.2 },
+        materials: { lampEmissiveStrength: 0.3, grassMetallic: 0, stoneMetallic: 0 },
+        water: { color: '#387FA6', roughness: 0.29, metalness: 0.05, animatedRoughnessAmplitude: 0.025 },
+        overview: { shadowOrthoHalfExtent: 62, offsetMultiplier: 7, shadowMapSize: 4096, far: 220 },
+        runtime_shadow: { shadowOrthoHalfExtent: 16, offsetMultiplier: 2, shadowMapSize: 2048, far: 65 }
+      };
+      let activeSeoulLightingHtml = (window.__ARTPOP_SEOUL_DATA__ && window.__ARTPOP_SEOUL_DATA__.lighting) || DEFAULT_SEOUL_LIGHTING_HTML;
+      let applyTerrainLightingHtml = null;
+
+      const hemiLight = new THREE.HemisphereLight(0xd9e1e6, 0x8f8a75, 0.74);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xf3ddb6, 0.86);
+      const sunLight = new THREE.DirectionalLight(0xf3ddb6, 1.16);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.width = 2048;
       sunLight.shadow.mapSize.height = 2048;
@@ -8055,18 +8067,83 @@
 
       let lastSunSnapX = NaN;
       let lastSunSnapZ = NaN;
-      const followWmSun = (fx, fz, force = false) => {
-        const sx = Math.round(fx * 2) * 0.5;
-        const sz = Math.round(fz * 2) * 0.5;
-        if (!force && sx === lastSunSnapX && sz === lastSunSnapZ) return;
+      let lastWmOverviewMode = false;
+
+      const configureWmLightingParamsHtml = (spec, overviewMode) => {
+        const s = spec || DEFAULT_SEOUL_LIGHTING_HTML;
+        const rCfg = s.renderer || DEFAULT_SEOUL_LIGHTING_HTML.renderer;
+        const dCfg = s.directional || DEFAULT_SEOUL_LIGHTING_HTML.directional;
+        const hCfg = s.hemisphere || DEFAULT_SEOUL_LIGHTING_HTML.hemisphere;
+        const shCfg = overviewMode
+          ? (s.overview || DEFAULT_SEOUL_LIGHTING_HTML.overview)
+          : (s.runtime_shadow || DEFAULT_SEOUL_LIGHTING_HTML.runtime_shadow);
+
+        if (wmRenderer) {
+          wmRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rCfg.pixelRatioCap || 1.5));
+          if (THREE.sRGBEncoding) wmRenderer.outputEncoding = THREE.sRGBEncoding;
+          if (rCfg.toneMapping === 'NoToneMapping') {
+            wmRenderer.toneMapping = THREE.NoToneMapping;
+            wmRenderer.toneMappingExposure = rCfg.toneMappingExposure || 1.0;
+          } else if (THREE.ACESFilmicToneMapping) {
+            wmRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+            // Calibrate Three.js r128 ACESFilmic (0.6 pre-scale) to match Three.js r169 AgXToneMapping midtone brightness
+            wmRenderer.toneMappingExposure = (rCfg.toneMappingExposure || 1.0) * 1.18;
+          }
+        }
+
+        hemiLight.color.set(hCfg.sky || '#D9E1E6');
+        hemiLight.groundColor.set(hCfg.ground || '#8F8A75');
+        hemiLight.intensity = (hCfg.intensity ?? 1.2) * 0.62;
+
+        sunLight.color.set(dCfg.color || '#F3DDB6');
+        sunLight.intensity = (dCfg.intensity ?? 2.0) * 0.58;
+        sunLight.shadow.bias = dCfg.bias ?? -0.0003;
+        if ('normalBias' in sunLight.shadow && typeof dCfg.normalBias === 'number') {
+          sunLight.shadow.normalBias = dCfg.normalBias;
+        }
+        const ext = shCfg.shadowOrthoHalfExtent || dCfg.shadowOrthoHalfExtent || 16;
+        sunLight.shadow.camera.left = -ext;
+        sunLight.shadow.camera.right = ext;
+        sunLight.shadow.camera.top = ext;
+        sunLight.shadow.camera.bottom = -ext;
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = shCfg.far || (overviewMode ? 220 : 65);
+        sunLight.shadow.camera.updateProjectionMatrix();
+      };
+
+      const followWmSun = (fx, fz, force = false, overviewMode = lastWmOverviewMode) => {
+        const modeChanged = overviewMode !== lastWmOverviewMode;
+        if (modeChanged) {
+          lastWmOverviewMode = overviewMode;
+          configureWmLightingParamsHtml(activeSeoulLightingHtml, overviewMode);
+        }
+        const sx = overviewMode ? 0 : Math.round(fx * 2) * 0.5;
+        const sz = overviewMode ? 0 : Math.round(fz * 2) * 0.5;
+        if (!force && !modeChanged && sx === lastSunSnapX && sz === lastSunSnapZ) return;
         lastSunSnapX = sx;
         lastSunSnapZ = sz;
-        sunLight.position.set(sx - 12, 20, sz + 8);
+        const dCfg = (activeSeoulLightingHtml && activeSeoulLightingHtml.directional) || DEFAULT_SEOUL_LIGHTING_HTML.directional;
+        const shCfg = overviewMode
+          ? ((activeSeoulLightingHtml && activeSeoulLightingHtml.overview) || DEFAULT_SEOUL_LIGHTING_HTML.overview)
+          : ((activeSeoulLightingHtml && activeSeoulLightingHtml.runtime_shadow) || DEFAULT_SEOUL_LIGHTING_HTML.runtime_shadow);
+        const mult = shCfg.offsetMultiplier || (overviewMode ? 7 : 2);
+        const off = dCfg.offset_xyz || [-6, 10, 4];
+        sunLight.position.set(sx + off[0] * mult, off[1] * mult, sz + off[2] * mult);
         sunLight.target.position.set(sx, 0, sz);
         sunLight.target.updateMatrixWorld();
         if (wmRenderer) wmRenderer.shadowMap.needsUpdate = true;
       };
-      followWmSun(wmCharPos.x, wmCharPos.z, true);
+
+      const applySeoulLightingSpecHtml = (spec) => {
+        if (!spec) return;
+        activeSeoulLightingHtml = spec;
+        configureWmLightingParamsHtml(activeSeoulLightingHtml, lastWmOverviewMode);
+        if (typeof applyTerrainLightingHtml === 'function') applyTerrainLightingHtml(activeSeoulLightingHtml);
+        followWmSun(wmCharPos.x, wmCharPos.z, true, lastWmOverviewMode);
+      };
+
+      configureWmLightingParamsHtml(activeSeoulLightingHtml, false);
+      followWmSun(wmCharPos.x, wmCharPos.z, true, false);
 
       // Calm distant horizon plane well below Seoul's sculpted -0.47 soil-cut skirt
       const outerBackdrop = new THREE.Mesh(
@@ -8820,17 +8897,19 @@
       });
 
       const loadSeoulJsonBundleHtml = async () => {
-        if (window.__ARTPOP_SEOUL_DATA__ && window.__ARTPOP_SEOUL_DATA__.plotList && window.__ARTPOP_SEOUL_DATA__.collision) {
+        if (window.__ARTPOP_SEOUL_DATA__ && window.__ARTPOP_SEOUL_DATA__.plotList && window.__ARTPOP_SEOUL_DATA__.collision && window.__ARTPOP_SEOUL_DATA__.lighting) {
           return window.__ARTPOP_SEOUL_DATA__;
         }
         if (window.location.protocol !== 'file:') {
           const fetchBundle = async (prefix) => {
-            const [rPlot, rCol] = await Promise.all([
+            const [rPlot, rCol, rLight] = await Promise.all([
               fetch(prefix + 'ARTPOP_Seoul_Plot_List.json'),
-              fetch(prefix + 'ARTPOP_Seoul_Collision.json')
+              fetch(prefix + 'ARTPOP_Seoul_Collision.json'),
+              fetch(prefix + 'ARTPOP_Lighting.json').catch(() => null)
             ]);
             if (!rPlot.ok || !rCol.ok) throw new Error('HTTP ' + rPlot.status);
-            return { plotList: await rPlot.json(), collision: await rCol.json() };
+            const lighting = rLight && rLight.ok ? await rLight.json() : DEFAULT_SEOUL_LIGHTING_HTML;
+            return { plotList: await rPlot.json(), collision: await rCol.json(), lighting };
           };
           try {
             const data = await fetchBundle('./public/data/');
@@ -8920,6 +8999,7 @@
       // Async Load 520 Plot List (A-001..E-088) + Collision JSON and Populate All 520 Seoul V3 Slots
       loadSeoulJsonBundleHtml().then((bundle) => {
         if (wmScene !== scene || !bundle || !bundle.plotList || !bundle.collision) return;
+        if (bundle.lighting) applySeoulLightingSpecHtml(bundle.lighting);
         seoulCollisionHtml = createSeoulCollisionHtml(bundle.collision);
         wmLatestCollisionHtml = seoulCollisionHtml;
 
@@ -9053,9 +9133,12 @@
             return;
           }
           const terrain = gltf.scene;
-          const groundRe = /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|Fountain_apron|World edge|Path edging)/i;
+          const groundRe = /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|CITY_EXIT_FLOOR_FILL|Fountain_apron|World edge|Path edging)/i;
           const waterMats = new Set();
           const jetMats = new Set();
+          const lampMats = new Set();
+          const grassMats = new Set();
+          const stoneMats = new Set();
           const fountainMeshes = new Set();
           const visitedMats = new Set();
 
@@ -9076,16 +9159,34 @@
               visitedMats.add(mat);
               const mn = mat.name || '';
               if (/river blue/i.test(mn)) {
-                mat.roughness = 0.29; mat.metalness = 0.05;
                 waterMats.add(mat);
               } else if (/fountain.*jet/i.test(mn)) {
                 jetMats.add(mat);
               } else if (/lantern glass|ivory glass/i.test(mn)) {
-                mat.emissiveIntensity = 0.3;
+                lampMats.add(mat);
+              } else if (/olive meadow|foliage|grass/i.test(mn)) {
+                grassMats.add(mat);
+              } else if (/limestone|paver|edging|stone|masonry|coping/i.test(mn)) {
+                stoneMats.add(mat);
               }
               mat.needsUpdate = true;
             });
           });
+
+          applyTerrainLightingHtml = (spec) => {
+            const wCfg = (spec && spec.water) || DEFAULT_SEOUL_LIGHTING_HTML.water;
+            const mCfg = (spec && spec.materials) || DEFAULT_SEOUL_LIGHTING_HTML.materials;
+            waterMats.forEach(m => {
+              if (wCfg.color) m.color.set(wCfg.color);
+              m.roughness = wCfg.roughness ?? 0.29;
+              m.metalness = wCfg.metalness ?? 0.05;
+              m.needsUpdate = true;
+            });
+            lampMats.forEach(m => { m.emissiveIntensity = mCfg.lampEmissiveStrength ?? 0.3; m.needsUpdate = true; });
+            grassMats.forEach(m => { m.metalness = mCfg.grassMetallic ?? 0; m.needsUpdate = true; });
+            stoneMats.forEach(m => { m.metalness = mCfg.stoneMetallic ?? 0; m.needsUpdate = true; });
+          };
+          applyTerrainLightingHtml(activeSeoulLightingHtml);
 
           // Runtime 16-unit zone instancing for repeated meshes (trees, lamps, benches, bridge rails)
           terrain.updateMatrixWorld(true);
@@ -9128,8 +9229,11 @@
 
           scene.add(terrain);
           seoulAnimateWaterHtml = (elapsed) => {
-            const wave = Math.sin(elapsed * 1.45) * 0.016 + Math.cos(elapsed * 2.3) * 0.009;
-            waterMats.forEach(m => { m.roughness = 0.29 + wave; });
+            const wCfg = (activeSeoulLightingHtml && activeSeoulLightingHtml.water) || DEFAULT_SEOUL_LIGHTING_HTML.water;
+            const amp = wCfg.animatedRoughnessAmplitude ?? 0.025;
+            const baseR = wCfg.roughness ?? 0.29;
+            const wave = Math.sin(elapsed * 1.45) * amp * 0.65 + Math.cos(elapsed * 2.3) * amp * 0.35;
+            waterMats.forEach(m => { m.roughness = baseR + wave; });
             const jp = 0.16 + Math.sin(elapsed * 4.2) * 0.04;
             jetMats.forEach(m => { m.roughness = jp; });
           };
@@ -9581,7 +9685,7 @@
           const lookAtY = wmOrbit.pitch < 0 ? 0.70 + upRatio * 2.2 : 0.70;
           camera.position.set(camX, camYNow, camZNow);
           camera.lookAt(wmCharPos.x, lookAtY, wmCharPos.z);
-          followWmSun(wmCharPos.x, wmCharPos.z);
+          followWmSun(wmCharPos.x, wmCharPos.z, false, wmOrbit.distance >= 12.5);
 
           // Update Real-Time Player Location Pin + Live Nearest Zone/Plot Code on Bottom-Right A-E Seoul Mini-Map
           if (miniPinEl) {

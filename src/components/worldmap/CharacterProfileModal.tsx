@@ -279,6 +279,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     let rig: ReturnType<typeof build3DCharacterRig> | null = null;
     let animId = 0;
 
+    const prevColorMgmt = THREE.ColorManagement.enabled;
     try {
       THREE.ColorManagement.enabled = false;
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -313,6 +314,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       rig.tagMesh.visible = false;
       rig.characterGroup.rotation.y = -0.16;
       scene.add(rig.characterGroup);
+      THREE.ColorManagement.enabled = prevColorMgmt;
 
       const clock = new THREE.Clock();
       const animate = () => {
@@ -328,6 +330,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       };
       animate();
     } catch {
+      THREE.ColorManagement.enabled = prevColorMgmt;
       const ctx = canvas.getContext('2d');
       if (ctx) {
         drawCharacterIllustration(ctx, canvas.width, canvas.height, customCfg, {

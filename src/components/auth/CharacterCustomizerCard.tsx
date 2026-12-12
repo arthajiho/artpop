@@ -771,10 +771,12 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
 
     let animId = 0;
     let renderer: THREE.WebGLRenderer;
+    const prevColorMgmt = THREE.ColorManagement.enabled;
     try {
       THREE.ColorManagement.enabled = false;
       renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false });
     } catch {
+      THREE.ColorManagement.enabled = prevColorMgmt;
       return;
     }
     renderer.setSize(cv.width, cv.height, false);
@@ -794,6 +796,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
 
     const holder = new THREE.Group();
     scene.add(holder);
+    THREE.ColorManagement.enabled = prevColorMgmt;
 
     threeStateRef.current = { renderer, scene, camera, holder, activeRig: null };
 
@@ -833,6 +836,8 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     disposeObject3D(st.holder);
     st.holder.clear();
 
+    const prevColorMgmt = THREE.ColorManagement.enabled;
+    THREE.ColorManagement.enabled = false;
     const rig = build3DCharacterRig(
       {
         id: 'preview',
@@ -851,6 +856,7 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
       },
       1.0
     );
+    THREE.ColorManagement.enabled = prevColorMgmt;
     rig.tagMesh.visible = false;
     rig.characterGroup.rotation.y = -0.16;
 

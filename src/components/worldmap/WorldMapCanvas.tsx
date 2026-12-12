@@ -50,9 +50,12 @@ import {
   buildSeoulLandmarkPalace,
   buildSeoulLandmarkTower,
   configureSeoulLighting,
+  DEFAULT_SEOUL_LIGHTING_JSON,
+  loadSeoulLightingJSON,
   loadSeoulTerrainGLB,
   optimizeSeoulTerrainDrawCalls,
   prepareSeoulTerrain,
+  SeoulLightingJson,
 } from '@/lib/seoulTerrain';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -1456,8 +1459,22 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Exact V3 AgX + sRGB + Sun (#F3DDB6 / 2.0) + Hemisphere (#D9E1E6 / #8F8A75 / 1.2)
-    const lightingRig = configureSeoulLighting(renderer, scene, charPosRef.current.x, charPosRef.current.z);
+    // Exact V3 AgX + sRGB + Sun (#F3DDB6 / 2.0) + Hemisphere (#D9E1E6 / #8F8A75 / 1.2) from ARTPOP_Lighting.json
+    let activeLightingJson: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON;
+    let applyTerrainLightingFn: ((spec: SeoulLightingJson) => void) | null = null;
+    const lightingRig = configureSeoulLighting(
+      renderer,
+      scene,
+      charPosRef.current.x,
+      charPosRef.current.z,
+      activeLightingJson
+    );
+    loadSeoulLightingJSON().then((loadedSpec) => {
+      if (isSceneDisposed) return;
+      activeLightingJson = loadedSpec;
+      lightingRig.applySpec(loadedSpec);
+      applyTerrainLightingFn?.(loadedSpec);
+    });
 
     // Subtle calm outer horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
     const outerBackdrop = new THREE.Mesh(
@@ -2315,8 +2332,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         disposeTerrainDecoder = disposeDecoder;
         scene.add(terrain);
 
-        const prepared = prepareSeoulTerrain(terrain);
+        const prepared = prepareSeoulTerrain(terrain, activeLightingJson);
         animateWaterFn = prepared.animateWater;
+        applyTerrainLightingFn = prepared.applyLightingSpec;
 
         // Wire Central Plaza Fountain at (0, 0) in the GLB so clicking it enters the Plaza cube
         if (plazaArtist && prepared.fountainMeshes.length > 0) {
@@ -3024,8 +3042,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(cPos.x, lookAtY, cPos.z);
 
-      // Keep crisp 2048x2048 runtime sun shadow frustum centered around player focus
-      lightingRig.follow(cPos.x, cPos.z);
+      // Keep crisp 2048x2048 runtime_shadow (±16) or overview (±62) frustum per ARTPOP_Lighting.json
+      lightingRig.follow(cPos.x, cPos.z, false, orbit.distance >= 12.5);
 
       // Update Real-Time Player Location Pin + Live Nearest Plot Code on Bottom-Right A-E Seoul Mini-Map
       if (miniMapPinRef.current) {

@@ -302,15 +302,16 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     }
 
     const isUserRoom = Boolean(artist.isUserRoom);
+    // Match Three.js r128 (index.html) exact linear color tone & bright gallery walls
+    // MUST be set BEFORE createCubeWallMaterials() so walls aren't gamma-darkened after visiting WorldMap!
+    THREE.ColorManagement.enabled = false;
+
     const isCafe = Boolean(artist.isCafe);
     const isCustomCube = !isPlaza && !isCafe;
     const activeDecor = isCustomCube ? normalizeCubeDecor(artist.cubeDecor) : null;
     const cubeLightTheme = isCustomCube && activeDecor ? getCubeLightingTheme(activeDecor.lighting) : null;
     const customWallSpec = isCustomCube && activeDecor ? createCubeWallMaterials(activeDecor.wallpaper) : null;
     const decorObstacles: DecorCollisionRect[] = [];
-
-    // Match Three.js r128 (index.html) exact linear color tone & bright gallery walls
-    THREE.ColorManagement.enabled = false;
 
     // 1. Scene
     const scene = new THREE.Scene();

@@ -4,133 +4,349 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SeoulBuildingSlot } from '@/lib/seoulCollision';
 
-export const SEOUL_LIGHTING_SPEC = {
+export interface SeoulLightingJson {
+  tested_three_version?: string;
   renderer: {
+    toneMapping: string;
+    toneMappingExposure: number;
+    outputColorSpace: string;
+    pixelRatioCap: number;
+    shadowMap: string;
+  };
+  directional: {
+    color: string;
+    intensity: number;
+    offset_xyz: [number, number, number];
+    shadowMapSize: number;
+    shadowOrthoHalfExtent: number;
+    normalBias: number;
+    bias: number;
+  };
+  hemisphere: {
+    sky: string;
+    ground: string;
+    intensity: number;
+  };
+  materials: {
+    baseColorTexture?: string;
+    normalAndRoughnessTextures?: string;
+    lampEmissiveStrength: number;
+    grassMetallic: number;
+    stoneMetallic: number;
+  };
+  water: {
+    color: string;
+    roughness: number;
+    metalness: number;
+    animatedRoughnessAmplitude: number;
+  };
+  overview?: {
+    shadowOrthoHalfExtent: number;
+    offsetMultiplier: number;
+    shadowMapSize: number;
+    far: number;
+  };
+  runtime_shadow?: {
+    shadowOrthoHalfExtent: number;
+    offsetMultiplier: number;
+    shadowMapSize: number;
+    far: number;
+  };
+}
+
+export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
+  tested_three_version: '0.169.0',
+  renderer: {
+    toneMapping: 'AgXToneMapping',
     toneMappingExposure: 1.0,
+    outputColorSpace: 'SRGBColorSpace',
     pixelRatioCap: 1.5,
+    shadowMap: 'PCFSoftShadowMap',
   },
   directional: {
-    color: 0xf3ddb6,
+    color: '#F3DDB6',
     intensity: 2.0,
-    offset: [-6, 10, 4] as [number, number, number],
-    runtimeMultiplier: 2,
+    offset_xyz: [-6, 10, 4],
     shadowMapSize: 2048,
     shadowOrthoHalfExtent: 16,
     normalBias: 0.045,
     bias: -0.0003,
+  },
+  hemisphere: {
+    sky: '#D9E1E6',
+    ground: '#8F8A75',
+    intensity: 1.2,
+  },
+  materials: {
+    baseColorTexture: 'sRGB',
+    normalAndRoughnessTextures: 'NoColorSpace',
+    lampEmissiveStrength: 0.3,
+    grassMetallic: 0,
+    stoneMetallic: 0,
+  },
+  water: {
+    color: '#387FA6',
+    roughness: 0.29,
+    metalness: 0.05,
+    animatedRoughnessAmplitude: 0.025,
+  },
+  overview: {
+    shadowOrthoHalfExtent: 62,
+    offsetMultiplier: 7,
+    shadowMapSize: 4096,
+    far: 220,
+  },
+  runtime_shadow: {
+    shadowOrthoHalfExtent: 16,
+    offsetMultiplier: 2,
+    shadowMapSize: 2048,
     far: 65,
+  },
+};
+
+export const SEOUL_LIGHTING_SPEC = {
+  renderer: {
+    toneMappingExposure: DEFAULT_SEOUL_LIGHTING_JSON.renderer.toneMappingExposure,
+    pixelRatioCap: DEFAULT_SEOUL_LIGHTING_JSON.renderer.pixelRatioCap,
+  },
+  directional: {
+    color: 0xf3ddb6,
+    intensity: DEFAULT_SEOUL_LIGHTING_JSON.directional.intensity,
+    offset: DEFAULT_SEOUL_LIGHTING_JSON.directional.offset_xyz,
+    runtimeMultiplier: DEFAULT_SEOUL_LIGHTING_JSON.runtime_shadow?.offsetMultiplier ?? 2,
+    shadowMapSize: DEFAULT_SEOUL_LIGHTING_JSON.directional.shadowMapSize,
+    shadowOrthoHalfExtent: DEFAULT_SEOUL_LIGHTING_JSON.directional.shadowOrthoHalfExtent,
+    normalBias: DEFAULT_SEOUL_LIGHTING_JSON.directional.normalBias,
+    bias: DEFAULT_SEOUL_LIGHTING_JSON.directional.bias,
+    far: DEFAULT_SEOUL_LIGHTING_JSON.runtime_shadow?.far ?? 65,
   },
   hemisphere: {
     sky: 0xd9e1e6,
     ground: 0x8f8a75,
-    intensity: 1.2,
+    intensity: DEFAULT_SEOUL_LIGHTING_JSON.hemisphere.intensity,
   },
   materials: {
-    lampEmissiveStrength: 0.3,
+    lampEmissiveStrength: DEFAULT_SEOUL_LIGHTING_JSON.materials.lampEmissiveStrength,
   },
   water: {
-    baseRoughness: 0.29,
-    metalness: 0.05,
-    animatedRoughnessAmplitude: 0.025,
+    baseRoughness: DEFAULT_SEOUL_LIGHTING_JSON.water.roughness,
+    metalness: DEFAULT_SEOUL_LIGHTING_JSON.water.metalness,
+    animatedRoughnessAmplitude: DEFAULT_SEOUL_LIGHTING_JSON.water.animatedRoughnessAmplitude,
   },
 } as const;
+
+function resolveThreeToneMapping(name?: string): THREE.ToneMapping {
+  switch (name) {
+    case 'AgXToneMapping':
+      return THREE.AgXToneMapping;
+    case 'ACESFilmicToneMapping':
+      return THREE.ACESFilmicToneMapping;
+    case 'NeutralToneMapping':
+      return THREE.NeutralToneMapping;
+    case 'LinearToneMapping':
+      return THREE.LinearToneMapping;
+    case 'NoToneMapping':
+      return THREE.NoToneMapping;
+    default:
+      return THREE.AgXToneMapping;
+  }
+}
+
+export async function loadSeoulLightingJSON(): Promise<SeoulLightingJson> {
+  try {
+    const res = await fetch('/data/ARTPOP_Lighting.json');
+    if (!res.ok) return DEFAULT_SEOUL_LIGHTING_JSON;
+    const raw = (await res.json()) as Partial<SeoulLightingJson>;
+    return {
+      ...DEFAULT_SEOUL_LIGHTING_JSON,
+      ...raw,
+      renderer: { ...DEFAULT_SEOUL_LIGHTING_JSON.renderer, ...(raw.renderer || {}) },
+      directional: { ...DEFAULT_SEOUL_LIGHTING_JSON.directional, ...(raw.directional || {}) },
+      hemisphere: { ...DEFAULT_SEOUL_LIGHTING_JSON.hemisphere, ...(raw.hemisphere || {}) },
+      materials: { ...DEFAULT_SEOUL_LIGHTING_JSON.materials, ...(raw.materials || {}) },
+      water: { ...DEFAULT_SEOUL_LIGHTING_JSON.water, ...(raw.water || {}) },
+      overview: { ...DEFAULT_SEOUL_LIGHTING_JSON.overview!, ...(raw.overview || {}) },
+      runtime_shadow: { ...DEFAULT_SEOUL_LIGHTING_JSON.runtime_shadow!, ...(raw.runtime_shadow || {}) },
+    };
+  } catch {
+    return DEFAULT_SEOUL_LIGHTING_JSON;
+  }
+}
 
 export interface SeoulLightingRig {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
-  follow: (focusX: number, focusZ: number, force?: boolean) => void;
+  follow: (focusX: number, focusZ: number, force?: boolean, overviewMode?: boolean) => void;
+  applySpec: (spec: SeoulLightingJson) => void;
 }
 
 /**
- * Configures renderer & lighting to match ARTPOP_Lighting.json / Blender V3 AgX look.
- * Uses exactly one directional sun + one hemisphere light (no duplicate ambient lights).
+ * Configures renderer & lighting directly from ARTPOP_Lighting.json (Three.js 0.169 AgX + sRGB).
+ * Uses exactly one directional sun + one hemisphere light (no duplicate ambient lights)
+ * and dynamically adapts shadow frustum between runtime_shadow (±16) and overview (±62).
  */
 export function configureSeoulLighting(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   initialFocusX = 0,
-  initialFocusZ = 3.0
+  initialFocusZ = 3.0,
+  initialSpec: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON
 ): SeoulLightingRig {
   THREE.ColorManagement.enabled = true;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = SEOUL_LIGHTING_SPEC.renderer.toneMappingExposure;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, SEOUL_LIGHTING_SPEC.renderer.pixelRatioCap));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
+
+  let activeSpec: SeoulLightingJson = initialSpec;
 
   // Soft sunlit sky & atmospheric horizon matching #D9E1E6 hemisphere sky
   scene.background = new THREE.Color(0xcde2f2);
   scene.fog = new THREE.FogExp2(0xd8e8f3, 0.0042);
 
   const hemiLight = new THREE.HemisphereLight(
-    SEOUL_LIGHTING_SPEC.hemisphere.sky,
-    SEOUL_LIGHTING_SPEC.hemisphere.ground,
-    SEOUL_LIGHTING_SPEC.hemisphere.intensity
+    new THREE.Color(activeSpec.hemisphere.sky),
+    new THREE.Color(activeSpec.hemisphere.ground),
+    activeSpec.hemisphere.intensity
   );
   scene.add(hemiLight);
 
-  const { directional } = SEOUL_LIGHTING_SPEC;
-  const sunLight = new THREE.DirectionalLight(directional.color, directional.intensity);
+  const sunLight = new THREE.DirectionalLight(
+    new THREE.Color(activeSpec.directional.color),
+    activeSpec.directional.intensity
+  );
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = directional.shadowMapSize;
-  sunLight.shadow.mapSize.height = directional.shadowMapSize;
-  sunLight.shadow.bias = directional.bias;
-  sunLight.shadow.normalBias = directional.normalBias;
-  const ext = directional.shadowOrthoHalfExtent;
-  sunLight.shadow.camera.left = -ext;
-  sunLight.shadow.camera.right = ext;
-  sunLight.shadow.camera.top = ext;
-  sunLight.shadow.camera.bottom = -ext;
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = directional.far;
-
-  const offX = directional.offset[0] * directional.runtimeMultiplier;
-  const offY = directional.offset[1] * directional.runtimeMultiplier;
-  const offZ = directional.offset[2] * directional.runtimeMultiplier;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
 
   let lastSnapX = Number.NaN;
   let lastSnapZ = Number.NaN;
+  let lastOverviewMode = false;
 
-  const follow = (focusX: number, focusZ: number, force = false) => {
-    // Snap shadow camera focus to 0.5-unit steps to eliminate shadow shimmer & minimize re-bakes
-    const snapX = Math.round(focusX * 2) * 0.5;
-    const snapZ = Math.round(focusZ * 2) * 0.5;
-    if (!force && snapX === lastSnapX && snapZ === lastSnapZ) return;
+  const applyRendererAndLightParams = (spec: SeoulLightingJson, overviewMode: boolean) => {
+    THREE.ColorManagement.enabled = true;
+    renderer.outputColorSpace =
+      spec.renderer.outputColorSpace === 'LinearSRGBColorSpace'
+        ? THREE.LinearSRGBColorSpace
+        : THREE.SRGBColorSpace;
+    renderer.toneMapping = resolveThreeToneMapping(spec.renderer.toneMapping);
+    renderer.toneMappingExposure = spec.renderer.toneMappingExposure;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, spec.renderer.pixelRatioCap || 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type =
+      spec.renderer.shadowMap === 'PCFShadowMap' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+
+    hemiLight.color.set(spec.hemisphere.sky);
+    hemiLight.groundColor.set(spec.hemisphere.ground);
+    hemiLight.intensity = spec.hemisphere.intensity;
+
+    sunLight.color.set(spec.directional.color);
+    sunLight.intensity = spec.directional.intensity;
+    sunLight.shadow.bias = spec.directional.bias;
+    sunLight.shadow.normalBias = spec.directional.normalBias;
+
+    const shadowCfg = overviewMode ? spec.overview : spec.runtime_shadow;
+    const ext = shadowCfg?.shadowOrthoHalfExtent ?? spec.directional.shadowOrthoHalfExtent ?? 16;
+    const far = shadowCfg?.far ?? (overviewMode ? 220 : 65);
+    const mapSize = Math.min(2048, shadowCfg?.shadowMapSize ?? spec.directional.shadowMapSize ?? 2048);
+    if (sunLight.shadow.mapSize.width !== mapSize || sunLight.shadow.mapSize.height !== mapSize) {
+      sunLight.shadow.mapSize.width = mapSize;
+      sunLight.shadow.mapSize.height = mapSize;
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+    sunLight.shadow.camera.left = -ext;
+    sunLight.shadow.camera.right = ext;
+    sunLight.shadow.camera.top = ext;
+    sunLight.shadow.camera.bottom = -ext;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = far;
+    sunLight.shadow.camera.updateProjectionMatrix();
+  };
+
+  const follow = (focusX: number, focusZ: number, force = false, overviewMode = lastOverviewMode) => {
+    const modeChanged = overviewMode !== lastOverviewMode;
+    if (modeChanged) {
+      lastOverviewMode = overviewMode;
+      applyRendererAndLightParams(activeSpec, overviewMode);
+    }
+    const snapX = overviewMode ? 0 : Math.round(focusX * 2) * 0.5;
+    const snapZ = overviewMode ? 0 : Math.round(focusZ * 2) * 0.5;
+    if (!force && !modeChanged && snapX === lastSnapX && snapZ === lastSnapZ) return;
     lastSnapX = snapX;
     lastSnapZ = snapZ;
-    sunLight.position.set(snapX + offX, offY, snapZ + offZ);
+
+    const mult = overviewMode
+      ? activeSpec.overview?.offsetMultiplier ?? 7
+      : activeSpec.runtime_shadow?.offsetMultiplier ?? 2;
+    const [ox, oy, oz] = activeSpec.directional.offset_xyz;
+    sunLight.position.set(snapX + ox * mult, oy * mult, snapZ + oz * mult);
     sunLight.target.position.set(snapX, 0, snapZ);
     sunLight.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
   };
 
-  scene.add(sunLight);
-  scene.add(sunLight.target);
-  follow(initialFocusX, initialFocusZ, true);
+  const applySpec = (spec: SeoulLightingJson) => {
+    activeSpec = spec;
+    applyRendererAndLightParams(activeSpec, lastOverviewMode);
+    follow(Number.isFinite(lastSnapX) ? lastSnapX : initialFocusX, Number.isFinite(lastSnapZ) ? lastSnapZ : initialFocusZ, true, lastOverviewMode);
+  };
 
-  return { sunLight, hemiLight, follow };
+  applyRendererAndLightParams(activeSpec, false);
+  follow(initialFocusX, initialFocusZ, true, false);
+
+  return { sunLight, hemiLight, follow, applySpec };
 }
 
 export interface PreparedSeoulTerrain {
   animateWater: (elapsedSeconds: number) => void;
   fountainMeshes: THREE.Mesh[];
+  applyLightingSpec: (spec: SeoulLightingJson) => void;
 }
 
 const GROUND_NAME_RE =
-  /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|Fountain_apron|World edge|Path edging)/i;
+  /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|CITY_EXIT_FLOOR_FILL|Fountain_apron|World edge|Path edging)/i;
 
 /**
  * Prepares imported ARTPOP_Seoul_Terrain_V1.glb materials, shadows, water animation,
- * and collects clickable Central Plaza fountain meshes.
+ * and collects clickable Central Plaza fountain meshes per ARTPOP_Lighting.json.
  */
-export function prepareSeoulTerrain(terrain: THREE.Object3D): PreparedSeoulTerrain {
+export function prepareSeoulTerrain(
+  terrain: THREE.Object3D,
+  initialSpec: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON
+): PreparedSeoulTerrain {
   const waterMaterials = new Set<THREE.MeshStandardMaterial>();
   const fountainJetMaterials = new Set<THREE.MeshStandardMaterial>();
+  const lampMaterials = new Set<THREE.MeshStandardMaterial>();
+  const grassMaterials = new Set<THREE.MeshStandardMaterial>();
+  const stoneMaterials = new Set<THREE.MeshStandardMaterial>();
   const fountainMeshes: THREE.Mesh[] = [];
   const visitedMaterials = new Set<THREE.Material>();
+
+  let waterBaseRoughness = initialSpec.water.roughness;
+  let waterRoughAmp = initialSpec.water.animatedRoughnessAmplitude;
+
+  const applyMaterialSpec = (spec: SeoulLightingJson) => {
+    waterBaseRoughness = spec.water.roughness;
+    waterRoughAmp = spec.water.animatedRoughnessAmplitude;
+    waterMaterials.forEach((mat) => {
+      if (spec.water.color) mat.color.set(spec.water.color);
+      mat.roughness = spec.water.roughness;
+      mat.metalness = spec.water.metalness;
+      mat.needsUpdate = true;
+    });
+    lampMaterials.forEach((mat) => {
+      mat.emissiveIntensity = spec.materials.lampEmissiveStrength;
+      mat.needsUpdate = true;
+    });
+    grassMaterials.forEach((mat) => {
+      mat.metalness = spec.materials.grassMetallic;
+      mat.needsUpdate = true;
+    });
+    stoneMaterials.forEach((mat) => {
+      mat.metalness = spec.materials.stoneMetallic;
+      mat.needsUpdate = true;
+    });
+  };
 
   terrain.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -162,25 +378,28 @@ export function prepareSeoulTerrain(terrain: THREE.Object3D): PreparedSeoulTerra
       if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
 
       if (/river blue/i.test(mName)) {
-        mat.roughness = SEOUL_LIGHTING_SPEC.water.baseRoughness;
-        mat.metalness = SEOUL_LIGHTING_SPEC.water.metalness;
         waterMaterials.add(mat);
       } else if (/fountain.*jet/i.test(mName)) {
         fountainJetMaterials.add(mat);
       } else if (/lantern glass|ivory glass/i.test(mName)) {
-        mat.emissiveIntensity = SEOUL_LIGHTING_SPEC.materials.lampEmissiveStrength;
+        lampMaterials.add(mat);
+      } else if (/olive meadow|foliage|grass/i.test(mName)) {
+        grassMaterials.add(mat);
+      } else if (/limestone|paver|edging|stone|masonry|coping/i.test(mName)) {
+        stoneMaterials.add(mat);
       }
       mat.needsUpdate = true;
     }
   });
 
+  applyMaterialSpec(initialSpec);
+
   const animateWater = (elapsedSeconds: number) => {
-    const amp = SEOUL_LIGHTING_SPEC.water.animatedRoughnessAmplitude;
     const wave =
-      Math.sin(elapsedSeconds * 1.45) * amp * 0.65 +
-      Math.cos(elapsedSeconds * 2.3) * amp * 0.35;
+      Math.sin(elapsedSeconds * 1.45) * waterRoughAmp * 0.65 +
+      Math.cos(elapsedSeconds * 2.3) * waterRoughAmp * 0.35;
     waterMaterials.forEach((mat) => {
-      mat.roughness = SEOUL_LIGHTING_SPEC.water.baseRoughness + wave;
+      mat.roughness = waterBaseRoughness + wave;
     });
     const jetPulse = 0.16 + Math.sin(elapsedSeconds * 4.2) * 0.04;
     fountainJetMaterials.forEach((mat) => {
@@ -188,7 +407,7 @@ export function prepareSeoulTerrain(terrain: THREE.Object3D): PreparedSeoulTerra
     });
   };
 
-  return { animateWater, fountainMeshes };
+  return { animateWater, fountainMeshes, applyLightingSpec: applyMaterialSpec };
 }
 
 /**
