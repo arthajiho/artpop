@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import {
@@ -11,7 +12,12 @@ import {
   verifyMemberForPasswordReset,
 } from '@/lib/supabase';
 import { CharacterCustom } from '@/types';
-import { CharacterCustomizerCard, DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
+import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
+
+const CharacterCustomizerCard = dynamic(
+  () => import('@/components/auth/CharacterCustomizerCard').then((m) => m.CharacterCustomizerCard),
+  { ssr: false }
+);
 
 export default function LoginPage() {
   const router = useRouter();
@@ -78,10 +84,25 @@ export default function LoginPage() {
   const [artApplyTermsOpen, setArtApplyTermsOpen] = useState(false);
   const [artistError, setArtistError] = useState<string | null>(null);
 
-  // Pre-warm /worldmap route bundle and lightweight directory cache while user is on the login screen
+  // Pre-warm /worldmap route bundle, directory cache, and 3D terrain/building assets while user is on the login screen
   useEffect(() => {
     router.prefetch('/worldmap');
     fetchArtistsFromSupabase().catch(() => {});
+    const warm3D = () => {
+      import('@/lib/seoulTerrain')
+        .then((m) => m.preloadSeoulWorldAssets())
+        .catch(() => {});
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(warm3D, { timeout: 1200 });
+      return () => w.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(warm3D, 350);
+    return () => window.clearTimeout(timer);
   }, [router]);
 
   const navigateOnce = (target: string) => {

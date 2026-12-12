@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { useUser } from '@/context/UserContext';
@@ -22,10 +23,9 @@ import {
   toggleFollowInSupabase,
   upsertArtistToSupabase,
 } from '@/lib/supabase';
-import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
+import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { disposeObject3D } from '@/lib/threeCleanup';
 import {
-  createSeoulTerrainCollision,
   findNearestSeoulPlot,
   normalizeSeoulPlotCode,
   resolvePlotWalkableApproach,
@@ -34,38 +34,42 @@ import {
   SEOUL_WORLD_BOUNDS,
   SEOUL_ZONE_META,
   SeoulBuildingSlot,
-  SeoulCollisionData,
   SeoulPlotEntry,
-  SeoulPlotListData,
   SeoulTerrainCollisionEngine,
   SeoulZoneId,
   worldToSeoulMiniMapPct,
 } from '@/lib/seoulCollision';
-import { SeoulPlotAtlasModal } from './SeoulPlotAtlasModal';
 import {
-  buildSeoulBoutiqueShop,
-  buildSeoulCentralGallery,
-  buildSeoulInstancedGalleries,
-  buildSeoulLandmarkNamsan,
-  buildSeoulLandmarkPalace,
-  buildSeoulLandmarkTower,
   configureSeoulLighting,
+  createSeoulBuildingLODController,
   DEFAULT_SEOUL_LIGHTING_JSON,
+  loadCachedSeoulCollisionEngine,
+  loadCachedSeoulPlotList,
+  loadCachedSeoulTerrainBundle,
+  loadSeoulGalleryV3Template,
   loadSeoulLightingJSON,
-  loadSeoulTerrainGLB,
-  optimizeSeoulTerrainDrawCalls,
-  prepareSeoulTerrain,
+  resolveSeoulRoofColorHex,
+  SeoulBuildingLODController,
+  SeoulClickableTargetSpec,
   SeoulLightingJson,
 } from '@/lib/seoulTerrain';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { build3DCharacterRig } from './build3DCharacterRig';
-import {
-  CharacterProfileModal,
-  CharacterProfileTarget,
-} from './CharacterProfileModal';
-import { MonthlyRankingModal } from './MonthlyRankingModal';
+import type { CharacterProfileTarget } from './CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
+
+const SeoulPlotAtlasModal = dynamic(
+  () => import('./SeoulPlotAtlasModal').then((m) => m.SeoulPlotAtlasModal),
+  { ssr: false }
+);
+const CharacterProfileModal = dynamic(
+  () => import('./CharacterProfileModal').then((m) => m.CharacterProfileModal),
+  { ssr: false }
+);
+const MonthlyRankingModal = dynamic(
+  () => import('./MonthlyRankingModal').then((m) => m.MonthlyRankingModal),
+  { ssr: false }
+);
 
 const isCompactMobileViewport = () =>
   typeof window !== 'undefined' &&
@@ -728,117 +732,121 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
           )}
         </div>
 
-        <CharacterProfileModal
-          target={selectedCharProfile}
-          isSelf={Boolean(selectedCharProfile?.isSelf)}
-          isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile) : false}
-          onToggleFollow={(target) =>
-            handleToggleFollow({
-              id: target.id,
-              userId: target.userId,
-              name: target.name,
-              buildingName: target.buildingName,
-              isUserRoom: Boolean(target.isUserRoom),
-            })
-          }
-          onSelectPerson={(person) => {
-            const matchedArtist = artists.find((a) => a.id === person.id);
-            if (matchedArtist) {
-              setSelectedCharProfile({
-                id: matchedArtist.id,
-                userId: matchedArtist.userId,
-                name: matchedArtist.nickname || matchedArtist.name,
-                buildingName: matchedArtist.buildingName,
-                isUserRoom: Boolean(matchedArtist.isUserRoom),
-                bio: matchedArtist.bio,
-                statement: matchedArtist.statement,
-                characterCustom: matchedArtist.characterCustom,
-              });
-            } else {
-              setSelectedCharProfile(person);
+        {selectedCharProfile && (
+          <CharacterProfileModal
+            target={selectedCharProfile}
+            isSelf={Boolean(selectedCharProfile?.isSelf)}
+            isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile) : false}
+            onToggleFollow={(target) =>
+              handleToggleFollow({
+                id: target.id,
+                userId: target.userId,
+                name: target.name,
+                buildingName: target.buildingName,
+                isUserRoom: Boolean(target.isUserRoom),
+              })
             }
-          }}
-          onUpdateOwnPoster={(updated) => {
-            if (!selectedCharProfile) return;
-            if (selectedCharProfile.isSelf) {
-              updateProfile({
+            onSelectPerson={(person) => {
+              const matchedArtist = artists.find((a) => a.id === person.id);
+              if (matchedArtist) {
+                setSelectedCharProfile({
+                  id: matchedArtist.id,
+                  userId: matchedArtist.userId,
+                  name: matchedArtist.nickname || matchedArtist.name,
+                  buildingName: matchedArtist.buildingName,
+                  isUserRoom: Boolean(matchedArtist.isUserRoom),
+                  bio: matchedArtist.bio,
+                  statement: matchedArtist.statement,
+                  characterCustom: matchedArtist.characterCustom,
+                });
+              } else {
+                setSelectedCharProfile(person);
+              }
+            }}
+            onUpdateOwnPoster={(updated) => {
+              if (!selectedCharProfile) return;
+              if (selectedCharProfile.isSelf) {
+                updateProfile({
+                  buildingName: updated.buildingName,
+                  bio: updated.bio,
+                  statement: updated.statement,
+                });
+              }
+              const allArtists = getStoredArtists();
+              const targetId = selectedCharProfile.id;
+              if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
+                const nextArtists = allArtists.map((a) =>
+                  a.id === targetId
+                    ? {
+                        ...a,
+                        buildingName: updated.buildingName,
+                        bio: updated.bio,
+                        statement: updated.statement,
+                      }
+                    : a
+                );
+                saveArtistsToStorage(nextArtists);
+                const updatedTarget = nextArtists.find((a) => a.id === targetId);
+                if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
+                window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+              }
+              setSelectedCharProfile({
+                ...selectedCharProfile,
                 buildingName: updated.buildingName,
                 bio: updated.bio,
                 statement: updated.statement,
               });
-            }
-            const allArtists = getStoredArtists();
-            const targetId = selectedCharProfile.id;
-            if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
-              const nextArtists = allArtists.map((a) =>
-                a.id === targetId
-                  ? {
-                      ...a,
-                      buildingName: updated.buildingName,
-                      bio: updated.bio,
-                      statement: updated.statement,
-                    }
-                  : a
-              );
-              saveArtistsToStorage(nextArtists);
-              const updatedTarget = nextArtists.find((a) => a.id === targetId);
-              if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
-              window.dispatchEvent(new CustomEvent('oag-artists-updated'));
-            }
-            setSelectedCharProfile({
-              ...selectedCharProfile,
-              buildingName: updated.buildingName,
-              bio: updated.bio,
-              statement: updated.statement,
-            });
-          }}
-          onVisitSpace={(targetId) => {
-            const isSelfVisit = Boolean(selectedCharProfile?.isSelf || targetId === '__SELF__');
-            setSelectedCharProfile(null);
-            if (isSelfVisit) {
-              setIsFriendsOpen(false);
-              window.dispatchEvent(new CustomEvent('oag-open-my-studio'));
-              return;
-            }
-            handleVisitFriend(targetId);
-          }}
-          onClose={() => setSelectedCharProfile(null)}
-        />
+            }}
+            onVisitSpace={(targetId) => {
+              const isSelfVisit = Boolean(selectedCharProfile?.isSelf || targetId === '__SELF__');
+              setSelectedCharProfile(null);
+              if (isSelfVisit) {
+                setIsFriendsOpen(false);
+                window.dispatchEvent(new CustomEvent('oag-open-my-studio'));
+                return;
+              }
+              handleVisitFriend(targetId);
+            }}
+            onClose={() => setSelectedCharProfile(null)}
+          />
+        )}
 
-        <MonthlyRankingModal
-          isOpen={isRankingOpen}
-          onClose={() => setIsRankingOpen(false)}
-          artists={artists}
-          onVisitArtist={(targetArtist) => onEnterGallery(targetArtist)}
-          onSelectSponsorNickname={(nickname) => {
-            const matched = artists.find(
-              (a) => a.nickname === nickname || a.name === nickname
-            );
-            if (matched) {
-              setSelectedCharProfile({
-                id: matched.id,
-                userId: matched.userId,
-                name: matched.nickname || matched.name,
-                buildingName: matched.buildingName,
-                isUserRoom: Boolean(matched.isUserRoom),
-                isSelf: Boolean(user && (user.artistId === matched.id || user.nickname === nickname)),
-                bio: matched.bio,
-                statement: matched.statement,
-                characterCustom: matched.characterCustom,
-              });
-            } else {
-              setSelectedCharProfile({
-                id: nickname,
-                name: nickname,
-                buildingName: `${nickname}의 큐브`,
-                isUserRoom: true,
-                isSelf: Boolean(user && user.nickname === nickname),
-                bio: '',
-                statement: '방문을 환영합니다!',
-              });
-            }
-          }}
-        />
+        {isRankingOpen && (
+          <MonthlyRankingModal
+            isOpen={isRankingOpen}
+            onClose={() => setIsRankingOpen(false)}
+            artists={artists}
+            onVisitArtist={(targetArtist) => onEnterGallery(targetArtist)}
+            onSelectSponsorNickname={(nickname) => {
+              const matched = artists.find(
+                (a) => a.nickname === nickname || a.name === nickname
+              );
+              if (matched) {
+                setSelectedCharProfile({
+                  id: matched.id,
+                  userId: matched.userId,
+                  name: matched.nickname || matched.name,
+                  buildingName: matched.buildingName,
+                  isUserRoom: Boolean(matched.isUserRoom),
+                  isSelf: Boolean(user && (user.artistId === matched.id || user.nickname === nickname)),
+                  bio: matched.bio,
+                  statement: matched.statement,
+                  characterCustom: matched.characterCustom,
+                });
+              } else {
+                setSelectedCharProfile({
+                  id: nickname,
+                  name: nickname,
+                  buildingName: `${nickname}의 큐브`,
+                  isUserRoom: true,
+                  isSelf: Boolean(user && user.nickname === nickname),
+                  bio: '',
+                  statement: '방문을 환영합니다!',
+                });
+              }
+            }}
+          />
+        )}
       </>
     );
   }
@@ -1139,9 +1147,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const cottageLiveDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const clickableMeshesRef = useRef<THREE.Mesh[]>([]);
   const meshToBuildingMapRef = useRef<WeakMap<THREE.Object3D, ClickableBuildingEntry>>(new WeakMap());
+  const clickableBuildingsInstMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const clickableBuildingEntriesRef = useRef<SeoulClickableTargetSpec<Artist>[]>([]);
   const clickableCharMeshesRef = useRef<THREE.Object3D[]>([]);
   const meshToCharProfileMapRef = useRef<WeakMap<THREE.Object3D, CharacterProfileTarget>>(new WeakMap());
   const selectedBuildingRef = useRef<{ artistId: string; x: number; y: number; z: number } | null>(null);
+  const clickRaycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
+  const clickMouseVecRef = useRef<THREE.Vector2>(new THREE.Vector2());
 
   // 2중 조건: 일반 작가 갤러리는 hide_from_world_map=true AND 유효한 plot_code(A-001~E-088)가 모두 있을 때만 3D 로드맵에 노출
   const villageArtists = useMemo(
@@ -1333,13 +1345,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const handleMapClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!mapRef.current || dragDistRef.current > 8) return;
+      const instBuildingsMesh = clickableBuildingsInstMeshRef.current;
       if (
         cameraRef.current &&
-        (clickableMeshesRef.current.length > 0 || clickableCharMeshesRef.current.length > 0)
+        (instBuildingsMesh ||
+          clickableMeshesRef.current.length > 0 ||
+          clickableCharMeshesRef.current.length > 0)
       ) {
         const rect = mapRef.current.getBoundingClientRect();
-        const raycaster = new THREE.Raycaster();
-        const mouseVec = new THREE.Vector2(
+        const raycaster = clickRaycasterRef.current;
+        const mouseVec = clickMouseVecRef.current;
+        mouseVec.set(
           ((e.clientX - rect.left) / rect.width) * 2 - 1,
           -((e.clientY - rect.top) / rect.height) * 2 + 1
         );
@@ -1363,32 +1379,63 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           }
         }
 
-        const hits = raycaster.intersectObjects(clickableMeshesRef.current, false);
-        if (hits.length > 0) {
-          const found = meshToBuildingMapRef.current.get(hits[0].object);
-          if (found) {
-            const cur = selectedBuildingRef.current;
-            const isSameSpot =
-              cur &&
-              cur.artistId === found.artist.id &&
-              Math.hypot(cur.x - found.worldX, cur.z - found.worldZ) < 0.25;
-            if (isSameSpot) {
-              handleEnterGallery(found.artist);
-            } else {
-              if (cur && cur.artistId !== found.artist.id) {
-                const prevEl = cottageDomRefs.current[cur.artistId];
-                if (prevEl) prevEl.style.display = 'none';
-              }
-              selectedBuildingRef.current = {
-                artistId: found.artist.id,
-                x: found.worldX,
-                y: found.roofH,
-                z: found.worldZ,
+        // Raycast unified InstancedMesh building hitboxes (instanceId -> artist) AND Plaza fountain meshes
+        let bestTarget: { artist: Artist; worldX: number; worldZ: number; roofH: number } | null = null;
+        let bestDist = Infinity;
+
+        if (instBuildingsMesh) {
+          const instHits = raycaster.intersectObject(instBuildingsMesh, false);
+          if (instHits.length > 0 && instHits[0].instanceId !== undefined) {
+            const spec = clickableBuildingEntriesRef.current[instHits[0].instanceId];
+            if (spec) {
+              bestDist = instHits[0].distance;
+              bestTarget = {
+                artist: spec.data,
+                worldX: spec.worldX,
+                worldZ: spec.worldZ,
+                roofH: spec.roofH,
               };
-              playSfx('click');
             }
-            return;
           }
+        }
+
+        if (clickableMeshesRef.current.length > 0) {
+          const hits = raycaster.intersectObjects(clickableMeshesRef.current, false);
+          if (hits.length > 0 && hits[0].distance < bestDist) {
+            const found = meshToBuildingMapRef.current.get(hits[0].object);
+            if (found) {
+              bestTarget = {
+                artist: found.artist,
+                worldX: found.worldX,
+                worldZ: found.worldZ,
+                roofH: found.roofH,
+              };
+            }
+          }
+        }
+
+        if (bestTarget) {
+          const cur = selectedBuildingRef.current;
+          const isSameSpot =
+            cur &&
+            cur.artistId === bestTarget.artist.id &&
+            Math.hypot(cur.x - bestTarget.worldX, cur.z - bestTarget.worldZ) < 0.25;
+          if (isSameSpot) {
+            handleEnterGallery(bestTarget.artist);
+          } else {
+            if (cur && cur.artistId !== bestTarget.artist.id) {
+              const prevEl = cottageDomRefs.current[cur.artistId];
+              if (prevEl) prevEl.style.display = 'none';
+            }
+            selectedBuildingRef.current = {
+              artistId: bestTarget.artist.id,
+              x: bestTarget.worldX,
+              y: bestTarget.roofH,
+              z: bestTarget.worldZ,
+            };
+            playSfx('click');
+          }
+          return;
         } else {
           if (selectedBuildingRef.current) {
             const prevEl = cottageDomRefs.current[selectedBuildingRef.current.artistId];
@@ -1409,16 +1456,20 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     if (!user && !isGuest) {
       clickableCharMeshesRef.current = [];
       clickableMeshesRef.current = [];
+      clickableBuildingsInstMeshRef.current = null;
+      clickableBuildingEntriesRef.current = [];
       container.innerHTML = '';
       return;
     }
 
-    // === ARTPOP SEOUL TERRAIN V1 + BUILDING LAYOUT V3 + AGX LIGHTING ===
+    // === ARTPOP SEOUL TERRAIN V1 + BUILDING LAYOUT V3 + 2-TIER INSTANCED LOD ===
     setIsTerrainLoading(true);
     let isSceneDisposed = false;
-    let disposeTerrainDecoder: (() => void) | null = null;
+    let attachedTerrainScene: THREE.Group | null = null;
     let animateWaterFn: ((elapsedSeconds: number) => void) | null = null;
     let collisionEngine: SeoulTerrainCollisionEngine | null = null;
+    let buildingLODController: SeoulBuildingLODController<Artist> | null = null;
+    let updateTerrainVisibilityFn: ((fx: number, fz: number, isOverview: boolean, force?: boolean) => void) | null = null;
 
     const applySrgbToObjectTextures = (root: THREE.Object3D) => {
       root.traverse((obj) => {
@@ -1476,10 +1527,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyTerrainLightingFn?.(loadedSpec);
     });
 
-    // Subtle calm twilight horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
+    // Subtle calm 5 PM horizon basin well below Seoul's sculpted -0.47 soil-cut skirt
     const outerBackdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 520),
-      new THREE.MeshStandardMaterial({ color: 0x7c93b2, roughness: 0.72, metalness: 0.08 })
+      new THREE.MeshStandardMaterial({ color: 0x8fb5cf, roughness: 0.78, metalness: 0.05 })
     );
     outerBackdrop.rotation.x = -Math.PI / 2;
     outerBackdrop.position.y = -0.56;
@@ -1488,225 +1539,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     outerBackdrop.updateMatrix();
     scene.add(outerBackdrop);
 
-    // Geometry caches for clickable artist cottages & cafe
-    const boxGeoCache = new Map<string, THREE.BoxGeometry>();
-    const getBoxGeo = (bw: number, bh: number, bd: number): THREE.BoxGeometry => {
-      const key = `${bw.toFixed(3)}_${bh.toFixed(3)}_${bd.toFixed(3)}`;
-      let geo = boxGeoCache.get(key);
-      if (!geo) {
-        geo = new THREE.BoxGeometry(bw, bh, bd);
-        boxGeoCache.set(key, geo);
-      }
-      return geo;
-    };
-
-    const gableGeoCache = new Map<string, THREE.BufferGeometry>();
-    const getSolidGableGeo = (gw: number, gh: number, gd: number): THREE.BufferGeometry => {
-      const key = `${gw.toFixed(3)}_${gh.toFixed(3)}_${gd.toFixed(3)}`;
-      let geo = gableGeoCache.get(key);
-      if (!geo) {
-        const shape = new THREE.Shape();
-        shape.moveTo(-gw * 0.5, 0);
-        shape.lineTo(gw * 0.5, 0);
-        shape.lineTo(0, gh);
-        shape.closePath();
-        geo = new THREE.ExtrudeGeometry(shape, { depth: gd, bevelEnabled: false });
-        geo.translate(0, 0, -gd * 0.5);
-        geo.computeVertexNormals();
-        gableGeoCache.set(key, geo);
-      }
-      return geo;
-    };
-
-    // Shared Cottage Materials calibrated for AgX + sRGB
-    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3714, roughness: 0.82 });
-    const awnCv = document.createElement('canvas');
-    awnCv.width = 128;
-    awnCv.height = 32;
-    const aCtx = awnCv.getContext('2d')!;
-    for (let s = 0; s < 8; s++) {
-      aCtx.fillStyle = s % 2 === 0 ? '#f7eee0' : '#d19242';
-      aCtx.fillRect(s * 16, 0, 16, 32);
-    }
-    const awningTex = new THREE.CanvasTexture(awnCv);
-    awningTex.colorSpace = THREE.SRGBColorSpace;
-    const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
-
-    const wallCreamMat = new THREE.MeshStandardMaterial({ color: 0xf2e7d8, roughness: 0.8 });
-    const pilasterMat = new THREE.MeshStandardMaterial({ color: 0xdccab4, roughness: 0.6 });
-    const winGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfff2c8,
-      emissive: 0xffba49,
-      emissiveIntensity: 1.05,
-      roughness: 0.28,
-    });
-    const doorBlueMat = new THREE.MeshStandardMaterial({ color: 0x2e5b88, roughness: 0.58 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc2b6a6, roughness: 0.82 });
-    const potClayMat = new THREE.MeshStandardMaterial({ color: 0xb95c38, roughness: 0.76 });
-    const potGreenMat = new THREE.MeshStandardMaterial({ color: 0x4b7746, roughness: 0.74 });
-    const signBracketIronMat = new THREE.MeshStandardMaterial({ color: 0x2c3440, metalness: 0.45, roughness: 0.45 });
-    const signWoodFrameMat = new THREE.MeshStandardMaterial({ color: 0x6b4324, roughness: 0.68 });
-    const signCreamBoardMat = new THREE.MeshStandardMaterial({ color: 0xfaf2e4, roughness: 0.56 });
-    const chimneyBrickMat = new THREE.MeshStandardMaterial({ color: 0x9c4e3b, roughness: 0.82 });
-
-    const addSeamlessGableRoof = (
-      parent: THREE.Object3D,
-      bw: number,
-      bh: number,
-      bd: number,
-      zCenter: number,
-      roofRise: number,
-      gableWallMat: THREE.Material,
-      roofSlopeMat: THREE.Material,
-      ridgeCapMat: THREE.Material,
-      eavesTrimMat: THREE.Material
-    ) => {
-      const eavesTrim = new THREE.Mesh(getBoxGeo(bw + 0.08, 0.055, bd + 0.08), eavesTrimMat);
-      eavesTrim.position.set(0, bh, zCenter);
-      parent.add(eavesTrim);
-
-      const gablePrism = new THREE.Mesh(getSolidGableGeo(bw, roofRise + 0.02, bd), gableWallMat);
-      gablePrism.position.set(0, bh - 0.02, zCenter);
-      gablePrism.castShadow = true;
-      gablePrism.receiveShadow = true;
-      parent.add(gablePrism);
-
-      const halfSpan = bw * 0.5;
-      const slopeAngle = Math.atan2(roofRise, halfSpan);
-      const overhang = 0.1;
-      const slabLen = Math.hypot(roofRise, halfSpan) + overhang;
-      const slabThick = 0.075;
-      const midX = halfSpan * 0.5 + Math.cos(slopeAngle) * (overhang * 0.35);
-      const midY = bh + roofRise * 0.5 - Math.sin(slopeAngle) * (overhang * 0.35) + slabThick * 0.35;
-
-      [-1, 1].forEach((side) => {
-        const slab = new THREE.Mesh(getBoxGeo(slabLen, slabThick, bd + 0.14), roofSlopeMat);
-        slab.position.set(side * midX, midY, zCenter);
-        slab.rotation.z = side * -slopeAngle;
-        slab.castShadow = true;
-        slab.receiveShadow = true;
-        parent.add(slab);
-      });
-
-      const ridge = new THREE.Mesh(getBoxGeo(0.14, 0.08, bd + 0.18), ridgeCapMat);
-      ridge.position.set(0, bh + roofRise + 0.022, zCenter);
-      parent.add(ridge);
-    };
-
-    const add3DBuildingSignboard = (
-      parent: THREE.Object3D,
-      frontZ: number,
-      lintelY: number,
-      sideX: number,
-      accentMat: THREE.Material,
-      includeChimney = false,
-      roofBaseY = 0.74
-    ) => {
-      const lintelFrame = new THREE.Mesh(getBoxGeo(0.56, 0.13, 0.045), signWoodFrameMat);
-      lintelFrame.position.set(0, lintelY, frontZ);
-      lintelFrame.castShadow = true;
-      parent.add(lintelFrame);
-
-      const lintelBoard = new THREE.Mesh(getBoxGeo(0.49, 0.088, 0.054), signCreamBoardMat);
-      lintelBoard.position.set(0, lintelY, frontZ + 0.004);
-      parent.add(lintelBoard);
-
-      const lintelEmblem = new THREE.Mesh(getBoxGeo(0.32, 0.032, 0.062), accentMat);
-      lintelEmblem.position.set(0, lintelY, frontZ + 0.008);
-      parent.add(lintelEmblem);
-
-      const bracketArm = new THREE.Mesh(getBoxGeo(0.24, 0.024, 0.024), signBracketIronMat);
-      bracketArm.position.set(sideX + 0.11, lintelY - 0.04, frontZ - 0.05);
-      parent.add(bracketArm);
-
-      const hangBoardFrame = new THREE.Mesh(getBoxGeo(0.17, 0.13, 0.036), signWoodFrameMat);
-      hangBoardFrame.position.set(sideX + 0.14, lintelY - 0.13, frontZ - 0.05);
-      hangBoardFrame.castShadow = true;
-      parent.add(hangBoardFrame);
-
-      const hangBoardFace = new THREE.Mesh(getBoxGeo(0.135, 0.095, 0.044), signCreamBoardMat);
-      hangBoardFace.position.set(sideX + 0.14, lintelY - 0.13, frontZ - 0.05);
-      parent.add(hangBoardFace);
-
-      if (includeChimney) {
-        const chimneyShaft = new THREE.Mesh(getBoxGeo(0.15, 0.28, 0.15), chimneyBrickMat);
-        chimneyShaft.position.set(-0.32, roofBaseY + 0.22, -0.18);
-        chimneyShaft.castShadow = true;
-        parent.add(chimneyShaft);
-
-        const chimneyCap = new THREE.Mesh(getBoxGeo(0.19, 0.035, 0.19), stoneMat);
-        chimneyCap.position.set(-0.32, roofBaseY + 0.37, -0.18);
-        parent.add(chimneyCap);
-      }
-    };
-
-    const roofColorHexPool = [
-      0xb64b4b, // red
-      0x3c69a8, // blue
-      0x3d7d59, // green
-      0xc99c38, // yellow
-      0x744c2d, // brown
-      0x637080, // gray
-      0x354975, // navy
-      0x6f4d8a, // purple
-      0xc46735, // orange
-      0x4e93b8, // skyblue
-      0x749940, // lime
-      0x30343d, // black
-    ];
-    const createSlateTileRoofMaterial = (hex: number): THREE.MeshStandardMaterial => {
-      const cv = document.createElement('canvas');
-      cv.width = 128;
-      cv.height = 128;
-      const ctx = cv.getContext('2d')!;
-      const baseColor = new THREE.Color(hex);
-      ctx.fillStyle = `#${baseColor.getHexString()}`;
-      ctx.fillRect(0, 0, 128, 128);
-      for (let row = 0; row < 8; row++) {
-        const y = row * 16;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-        ctx.fillRect(0, y + 13, 128, 3);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
-        ctx.fillRect(0, y, 128, 2);
-        const offset = (row % 2) * 16;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.13)';
-        for (let col = 0; col < 128; col += 32) {
-          ctx.fillRect((col + offset) % 128, y, 2, 14);
-        }
-      }
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.66 });
-    };
-    const roofPaletteMats = roofColorHexPool.map(createSlateTileRoofMaterial);
-    const ROOF_COLOR_ENUM_INDEX: Record<string, number> = {
-      red: 0,
-      blue: 1,
-      green: 2,
-      yellow: 3,
-      brown: 4,
-      gray: 5,
-      navy: 6,
-      purple: 7,
-      orange: 8,
-      skyblue: 9,
-      lime: 10,
-      black: 11,
-    };
-    const pickIrregularRoofMat = (wx: number, wz: number, seed: number) => {
-      const ix = Math.round((wx + 60) * 13.7);
-      const iz = Math.round((wz + 60) * 17.3);
-      let hHash = (ix * 374761393 + iz * 668265263 + seed * 1442695041) | 0;
-      hHash = Math.imul(hHash ^ (hHash >>> 13), 1274126177);
-      hHash = hHash ^ (hHash >>> 16);
-      return roofPaletteMats[Math.abs(hHash) % roofPaletteMats.length];
-    };
-
-    const cottageEntries: { group: THREE.Group; artist: Artist; isCustomGlb?: boolean }[] = [];
+    const cottageLiveAnchors: { x: number; z: number; artist: Artist; lastVisible: boolean }[] = [];
     clickableMeshesRef.current = [];
     meshToBuildingMapRef.current = new WeakMap();
+    clickableBuildingsInstMeshRef.current = null;
+    clickableBuildingEntriesRef.current = [];
 
     const registerClickableMesh = (
       mesh: THREE.Mesh,
@@ -1782,324 +1619,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       sprite.position.set(wx, yPos, wz);
       sprite.scale.set(1.12, 0.28, 1);
       sprite.renderOrder = 20;
-      sprite.visible = true;
-      scene.add(sprite);
+      sprite.visible = false; // Distance-culled dynamically around player in animateMap()
+      sprite.matrixAutoUpdate = false;
       sprite.updateMatrix();
+      scene.add(sprite);
       sprite.updateMatrixWorld(true);
       roofNameTagEntries.push({ sprite, wx, wz, artistId });
-    };
-
-    let verditerTemplatePromise: Promise<THREE.Group | null> | null = null;
-    let verditerTemplateRoot: THREE.Group | null = null;
-
-    const getVerditerBlueTemplate = (): Promise<THREE.Group | null> => {
-      if (verditerTemplatePromise) return verditerTemplatePromise;
-      const gltfLoader = new GLTFLoader();
-      verditerTemplatePromise = new Promise((resolve) => {
-        gltfLoader.load(
-          '/models/VerditerBlue.glb',
-          (gltf) => {
-            if (isSceneDisposed) {
-              disposeObject3D(gltf.scene);
-              resolve(null);
-              return;
-            }
-            const modelRoot = gltf.scene;
-            modelRoot.updateMatrixWorld(true);
-            const rawBox = new THREE.Box3().setFromObject(modelRoot);
-            const rawSize = rawBox.getSize(new THREE.Vector3());
-            const maxHoriz = Math.max(rawSize.x, rawSize.z, 0.001);
-            // Fit cleanly inside 1x1 Seoul V3 shop slot (0.98 units max width/depth)
-            const fitScale = 0.98 / maxHoriz;
-            modelRoot.scale.setScalar(fitScale);
-            modelRoot.position.set(
-              -(rawBox.min.x + rawBox.max.x) * 0.5 * fitScale,
-              -rawBox.min.y * fitScale,
-              -(rawBox.min.z + rawBox.max.z) * 0.5 * fitScale
-            );
-            modelRoot.traverse((child) => {
-              const m = child as THREE.Mesh;
-              if (m.isMesh) {
-                const mats = Array.isArray(m.material) ? m.material : [m.material];
-                let hasTransparentMat = false;
-                mats.forEach((mat) => {
-                  if (!mat) return;
-                  if (mat.transparent) hasTransparentMat = true;
-                });
-                m.castShadow = !hasTransparentMat;
-                m.receiveShadow = true;
-              }
-            });
-            verditerTemplateRoot = modelRoot;
-            resolve(modelRoot);
-          },
-          undefined,
-          () => resolve(null)
-        );
-      });
-      return verditerTemplatePromise;
-    };
-
-    const attachVerditerBlueSlot = (slot: SeoulBuildingSlot, linkedArtist?: Artist) => {
-      const [wx, wy, wz] = slot.position_xyz;
-      const group = new THREE.Group();
-      group.position.set(wx, wy, wz);
-      group.rotation.y = slot.yaw_y_rad_for_model_front_plus_z;
-      scene.add(group);
-      const roofH = 1.05;
-      if (linkedArtist) {
-        cottageEntries.push({ group, artist: linkedArtist, isCustomGlb: true });
-        if (!linkedArtist.isUserRoom && !linkedArtist.isCafe && !linkedArtist.isPlaza) {
-          addArtistRoofNameTag(linkedArtist.nickname || linkedArtist.name, wx, wz, 1.32, linkedArtist.id);
-        }
-      }
-      const hitboxGeo = new THREE.BoxGeometry(0.98, 0.92, 0.98);
-      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
-      hitboxMesh.position.set(0, 0.46, 0);
-      group.add(hitboxMesh);
-      group.updateMatrixWorld(true);
-      if (linkedArtist) registerClickableMesh(hitboxMesh, linkedArtist, wx, wz, roofH);
-
-      getVerditerBlueTemplate().then((template) => {
-        if (isSceneDisposed || !template) return;
-        const clone = template.clone(true);
-        group.add(clone);
-        group.updateMatrixWorld(true);
-        clone.traverse((child) => {
-          child.matrixAutoUpdate = false;
-          const m = child as THREE.Mesh;
-          if (m.isMesh && linkedArtist) registerClickableMesh(m, linkedArtist, wx, wz, roofH);
-        });
-        const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
-        if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
-        group.remove(hitboxMesh);
-        hitboxGeo.dispose();
-        hitboxMat.dispose();
-        lightingRig.follow(charPosRef.current.x, charPosRef.current.z, true);
-      });
-    };
-
-    const attachVerbleStudioSlot = (slot: SeoulBuildingSlot, linkedArtist?: Artist) => {
-      const [wx, wy, wz] = slot.position_xyz;
-      const group = new THREE.Group();
-      group.position.set(wx, wy, wz);
-      group.rotation.y = slot.yaw_y_rad_for_model_front_plus_z;
-      scene.add(group);
-      const roofH = 1.24;
-      if (linkedArtist) {
-        cottageEntries.push({ group, artist: linkedArtist, isCustomGlb: true });
-        if (!linkedArtist.isUserRoom && !linkedArtist.isCafe && !linkedArtist.isPlaza) {
-          addArtistRoofNameTag(linkedArtist.nickname || linkedArtist.name, wx, wz, 1.46, linkedArtist.id);
-        }
-      }
-      const hitboxGeo = new THREE.BoxGeometry(0.98, 1.12, 0.98);
-      const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const hitboxMesh = new THREE.Mesh(hitboxGeo, hitboxMat);
-      hitboxMesh.position.set(0, 0.56, 0);
-      group.add(hitboxMesh);
-      group.updateMatrixWorld(true);
-      if (linkedArtist) registerClickableMesh(hitboxMesh, linkedArtist, wx, wz, roofH);
-
-      const gltfLoader = new GLTFLoader();
-      gltfLoader.load(
-        '/models/ARTPop_VerbleStudio.glb',
-        (gltf) => {
-          if (isSceneDisposed) {
-            disposeObject3D(gltf.scene);
-            return;
-          }
-          const modelRoot = gltf.scene;
-          const nodesToRemove: THREE.Object3D[] = [];
-          modelRoot.traverse((child) => {
-            const m = child as THREE.Mesh;
-            if (m.isMesh) {
-              const mats = Array.isArray(m.material) ? m.material : [m.material];
-              const isStudioFloor =
-                m.name === '평면' ||
-                mats.some((mat) => mat && (mat.name === 'Studio floor' || mat.name === 'Studio | ground'));
-              if (isStudioFloor) {
-                nodesToRemove.push(m);
-                return;
-              }
-              let hasTransparentMat = false;
-              mats.forEach((mat) => {
-                if (mat?.transparent) hasTransparentMat = true;
-              });
-              m.castShadow = !hasTransparentMat;
-              m.receiveShadow = true;
-            }
-          });
-          nodesToRemove.forEach((node) => {
-            node.parent?.remove(node);
-            disposeObject3D(node);
-          });
-
-          // Per ARTPOP_Integration.md: 6.58m building scaled cleanly into 1x1 slot (~0.149)
-          const VERBLE_SCALE = 0.149;
-          modelRoot.scale.setScalar(VERBLE_SCALE);
-          modelRoot.position.set(0, 0, 0);
-          group.add(modelRoot);
-          group.updateMatrixWorld(true);
-          modelRoot.traverse((child) => {
-            child.matrixAutoUpdate = false;
-            const m = child as THREE.Mesh;
-            if (m.isMesh && linkedArtist) registerClickableMesh(m, linkedArtist, wx, wz, roofH);
-          });
-          const hbIdx = clickableMeshesRef.current.indexOf(hitboxMesh);
-          if (hbIdx >= 0) clickableMeshesRef.current.splice(hbIdx, 1);
-          group.remove(hitboxMesh);
-          hitboxGeo.dispose();
-          hitboxMat.dispose();
-          lightingRig.follow(charPosRef.current.x, charPosRef.current.z, true);
-        },
-        undefined,
-        () => {}
-      );
-    };
-
-    const buildArtistOrCafeCottageOnSlot = (artist: Artist, slot: SeoulBuildingSlot, seedIdx: number) => {
-      const [wx, wy, wz] = slot.position_xyz;
-      const cottage = new THREE.Group();
-      const explicitRoofIdx = artist.themeColor
-        ? ROOF_COLOR_ENUM_INDEX[String(artist.themeColor).trim().toLowerCase()]
-        : undefined;
-      const roofMat =
-        explicitRoofIdx !== undefined
-          ? roofPaletteMats[explicitRoofIdx]
-          : pickIrregularRoofMat(wx, wz, seedIdx * 29 + 7);
-
-      if (artist.isCafe) {
-        const cafeDeckMat = new THREE.MeshStandardMaterial({ color: 0x854d1e, roughness: 0.78 });
-        const cafeWainscotMat = new THREE.MeshStandardMaterial({ color: 0x542c12, roughness: 0.72 });
-        const cafeAwningGreenMat = new THREE.MeshStandardMaterial({ color: 0x2a6e44, roughness: 0.66 });
-        const cafeCupMat = new THREE.MeshStandardMaterial({ color: 0xfaf5ed, roughness: 0.36 });
-        const cafeCoffeeMat = new THREE.MeshStandardMaterial({ color: 0x3b1d0a, roughness: 0.3 });
-
-        const deck = new THREE.Mesh(getBoxGeo(1.42, 0.09, 1.24), cafeDeckMat);
-        deck.position.set(0, 0.045, 0.06);
-        cottage.add(deck);
-
-        const body = new THREE.Mesh(getBoxGeo(1.24, 0.76, 0.94), wallCreamMat);
-        body.position.set(0, 0.47, -0.04);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        cottage.add(body);
-
-        const wainscot = new THREE.Mesh(getBoxGeo(1.26, 0.26, 0.96), cafeWainscotMat);
-        wainscot.position.set(0, 0.22, -0.04);
-        cottage.add(wainscot);
-
-        const roofBase = new THREE.Mesh(getBoxGeo(1.36, 0.14, 1.06), roofMat);
-        roofBase.position.set(0, 0.91, -0.04);
-        roofBase.castShadow = true;
-        cottage.add(roofBase);
-
-        const signboard = new THREE.Mesh(getBoxGeo(0.92, 0.16, 0.09), cafeWainscotMat);
-        signboard.position.set(0, 1.05, 0.38);
-        cottage.add(signboard);
-        const signInnerBoard = new THREE.Mesh(getBoxGeo(0.84, 0.11, 0.10), signCreamBoardMat);
-        signInnerBoard.position.set(0, 1.05, 0.385);
-        cottage.add(signInnerBoard);
-
-        const signSaucer = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.04, 14), cafeCupMat);
-        signSaucer.position.set(0, 1.01, -0.06);
-        cottage.add(signSaucer);
-        const signCup = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.13, 0.2, 14), cafeCupMat);
-        signCup.position.set(0, 1.13, -0.06);
-        cottage.add(signCup);
-        const signCoffee = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.02, 12), cafeCoffeeMat);
-        signCoffee.position.set(0, 1.235, -0.06);
-        cottage.add(signCoffee);
-
-        const awningFrame = new THREE.Mesh(getBoxGeo(1.24, 0.05, 0.34), awningMat);
-        awningFrame.position.set(0, 0.72, 0.52);
-        awningFrame.rotation.x = 0.34;
-        cottage.add(awningFrame);
-        for (let s = 0; s < 7; s++) {
-          if (s % 2 === 0) {
-            const stripe = new THREE.Mesh(getBoxGeo(0.16, 0.058, 0.35), cafeAwningGreenMat);
-            stripe.position.set((s - 3) * 0.17, 0.72, 0.52);
-            stripe.rotation.x = 0.34;
-            cottage.add(stripe);
-          }
-        }
-
-        const winFrame = new THREE.Mesh(getBoxGeo(0.58, 0.36, 0.05), darkWoodMat);
-        winFrame.position.set(-0.22, 0.46, 0.43);
-        cottage.add(winFrame);
-        const winPane = new THREE.Mesh(getBoxGeo(0.50, 0.28, 0.06), winGlowMat);
-        winPane.position.set(-0.22, 0.46, 0.435);
-        cottage.add(winPane);
-
-        const cafeDoor = new THREE.Mesh(getBoxGeo(0.28, 0.48, 0.05), cafeWainscotMat);
-        cafeDoor.position.set(0.32, 0.34, 0.43);
-        cottage.add(cafeDoor);
-
-        cottage.scale.setScalar(0.66); // Fits cleanly inside 1x1 SHOP slot
-      } else {
-        const body = new THREE.Mesh(getBoxGeo(1.12, 0.74, 0.92), wallCreamMat);
-        body.position.set(0, 0.37, 0);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        cottage.add(body);
-
-        addSeamlessGableRoof(cottage, 1.12, 0.74, 0.92, 0, 0.36, wallCreamMat, roofMat, roofMat, pilasterMat);
-        add3DBuildingSignboard(cottage, 0.47, 0.78, 0.56, roofMat, true, 0.74);
-
-        const awning = new THREE.Mesh(getBoxGeo(1.02, 0.055, 0.28), awningMat);
-        awning.position.set(0, 0.65, 0.52);
-        awning.rotation.x = 0.35;
-        cottage.add(awning);
-
-        const winFrame = new THREE.Mesh(getBoxGeo(0.34, 0.3, 0.05), darkWoodMat);
-        winFrame.position.set(-0.24, 0.41, 0.46);
-        cottage.add(winFrame);
-        const winPane = new THREE.Mesh(getBoxGeo(0.27, 0.24, 0.06), winGlowMat);
-        winPane.position.set(-0.24, 0.41, 0.465);
-        cottage.add(winPane);
-
-        const flowerBox = new THREE.Mesh(getBoxGeo(0.34, 0.07, 0.08), signWoodFrameMat);
-        flowerBox.position.set(-0.24, 0.24, 0.50);
-        cottage.add(flowerBox);
-        const flowerHedge = new THREE.Mesh(getBoxGeo(0.30, 0.06, 0.06), potGreenMat);
-        flowerHedge.position.set(-0.24, 0.29, 0.50);
-        cottage.add(flowerHedge);
-
-        const door = new THREE.Mesh(getBoxGeo(0.26, 0.45, 0.05), doorBlueMat);
-        door.position.set(0.16, 0.23, 0.46);
-        cottage.add(door);
-        const step = new THREE.Mesh(getBoxGeo(0.36, 0.05, 0.18), stoneMat);
-        step.position.set(0.16, 0.025, 0.54);
-        cottage.add(step);
-
-        [-0.42, 0.42].forEach((px) => {
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.12, 8), potClayMat);
-          pot.position.set(px, 0.06, 0.52);
-          cottage.add(pot);
-          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), potGreenMat);
-          bush.position.set(px, 0.16, 0.52);
-          cottage.add(bush);
-        });
-
-        cottage.scale.setScalar(0.72); // Fits cleanly inside 1x1 Seoul gallery slot
-      }
-
-      cottage.position.set(wx, wy, wz);
-      cottage.rotation.y = slot.yaw_y_rad_for_model_front_plus_z;
-      scene.add(cottage);
-      cottageEntries.push({ group: cottage, artist });
-
-      const roofH = artist.isCafe ? 0.96 : 0.98;
-      if (!artist.isPlaza && !artist.isCafe && !artist.isUserRoom) {
-        addArtistRoofNameTag(artist.nickname || artist.name, wx, wz, 1.24, artist.id);
-      }
-      cottage.updateMatrixWorld(true);
-      cottage.traverse((child) => {
-        child.matrixAutoUpdate = false;
-        const m = child as THREE.Mesh;
-        if (m.isMesh) registerClickableMesh(m, artist, wx, wz, roofH);
-      });
     };
 
     const plazaArtist = villageArtists.find((a) => a.isPlaza);
@@ -2168,15 +1693,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       yaw_y_rad_for_model_front_plus_z: p.yawRad,
     });
 
-    // Parallel load: Seoul 520 Plot List (A-001..E-088) + Collision JSON + Draco Terrain GLB
+    // Session-cached parallel load: Seoul 520 Plot List + Collision Engine + Gallery_v3_175KB.glb
     Promise.all([
-      fetch('/data/ARTPOP_Seoul_Plot_List.json').then((r) => r.json() as Promise<SeoulPlotListData>),
-      fetch('/data/ARTPOP_Seoul_Collision.json').then((r) => r.json() as Promise<SeoulCollisionData>),
+      loadCachedSeoulPlotList(),
+      loadCachedSeoulCollisionEngine(),
+      loadSeoulGalleryV3Template().catch((err) => {
+        console.warn('[WorldMap] Failed to load Gallery_v3_175KB.glb, falling back to LOD:', err);
+        return null;
+      }),
     ])
-      .then(([plotListData, collisionData]) => {
+      .then(([plotListData, cachedCollisionEngine, galleryV3Template]) => {
         if (isSceneDisposed) return;
 
-        collisionEngine = createSeoulTerrainCollision(collisionData);
+        collisionEngine = cachedCollisionEngine;
         collisionEngineRef.current = collisionEngine;
 
         const allPlots = (plotListData.plots || []).filter((p) => p.active !== false);
@@ -2188,7 +1717,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const assignedByPlotCode = new Map<string, Artist>();
 
         // Pass 1 (2중 조건 엄격 적용): hide_from_world_map=true AND 유효한 plot_code가 지정된 작가만 정확히 해당 부지에 배치
-        // (pos_x/pos_y 자동 폴백 없음, 랜드마크 3곳 A-050/B-085/E-022 제외)
         const allPlaceableArtists: Artist[] = [...(grandArtist ? [grandArtist] : []), ...galleryArtists];
         allPlaceableArtists.forEach((artist) => {
           const code = normalizeSeoulPlotCode(artist.plotCode);
@@ -2213,15 +1741,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           }
         }
 
-        // Pass 3: Build every plot (Landmarks, Central Gallery, Shops, Assigned Artists & Instanced Decorative Galleries)
-        let shopDecoIdx = 0;
-        let artistSeedIdx = 0;
-        const decorativeGallerySlots: SeoulBuildingSlot[] = [];
+        // Pass 3: Render ALL 520 roadmap buildings (100% always visible via 2-tier Gallery_v3_175KB LOD + Shadow Proxy + Instanced Hitbox)
+        const unitHeight = galleryV3Template ? galleryV3Template.unitHeight : 1.02;
+        const allBuildingSlots: SeoulBuildingSlot[] = [];
+        const roofHexBySlotIndex: number[] = [];
+        const clickableTargets: SeoulClickableTargetSpec<Artist>[] = [];
 
         for (let i = 0; i < allPlots.length; i++) {
           const plot = allPlots[i];
           const slot = plotToBuildingSlot(plot);
-          const assigned = assignedByPlotCode.get(plot.code);
+          allBuildingSlots.push(slot);
 
           occupiedCollisionList.push({
             id: plot.code,
@@ -2231,79 +1760,37 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             yaw: plot.yawRad,
           });
 
-          if (plot.type === 'landmark_namsan') {
-            const lm = buildSeoulLandmarkNamsan();
-            lm.position.set(plot.x, plot.y, plot.z);
-            lm.rotation.y = plot.yawRad;
-            lm.updateMatrixWorld(true);
-            lm.traverse((c) => {
-              c.matrixAutoUpdate = false;
+          const assigned = assignedByPlotCode.get(plot.code);
+          const linkedArtist = plot.type === 'central_gallery' ? assigned || plazaArtist : assigned;
+          roofHexBySlotIndex.push(
+            resolveSeoulRoofColorHex(linkedArtist?.themeColor, plot.x, plot.z, i * 17 + 7)
+          );
+          if (linkedArtist) {
+            const slotScale = Math.max(0.5, plot.w || 1);
+            const roofH = unitHeight * slotScale;
+            clickableTargets.push({
+              slotIndex: i,
+              worldX: plot.x,
+              worldZ: plot.z,
+              roofH: roofH + 0.08,
+              data: linkedArtist,
             });
-            scene.add(lm);
-          } else if (plot.type === 'landmark_palace') {
-            const lm = buildSeoulLandmarkPalace();
-            lm.position.set(plot.x, plot.y, plot.z);
-            lm.rotation.y = plot.yawRad;
-            lm.updateMatrixWorld(true);
-            lm.traverse((c) => {
-              c.matrixAutoUpdate = false;
-            });
-            scene.add(lm);
-          } else if (plot.type === 'landmark_tower') {
-            const lm = buildSeoulLandmarkTower();
-            lm.position.set(plot.x, plot.y, plot.z);
-            lm.rotation.y = plot.yawRad;
-            lm.updateMatrixWorld(true);
-            lm.traverse((c) => {
-              c.matrixAutoUpdate = false;
-            });
-            scene.add(lm);
-          } else if (plot.type === 'central_gallery') {
-            const cg = buildSeoulCentralGallery();
-            cg.position.set(plot.x, plot.y, plot.z);
-            cg.rotation.y = plot.yawRad;
-            cg.updateMatrixWorld(true);
-            const linkedCentral = assigned || plazaArtist;
-            if (linkedCentral) {
-              cottageEntries.push({ group: cg, artist: linkedCentral });
-              if (assigned) {
-                addArtistRoofNameTag(assigned.nickname || assigned.name, plot.x, plot.z, 2.25, assigned.id);
-              }
+            cottageLiveAnchors.push({ x: plot.x, z: plot.z, artist: linkedArtist, lastVisible: false });
+            if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
+              addArtistRoofNameTag(linkedArtist.nickname || linkedArtist.name, plot.x, plot.z, roofH + 0.28, linkedArtist.id);
             }
-            cg.traverse((c) => {
-              c.matrixAutoUpdate = false;
-              const m = c as THREE.Mesh;
-              if (m.isMesh && linkedCentral) {
-                registerClickableMesh(m, linkedCentral, plot.x, plot.z, 2.05);
-              }
-            });
-            scene.add(cg);
-          } else if (plot.type === 'shop') {
-            if (plot.code === 'B-111' || plot.v3Id === 'SHOP_015') {
-              attachVerditerBlueSlot(slot, assigned);
-            } else if (plot.code === 'A-109' || plot.v3Id === 'SHOP_016') {
-              attachVerbleStudioSlot(slot, assigned);
-            } else if (assigned) {
-              buildArtistOrCafeCottageOnSlot(assigned, slot, ++artistSeedIdx);
-            } else {
-              const shopMesh = buildSeoulBoutiqueShop(shopDecoIdx++);
-              shopMesh.position.set(plot.x, plot.y, plot.z);
-              shopMesh.rotation.y = plot.yawRad;
-              shopMesh.updateMatrixWorld(true);
-              shopMesh.traverse((c) => {
-                c.matrixAutoUpdate = false;
-              });
-              scene.add(shopMesh);
-            }
-          } else if (assigned) {
-            buildArtistOrCafeCottageOnSlot(assigned, slot, ++artistSeedIdx);
-          } else {
-            decorativeGallerySlots.push(slot);
           }
         }
 
-        const instancedGalleriesGroup = buildSeoulInstancedGalleries(decorativeGallerySlots);
-        scene.add(instancedGalleriesGroup);
+        buildingLODController = createSeoulBuildingLODController(
+          galleryV3Template,
+          allBuildingSlots,
+          roofHexBySlotIndex,
+          clickableTargets
+        );
+        scene.add(buildingLODController.group);
+        clickableBuildingsInstMeshRef.current = buildingLODController.clickableMesh;
+        clickableBuildingEntriesRef.current = buildingLODController.clickableEntries;
 
         collisionEngine.setOccupiedBuildings(occupiedCollisionList);
         setSeoulPlots(allPlots);
@@ -2315,24 +1802,23 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         charPosRef.current.z = safeSpawn.z;
         const spawnY = collisionEngine.getGroundHeight(safeSpawn.x, safeSpawn.z);
         charRig.characterGroup.position.set(safeSpawn.x, spawnY, safeSpawn.z);
-        lightingRig.follow(safeSpawn.x, safeSpawn.z, true);
+        const initOverview = wmOrbitRef.current.distance >= 12.5;
+        buildingLODController.updateLOD(camera, safeSpawn.x, safeSpawn.z, initOverview, true);
+        updateTerrainVisibilityFn?.(safeSpawn.x, safeSpawn.z, initOverview, true);
+        lightingRig.follow(safeSpawn.x, safeSpawn.z, true, initOverview);
       })
       .catch((err) => {
         console.warn('[WorldMap] Failed to load Seoul plot list / collision JSON:', err);
       });
 
-    // Load Draco-compressed ARTPOP_Seoul_Terrain_V1.glb (bridges, Han River, cobblestone paths, fountain, trees, lamps, benches, gates)
-    loadSeoulTerrainGLB()
-      .then(({ scene: terrain, disposeDecoder }) => {
-        if (isSceneDisposed) {
-          disposeObject3D(terrain);
-          disposeDecoder();
-          return;
-        }
-        disposeTerrainDecoder = disposeDecoder;
+    // Session-cached Draco-compressed ARTPOP_Seoul_Terrain_V1.glb (pre-decoded & batched ONCE across login/re-entry!)
+    loadCachedSeoulTerrainBundle(activeLightingJson)
+      .then(({ scene: terrain, prepared, terrainOpt }) => {
+        if (isSceneDisposed) return;
+        attachedTerrainScene = terrain;
         scene.add(terrain);
 
-        const prepared = prepareSeoulTerrain(terrain, activeLightingJson);
+        prepared.applyLightingSpec(activeLightingJson);
         animateWaterFn = prepared.animateWater;
         applyTerrainLightingFn = prepared.applyLightingSpec;
 
@@ -2343,10 +1829,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           });
         }
 
-        // Batch repeated meshes & merge unique static meshes per 16-unit zone (3,813 -> ~630 draw calls)
-        optimizeSeoulTerrainDrawCalls(terrain, new Set<THREE.Object3D>(prepared.fountainMeshes));
+        updateTerrainVisibilityFn = terrainOpt.updateVisibility;
+        const initOverview = wmOrbitRef.current.distance >= 12.5;
+        updateTerrainVisibilityFn(charPosRef.current.x, charPosRef.current.z, initOverview, true);
 
-        lightingRig.follow(charPosRef.current.x, charPosRef.current.z, true);
+        lightingRig.follow(charPosRef.current.x, charPosRef.current.z, true, initOverview);
         setIsTerrainLoading(false);
       })
       .catch((err) => {
@@ -2842,7 +2329,18 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     let cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
     let cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 131;
     let lastMiniMapCoordText = '';
+    let lastMiniMapX = Infinity;
+    let lastMiniMapZ = Infinity;
+    let lastMiniMapPlotCount = -1;
     let lastSelectedTagKey = '';
+    let lastTagCullX = Infinity;
+    let lastTagCullZ = Infinity;
+    let lastTagCullOverview = false;
+    let lastTagCullCount = -1;
+    const ROOF_TAG_CULL_R2 = 18.0 * 18.0;
+    const LIVE_BADGE_CULL_R2 = 18.0 * 18.0;
+    const plotRankBuffer: Array<{ p: SeoulPlotEntry; d2: number }> = [];
+
     const handleResize = () => {
       viewW = container.clientWidth || 1200;
       viewH = container.clientHeight || 800;
@@ -2851,6 +2349,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       camera.aspect = viewW / Math.max(1, viewH);
       camera.fov = computeWorldMapFov(wmOrbitRef.current.distance, camera.aspect);
       camera.updateProjectionMatrix();
+      const maxDpr = viewW <= 768 ? 1.25 : 1.5;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       renderer.setSize(viewW, viewH);
     };
     window.addEventListener('resize', handleResize);
@@ -3042,41 +2542,66 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(cPos.x, lookAtY, cPos.z);
 
-      // Keep crisp 2048x2048 runtime_shadow (±16) or overview (±62) frustum per ARTPOP_Lighting.json
-      lightingRig.follow(cPos.x, cPos.z, false, orbit.distance >= 12.5);
+      // Full-detail frustum-culled Gallery_v3_175KB instancing (all distances detailed!) + small-prop culling + 1024px shadow follow
+      const isOverview = orbit.distance >= 12.5;
+      buildingLODController?.updateLOD(camera, cPos.x, cPos.z, isOverview);
+      updateTerrainVisibilityFn?.(cPos.x, cPos.z, isOverview);
+      lightingRig.follow(cPos.x, cPos.z, false, isOverview);
 
-      // Update Real-Time Player Location Pin + Live Nearest Plot Code on Bottom-Right A-E Seoul Mini-Map
+      // Update Real-Time Player Location Pin + Live Nearest Plot Code ONLY when player moves (> 0.2u)
       if (miniMapPinRef.current) {
-        const { xPct: mxPct, zPct: mzPct } = worldToSeoulMiniMapPct(cPos.x, cPos.z);
-        const pinPx = (mxPct / 100) * cachedMiniMapW;
-        const pinPy = (mzPct / 100) * cachedMiniMapH;
-        miniMapPinRef.current.style.transform = `translate3d(${pinPx.toFixed(1)}px, ${pinPy.toFixed(1)}px, 0px) translate(-50%, -50%)`;
-        if (miniMapCoordsRef.current) {
-          const nearest = loadedSeoulPlots.length > 0 ? findNearestSeoulPlot(cPos.x, cPos.z, loadedSeoulPlots) : null;
-          const nextCoordText = nearest ? `${nearest.zone} · ${nearest.code}` : `${Math.round(mxPct)}, ${Math.round(mzPct)}`;
-          if (nextCoordText !== lastMiniMapCoordText) {
-            lastMiniMapCoordText = nextCoordText;
-            miniMapCoordsRef.current.textContent = nextCoordText;
+        const mmDx = cPos.x - lastMiniMapX;
+        const mmDz = cPos.z - lastMiniMapZ;
+        if (mmDx * mmDx + mmDz * mmDz > 0.04 || loadedSeoulPlots.length !== lastMiniMapPlotCount) {
+          lastMiniMapX = cPos.x;
+          lastMiniMapZ = cPos.z;
+          lastMiniMapPlotCount = loadedSeoulPlots.length;
+          const { xPct: mxPct, zPct: mzPct } = worldToSeoulMiniMapPct(cPos.x, cPos.z);
+          const pinPx = (mxPct / 100) * cachedMiniMapW;
+          const pinPy = (mzPct / 100) * cachedMiniMapH;
+          miniMapPinRef.current.style.transform = `translate3d(${pinPx.toFixed(1)}px, ${pinPy.toFixed(1)}px, 0px) translate(-50%, -50%)`;
+          if (miniMapCoordsRef.current) {
+            const nearest = loadedSeoulPlots.length > 0 ? findNearestSeoulPlot(cPos.x, cPos.z, loadedSeoulPlots) : null;
+            const nextCoordText = nearest ? `${nearest.zone} · ${nearest.code}` : `${Math.round(mxPct)}, ${Math.round(mzPct)}`;
+            if (nextCoordText !== lastMiniMapCoordText) {
+              lastMiniMapCoordText = nextCoordText;
+              miniMapCoordsRef.current.textContent = nextCoordText;
+            }
           }
         }
       }
 
-      // Update 3D floating plot code badges around player when '부지번호 ON'
+      // Update 3D floating plot code badges around player when '부지번호 ON' (zero per-frame heap allocation)
       const wantPlotBadges = showPlotCodes3DRef.current && loadedSeoulPlots.length > 0;
       if (!wantPlotBadges && lastPlotPoolVisible) {
         lastPlotPoolVisible = false;
         for (let i = 0; i < plotSpritePool.length; i++) plotSpritePool[i].visible = false;
-      } else if (wantPlotBadges && (nowPerf - lastPlotPoolUpdatePerf > 180 || !lastPlotPoolVisible)) {
+      } else if (wantPlotBadges && (nowPerf - lastPlotPoolUpdatePerf > 200 || !lastPlotPoolVisible)) {
         lastPlotPoolVisible = true;
         lastPlotPoolUpdatePerf = nowPerf;
-        const ranked = loadedSeoulPlots
-          .map((p) => ({ p, d2: (p.x - cPos.x) * (p.x - cPos.x) + (p.z - cPos.z) * (p.z - cPos.z) }))
-          .filter((item) => item.d2 <= 22 * 22)
-          .sort((a, b) => a.d2 - b.d2);
+        let rankCount = 0;
+        const maxR2 = 22 * 22;
+        for (let i = 0; i < loadedSeoulPlots.length; i++) {
+          const p = loadedSeoulPlots[i];
+          const dx = p.x - cPos.x;
+          const dz = p.z - cPos.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= maxR2) {
+            if (rankCount < plotRankBuffer.length) {
+              plotRankBuffer[rankCount].p = p;
+              plotRankBuffer[rankCount].d2 = d2;
+            } else {
+              plotRankBuffer.push({ p, d2 });
+            }
+            rankCount++;
+          }
+        }
+        plotRankBuffer.length = rankCount;
+        plotRankBuffer.sort((a, b) => a.d2 - b.d2);
         for (let i = 0; i < plotSpritePool.length; i++) {
           const sp = plotSpritePool[i];
-          if (i < ranked.length) {
-            const p = ranked[i].p;
+          if (i < rankCount) {
+            const p = plotRankBuffer[i].p;
             sp.material = getPlotCodeSpriteMat(p, assignedPlotCodeSet.has(p.code));
             sp.position.set(p.x, p.w >= 1.8 ? 2.55 : 1.38, p.z);
             sp.visible = true;
@@ -3113,12 +2638,32 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
       }
 
-      // Keep all rooftop artist names always visible; hide only on the clicked building so the clicked card sits cleanly right above its roof
+      // Distance-cull 3D rooftop artist Sprite nametags (visible ONLY within 18u of player & hidden in overview / clicked building)
       const selTagKey = sel ? `${sel.artistId}:${sel.x.toFixed(2)}:${sel.z.toFixed(2)}` : '';
-      if (selTagKey !== lastSelectedTagKey) {
+      const tagMoveSq = (cPos.x - lastTagCullX) * (cPos.x - lastTagCullX) + (cPos.z - lastTagCullZ) * (cPos.z - lastTagCullZ);
+      if (
+        selTagKey !== lastSelectedTagKey ||
+        isOverview !== lastTagCullOverview ||
+        roofNameTagEntries.length !== lastTagCullCount ||
+        tagMoveSq > 0.65 * 0.65
+      ) {
         lastSelectedTagKey = selTagKey;
+        lastTagCullOverview = isOverview;
+        lastTagCullCount = roofNameTagEntries.length;
+        lastTagCullX = cPos.x;
+        lastTagCullZ = cPos.z;
         for (let i = 0; i < roofNameTagEntries.length; i++) {
           const item = roofNameTagEntries[i];
+          if (isOverview) {
+            item.sprite.visible = false;
+            continue;
+          }
+          const tdx = item.wx - cPos.x;
+          const tdz = item.wz - cPos.z;
+          if (tdx * tdx + tdz * tdz > ROOF_TAG_CULL_R2) {
+            item.sprite.visible = false;
+            continue;
+          }
           const isClickedSpot =
             Boolean(sel) &&
             sel!.artistId === item.artistId &&
@@ -3128,25 +2673,39 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
       }
 
-      // Update small green LIVE badge directly above the roof of any artist currently inside their own cube
-      for (let i = 0; i < cottageEntries.length; i++) {
-        const entry = cottageEntries[i];
+      // Distance-cull small green LIVE badges (only project nearby buildings <= 18u and never in overview)
+      for (let i = 0; i < cottageLiveAnchors.length; i++) {
+        const entry = cottageLiveAnchors[i];
         const liveEl = cottageLiveDomRefs.current[entry.artist.id];
-        if (liveEl) {
-          if (sel && sel.artistId === entry.artist.id) {
+        if (!liveEl) continue;
+        const ldx = entry.x - cPos.x;
+        const ldz = entry.z - cPos.z;
+        const shouldHide =
+          isOverview ||
+          (sel !== null && sel.artistId === entry.artist.id) ||
+          ldx * ldx + ldz * ldz > LIVE_BADGE_CULL_R2;
+        if (shouldHide) {
+          if (entry.lastVisible) {
             liveEl.style.display = 'none';
-          } else {
-            projVec.set(entry.group.position.x, 1.82, entry.group.position.z);
-            projVec.project(camera);
-            if (projVec.z > 1.0 || projVec.z < -1.0) {
-              liveEl.style.display = 'none';
-            } else {
-              liveEl.style.display = 'block';
-              const px = (projVec.x * 0.5 + 0.5) * viewW;
-              const py = (-projVec.y * 0.5 + 0.5) * viewH;
-              liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
-            }
+            entry.lastVisible = false;
           }
+          continue;
+        }
+        projVec.set(entry.x, 1.82, entry.z);
+        projVec.project(camera);
+        if (projVec.z > 1.0 || projVec.z < -1.0) {
+          if (entry.lastVisible) {
+            liveEl.style.display = 'none';
+            entry.lastVisible = false;
+          }
+        } else {
+          if (!entry.lastVisible) {
+            liveEl.style.display = 'block';
+            entry.lastVisible = true;
+          }
+          const px = (projVec.x * 0.5 + 0.5) * viewW;
+          const py = (-projVec.y * 0.5 + 0.5) * viewH;
+          liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
         }
       }
 
@@ -3155,10 +2714,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       renderer.render(scene, camera);
     };
     teleportRefreshRef.current = () => {
-      const ty = getTerrainHeight(charPosRef.current.x, charPosRef.current.z);
-      charRig.characterGroup.position.set(charPosRef.current.x, ty, charPosRef.current.z);
+      const tx = charPosRef.current.x;
+      const tz = charPosRef.current.z;
+      const ty = getTerrainHeight(tx, tz);
+      charRig.characterGroup.position.set(tx, ty, tz);
       charRig.characterGroup.rotation.y = charPosRef.current.angle;
-      lightingRig.follow(charPosRef.current.x, charPosRef.current.z, true);
+      const isOv = wmOrbitRef.current.distance >= 12.5;
+      buildingLODController?.updateLOD(camera, tx, tz, isOv, true);
+      updateTerrainVisibilityFn?.(tx, tz, isOv, true);
+      lightingRig.follow(tx, tz, true, isOv);
+      lastMiniMapX = Infinity;
+      lastTagCullX = Infinity;
     };
 
     animateMap();
@@ -3168,13 +2734,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       collisionEngineRef.current = null;
       teleportRefreshRef.current = null;
       cancelAnimationFrame(animId);
-      if (disposeTerrainDecoder) {
-        disposeTerrainDecoder();
-        disposeTerrainDecoder = null;
-      }
-      if (verditerTemplateRoot) {
-        disposeObject3D(verditerTemplateRoot);
-        verditerTemplateRoot = null;
+      // Detach session-cached terrain BEFORE disposing scene so re-entry stays instant!
+      if (attachedTerrainScene) {
+        scene.remove(attachedTerrainScene);
+        attachedTerrainScene = null;
       }
       charRig.disposeSpeechTimer();
       realtimeSync.dispose();
@@ -3186,6 +2749,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       remotePeers.clear();
       clickableCharMeshesRef.current = [];
       clickableMeshesRef.current = [];
+      clickableBuildingsInstMeshRef.current = null;
+      clickableBuildingEntriesRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
       triggerJumpRef.current = null;
@@ -3201,8 +2766,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('resize', handleResize);
       cameraRef.current = null;
-      boxGeoCache.forEach((g) => g.dispose());
-      gableGeoCache.forEach((g) => g.dispose());
       disposeObject3D(scene);
       renderer.dispose();
       container.innerHTML = '';
@@ -3268,16 +2831,18 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         onOpenAtlas={handleOpenPlotAtlas}
       />
 
-      {/* Interactive A~E 520-Plot Code Atlas Modal */}
-      <SeoulPlotAtlasModal
-        isOpen={isPlotAtlasOpen}
-        onClose={() => setIsPlotAtlasOpen(false)}
-        plots={seoulPlots}
-        plotArtistMap={plotArtistMap}
-        playerPos={{ x: charPosRef.current.x, z: charPosRef.current.z }}
-        onTeleportToPlot={handleTeleportToPlot}
-        onEnterGallery={handleEnterGallery}
-      />
+      {/* Interactive A~E 520-Plot Code Atlas Modal (Lazy-mounted ONLY when opened) */}
+      {isPlotAtlasOpen && (
+        <SeoulPlotAtlasModal
+          isOpen={isPlotAtlasOpen}
+          onClose={() => setIsPlotAtlasOpen(false)}
+          plots={seoulPlots}
+          plotArtistMap={plotArtistMap}
+          playerPos={{ x: charPosRef.current.x, z: charPosRef.current.z }}
+          onTeleportToPlot={handleTeleportToPlot}
+          onEnterGallery={handleEnterGallery}
+        />
+      )}
     </div>
   );
 });

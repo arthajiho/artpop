@@ -38,12 +38,8 @@ export const CHAR_EYE_PRESETS: Array<{ id: CharacterEyeShape; label: string }> =
   { id: 'smile', label: '스타일4' },
 ];
 
-export const DEFAULT_CHAR_CUSTOM: CharacterCustom = {
-  gender: 'female',
-  hairStyle: 'bob',
-  skinColor: 'cream',
-  eyeShape: 'lucid',
-};
+import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
+export { DEFAULT_CHAR_CUSTOM };
 
 export interface DrawCharacterOptions {
   withBackdrop?: boolean;

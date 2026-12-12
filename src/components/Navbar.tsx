@@ -1,16 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import { getStoredArtists, saveArtistsToStorage, upsertArtistToSupabase } from '@/lib/supabase';
-import { ArtistStudioModal } from '@/components/artist/ArtistStudioModal';
-import { DEFAULT_CHAR_CUSTOM } from '@/components/auth/CharacterCustomizerCard';
-import {
-  CharacterProfileModal,
-  CharacterProfileTarget,
-} from '@/components/worldmap/CharacterProfileModal';
+import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
+import type { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
+
+const ArtistStudioModal = dynamic(
+  () => import('@/components/artist/ArtistStudioModal').then((m) => m.ArtistStudioModal),
+  { ssr: false }
+);
+const CharacterProfileModal = dynamic(
+  () => import('@/components/worldmap/CharacterProfileModal').then((m) => m.CharacterProfileModal),
+  { ssr: false }
+);
 
 export const Navbar: React.FC = React.memo(() => {
   const { user, updateProfile, checkNicknameDuplicate, checkPhoneDuplicate, logout, deleteAccount, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
@@ -627,8 +633,8 @@ export const Navbar: React.FC = React.memo(() => {
         />
       )}
 
-      {/* ARTIST STUDIO MODAL */}
-      {user && (
+      {/* ARTIST STUDIO MODAL (Lazy-mounted ONLY when opened so login never mounts 104KB modal) */}
+      {user && isStudioOpen && (
         <ArtistStudioModal
           isOpen={isStudioOpen}
           onClose={() => setIsStudioOpen(false)}

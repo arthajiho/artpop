@@ -16,7 +16,9 @@ export default function WorldMapPage() {
   const router = useRouter();
   const { user, isGuest, isAuthReady } = useUser();
   const hasSession = Boolean(user || isGuest);
-  const [artists, setArtists] = useState<Artist[]>(INITIAL_ARTISTS);
+  const [artists, setArtists] = useState<Artist[]>(() =>
+    typeof window !== 'undefined' ? getStoredArtists() : INITIAL_ARTISTS
+  );
   const [mounted, setMounted] = useState(false);
 
   // 인터넷 창을 닫고 다시 열었을 때(세션 만료) 로그인 창으로 이동
@@ -31,7 +33,16 @@ export default function WorldMapPage() {
     let active = true;
     setMounted(true);
     const cached = getStoredArtists();
-    setArtists(cached);
+    const buildSig = (list: Artist[]) =>
+      list
+        .map(
+          (a) =>
+            `${a.id}:${a.nickname || a.name}:${a.buildingName}:${a.themeColor}:${a.plotCode || ''}:${a.hideFromWorldMap ? 1 : 0}:${a.isUserRoom ? 1 : 0}:${a.visitorCount || 0}`
+        )
+        .join('|');
+    let lastSig = buildSig(cached);
+    setArtists((prev) => (buildSig(prev) === lastSig ? prev : cached));
+
     // Preload the /gallery/[artistId] client bundle while exploring the roadmap so random/gallery entry is instant
     const firstTarget = cached.find((a) => a.isUserRoom) || cached.find((a) => !a.isPlaza && !a.isCafe) || cached[0];
     if (firstTarget?.id) {
@@ -40,14 +51,19 @@ export default function WorldMapPage() {
 
     const refreshFromSupabase = async () => {
       const liveArtists = await fetchArtistsFromSupabase();
-      if (active) {
+      if (!active) return;
+      const nextSig = buildSig(liveArtists);
+      if (nextSig !== lastSig) {
+        lastSig = nextSig;
         setArtists(liveArtists);
       }
     };
     refreshFromSupabase();
 
     const handleArtistsUpdated = () => {
-      setArtists(getStoredArtists());
+      const next = getStoredArtists();
+      lastSig = buildSig(next);
+      setArtists(next);
     };
     window.addEventListener('oag-artists-updated', handleArtistsUpdated);
     const unsubRealtime = subscribeWorldMapRealtime(() => {

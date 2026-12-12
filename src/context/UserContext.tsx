@@ -207,51 +207,58 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [user?.id, user?.isArtist, user?.artistId, user?.nickname, user?.name]);
 
-  // 2) Subscribe to real-time Supabase profile/artist & follows updates (keyed strictly on identity)
+  // 2) Subscribe to real-time Supabase profile/artist & follows updates (deferred 450ms after login so first 3D frames stay smooth)
   useEffect(() => {
     if (!user?.id) return;
 
     let activeFollowSync = true;
-    fetchSocialListsForMemberFromSupabase({
-      userId: user.id,
-      spaceId: user.artistId,
-    }).then((remote) => {
-      if (activeFollowSync && remote) {
-        saveStoredUserSocialLists(user.id, remote);
-      }
-    });
-    const unsubFollows = subscribeUserFollowsRealtime(
-      { id: user.id, artistId: user.artistId },
-      () => {}
-    );
+    let unsubFollows: (() => void) | null = null;
+    let unsubscribe: (() => void) | null = null;
 
-    const unsubscribe = subscribeProfileRealtime(
-      user.id,
-      (remoteProfile) => {
-        setUser((prev) => {
-          if (!prev || prev.id !== remoteProfile.id) return prev;
-          const next = { ...prev, ...remoteProfile };
-          try {
-            sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-        setUsers((prevUsers) => {
-          const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
-            ? prevUsers.map((u) => (u.id === remoteProfile.id ? { ...u, ...remoteProfile } : u))
-            : [...prevUsers, remoteProfile];
-          try {
-            localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
-          } catch {}
-          return nextUsers;
-        });
-      },
-      Boolean(user.isArtist)
-    );
+    const deferTimer = window.setTimeout(() => {
+      if (!activeFollowSync) return;
+      fetchSocialListsForMemberFromSupabase({
+        userId: user.id,
+        spaceId: user.artistId,
+      }).then((remote) => {
+        if (activeFollowSync && remote) {
+          saveStoredUserSocialLists(user.id, remote);
+        }
+      });
+      unsubFollows = subscribeUserFollowsRealtime(
+        { id: user.id, artistId: user.artistId },
+        () => {}
+      );
+      unsubscribe = subscribeProfileRealtime(
+        user.id,
+        (remoteProfile) => {
+          setUser((prev) => {
+            if (!prev || prev.id !== remoteProfile.id) return prev;
+            const next = { ...prev, ...remoteProfile };
+            try {
+              sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+          setUsers((prevUsers) => {
+            const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
+              ? prevUsers.map((u) => (u.id === remoteProfile.id ? { ...u, ...remoteProfile } : u))
+              : [...prevUsers, remoteProfile];
+            try {
+              localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
+            } catch {}
+            return nextUsers;
+          });
+        },
+        Boolean(user.isArtist)
+      );
+    }, 450);
+
     return () => {
       activeFollowSync = false;
-      unsubFollows();
-      unsubscribe();
+      window.clearTimeout(deferTimer);
+      unsubFollows?.();
+      unsubscribe?.();
     };
   }, [user?.id, user?.isArtist, user?.artistId]);
 
