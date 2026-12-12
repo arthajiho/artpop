@@ -1662,8 +1662,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                 )}
                               </div>
 
-                              <h4 className="font-bold text-[#3f2c1e] text-xs leading-snug">
-                                {item.name}
+                              <h4 className="font-bold text-[#3f2c1e] text-xs leading-snug flex items-center gap-1.5 flex-wrap">
+                                <span>{item.name}</span>
+                                {item.isDefault && (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-[#efe6d8] text-[#7c4f24] text-[9px] font-bold">
+                                    기본
+                                  </span>
+                                )}
                               </h4>
                               <p className="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">
                                 {item.description}
@@ -2375,8 +2380,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                   )}
                                 </div>
 
-                                <h4 className="font-bold text-[#3f2c1e] text-xs leading-snug">
-                                  {item.name}
+                                <h4 className="font-bold text-[#3f2c1e] text-xs leading-snug flex items-center gap-1.5 flex-wrap">
+                                  <span>{item.name}</span>
+                                  {item.isDefault && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-[#efe6d8] text-[#7c4f24] text-[9px] font-bold">
+                                      기본 보유
+                                    </span>
+                                  )}
                                 </h4>
                                 <p className="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">
                                   {item.description}

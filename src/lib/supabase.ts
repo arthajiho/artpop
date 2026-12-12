@@ -1310,6 +1310,12 @@ function rowToArtwork(row: Record<string, any>): Artwork {
     imageUrl: String(row.image_url || ''),
     wall: validWall,
     wallPosition: typeof row.wall_position === 'number' ? row.wall_position : Number(row.wall_position || 0),
+    wallY:
+      typeof row.wall_y === 'number' && Number.isFinite(row.wall_y)
+        ? row.wall_y
+        : typeof sc._wallY === 'number' && Number.isFinite(sc._wallY)
+        ? sc._wallY
+        : undefined,
     widthMeter: typeof row.width_meter === 'number' ? row.width_meter : Number(row.width_meter || 1.2),
     heightMeter: typeof row.height_meter === 'number' ? row.height_meter : Number(row.height_meter || 1.5),
     frameStyle:
@@ -1364,6 +1370,9 @@ function artworkToRow(aw: Artwork) {
     sponsorship_count: {
       ...baseCounts,
       _frameStyle: safeFrame,
+      ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY)
+        ? { _wallY: Number(aw.wallY.toFixed(3)) }
+        : {}),
     },
   };
 }
@@ -2494,6 +2503,111 @@ export async function fetchArtistsFromSupabase(
   return runFetch;
 }
 
+// ================= ALWAYS-RANDOM USER / ARTIST ROOM PICKER (Shuffle-Bag) =================
+function shuffleArrayInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+export async function pickRandomRoomTarget(options: {
+  kind: 'user' | 'artist';
+  currentList?: Artist[];
+  currentRoomId?: string | null;
+  ownRoomId?: string | null;
+}): Promise<{ picked: Artist | null; refreshedList: Artist[] }> {
+  const { kind, currentList, currentRoomId, ownRoomId } = options;
+  const filterPool = (list: Artist[]) =>
+    kind === 'user'
+      ? list.filter((a) => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe)
+      : list.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+
+  let all = Array.isArray(currentList) && currentList.length > 0 ? currentList : getStoredArtists();
+  let matching = filterPool(all);
+
+  // 로컬 캐시가 비어있거나 1개 이하이거나 오래된 경우 Supabase 최신 목록을 확보하여 항상 전체 방 풀에서 랜덤 선택
+  const isStale = Date.now() - lastArtistsFetchAt > 20000;
+  if (supabase && (matching.length <= 1 || isStale)) {
+    if (matching.length <= 1) {
+      lastArtistsFetchAt = 0; // force bypass short cache when pool seems tiny
+    }
+    const fresh = await fetchArtistsFromSupabase(false);
+    if (fresh.length > 0) {
+      all = fresh;
+      matching = filterPool(all);
+    }
+  } else if (supabase) {
+    // Keep pool warm in background for subsequent random hops
+    fetchArtistsFromSupabase(false).catch(() => {});
+  }
+
+  if (matching.length === 0) {
+    return { picked: null, refreshedList: all };
+  }
+
+  const normCurId = currentRoomId ? normalizeArtistUuid(currentRoomId) : '';
+  const normOwnId = ownRoomId ? normalizeArtistUuid(ownRoomId) : '';
+
+  // Prefer rooms that are neither the currently open room nor the user's own room
+  const notCurrent = normCurId ? matching.filter((a) => normalizeArtistUuid(a.id) !== normCurId) : matching;
+  const baseCandidates = notCurrent.length > 0 ? notCurrent : matching;
+  const notOwn = normOwnId
+    ? baseCandidates.filter((a) => normalizeArtistUuid(a.id) !== normOwnId)
+    : baseCandidates;
+  const candidates = notOwn.length > 0 ? notOwn : baseCandidates;
+
+  if (candidates.length === 1) {
+    return { picked: candidates[0], refreshedList: all };
+  }
+
+  const byId = new Map<string, Artist>();
+  candidates.forEach((a) => byId.set(normalizeArtistUuid(a.id), a));
+
+  const bagKey = kind === 'user' ? 'oag_rand_bag_user_v1' : 'oag_rand_bag_artist_v1';
+  const lastKey = kind === 'user' ? 'oag_rand_last_user_v1' : 'oag_rand_last_artist_v1';
+  let bag: string[] = [];
+  let lastPickedId = '';
+  if (typeof window !== 'undefined') {
+    try {
+      const rawBag = sessionStorage.getItem(bagKey);
+      if (rawBag) {
+        const parsed = JSON.parse(rawBag);
+        if (Array.isArray(parsed)) {
+          bag = parsed.filter((id) => typeof id === 'string' && byId.has(id) && id !== normCurId);
+        }
+      }
+      lastPickedId = sessionStorage.getItem(lastKey) || '';
+    } catch {}
+  }
+
+  if (bag.length === 0) {
+    bag = shuffleArrayInPlace(Array.from(byId.keys()));
+    // Avoid picking the exact same room back-to-back across reshuffles
+    if (bag.length > 1 && lastPickedId && bag[0] === lastPickedId) {
+      const swapIdx = 1 + Math.floor(Math.random() * (bag.length - 1));
+      const tmp = bag[0];
+      bag[0] = bag[swapIdx];
+      bag[swapIdx] = tmp;
+    }
+  }
+
+  const pickedId = bag.shift() || '';
+  const picked = byId.get(pickedId) || candidates[Math.floor(Math.random() * candidates.length)];
+
+  if (typeof window !== 'undefined' && picked) {
+    try {
+      sessionStorage.setItem(bagKey, JSON.stringify(bag));
+      sessionStorage.setItem(lastKey, normalizeArtistUuid(picked.id));
+    } catch {}
+  }
+
+  return { picked, refreshedList: all };
+}
+
 export async function upsertArtistMetaToSupabase(
   artist: Artist
 ): Promise<{ ok: boolean; error?: string }> {
@@ -3157,27 +3271,54 @@ export function subscribeGalleryRealtime(
 }
 
 // ================= SPONSORSHIPS & GUESTBOOK =================
-const MAX_CACHED_SPONSORSHIP_GALLERIES = 20;
-const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 200;
+const MAX_CACHED_SPONSORSHIP_GALLERIES = 80;
+const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 1000;
 
 function writePrunedSponsorshipsCache(
   all: Record<string, SponsorshipRecord[]>,
   priorityArtistId?: string
 ): void {
   if (typeof window === 'undefined') return;
-  try {
+  const persistWithLimits = (maxGalleries: number, maxPerGallery: number) => {
     const keys = Object.keys(all || {});
     const pruned: Record<string, SponsorshipRecord[]> = {};
-    const orderedKeys = priorityArtistId
-      ? [priorityArtistId, ...keys.filter((k) => k !== priorityArtistId)]
-      : keys;
-    for (const k of orderedKeys.slice(0, MAX_CACHED_SPONSORSHIP_GALLERIES)) {
+    // Always retain any gallery that has permanent guestbook notes
+    const guestbookKeys = keys.filter(
+      (k) => Array.isArray(all[k]) && all[k].some((r) => r && r.itemType === 'guestbook')
+    );
+    const otherKeys = keys.filter((k) => !guestbookKeys.includes(k));
+    const orderedKeys = Array.from(
+      new Set([
+        ...(priorityArtistId && keys.includes(priorityArtistId) ? [priorityArtistId] : []),
+        ...guestbookKeys,
+        ...otherKeys,
+      ])
+    );
+    for (const k of orderedKeys.slice(0, maxGalleries)) {
       if (Array.isArray(all[k])) {
-        pruned[k] = all[k].slice(0, MAX_CACHED_SPONSORSHIPS_PER_GALLERY);
+        const list = all[k];
+        if (list.length <= maxPerGallery) {
+          pruned[k] = list;
+        } else {
+          // Never drop written guestbook records when capping non-guestbook cache
+          const gbItems = list.filter((r) => r && r.itemType === 'guestbook');
+          const gbIds = new Set(gbItems.map((r) => r.id));
+          const otherItems = list.filter((r) => r && !gbIds.has(r.id)).slice(0, Math.max(0, maxPerGallery - gbItems.length));
+          pruned[k] = [...gbItems, ...otherItems].sort(
+            (a, b) => (getSponsorshipTimestampMs(b) ?? 0) - (getSponsorshipTimestampMs(a) ?? 0)
+          );
+        }
       }
     }
     localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(pruned));
-  } catch {}
+  };
+  try {
+    persistWithLimits(MAX_CACHED_SPONSORSHIP_GALLERIES, MAX_CACHED_SPONSORSHIPS_PER_GALLERY);
+  } catch {
+    try {
+      persistWithLimits(25, 300);
+    } catch {}
+  }
 }
 
 export const getStoredSponsorships = (artistId: string): SponsorshipRecord[] => {
@@ -3233,7 +3374,11 @@ function writeUnsyncedSponsorshipsMap(map: Record<string, SponsorshipRecord[]>) 
     const cleaned: Record<string, SponsorshipRecord[]> = {};
     for (const [k, list] of Object.entries(map)) {
       if (Array.isArray(list) && list.length > 0) {
-        cleaned[k] = list.slice(0, 60);
+        // 작성된 방명록은 절대 잘리지 않도록 영구 보존 (비방명록만 과도한 누적 시 제한)
+        const gbItems = list.filter((r) => r && r.itemType === 'guestbook');
+        const gbIds = new Set(gbItems.map((r) => r.id));
+        const otherItems = list.filter((r) => r && !gbIds.has(r.id)).slice(0, 120);
+        cleaned[k] = [...gbItems, ...otherItems];
       }
     }
     localStorage.setItem(UNSYNCED_SPONSORSHIPS_KEY, JSON.stringify(cleaned));
@@ -3352,16 +3497,31 @@ export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<S
       await Promise.allSettled(unsyncedBefore.map((rec) => persistSponsorshipRowToSupabase(rec)));
     }
 
-    const { data, error } = await supabase
-      .from('sponsorships')
-      .select('*')
-      .eq('artist_id', resolvedArtistId)
-      .order('created_at', { ascending: false });
-    if (error || !data) return localFallback;
-    const dbRecords = data.map(rowToSponsorship);
+    // Paginate in 1,000-row chunks so written guestbooks are NEVER silently cut off by PostgREST's 1000-row limit
+    const allDbRows: any[] = [];
+    const PAGE_SIZE = 1000;
+    for (let page = 0; page < 10; page++) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await supabase
+        .from('sponsorships')
+        .select('*')
+        .eq('artist_id', resolvedArtistId)
+        .order('created_at', { ascending: false })
+        .range(from, to);
+      if (error) {
+        if (allDbRows.length === 0) return localFallback;
+        break;
+      }
+      if (!Array.isArray(data) || data.length === 0) break;
+      allDbRows.push(...data);
+      if (data.length < PAGE_SIZE) break;
+    }
+
+    const dbRecords = allDbRows.map(rowToSponsorship);
     const dbIds = new Set(dbRecords.map((r) => r.id));
 
-    // Merge any still-unsynced local records (never drop a newly sponsored item on transient DB error)
+    // Merge any still-unsynced local records (never drop a newly sponsored or written guestbook item on transient DB error)
     const remainingUnsynced = (readUnsyncedSponsorshipsMap()[resolvedArtistId] || []).filter((r) => {
       if (dbIds.has(r.id)) {
         markSponsorshipSynced(resolvedArtistId, r.id);
@@ -3369,7 +3529,20 @@ export async function fetchSponsorshipsFromSupabase(artistId: string): Promise<S
       }
       return true;
     });
-    const records = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+    const mergedIds = new Set<string>([...Array.from(dbIds), ...remainingUnsynced.map((r) => r.id)]);
+
+    // 작성된 방명록(guestbook)은 DB 일시 누락/캐시 불일치 시에도 절대 삭제되지 않고 자동 재동기화·보존
+    const preservedLocalGuestbooks = localFallback.filter(
+      (r) => r && r.itemType === 'guestbook' && r.id && !mergedIds.has(r.id)
+    );
+    if (preservedLocalGuestbooks.length > 0) {
+      preservedLocalGuestbooks.forEach((rec) => {
+        markSponsorshipUnsynced(resolvedArtistId, rec);
+        void persistSponsorshipRowToSupabase(rec);
+      });
+    }
+
+    const records = [...remainingUnsynced, ...preservedLocalGuestbooks, ...dbRecords].sort((a, b) => {
       const tA = getSponsorshipTimestampMs(a) ?? 0;
       const tB = getSponsorshipTimestampMs(b) ?? 0;
       return tB - tA;
@@ -3423,7 +3596,7 @@ export const addSponsorshipRecord = async (
   };
 
   // Update LocalStorage & unsynced queue immediately so room hops never lose the item
-  let updatedArtworkCountObj: (Artwork['sponsorshipCount'] & { _frameStyle?: string }) | null = null;
+  let updatedArtworkCountObj: (Artwork['sponsorshipCount'] & { _frameStyle?: string; _wallY?: number }) | null = null;
   if (typeof window !== 'undefined') {
     markSponsorshipUnsynced(resolvedArtistId, newRecord);
     try {
@@ -3447,6 +3620,7 @@ export const addSponsorshipRecord = async (
               updatedArtworkCountObj = {
                 ...nextCounts,
                 ...(aw.frameStyle ? { _frameStyle: aw.frameStyle } : {}),
+                ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? { _wallY: Number(aw.wallY.toFixed(3)) } : {}),
               };
               return {
                 ...aw,

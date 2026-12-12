@@ -105,6 +105,7 @@ export interface Artwork {
   imageUrl: string;
   wall: 'north' | 'east' | 'south' | 'west';
   wallPosition: number;
+  wallY?: number;
   widthMeter: number;
   heightMeter: number;
   frameStyle?: ArtworkFrameStyle;

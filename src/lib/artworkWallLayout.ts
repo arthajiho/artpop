@@ -12,8 +12,22 @@ export interface ArtworkLayoutInput {
   id: string;
   wall: ArtworkWallId;
   wallPosition: number;
+  wallY?: number;
   widthMeter?: number;
   heightMeter?: number;
+}
+
+export const ARTWORK_VERTICAL_GAP_M = 0.16;
+
+export function clampArtworkWallY(
+  artH: number,
+  rawY?: number,
+  gh: number = GALLERY_CUBE_H
+): number {
+  const minY = artH * 0.5 + 0.14;
+  const maxY = Math.max(minY, gh - artH * 0.5 - 0.08);
+  const desired = typeof rawY === 'number' && Number.isFinite(rawY) ? rawY : 1.5;
+  return Number(Math.max(minY, Math.min(maxY, desired)).toFixed(3));
 }
 
 export interface ResolvedArtworkLayoutItem {
@@ -78,6 +92,33 @@ function solveSingleWall1D(
   const effWidths = wallItems.map((it) => getEffectiveFootprintW(it.artW));
   const sumEffW = effWidths.reduce((s, w) => s + w, 0);
   const sumRawW = wallItems.reduce((s, it) => s + it.artW, 0);
+
+  // Fast path 0: if all items on this wall are within bounds and have ZERO 2D overlap (including vertically stacked works!), preserve exact artist placement!
+  let alreadyValid2D = true;
+  for (let i = 0; i < n; i++) {
+    const halfRawW = wallItems[i].artW * 0.5;
+    if (wallItems[i].desiredU < leftBound + halfRawW - 0.001 || wallItems[i].desiredU > rightBound - halfRawW + 0.001) {
+      alreadyValid2D = false;
+      break;
+    }
+    for (let j = i + 1; j < n; j++) {
+      const horizOverlap =
+        Math.abs(wallItems[i].desiredU - wallItems[j].desiredU) <
+        (effWidths[i] + effWidths[j]) * 0.5 + preferredGap - 0.005;
+      const vertOverlap =
+        Math.abs(wallItems[i].artY - wallItems[j].artY) <
+        (wallItems[i].artH + wallItems[j].artH) * 0.5 + ARTWORK_VERTICAL_GAP_M - 0.005;
+      if (horizOverlap && vertOverlap) {
+        alreadyValid2D = false;
+        break;
+      }
+    }
+    if (!alreadyValid2D) break;
+  }
+  if (alreadyValid2D) {
+    for (let i = 0; i < n; i++) wallItems[i].u = wallItems[i].desiredU;
+    return { fitsWithoutScale: true, usedGap: preferredGap };
+  }
 
   let gap = preferredGap;
   let useEff = true;
@@ -240,7 +281,7 @@ export function resolveGalleryArtworkLayout(
     const wallSpan = getWallSpan(rawWall, gw, gd);
     const artW = clampArtDim(art.widthMeter, 1.2, 0.1, wallSpan - 0.16);
     const artH = clampArtDim(art.heightMeter, 1.5, 0.1, gh - 0.2);
-    const artY = Math.max(artH * 0.5 + 0.14, Math.min(gh - artH * 0.5 - 0.08, 1.50));
+    const artY = clampArtworkWallY(artH, art.wallY, gh);
     const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - ARTWORK_EDGE_MARGIN_M);
     const desiredU = Math.max(
       -maxSafeU,
@@ -262,7 +303,7 @@ export function resolveGalleryArtworkLayout(
     const eastSpan = getWallSpan('east', gw, gd);
     const artW = clampArtDim(art.widthMeter, 1.2, 0.1, eastSpan - 0.16);
     const artH = clampArtDim(art.heightMeter, 1.5, 0.1, gh - 0.2);
-    const artY = Math.max(artH * 0.5 + 0.14, Math.min(gh - artH * 0.5 - 0.08, 1.50));
+    const artY = clampArtworkWallY(artH, art.wallY, gh);
     const rawU = (Number.isFinite(art.wallPosition) ? art.wallPosition : 0) * (eastSpan * ARTWORK_WALL_SCALE_RATIO);
     const halfW = artW * 0.5 + 0.08;
     const overlapsPoster = rawU + halfW > posterCenterZ - posterW * 0.5 && rawU - halfW < posterCenterZ + posterW * 0.5;

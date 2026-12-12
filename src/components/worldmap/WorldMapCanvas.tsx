@@ -15,6 +15,7 @@ import {
   isMemberOnlineNow,
   isTargetInFollowingList,
   PeerMotionState,
+  pickRandomRoomTarget,
   pushPeerMotionSnapshot,
   RealtimePeerPositionPayload,
   saveArtistsToStorage,
@@ -1221,40 +1222,36 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   );
 
   const handleEnterRandomUserRoom = useCallback(async () => {
-    let pool = artists.length > 0 ? artists : getStoredArtists();
-    let userRooms = pool.filter((a) => a.isUserRoom);
-    if (userRooms.length === 0) {
-      pool = await fetchArtistsFromSupabase();
-      userRooms = pool.filter((a) => a.isUserRoom);
-    }
-    if (userRooms.length === 0) {
+    const { picked } = await pickRandomRoomTarget({
+      kind: 'user',
+      currentList: artists,
+      ownRoomId: user?.artistId,
+    });
+    if (!picked) {
       alert('현재 등록된 유저 큐브가 없습니다.');
       return;
     }
     saveWorldMapReturnState();
-    const picked = userRooms[Math.floor(Math.random() * userRooms.length)];
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [artists, playSfx, router, saveWorldMapReturnState]);
+  }, [artists, user?.artistId, playSfx, router, saveWorldMapReturnState]);
 
   const handleEnterRandomArtistRoom = useCallback(async () => {
-    let pool = artists.length > 0 ? artists : getStoredArtists();
-    let artistRooms = pool.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-    if (artistRooms.length === 0) {
-      pool = await fetchArtistsFromSupabase();
-      artistRooms = pool.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-    }
-    if (artistRooms.length === 0) {
+    const { picked } = await pickRandomRoomTarget({
+      kind: 'artist',
+      currentList: artists,
+      ownRoomId: user?.artistId,
+    });
+    if (!picked) {
       alert('현재 등록된 작가 갤러리가 없습니다.');
       return;
     }
     saveWorldMapReturnState();
-    const picked = artistRooms[Math.floor(Math.random() * artistRooms.length)];
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [artists, playSfx, router, saveWorldMapReturnState]);
+  }, [artists, user?.artistId, playSfx, router, saveWorldMapReturnState]);
 
   useEffect(() => {
     const el = mapRef.current;

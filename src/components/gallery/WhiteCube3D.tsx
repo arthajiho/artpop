@@ -43,7 +43,7 @@ import {
   prepareGalleryAssetV2,
   prepareGuestbookAssetV2,
 } from '@/lib/galleryInteriorV2';
-import { resolveGalleryArtworkLayout } from '@/lib/artworkWallLayout';
+import { clampArtworkWallY, resolveGalleryArtworkLayout } from '@/lib/artworkWallLayout';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
@@ -65,7 +65,7 @@ interface WhiteCube3DProps {
   onMoveDecorItem?: (itemId: string, placement: CubeDecorPlacement) => void;
   artworkPlacementDraft?: ArtworkPlacementDraft | null;
   artworkPlacementValid?: boolean;
-  onMoveArtworkPlacement?: (wall: 'north' | 'south' | 'west', wallPosition: number) => void;
+  onMoveArtworkPlacement?: (wall: 'north' | 'south' | 'west', wallPosition: number, wallY: number) => void;
   artworkCameraFocusSeq?: number;
 }
 
@@ -2005,12 +2005,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       wall: 'north' | 'south' | 'west',
       wallPosition: number,
       artW: number,
-      artH: number
+      artH: number,
+      wallY?: number
     ) => {
       const WALL_SCALE = GW * 0.35;
       const maxU = Math.max(0.02, GW * 0.5 - artW * 0.5 - 0.08);
       const uCoord = Math.max(-maxU, Math.min(maxU, (wallPosition || 0) * WALL_SCALE));
-      const artY = Math.max(artH * 0.5 + 0.14, Math.min(GH - artH * 0.5 - 0.08, 1.50));
+      const artY = clampArtworkWallY(artH, wallY, GH);
       if (wall === 'north') {
         artworkPreviewGroup.position.set(uCoord, artY, -GD / 2 + 0.008);
         artworkPreviewGroup.rotation.y = 0;
@@ -2126,7 +2127,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         artworkPreviewOutlineMat.color.setHex(valid ? 0x10b981 : 0xf43f5e);
       }
 
-      positionArtworkPreviewOnWall(safeWall, aw.wallPosition || 0, artW, artH);
+      positionArtworkPreviewOnWall(safeWall, aw.wallPosition || 0, artW, artH, aw.wallY);
       artworkPreviewGroup.visible = true;
     };
     syncArtworkPlacementPreviewRef.current = syncArtworkPlacementPreview;
@@ -3456,9 +3457,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     let dragDecorOffset = { x: 0, z: 0 };
     let lastDraggedPlacement: CubeDecorPlacement | null = null;
     let isDraggingArtworkPreview = false;
-    let lastDraggedArtworkSpot: { wall: 'north' | 'south' | 'west'; wallPosition: number } | null = null;
+    let dragArtworkWallOffset: { wall: 'north' | 'south' | 'west'; u: number; y: number } | null = null;
+    let lastDraggedArtworkSpot: { wall: 'north' | 'south' | 'west'; wallPosition: number; wallY: number } | null = null;
 
-    const computeArtworkSpotFromWallRay = (): { wall: 'north' | 'south' | 'west'; wallPosition: number } | null => {
+    const computeArtworkSpotFromWallRay = (
+      applyOffset = false
+    ): { wall: 'north' | 'south' | 'west'; wallPosition: number; wallY: number } | null => {
       const draft = artworkPlacementRef.current.draft;
       if (!draft) return null;
       const wallHits = raycaster.intersectObjects(roomWallMeshes, false);
@@ -3467,18 +3471,55 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const wallId = hit.object.userData?.wallId as CubeDecorWall | undefined;
       if (!wallId || wallId === 'east') return null;
       const artW = Math.max(0.1, Math.min(GW - 0.16, draft.artwork.widthMeter || 1.2));
+      const artH = Math.max(0.1, Math.min(GH - 0.2, draft.artwork.heightMeter || 1.5));
       const WALL_SCALE = GW * 0.35;
       const maxU = Math.max(0.02, GW * 0.5 - artW * 0.5 - 0.08);
-      const rawU =
+      const hitU =
         wallId === 'north'
           ? hit.point.x
           : wallId === 'south'
           ? -hit.point.x
           : hit.point.z;
+      const sameWallOff = applyOffset && dragArtworkWallOffset && dragArtworkWallOffset.wall === wallId;
+      const rawU = sameWallOff ? hitU + dragArtworkWallOffset!.u : hitU;
+      const rawY = sameWallOff ? hit.point.y + dragArtworkWallOffset!.y : hit.point.y;
       const clampedU = Math.max(-maxU, Math.min(maxU, rawU));
+      const clampedY = clampArtworkWallY(artH, rawY, GH);
       return {
         wall: wallId,
         wallPosition: Number((clampedU / WALL_SCALE).toFixed(3)),
+        wallY: clampedY,
+      };
+    };
+
+    const captureArtworkDragOffsetFromRay = () => {
+      const draft = artworkPlacementRef.current.draft;
+      if (!draft) {
+        dragArtworkWallOffset = null;
+        return;
+      }
+      const wallHits = raycaster.intersectObjects(roomWallMeshes, false);
+      if (wallHits.length === 0) {
+        dragArtworkWallOffset = null;
+        return;
+      }
+      const hit = wallHits[0];
+      const wallId = hit.object.userData?.wallId as CubeDecorWall | undefined;
+      if (!wallId || wallId === 'east') {
+        dragArtworkWallOffset = null;
+        return;
+      }
+      const hitU = wallId === 'north' ? hit.point.x : wallId === 'south' ? -hit.point.x : hit.point.z;
+      const curU =
+        wallId === 'north'
+          ? artworkPreviewGroup.position.x
+          : wallId === 'south'
+          ? -artworkPreviewGroup.position.x
+          : artworkPreviewGroup.position.z;
+      dragArtworkWallOffset = {
+        wall: wallId,
+        u: curU - hitU,
+        y: artworkPreviewGroup.position.y - hit.point.y,
       };
     };
 
@@ -3556,6 +3597,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           if (awHits.length > 0) {
             isDraggingArtworkPreview = true;
             lastDraggedArtworkSpot = null;
+            captureArtworkDragOffsetFromRay();
             callbacksRef.current.playSfx('click');
             isMouseDownRef.current = false;
             isPointerDownOnCanvas = false;
@@ -3608,14 +3650,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (isDraggingArtworkPreview && artworkPlacementRef.current.draft) {
         if (setMouseNdcFromClient(e.clientX, e.clientY)) {
           raycaster.setFromCamera(mouse, camera);
-          const spot = computeArtworkSpotFromWallRay();
+          const spot = computeArtworkSpotFromWallRay(true);
           if (spot) {
             lastDraggedArtworkSpot = spot;
             const aw = artworkPlacementRef.current.draft.artwork;
             const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
             const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
-            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
-            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH, spot.wallY);
+            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition, spot.wallY);
           }
         }
         container.style.cursor = 'move';
@@ -3704,13 +3746,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       // In Artwork Direct Wall Placement Mode, clicking/tapping on North/West/South 3D wall places the artwork there!
       if (artworkPlacementRef.current.draft && !isUserRoom && !isCafe && !isPlaza) {
-        const spot = computeArtworkSpotFromWallRay();
+        const spot = computeArtworkSpotFromWallRay(false);
         if (spot) {
           const aw = artworkPlacementRef.current.draft.artwork;
           const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
           const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
-          positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
-          callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+          positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH, spot.wallY);
+          callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition, spot.wallY);
           callbacksRef.current.playSfx('click');
         }
         return;
@@ -3758,10 +3800,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (isDraggingArtworkPreview) {
         const finalSpot = lastDraggedArtworkSpot;
         isDraggingArtworkPreview = false;
+        dragArtworkWallOffset = null;
         lastDraggedArtworkSpot = null;
         container.style.cursor = 'crosshair';
         if (finalSpot) {
-          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition);
+          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition, finalSpot.wallY);
         }
         return;
       }
@@ -3844,6 +3887,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             e.preventDefault();
             isDraggingArtworkPreview = true;
             lastDraggedArtworkSpot = null;
+            captureArtworkDragOffsetFromRay();
             return;
           }
         }
@@ -3893,14 +3937,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const t = e.touches[0];
         if (setMouseNdcFromClient(t.clientX, t.clientY)) {
           raycaster.setFromCamera(mouse, camera);
-          const spot = computeArtworkSpotFromWallRay();
+          const spot = computeArtworkSpotFromWallRay(true);
           if (spot && artworkPlacementRef.current.draft) {
             lastDraggedArtworkSpot = spot;
             const aw = artworkPlacementRef.current.draft.artwork;
             const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
             const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
-            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH);
-            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition);
+            positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH, spot.wallY);
+            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition, spot.wallY);
           }
         }
         return;
@@ -3966,9 +4010,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (isDraggingArtworkPreview) {
         const finalSpot = lastDraggedArtworkSpot;
         isDraggingArtworkPreview = false;
+        dragArtworkWallOffset = null;
         lastDraggedArtworkSpot = null;
         if (finalSpot) {
-          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition);
+          callbacksRef.current.onMoveArtworkPlacement?.(finalSpot.wall, finalSpot.wallPosition, finalSpot.wallY);
         }
         return;
       }

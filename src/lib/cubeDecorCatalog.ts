@@ -343,11 +343,11 @@ export const CUBE_DECOR_ITEMS: CubeDecorItem[] = [
   {
     id: 'ivory_gallery',
     category: 'wallpaper',
-    name: '갤러리 아이보리',
+    name: '아이보리',
     emoji: '🏛️',
     cost: 0,
-    description: '기본 화이트큐브 스타일의 깔끔한 미색 벽지',
-    swatch: 'linear-gradient(135deg, #f3f1ea 0%, #e5e2d8 100%)',
+    description: '기본 제공되는 화이트큐브 아이보리 벽지',
+    swatch: 'linear-gradient(135deg, #f7f4ec 0%, #ebe5d6 100%)',
     isDefault: true,
   },
   {
@@ -418,11 +418,11 @@ export const CUBE_DECOR_ITEMS: CubeDecorItem[] = [
   {
     id: 'classic_gray',
     category: 'floor',
-    name: '갤러리 스톤 그레이',
+    name: '그레이',
     emoji: '🪨',
     cost: 0,
-    description: '기본 모던 화이트큐브의 매트 그레이 콘크리트 바닥',
-    swatch: 'linear-gradient(135deg, #a6adb8 0%, #8e96a3 100%)',
+    description: '기본 제공되는 모던 화이트큐브 그레이 바닥',
+    swatch: 'linear-gradient(135deg, #b2b8c2 0%, #98a0ad 100%)',
     isDefault: true,
   },
   {
@@ -484,11 +484,11 @@ export const CUBE_DECOR_ITEMS: CubeDecorItem[] = [
   {
     id: 'gallery_warm',
     category: 'lighting',
-    name: '화이트큐브 레일등',
+    name: '화이트 레일등',
     emoji: '💡',
     cost: 0,
-    description: '작품을 고르게 비추는 기본 화이트 트랙 조명',
-    swatch: 'linear-gradient(135deg, #fff6e5 0%, #e8e2d5 100%)',
+    description: '기본 제공되는 깔끔한 화이트 레일 트랙 조명',
+    swatch: 'linear-gradient(135deg, #ffffff 0%, #ede9df 100%)',
     isDefault: true,
   },
   {

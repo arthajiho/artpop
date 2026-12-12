@@ -28,12 +28,15 @@ import {
   uploadArtworkWebpToSupabaseStorage,
   deleteArtworkImageFromSupabaseStorage,
   isSupabaseConfigured,
+  pickRandomRoomTarget,
   subscribeGalleryRealtime,
   normalizeArtistUuid,
 } from '@/lib/supabase';
 import {
   ARTWORK_GAP_M,
   ARTWORK_MIN_FOOTPRINT_W,
+  ARTWORK_VERTICAL_GAP_M,
+  clampArtworkWallY,
   resolveGalleryArtworkLayout,
 } from '@/lib/artworkWallLayout';
 import {
@@ -547,7 +550,12 @@ export default function GalleryPage() {
 
   const handleOpenGuestbook = useCallback(() => {
     setIsGuestbookOpen(true);
-  }, []);
+    if (artistId) {
+      fetchSponsorshipsFromSupabase(artistId)
+        .then((liveSp) => setSponsorships(liveSp))
+        .catch(() => {});
+    }
+  }, [artistId]);
 
   const handleExitGallery = useCallback(() => {
     setIsExitConfirmOpen(true);
@@ -814,7 +822,10 @@ export default function GalleryPage() {
     }
     const resolved = resolveGalleryArtworkLayout(artist.artworks || []);
     const excludeId = artworkPlacementDraft.mode === 'edit' ? artworkPlacementDraft.artwork.id : '';
-    const existingByWall: Record<'north' | 'west' | 'south', Array<{ u: number; w: number }>> = {
+    const existingByWall: Record<
+      'north' | 'west' | 'south',
+      Array<{ u: number; w: number; y: number; h: number }>
+    > = {
       north: [],
       west: [],
       south: [],
@@ -825,9 +836,12 @@ export default function GalleryPage() {
       const wId = (slot?.wall || aw.wall) as 'north' | 'east' | 'south' | 'west';
       if (wId === 'north' || wId === 'west' || wId === 'south') {
         wallCounts[wId]++;
+        const awH = Math.max(0.1, Math.min(2.8, slot ? slot.artH : aw.heightMeter || 1.5));
         existingByWall[wId].push({
           u: slot ? slot.u : (aw.wallPosition || 0) * 2.1,
           w: Math.max(slot ? slot.artW : aw.widthMeter || 1.2, ARTWORK_MIN_FOOTPRINT_W),
+          y: slot ? slot.artY : clampArtworkWallY(awH, aw.wallY),
+          h: awH,
         });
       }
     });
@@ -841,14 +855,18 @@ export default function GalleryPage() {
       return { valid: false, reason: '해당 벽면은 최대 2점까지 설치 완료되었습니다.', wallCounts };
     }
     const artW = Math.max(0.1, Math.min(5.84, artworkPlacementDraft.artwork.widthMeter || 1.2));
+    const artH = Math.max(0.1, Math.min(2.8, artworkPlacementDraft.artwork.heightMeter || 1.5));
     const effW = Math.max(artW, ARTWORK_MIN_FOOTPRINT_W);
     const maxU = Math.max(0.02, 3.0 - artW * 0.5 - 0.08);
     const curU = Math.max(-maxU, Math.min(maxU, (artworkPlacementDraft.artwork.wallPosition || 0) * 2.1));
-    const overlaps = existingByWall[curWall].some(
-      (ex) => Math.abs(curU - ex.u) < (ex.w + effW) * 0.5 + ARTWORK_GAP_M - 0.005
-    );
+    const curY = clampArtworkWallY(artH, artworkPlacementDraft.artwork.wallY);
+    const overlaps = existingByWall[curWall].some((ex) => {
+      const horizOverlap = Math.abs(curU - ex.u) < (ex.w + effW) * 0.5 + ARTWORK_GAP_M - 0.005;
+      const vertOverlap = Math.abs(curY - ex.y) < (ex.h + artH) * 0.5 + ARTWORK_VERTICAL_GAP_M - 0.005;
+      return horizOverlap && vertOverlap;
+    });
     if (overlaps) {
-      return { valid: false, reason: '기존 작품과 겹칩니다. 옆 공간이나 다른 벽면으로 옮겨주세요.', wallCounts };
+      return { valid: false, reason: '기존 작품과 겹칩니다. 위아래·옆 공간이나 다른 벽면으로 옮겨주세요.', wallCounts };
     }
     return { valid: true, reason: '', wallCounts };
   }, [artist, artworkPlacementDraft]);
@@ -868,7 +886,7 @@ export default function GalleryPage() {
   );
 
   const handleMoveArtworkPlacement = useCallback(
-    (wall: 'north' | 'south' | 'west', wallPosition: number) => {
+    (wall: 'north' | 'south' | 'west', wallPosition: number, wallY: number) => {
       setArtworkPlacementDraft((prev) =>
         prev
           ? {
@@ -877,6 +895,7 @@ export default function GalleryPage() {
                 ...prev.artwork,
                 wall,
                 wallPosition,
+                wallY,
               },
             }
           : prev
@@ -932,27 +951,6 @@ export default function GalleryPage() {
       setArtworkCameraFocusSeq((s) => s + 1);
     },
     [artist, playSfx]
-  );
-
-  const handleNudgeArtworkPlacement = useCallback(
-    (deltaMeters: number) => {
-      playSfx('click');
-      setArtworkPlacementDraft((prev) => {
-        if (!prev) return prev;
-        const artW = Math.max(0.1, Math.min(5.84, prev.artwork.widthMeter || 1.2));
-        const maxU = Math.max(0.02, 3.0 - artW * 0.5 - 0.08);
-        const curU = (prev.artwork.wallPosition || 0) * 2.1;
-        const nextU = Math.max(-maxU, Math.min(maxU, curU + deltaMeters));
-        return {
-          ...prev,
-          artwork: {
-            ...prev.artwork,
-            wallPosition: Number((nextU / 2.1).toFixed(3)),
-          },
-        };
-      });
-    },
-    [playSfx]
   );
 
   const handleChangeArtworkPlacementFrame = useCallback(
@@ -1144,44 +1142,42 @@ export default function GalleryPage() {
   }, [artworkPlacementDraft, handleCancelArtworkPlacement]);
 
   const handleEnterRandomUserRoom = useCallback(async () => {
-    let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
-    let userRooms = all.filter((a) => a.isUserRoom);
-    if (userRooms.length === 0) {
-      all = await fetchArtistsFromSupabase();
-      setAllArtistsList(all);
-      userRooms = all.filter((a) => a.isUserRoom);
+    const { picked, refreshedList } = await pickRandomRoomTarget({
+      kind: 'user',
+      currentList: allArtistsList,
+      currentRoomId: artistId,
+      ownRoomId: user?.artistId,
+    });
+    if (refreshedList.length > 0 && refreshedList !== allArtistsList) {
+      setAllArtistsList(refreshedList);
     }
-    if (userRooms.length === 0) {
+    if (!picked) {
       alert('현재 등록된 유저 큐브가 없습니다.');
       return;
     }
-    const otherUserRooms = userRooms.filter((a) => a.id !== artistId);
-    const pool = otherUserRooms.length > 0 ? otherUserRooms : userRooms;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [allArtistsList, artistId, playSfx, router]);
+  }, [allArtistsList, artistId, user?.artistId, playSfx, router]);
 
   const handleEnterRandomArtistRoom = useCallback(async () => {
-    let all = allArtistsList.length > 0 ? allArtistsList : getStoredArtists();
-    let artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-    if (artistRooms.length === 0) {
-      all = await fetchArtistsFromSupabase();
-      setAllArtistsList(all);
-      artistRooms = all.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+    const { picked, refreshedList } = await pickRandomRoomTarget({
+      kind: 'artist',
+      currentList: allArtistsList,
+      currentRoomId: artistId,
+      ownRoomId: user?.artistId,
+    });
+    if (refreshedList.length > 0 && refreshedList !== allArtistsList) {
+      setAllArtistsList(refreshedList);
     }
-    if (artistRooms.length === 0) {
+    if (!picked) {
       alert('현재 등록된 작가 갤러리가 없습니다.');
       return;
     }
-    const otherArtistRooms = artistRooms.filter((a) => a.id !== artistId);
-    const pool = otherArtistRooms.length > 0 ? otherArtistRooms : artistRooms;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
-  }, [allArtistsList, artistId, playSfx, router]);
+  }, [allArtistsList, artistId, user?.artistId, playSfx, router]);
 
   const handleHudEnterGallery = useCallback(
     (target: Artist) => {
@@ -1250,9 +1246,9 @@ export default function GalleryPage() {
         </div>
       )}
 
-      {/* Floating Top-Center 3D Direct Artwork On-Wall Placement Control Bar */}
+      {/* Floating Bottom-Center 3D Direct Artwork On-Wall Placement Control Bar */}
       {artworkPlacementDraft && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
+        <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
           <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1298,11 +1294,11 @@ export default function GalleryPage() {
             </div>
 
             <div className="text-[11px] text-[#6b5038]">
-              원하는 3D 벽면을 클릭하거나 작품을 직접 드래그해 위치를 맞추세요. (빈 곳 드래그: 시점 회전 · 동쪽 벽 제외)
+              원하는 3D 벽면을 클릭하거나 작품을 상하·좌우로 직접 드래그해 위치를 맞추세요. (빈 곳 드래그: 시점 회전 · 동쪽 벽 제외)
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e8ded1]">
-              {/* Wall selector & nudge */}
+              {/* Wall selector */}
               <div className="flex flex-wrap items-center gap-1.5">
                 {([
                   { id: 'north', label: '북벽(정면)' },
@@ -1326,20 +1322,6 @@ export default function GalleryPage() {
                     </button>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={() => handleNudgeArtworkPlacement(-0.18)}
-                  className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
-                >
-                  ◀ 좌
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleNudgeArtworkPlacement(0.18)}
-                  className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
-                >
-                  우 ▶
-                </button>
               </div>
 
               {/* Live Frame Style Toggle */}
@@ -1551,8 +1533,10 @@ export default function GalleryPage() {
         onOpenRoomGift={handleOpenRoomGiftBtn}
       />
 
-      {/* Bottom Center: Memoized Character Chat Input Bar */}
-      <MemoizedGalleryChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
+      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center artwork placement mode) */}
+      {!artworkPlacementDraft && (
+        <MemoizedGalleryChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
+      )}
 
       {/* Sponsor Prop Detail Modal */}
       {selectedProp &&

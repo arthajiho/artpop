@@ -892,13 +892,13 @@
         </div>
       </div>
 
-      <!-- Floating Top-Center 3D Direct Artwork Wall Placement Control Bar -->
-      <div id="cubeArtworkPlacementBar" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
+      <!-- Floating Bottom-Center 3D Direct Artwork Wall Placement Control Bar -->
+      <div id="cubeArtworkPlacementBar" class="hidden fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl justify-center animate-fadeIn">
         <div id="cubeArtworkPlacementCard" class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-emerald-500/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span id="cubeArtworkPlacementBadge" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">🖼️ 작품 직접 설치</span>
-              <span class="text-[11px] text-[#6b5038] font-medium">북·서·남 3D 벽면을 클릭하거나 작품을 드래그해 위치 지정 (빈 곳 드래그: 시점 회전)</span>
+              <span class="text-[11px] text-[#6b5038] font-medium">북·서·남 3D 벽면을 클릭하거나 작품을 상하·좌우로 드래그해 위치 지정 (빈 곳 드래그: 시점 회전)</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button type="button" onclick="editArtworkPlacementInfoHtml()" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">← 정보 수정</button>
@@ -965,7 +965,7 @@
       </div>
 
       <!-- Bottom Center: Character Live Chat Input Bar -->
-      <form onsubmit="handleGalleryChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
+      <form id="galleryChatBarForm" onsubmit="handleGalleryChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
         <span class="text-sm">💬</span>
         <input type="text" id="galleryChatInput" maxlength="40"
           onkeydown="handleGalleryChatInputKeyDown(event)"
@@ -2791,7 +2791,7 @@
 
     const CUBE_DECOR_ITEMS = [
       // 1. 벽지 (8종)
-      { id: 'ivory_gallery', category: 'wallpaper', name: '갤러리 아이보리', emoji: '🏛️', cost: 0, description: '기본 화이트큐브 스타일의 깔끔한 미색 벽지', swatch: 'linear-gradient(135deg, #f3f1ea 0%, #e5e2d8 100%)', isDefault: true },
+      { id: 'ivory_gallery', category: 'wallpaper', name: '아이보리', emoji: '🏛️', cost: 0, description: '기본 제공되는 화이트큐브 아이보리 벽지', swatch: 'linear-gradient(135deg, #f7f4ec 0%, #ebe5d6 100%)', isDefault: true },
       { id: 'warm_linen', category: 'wallpaper', name: '따뜻한 린넨 패브릭', emoji: '🧵', cost: 200, description: '부드러운 직조 질감이 살아있는 베이지 린넨 벽지', swatch: 'repeating-linear-gradient(45deg, #ede4d3, #ede4d3 4px, #e3d6c0 4px, #e3d6c0 8px)' },
       { id: 'sage_plaster', category: 'wallpaper', name: '세이지 플라스터', emoji: '🌿', cost: 300, description: '유럽 아틀리에 감성의 차분한 세이지 그린 미장벽', swatch: 'linear-gradient(135deg, #d7e2d4 0%, #bfcfb9 100%)' },
       { id: 'peach_stripe', category: 'wallpaper', name: '크림 피치 스트라이프', emoji: '🍑', cost: 350, description: '포근하고 사랑스러운 크림·피치 세로 줄무늬 벽지', swatch: 'repeating-linear-gradient(90deg, #fceee4 0px, #fceee4 10px, #f5d8c5 10px, #f5d8c5 20px)' },
@@ -2800,7 +2800,7 @@
       { id: 'brick_loft', category: 'wallpaper', name: '브릭 로프트 벽돌', emoji: '🧱', cost: 550, description: '뉴욕 스튜디오 감성의 따뜻한 노출 테라코타 브릭', swatch: 'repeating-linear-gradient(0deg, #b86b52 0px, #b86b52 8px, #d8c3b4 8px, #d8c3b4 10px)' },
       { id: 'midnight_velvet', category: 'wallpaper', name: '미드나잇 다크 갤러리', emoji: '🌌', cost: 600, description: '작품과 조명이 극적으로 돋보이는 딥 슬레이트 다크 벽', swatch: 'linear-gradient(135deg, #27303f 0%, #1a202c 100%)' },
       // 2. 바닥 (7종)
-      { id: 'classic_gray', category: 'floor', name: '갤러리 스톤 그레이', emoji: '🪨', cost: 0, description: '기본 모던 화이트큐브의 매트 그레이 콘크리트 바닥', swatch: 'linear-gradient(135deg, #a6adb8 0%, #8e96a3 100%)', isDefault: true },
+      { id: 'classic_gray', category: 'floor', name: '그레이', emoji: '🪨', cost: 0, description: '기본 제공되는 모던 화이트큐브 그레이 바닥', swatch: 'linear-gradient(135deg, #b2b8c2 0%, #98a0ad 100%)', isDefault: true },
       { id: 'oak_parquet', category: 'floor', name: '내추럴 오크 원목마루', emoji: '🪵', cost: 250, description: '따뜻한 나뭇결이 살아있는 밝은 내추럴 오크 마루', swatch: 'repeating-linear-gradient(90deg, #d7b285 0px, #d7b285 12px, #c49c6e 12px, #c49c6e 14px)' },
       { id: 'walnut_herringbone', category: 'floor', name: '월넛 헤링본 마루', emoji: '🤎', cost: 400, description: '중후하고 고급스러운 짙은 월넛 헤링본 원목 마루', swatch: 'repeating-linear-gradient(135deg, #7c5236 0px, #7c5236 8px, #633f27 8px, #633f27 16px)' },
       { id: 'cream_marble', category: 'floor', name: '비앙코 크림 대리석', emoji: '🤍', cost: 500, description: '은은한 대리석 결이 흐르는 고급 호텔풍 크림 타일', swatch: 'linear-gradient(135deg, #f8f6f2 0%, #e5dfd5 55%, #f3efe8 100%)' },
@@ -2808,7 +2808,7 @@
       { id: 'retro_checker', category: 'floor', name: '모카 체커보드', emoji: '♟️', cost: 450, description: '크림과 모카 브라운이 교차하는 감각적 레트로 타일', swatch: 'conic-gradient(#efe7da 90deg, #8c6648 90deg 180deg, #efe7da 180deg 270deg, #8c6648 270deg)' },
       { id: 'cozy_carpet', category: 'floor', name: '오트밀 포근 카펫', emoji: '🧶', cost: 350, description: '발걸음이 편안해지는 부드러운 오트밀 패브릭 카펫', swatch: 'radial-gradient(#cfc2ae 1px, #e3d9c8 1px)' },
       // 3. 조명 (7종)
-      { id: 'gallery_warm', category: 'lighting', name: '화이트큐브 레일등', emoji: '💡', cost: 0, description: '작품을 고르게 비추는 기본 화이트 트랙 조명', swatch: 'linear-gradient(135deg, #fff6e5 0%, #e8e2d5 100%)', isDefault: true },
+      { id: 'gallery_warm', category: 'lighting', name: '화이트 레일등', emoji: '💡', cost: 0, description: '기본 제공되는 깔끔한 화이트 레일 트랙 조명', swatch: 'linear-gradient(135deg, #ffffff 0%, #ede9df 100%)', isDefault: true },
       { id: 'sunlit_morning', category: 'lighting', name: '햇살 모닝 주광등', emoji: '☀️', cost: 250, description: '아침 햇살처럼 맑고 환하게 공간을 채우는 자연광', swatch: 'linear-gradient(135deg, #ffffff 0%, #fef9c3 100%)' },
       { id: 'sunset_amber', category: 'lighting', name: '노을 골든 아워', emoji: '🌅', cost: 350, description: '황금빛 노을 색감과 브라스 레일의 따뜻한 감성 조명', swatch: 'linear-gradient(135deg, #fed7aa 0%, #fb923c 100%)' },
       { id: 'cozy_cafe', category: 'lighting', name: '글로브 펜던트 무드등', emoji: '🏮', cost: 500, description: '천장 중앙에 유리 글로브 펜던트 3구가 내려오는 아늑한 조명', swatch: 'linear-gradient(135deg, #fef08a 0%, #d97706 100%)' },
@@ -3214,7 +3214,8 @@
         height_meter: Number(aw.h ?? 1.5),
         sponsorship_count: {
           ...baseCounts,
-          _frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle)
+          _frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle),
+          ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? { _wallY: Number(aw.wallY.toFixed(3)) } : {})
         }
       };
     }
@@ -3231,6 +3232,9 @@
         imageUrl: String(row.image_url || ''),
         wall: (row.wall === 'north' || row.wall === 'east' || row.wall === 'south' || row.wall === 'west') ? row.wall : 'north',
         wallPos: Number(row.wall_position ?? 0),
+        wallY: (typeof row.wall_y === 'number' && Number.isFinite(row.wall_y))
+          ? row.wall_y
+          : (typeof sc._wallY === 'number' && Number.isFinite(sc._wallY) ? sc._wallY : undefined),
         w: Number(row.width_meter ?? 1.2),
         h: Number(row.height_meter ?? 1.5),
         frameStyle: sbNormalizeArtworkFrameStyle(row.frame_style || sc._frameStyle),
@@ -3805,7 +3809,10 @@
         Object.keys(map || {}).forEach((k) => {
           const list = map[k];
           if (Array.isArray(list) && list.length > 0) {
-            cleaned[k] = list.slice(0, 60);
+            const gbItems = list.filter(r => r && (r.type === 'guestbook' || r.itemType === 'guestbook'));
+            const gbIds = new Set(gbItems.map(r => r.id));
+            const otherItems = list.filter(r => r && !gbIds.has(r.id)).slice(0, 120);
+            cleaned[k] = [...gbItems, ...otherItems];
           }
         });
         localStorage.setItem(SB_UNSYNCED_SPONSORSHIPS_KEY, JSON.stringify(cleaned));
@@ -4087,14 +4094,28 @@
           await Promise.allSettled(unsyncedBefore.map((rec) => sbPersistSponsorshipRow(resolvedAid, rec)));
         }
 
-        const { data, error } = await sbClient
-          .from('sponsorships')
-          .select('*')
-          .eq('artist_id', resolvedAid)
-          .order('created_at', { ascending: false });
-        if (error || !data) return;
+        // Paginate in 1,000-row batches so written guestbooks are NEVER cut off by PostgREST 1000-row default limit
+        const allDbRows = [];
+        const PAGE_SIZE = 1000;
+        for (let page = 0; page < 10; page++) {
+          const from = page * PAGE_SIZE;
+          const to = from + PAGE_SIZE - 1;
+          const { data, error } = await sbClient
+            .from('sponsorships')
+            .select('*')
+            .eq('artist_id', resolvedAid)
+            .order('created_at', { ascending: false })
+            .range(from, to);
+          if (error) {
+            if (allDbRows.length === 0) return;
+            break;
+          }
+          if (!Array.isArray(data) || data.length === 0) break;
+          allDbRows.push(...data);
+          if (data.length < PAGE_SIZE) break;
+        }
 
-        const dbRecords = data.map(row => {
+        const dbRecords = allDbRows.map(row => {
           const rawIso = typeof row.created_at === 'string' && row.created_at ? row.created_at : undefined;
           const parsedMs = rawIso ? Date.parse(rawIso) : Number.NaN;
           return {
@@ -4121,8 +4142,19 @@
           }
           return true;
         });
+        const mergedIds = new Set([...dbIds, ...remainingUnsynced.map(r => r.id)]);
+        const prevLocal = Array.isArray(sponsorships[resolvedAid]) ? sponsorships[resolvedAid] : [];
+        const preservedLocalGuestbooks = prevLocal.filter(
+          r => r && (r.type === 'guestbook' || r.itemType === 'guestbook') && r.id && !mergedIds.has(r.id)
+        );
+        if (preservedLocalGuestbooks.length > 0) {
+          preservedLocalGuestbooks.forEach(rec => {
+            sbMarkSponsorshipUnsynced(resolvedAid, rec);
+            sbPersistSponsorshipRow(resolvedAid, rec);
+          });
+        }
 
-        const merged = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+        const merged = [...remainingUnsynced, ...preservedLocalGuestbooks, ...dbRecords].sort((a, b) => {
           const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
           const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
           return tB - tA;
@@ -4158,7 +4190,8 @@
           try {
             const payloadCounts = {
               ...(updatedArtwork.sponsorships || {}),
-              _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle)
+              _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
+              ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
             };
             await sbClient.from('artworks').update({ sponsorship_count: payloadCounts }).eq('id', updatedArtwork.id);
           } catch (e) {}
@@ -6786,21 +6819,42 @@
     }
 
     function saveSponsorshipsData(priorityArtistId) {
-      try {
+      const writeWithLimits = (maxRooms, maxPerRoom) => {
         const resolvedPriority = priorityArtistId ? sbNormalizeArtistUuid(priorityArtistId) : null;
         const keys = Object.keys(sponsorships || {});
-        const ordered = resolvedPriority
-          ? [resolvedPriority, ...keys.filter(k => k !== resolvedPriority)]
-          : keys;
+        const gbKeys = keys.filter(
+          k => Array.isArray(sponsorships[k]) && sponsorships[k].some(r => r && (r.type === 'guestbook' || r.itemType === 'guestbook'))
+        );
+        const otherKeys = keys.filter(k => !gbKeys.includes(k));
+        const ordered = Array.from(new Set([
+          ...(resolvedPriority && keys.includes(resolvedPriority) ? [resolvedPriority] : []),
+          ...gbKeys,
+          ...otherKeys
+        ]));
         const pruned = {};
-        for (const k of ordered.slice(0, 20)) {
+        for (const k of ordered.slice(0, maxRooms)) {
           if (Array.isArray(sponsorships[k])) {
-            pruned[k] = sponsorships[k].slice(0, 200);
+            const list = sponsorships[k];
+            if (list.length <= maxPerRoom) {
+              pruned[k] = list;
+            } else {
+              const gbItems = list.filter(r => r && (r.type === 'guestbook' || r.itemType === 'guestbook'));
+              const gbIds = new Set(gbItems.map(r => r.id));
+              const others = list.filter(r => r && !gbIds.has(r.id)).slice(0, Math.max(0, maxPerRoom - gbItems.length));
+              pruned[k] = [...gbItems, ...others].sort((a, b) => (sbGetSponsorshipTimestampMs(b) ?? 0) - (sbGetSponsorshipTimestampMs(a) ?? 0));
+            }
           }
         }
         localStorage.setItem('art_sponsorships_v6', JSON.stringify(pruned));
+      };
+      try {
+        writeWithLimits(80, 1000);
       } catch (e) {
-        console.warn('[ArtPop] Failed to save sponsorships cache:', e);
+        try {
+          writeWithLimits(25, 300);
+        } catch (e2) {
+          console.warn('[ArtPop] Failed to save sponsorships cache:', e2);
+        }
       }
     }
 
@@ -7867,16 +7921,6 @@
           if (e.key === 'Escape') {
             e.preventDefault();
             cancelArtworkPlacementModeHtml();
-            return;
-          }
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            nudgeArtworkPlacementHtml(-0.15);
-            return;
-          }
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            nudgeArtworkPlacementHtml(0.15);
             return;
           }
         }
@@ -11020,37 +11064,94 @@
       updateWorldMapSearchDropdownOnly();
     }
 
-    async function enterRandomUserRoom() {
-      let userRooms = artists.filter(a => a.isUserRoom);
-      if (userRooms.length === 0 && sbClient) {
-        await sbHydrateArtists(true);
-        userRooms = artists.filter(a => a.isUserRoom);
+    function pickRandomRoomHtml(kind) {
+      const filterPool = () => (kind === 'user'
+        ? artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe)
+        : artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe));
+      const matching = filterPool();
+      if (matching.length === 0) return null;
+
+      const inGallery = !document.getElementById('viewGallery')?.classList.contains('hidden');
+      const curId = inGallery && currentArtist ? sbNormalizeArtistUuid(currentArtist.id) : '';
+      const ownId = currentUser?.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : '';
+
+      const notCur = curId ? matching.filter(a => sbNormalizeArtistUuid(a.id) !== curId) : matching;
+      const baseCandidates = notCur.length > 0 ? notCur : matching;
+      const notOwn = ownId ? baseCandidates.filter(a => sbNormalizeArtistUuid(a.id) !== ownId) : baseCandidates;
+      const candidates = notOwn.length > 0 ? notOwn : baseCandidates;
+      if (candidates.length === 1) return candidates[0];
+
+      const byId = new Map();
+      candidates.forEach(a => byId.set(sbNormalizeArtistUuid(a.id), a));
+      const bagKey = kind === 'user' ? 'oag_rand_bag_user_v1' : 'oag_rand_bag_artist_v1';
+      const lastKey = kind === 'user' ? 'oag_rand_last_user_v1' : 'oag_rand_last_artist_v1';
+      let bag = [];
+      let lastId = '';
+      try {
+        const rawBag = sessionStorage.getItem(bagKey);
+        if (rawBag) {
+          const parsed = JSON.parse(rawBag);
+          if (Array.isArray(parsed)) {
+            bag = parsed.filter(id => typeof id === 'string' && byId.has(id) && id !== curId);
+          }
+        }
+        lastId = sessionStorage.getItem(lastKey) || '';
+      } catch (e) {}
+
+      if (bag.length === 0) {
+        bag = Array.from(byId.keys());
+        for (let i = bag.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = bag[i]; bag[i] = bag[j]; bag[j] = tmp;
+        }
+        if (bag.length > 1 && lastId && bag[0] === lastId) {
+          const swapIdx = 1 + Math.floor(Math.random() * (bag.length - 1));
+          const tmp = bag[0]; bag[0] = bag[swapIdx]; bag[swapIdx] = tmp;
+        }
       }
-      if (userRooms.length === 0) {
+
+      const pickedId = bag.shift() || '';
+      const picked = byId.get(pickedId) || candidates[Math.floor(Math.random() * candidates.length)];
+      if (picked) {
+        try {
+          sessionStorage.setItem(bagKey, JSON.stringify(bag));
+          sessionStorage.setItem(lastKey, sbNormalizeArtistUuid(picked.id));
+        } catch (e) {}
+      }
+      return picked;
+    }
+
+    async function enterRandomUserRoom() {
+      let userRooms = artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe);
+      const isStale = Date.now() - sbLastArtistsFetchAt > 20000;
+      if (sbClient && (userRooms.length <= 1 || isStale)) {
+        await sbHydrateArtists(userRooms.length <= 1);
+        userRooms = artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe);
+      } else if (sbClient) {
+        sbHydrateArtists(false);
+      }
+      const picked = pickRandomRoomHtml('user');
+      if (!picked) {
         alert('현재 등록된 유저 큐브가 없습니다.');
         return;
       }
-      const inGallery = !document.getElementById('viewGallery')?.classList.contains('hidden');
-      const curId = inGallery && currentArtist ? currentArtist.id : null;
-      const candidates = curId && userRooms.length > 1 ? userRooms.filter(a => a.id !== curId) : userRooms;
-      const picked = candidates[Math.floor(Math.random() * candidates.length)];
       enterGallery(picked.id);
     }
 
     async function enterRandomArtistRoom() {
       let artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
-      if (artistRooms.length === 0 && sbClient) {
-        await sbHydrateArtists(true);
+      const isStale = Date.now() - sbLastArtistsFetchAt > 20000;
+      if (sbClient && (artistRooms.length <= 1 || isStale)) {
+        await sbHydrateArtists(artistRooms.length <= 1);
         artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+      } else if (sbClient) {
+        sbHydrateArtists(false);
       }
-      if (artistRooms.length === 0) {
+      const picked = pickRandomRoomHtml('artist');
+      if (!picked) {
         alert('현재 등록된 작가 갤러리가 없습니다.');
         return;
       }
-      const inGallery = !document.getElementById('viewGallery')?.classList.contains('hidden');
-      const curId = inGallery && currentArtist ? currentArtist.id : null;
-      const candidates = curId && artistRooms.length > 1 ? artistRooms.filter(a => a.id !== curId) : artistRooms;
-      const picked = candidates[Math.floor(Math.random() * candidates.length)];
       enterGallery(picked.id);
     }
 
@@ -11606,6 +11707,7 @@
         artPlBarOnEnter.classList.add('hidden');
         artPlBarOnEnter.classList.remove('flex');
       }
+      document.getElementById('galleryChatBarForm')?.classList.remove('hidden');
       currentArtist = targetArtist;
       if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
         sbVisitedGalleriesInSession.add(currentArtist.id);
@@ -13478,7 +13580,16 @@
     const ARTWORK_WALL_SCALE_RATIO_HTML = 0.35; // 6.0 * 0.35 = 2.1m
     const ARTWORK_EDGE_MARGIN_HTML = 0.08;
     const ARTWORK_GAP_HTML = 0.22;
+    const ARTWORK_VERTICAL_GAP_HTML = 0.16;
     const ARTWORK_MIN_FOOTPRINT_W_HTML = 0.34;
+
+    function clampArtworkWallYHtml(artH, rawY, gh = 3.0) {
+      const h = Math.max(0.1, Math.min(gh - 0.2, Number(artH || 1.5)));
+      const minY = h * 0.5 + 0.14;
+      const maxY = Math.max(minY, gh - h * 0.5 - 0.08);
+      const desired = (typeof rawY === 'number' && Number.isFinite(rawY)) ? rawY : 1.50;
+      return Number(Math.max(minY, Math.min(maxY, desired)).toFixed(3));
+    }
 
     function resolveGalleryArtworkLayoutHtml(artworks, options = {}) {
       const gw = options.gw ?? 6.0;
@@ -13510,6 +13621,28 @@
         }
         wallItems.sort((a, b) => (Math.abs(a.desiredU - b.desiredU) > 0.0005 ? a.desiredU - b.desiredU : a.originalIndex - b.originalIndex));
         const effWidths = wallItems.map(it => effW(it.artW));
+        // Fast path 0: if all items on this wall are within bounds and have ZERO 2D overlap (including vertically stacked works!), preserve exact placement!
+        let alreadyValid2D = true;
+        for (let i = 0; i < n; i++) {
+          const halfRawW = wallItems[i].artW * 0.5;
+          if (wallItems[i].desiredU < leftBound + halfRawW - 0.001 || wallItems[i].desiredU > rightBound - halfRawW + 0.001) {
+            alreadyValid2D = false;
+            break;
+          }
+          for (let j = i + 1; j < n; j++) {
+            const horizOverlap = Math.abs(wallItems[i].desiredU - wallItems[j].desiredU) < (effWidths[i] + effWidths[j]) * 0.5 + preferredGap - 0.005;
+            const vertOverlap = Math.abs(wallItems[i].artY - wallItems[j].artY) < (wallItems[i].artH + wallItems[j].artH) * 0.5 + ARTWORK_VERTICAL_GAP_HTML - 0.005;
+            if (horizOverlap && vertOverlap) {
+              alreadyValid2D = false;
+              break;
+            }
+          }
+          if (!alreadyValid2D) break;
+        }
+        if (alreadyValid2D) {
+          for (let i = 0; i < n; i++) wallItems[i].u = wallItems[i].desiredU;
+          return { fitsWithoutScale: true };
+        }
         const sumEffW = effWidths.reduce((s, w) => s + w, 0);
         const sumRawW = wallItems.reduce((s, it) => s + it.artW, 0);
         let gap = preferredGap;
@@ -13614,7 +13747,7 @@
         const wallSpan = getSpan(rawWall);
         const artW = clampDim(aw.w ?? aw.widthMeter, 1.2, 0.1, wallSpan - 0.16);
         const artH = clampDim(aw.h ?? aw.heightMeter, 1.5, 0.1, gh - 0.2);
-        const artY = Math.max(artH * 0.5 + 0.14, Math.min(gh - artH * 0.5 - 0.08, 1.50));
+        const artY = clampArtworkWallYHtml(artH, aw.wallY, gh);
         const maxSafeU = Math.max(0.02, wallSpan * 0.5 - artW * 0.5 - ARTWORK_EDGE_MARGIN_HTML);
         const rawPos = Number(aw.wallPos ?? aw.wallPosition ?? 0);
         const desiredU = Math.max(-maxSafeU, Math.min(maxSafeU, (Number.isFinite(rawPos) ? rawPos : 0) * (wallSpan * ARTWORK_WALL_SCALE_RATIO_HTML)));
@@ -13625,7 +13758,7 @@
         const eastSpan = getSpan('east');
         const artW = clampDim(aw.w ?? aw.widthMeter, 1.2, 0.1, eastSpan - 0.16);
         const artH = clampDim(aw.h ?? aw.heightMeter, 1.5, 0.1, gh - 0.2);
-        const artY = Math.max(artH * 0.5 + 0.14, Math.min(gh - artH * 0.5 - 0.08, 1.50));
+        const artY = clampArtworkWallYHtml(artH, aw.wallY, gh);
         const rawPos = Number(aw.wallPos ?? aw.wallPosition ?? 0);
         const rawU = (Number.isFinite(rawPos) ? rawPos : 0) * (eastSpan * ARTWORK_WALL_SCALE_RATIO_HTML);
         const halfW = artW * 0.5 + 0.08;
@@ -15545,7 +15678,7 @@
 
         const artW = Math.max(0.1, Math.min(GW - 0.16, Number(aw.w || 1.2)));
         const artH = Math.max(0.1, Math.min(GH - 0.2, Number(aw.h || 1.5)));
-        const artY = computeStudioArtCenterY(artH);
+        const artY = clampArtworkWallYHtml(artH, aw.wallY, GH);
         const wall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
         const uCoord = clampStudioWallPos(wall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, artW);
         const { pos, rotY } = computeArtworkWallTransformHtml(wall, uCoord, artY);
@@ -15634,31 +15767,64 @@
       let dragDistance = 0;
       let draggingDecorId = null;
       let draggingArtworkPlacement = false;
+      let dragArtworkWallOffset = null;
       let dragDecorOffset = { x: 0, z: 0 };
       let lastDraggedPlacement = null;
       const artworkPlaceWallMeshes = [wallN, wallS, wallW];
 
-      const computeArtworkWallHitFromRayHtml = () => {
+      const captureArtworkDragOffsetFromRayHtml = () => {
+        if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) {
+          dragArtworkWallOffset = null;
+          return;
+        }
+        const wHits = raycaster.intersectObjects(artworkPlaceWallMeshes, false);
+        if (wHits.length === 0) {
+          dragArtworkWallOffset = null;
+          return;
+        }
+        const hit = wHits[0];
+        const wallId = hit.object.userData?.wallId;
+        if (wallId !== 'north' && wallId !== 'south' && wallId !== 'west') {
+          dragArtworkWallOffset = null;
+          return;
+        }
+        const hitU = wallId === 'north' ? hit.point.x : wallId === 'south' ? -hit.point.x : hit.point.z;
+        const curU = wallId === 'north' ? gArtworkPreviewGroup.position.x : wallId === 'south' ? -gArtworkPreviewGroup.position.x : gArtworkPreviewGroup.position.z;
+        dragArtworkWallOffset = {
+          wall: wallId,
+          u: curU - hitU,
+          y: gArtworkPreviewGroup.position.y - hit.point.y
+        };
+      };
+
+      const computeArtworkWallHitFromRayHtml = (applyOffset = false) => {
         if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return null;
         const wHits = raycaster.intersectObjects(artworkPlaceWallMeshes, false);
         if (wHits.length === 0) return null;
         const hit = wHits[0];
         const wallId = hit.object.userData?.wallId;
         if (wallId !== 'north' && wallId !== 'south' && wallId !== 'west') return null;
-        const rawU = wallId === 'north' ? hit.point.x : wallId === 'south' ? -hit.point.x : hit.point.z;
+        const hitU = wallId === 'north' ? hit.point.x : wallId === 'south' ? -hit.point.x : hit.point.z;
+        const sameWallOff = Boolean(applyOffset && dragArtworkWallOffset && dragArtworkWallOffset.wall === wallId);
+        const rawU = sameWallOff ? hitU + dragArtworkWallOffset.u : hitU;
+        const rawY = sameWallOff ? hit.point.y + dragArtworkWallOffset.y : hit.point.y;
         const artW = Math.max(0.1, Math.min(GW - 0.16, Number(gArtworkPlacementDraft.artwork.w || 1.2)));
+        const artH = Math.max(0.1, Math.min(GH - 0.2, Number(gArtworkPlacementDraft.artwork.h || 1.5)));
         const clampedU = clampStudioWallPos(wallId, rawU, artW);
+        const clampedY = clampArtworkWallYHtml(artH, rawY, GH);
         return {
           wall: wallId,
-          wallPos: Number((clampedU / STUDIO_WALL_SCALE).toFixed(3))
+          wallPos: Number((clampedU / STUDIO_WALL_SCALE).toFixed(3)),
+          wallY: clampedY
         };
       };
 
-      const applyArtworkPlacementRayMoveHtml = (playClick = false) => {
-        const hit = computeArtworkWallHitFromRayHtml();
+      const applyArtworkPlacementRayMoveHtml = (playClick = false, applyOffset = false) => {
+        const hit = computeArtworkWallHitFromRayHtml(applyOffset);
         if (!hit || !gArtworkPlacementDraft) return false;
         gArtworkPlacementDraft.artwork.wall = hit.wall;
         gArtworkPlacementDraft.artwork.wallPos = hit.wallPos;
+        gArtworkPlacementDraft.artwork.wallY = hit.wallY;
         syncArtworkPlacementPreviewHtml();
         renderArtworkPlacementBarHtml();
         if (playClick) playTone('click');
@@ -15725,6 +15891,7 @@
             const artHits = raycaster.intersectObjects(gArtworkPreviewGroup.children, true);
             if (artHits.length > 0) {
               draggingArtworkPlacement = true;
+              captureArtworkDragOffsetFromRayHtml();
               playTone('click');
               isMouseDown = false;
               container.style.cursor = 'move';
@@ -15768,6 +15935,7 @@
       window.onmouseup = () => {
         if (draggingArtworkPlacement) {
           draggingArtworkPlacement = false;
+          dragArtworkWallOffset = null;
           container.style.cursor = 'grab';
           return;
         }
@@ -15790,7 +15958,7 @@
         if (draggingArtworkPlacement && gArtworkPlacementDraft && isCustomCube) {
           if (setMouseVecFromClient(e.clientX, e.clientY)) {
             raycaster.setFromCamera(mouseVec, gCamera);
-            applyArtworkPlacementRayMoveHtml(false);
+            applyArtworkPlacementRayMoveHtml(false, true);
           }
           container.style.cursor = 'move';
           return;
@@ -15906,6 +16074,7 @@
           gActiveTouchId = null;
           draggingDecorId = null;
           draggingArtworkPlacement = false;
+          dragArtworkWallOffset = null;
           gPinchStartDist = Math.hypot(
             canvasTouches[0].clientX - canvasTouches[1].clientX,
             canvasTouches[0].clientY - canvasTouches[1].clientY
@@ -15924,6 +16093,7 @@
             if (artHits.length > 0) {
               e.preventDefault();
               draggingArtworkPlacement = true;
+              captureArtworkDragOffsetFromRayHtml();
               playTone('click');
               return;
             }
@@ -15969,7 +16139,7 @@
           const t = e.touches[0];
           if (setMouseVecFromClient(t.clientX, t.clientY)) {
             raycaster.setFromCamera(mouseVec, gCamera);
-            applyArtworkPlacementRayMoveHtml(false);
+            applyArtworkPlacementRayMoveHtml(false, true);
           }
           return;
         }
@@ -16027,6 +16197,7 @@
       window._galleryTouchEndFn = (e) => {
         if (draggingArtworkPlacement) {
           draggingArtworkPlacement = false;
+          dragArtworkWallOffset = null;
           return;
         }
         if (draggingDecorId) {
@@ -18199,6 +18370,9 @@
       syncGuestbookFormState();
       renderGuestbookPage(1);
       document.getElementById('modalGuestbook').classList.remove('hidden');
+      if (sbClient && currentArtist?.id) {
+        sbHydrateSponsorships(currentArtist.id);
+      }
     }
 
     function closeGuestbook() {
@@ -19222,7 +19396,10 @@
                 <span class="text-2xl drop-shadow-sm bg-white/75 w-10 h-10 rounded-full flex items-center justify-center border border-white/80">${item.emoji}</span>
                 ${badgeHtml}
               </div>
-              <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug">${item.name}</h4>
+              <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug flex items-center gap-1.5 flex-wrap">
+                <span>${item.name}</span>
+                ${item.isDefault ? `<span class="px-1.5 py-0.5 rounded-full bg-[#efe6d8] text-[#7c4f24] text-[9px] font-bold">기본</span>` : ''}
+              </h4>
               <p class="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">${item.description}</p>
             </div>
             <div class="flex items-center gap-1.5">
@@ -19336,7 +19513,10 @@
                 <span class="text-2xl drop-shadow-sm bg-white/75 w-10 h-10 rounded-full flex items-center justify-center border border-white/80">${item.emoji}</span>
                 ${statusBadge}
               </div>
-              <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug">${item.name}</h4>
+              <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug flex items-center gap-1.5 flex-wrap">
+                <span>${item.name}</span>
+                ${item.isDefault ? `<span class="px-1.5 py-0.5 rounded-full bg-[#efe6d8] text-[#7c4f24] text-[9px] font-bold">기본</span>` : ''}
+              </h4>
               <p class="text-[10.5px] text-[#846d59] mt-1 leading-relaxed">${item.description}</p>
             </div>
             <div class="flex items-center gap-1.5">
@@ -19573,12 +19753,26 @@
         return { valid: false, reason: '해당 벽면은 최대 2점까지 설치 완료되었습니다. 다른 벽면을 선택해주세요.' };
       }
       const artW = Math.max(0.1, Math.min(STUDIO_CUBE_W - 0.16, Number(aw.w || 1.2)));
+      const artH = Math.max(0.1, Math.min(STUDIO_CUBE_H - 0.2, Number(aw.h || 1.5)));
+      const effW = Math.max(artW, ARTWORK_MIN_FOOTPRINT_W_HTML);
       const u = clampStudioWallPos(wall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, artW);
-      const intervals = getStudioWallIntervals(myArt, wall, excludeId);
-      const half = artW * 0.5;
-      const overlap = intervals.some(iv => (u - half) < (iv.max + STUDIO_ARTWORK_GAP_M) && (u + half) > (iv.min - STUDIO_ARTWORK_GAP_M));
+      const y = clampArtworkWallYHtml(artH, aw.wallY, STUDIO_CUBE_H);
+      const resolved = resolveGalleryArtworkLayoutHtml(myArt.artworks || []);
+      const overlap = (myArt.artworks || []).some(other => {
+        if (!other || other.id === excludeId) return false;
+        const slot = resolved.get(other.id);
+        const oWall = slot ? slot.wall : other.wall;
+        if (oWall !== wall) return false;
+        const oW = Math.max(slot ? slot.artW : Number(other.w || 1.2), ARTWORK_MIN_FOOTPRINT_W_HTML);
+        const oH = Math.max(0.1, Math.min(STUDIO_CUBE_H - 0.2, slot ? slot.artH : Number(other.h || 1.5)));
+        const oU = slot ? slot.u : clampStudioWallPos(wall, Number(other.wallPos || 0) * STUDIO_WALL_SCALE, oW);
+        const oY = slot ? slot.artY : clampArtworkWallYHtml(oH, other.wallY, STUDIO_CUBE_H);
+        const horizOverlap = Math.abs(u - oU) < (oW + effW) * 0.5 + STUDIO_ARTWORK_GAP_M - 0.005;
+        const vertOverlap = Math.abs(y - oY) < (oH + artH) * 0.5 + ARTWORK_VERTICAL_GAP_HTML - 0.005;
+        return horizOverlap && vertOverlap;
+      });
       if (overlap) {
-        return { valid: false, reason: '기존 작품과 겹칩니다. 작품을 좌우로 드래그하거나 다른 벽면으로 옮겨주세요.' };
+        return { valid: false, reason: '기존 작품과 겹칩니다. 위아래·옆 공간이나 다른 벽면으로 옮겨주세요.' };
       }
       return { valid: true, reason: '' };
     }
@@ -19589,16 +19783,19 @@
       const badge = document.getElementById('cubeArtworkPlacementBadge');
       const confirmBtn = document.getElementById('btnConfirmArtworkPlacement');
       const body = document.getElementById('cubeArtworkPlacementBarBody');
+      const chatForm = document.getElementById('galleryChatBarForm');
       if (!bar || !body) return;
 
       if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) {
         bar.classList.add('hidden');
         bar.classList.remove('flex');
+        if (chatForm) chatForm.classList.remove('hidden');
         return;
       }
 
       bar.classList.remove('hidden');
       bar.classList.add('flex');
+      if (chatForm) chatForm.classList.add('hidden');
 
       const draft = gArtworkPlacementDraft;
       const aw = draft.artwork;
@@ -19606,7 +19803,6 @@
       const excludeId = draft.mode === 'edit' ? aw.id : null;
       const check = evaluateArtworkPlacementDraftHtml();
       const curWall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
-      const curU = clampStudioWallPos(curWall, Number(aw.wallPos || 0) * STUDIO_WALL_SCALE, Number(aw.w || 1.2));
       const curFrame = sbNormalizeArtworkFrameStyle(aw.frameStyle);
 
       if (card) {
@@ -19657,17 +19853,12 @@
             <span class="text-[10px] text-[#8c735e]">(${dimText})</span>
             ${wallBtnsHtml}
           </div>
-          <div class="flex items-center gap-1">
-            <button type="button" onclick="nudgeArtworkPlacementHtml(-0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">◀ 좌</button>
-            <span class="px-1.5 text-[10px] font-mono text-[#6b5038]">${curU >= 0 ? '+' : ''}${curU.toFixed(1)}m</span>
-            <button type="button" onclick="nudgeArtworkPlacementHtml(0.15)" class="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">우 ▶</button>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e8ded1]">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-[11px] font-bold text-[#5c4330]">액자:</span>
             ${frameBtnsHtml}
           </div>
+        </div>
+        <div class="flex items-center justify-end">
           ${check.valid
             ? `<span class="text-[11px] font-semibold text-emerald-700">✓ 설치 가능한 위치입니다</span>`
             : `<span class="text-[11px] font-semibold text-rose-600">⚠ ${check.reason}</span>`}
@@ -19790,6 +19981,7 @@
           ...aw,
           wall: safeWall,
           wallPos: Number((safeU / STUDIO_WALL_SCALE).toFixed(3)),
+          wallY: slot ? slot.artY : clampArtworkWallYHtml(aw.h, aw.wallY, STUDIO_CUBE_H),
           frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle)
         },
         pendingFile: null,
@@ -19808,18 +20000,6 @@
       aw.wall = wall;
       aw.wallPos = Number((resolved.u / STUDIO_WALL_SCALE).toFixed(3));
       if (typeof gFocusArtworkWallCameraFn === 'function') gFocusArtworkWallCameraFn(wall);
-      if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
-      renderArtworkPlacementBarHtml();
-      playTone('click');
-    }
-
-    function nudgeArtworkPlacementHtml(deltaMeters) {
-      if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) return;
-      const aw = gArtworkPlacementDraft.artwork;
-      const curWall = (aw.wall === 'north' || aw.wall === 'south' || aw.wall === 'west') ? aw.wall : 'north';
-      const curU = Number(aw.wallPos || 0) * STUDIO_WALL_SCALE;
-      const nextU = clampStudioWallPos(curWall, curU + deltaMeters, Number(aw.w || 1.2));
-      aw.wallPos = Number((nextU / STUDIO_WALL_SCALE).toFixed(3));
       if (typeof gSyncArtworkPlacementPreviewFn === 'function') gSyncArtworkPlacementPreviewFn();
       renderArtworkPlacementBarHtml();
       playTone('click');
