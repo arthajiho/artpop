@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS public.artists (
   building_type public.artist_building_type NOT NULL DEFAULT 'atelier1',
   building_name TEXT NOT NULL DEFAULT '',
   hide_from_world_map BOOLEAN NOT NULL DEFAULT false,
+  plot_code TEXT,
   pos_x DOUBLE PRECISION NOT NULL DEFAULT 50,
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 50,
   visitor_count INTEGER NOT NULL DEFAULT 0,
@@ -378,12 +379,16 @@ ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS homepage TEXT NOT NULL DEFAU
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS attachment_size TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS hide_from_world_map BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS plot_code TEXT;
 ALTER TABLE public.artists ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 DROP INDEX IF EXISTS public.idx_artists_username;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_artists_user_id
   ON public.artists(user_id)
   WHERE user_id IS NOT NULL AND user_id <> '';
+CREATE INDEX IF NOT EXISTS idx_artists_plot_code
+  ON public.artists(plot_code)
+  WHERE plot_code IS NOT NULL AND btrim(plot_code) <> '';
 DROP INDEX IF EXISTS public.idx_artists_phone;
 
 -- 기존 artists.id (TEXT -> UUID) 및 외래키(artworks.artist_id, sponsorships.artist_id, profiles.cube_id) 안전 마이그레이션

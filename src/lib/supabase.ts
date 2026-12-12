@@ -2,6 +2,7 @@ import { createClient, RealtimeChannel } from '@supabase/supabase-js';
 import { Artist, Artwork, CharacterCustom, CubeDecorConfig, SponsorshipRecord, SponsorItemType, UserProfile } from '@/types';
 import { INITIAL_ARTISTS, INITIAL_SPONSORSHIPS } from './mockData';
 import { normalizeCubeDecor } from './cubeDecorCatalog';
+import { normalizeSeoulPlotCode } from './seoulCollision';
 
 const rawSupabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '')
   .trim()
@@ -1038,8 +1039,32 @@ export function normalizeArtistUuid(rawId?: string | null): string {
 }
 
 // ================= SUPABASE ROW MAPPERS (matching supabase_schema.sql) =================
-const PUBLIC_ARTIST_SELECT_COLUMNS =
+const PUBLIC_ARTIST_SELECT_COLUMNS_BASE: string =
   'id, user_id, name, nickname, bio, statement, artist_field, instagram, youtube, homepage, theme_color, building_type, building_name, hide_from_world_map, pos_x, pos_y, visitor_count, character_custom, created_at';
+
+const PUBLIC_ARTIST_SELECT_COLUMNS_WITH_PLOT: string =
+  'id, user_id, name, nickname, bio, statement, artist_field, instagram, youtube, homepage, theme_color, building_type, building_name, hide_from_world_map, plot_code, pos_x, pos_y, visitor_count, character_custom, created_at';
+
+let artistsHasPlotCodeColumn = true;
+const getPublicArtistSelectColumns = (): string =>
+  artistsHasPlotCodeColumn ? PUBLIC_ARTIST_SELECT_COLUMNS_WITH_PLOT : PUBLIC_ARTIST_SELECT_COLUMNS_BASE;
+
+async function runArtistSelectWithPlotFallback(
+  runQuery: (cols: string) => PromiseLike<{ data: any; error: any }>
+): Promise<{ data: any; error: any }> {
+  let res = await runQuery(getPublicArtistSelectColumns());
+  if (res.error && artistsHasPlotCodeColumn && isMissingPlotCodeColumnError(res.error)) {
+    artistsHasPlotCodeColumn = false;
+    res = await runQuery(PUBLIC_ARTIST_SELECT_COLUMNS_BASE);
+  }
+  return res;
+}
+
+function isMissingPlotCodeColumnError(err: any): boolean {
+  if (!err) return false;
+  const msg = String(err.message || err.details || err.hint || '').toLowerCase();
+  return (String(err.code || '') === '42703' || msg.includes('does not exist') || msg.includes('schema cache')) && msg.includes('plot_code');
+}
 
 const PUBLIC_PROFILE_CUBE_SELECT_COLUMNS =
   'id, user_id, name, nickname, cube_id, building_name, character_custom, bio, statement, created_at';
@@ -1373,6 +1398,7 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
     hideFromWorldMap: !isVisibleOnMap,
     isCafe,
     isPlaza,
+    plotCode: normalizeSeoulPlotCode(row.plot_code),
     coordinates: {
       x: typeof row.pos_x === 'number' ? row.pos_x : Number(row.pos_x || 50),
       y: typeof row.pos_y === 'number' ? row.pos_y : Number(row.pos_y || 50),
@@ -1432,6 +1458,9 @@ function artistToRow(artist: Artist) {
     pos_y: artist.coordinates?.y ?? 50,
     visitor_count: artist.visitorCount ?? 0,
   };
+  if (artistsHasPlotCodeColumn && artist.plotCode !== undefined) {
+    row.plot_code = normalizeSeoulPlotCode(artist.plotCode) ?? null;
+  }
   if (packedCustom) {
     row.character_custom = packedCustom;
   }
@@ -2326,7 +2355,9 @@ export async function fetchArtistsFromSupabase(
   const runFetch = (async () => {
     try {
       const [artistsRes, artworksRes, profileCubesRes] = await Promise.all([
-        supabase.from('artists').select(PUBLIC_ARTIST_SELECT_COLUMNS).order('created_at', { ascending: true }),
+        runArtistSelectWithPlotFallback((cols) =>
+          supabase!.from('artists').select(cols).order('created_at', { ascending: true })
+        ),
         includeArtworks
           ? supabase.from('artworks').select('*').order('created_at', { ascending: true })
           : Promise.resolve({ data: null, error: null }),
@@ -2378,8 +2409,8 @@ export async function fetchArtistsFromSupabase(
       const localById = new Map<string, Artist>();
       localFallback.forEach((a) => localById.set(a.id, a));
 
-      const mappedArtists = dbArtists
-        .map((row: any) => {
+      const mappedArtists: Artist[] = (dbArtists as any[])
+        .map((row: any): Artist => {
           const normId = normalizeArtistUuid(String(row.id));
           const localMatch = memorySingleArtistCache.get(normId) || localById.get(normId);
           const preservedArtworks = includeArtworks
@@ -2438,9 +2469,14 @@ export async function upsertArtistMetaToSupabase(
   if (artist.isUserRoom) return { ok: true };
   if (!supabase) return { ok: false, error: 'Supabase not configured' };
   try {
-    const { error: artistErr } = await supabase
+    let { error: artistErr } = await supabase
       .from('artists')
       .upsert([artistToRow(artist)], { onConflict: 'id' });
+    if (artistErr && artistsHasPlotCodeColumn && isMissingPlotCodeColumnError(artistErr)) {
+      artistsHasPlotCodeColumn = false;
+      const retry = await supabase.from('artists').upsert([artistToRow(artist)], { onConflict: 'id' });
+      artistErr = retry.error;
+    }
     if (artistErr) {
       console.warn('Supabase artist upsert error:', artistErr.message);
       return { ok: false, error: artistErr.message };
@@ -2712,12 +2748,21 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
         }
       } else if (isKnownFacility) {
         // 카페/광장은 artists 1건만 조회
-        const artistRes = await supabase
+        let artistRes = await supabase
           .from('artists')
-          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
+          .select(getPublicArtistSelectColumns())
           .eq('id', resolvedId)
           .limit(1)
           .maybeSingle();
+        if (artistRes.error && artistsHasPlotCodeColumn && isMissingPlotCodeColumnError(artistRes.error)) {
+          artistsHasPlotCodeColumn = false;
+          artistRes = await supabase
+            .from('artists')
+            .select(PUBLIC_ARTIST_SELECT_COLUMNS_BASE)
+            .eq('id', resolvedId)
+            .limit(1)
+            .maybeSingle();
+        }
         if (!artistRes.error && artistRes.data) {
           base = rowToArtist(artistRes.data, []);
         }
@@ -2725,8 +2770,8 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
 
       // 미확인 방이거나 위 단건 조회에서 못 찾은 경우에만 전체 병렬 조회
       if (!base) {
-        const [artistRes, artworksRes, profileRes] = await Promise.all([
-          supabase.from('artists').select(PUBLIC_ARTIST_SELECT_COLUMNS).eq('id', resolvedId).limit(1).maybeSingle(),
+        let [artistRes, artworksRes, profileRes] = await Promise.all([
+          supabase.from('artists').select(getPublicArtistSelectColumns()).eq('id', resolvedId).limit(1).maybeSingle(),
           supabase.from('artworks').select('*').eq('artist_id', resolvedId).order('created_at', { ascending: true }),
           supabase
             .from('profiles')
@@ -2735,6 +2780,15 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
             .limit(1)
             .maybeSingle(),
         ]);
+        if (artistRes.error && artistsHasPlotCodeColumn && isMissingPlotCodeColumnError(artistRes.error)) {
+          artistsHasPlotCodeColumn = false;
+          artistRes = await supabase
+            .from('artists')
+            .select(PUBLIC_ARTIST_SELECT_COLUMNS_BASE)
+            .eq('id', resolvedId)
+            .limit(1)
+            .maybeSingle();
+        }
 
         if (!profileRes.error && profileRes.data) {
           base = profileRowToUserRoom(profileRes.data);
@@ -2841,12 +2895,9 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
           .or(`cube_id.eq.${uuid},id.eq.${uuid}`)
           .limit(1)
           .maybeSingle(),
-        supabase
-          .from('artists')
-          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
-          .eq('id', uuid)
-          .limit(1)
-          .maybeSingle(),
+        runArtistSelectWithPlotFallback((cols) =>
+          supabase!.from('artists').select(cols).eq('id', uuid).limit(1).maybeSingle()
+        ),
       ]);
       if (!profRes.error && profRes.data) return mapProfile(profRes.data);
       if (
@@ -2873,12 +2924,9 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
           .eq('user_id', candidateUserId)
           .limit(1)
           .maybeSingle(),
-        supabase
-          .from('artists')
-          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
-          .eq('user_id', candidateUserId)
-          .limit(1)
-          .maybeSingle(),
+        runArtistSelectWithPlotFallback((cols) =>
+          supabase!.from('artists').select(cols).eq('user_id', candidateUserId).limit(1).maybeSingle()
+        ),
       ]);
       if (query.isUserRoom === false && !artRes.error && artRes.data) return mapArtist(artRes.data);
       if (!profRes.error && profRes.data) return mapProfile(profRes.data);
@@ -2894,13 +2942,15 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
           .eq('nickname', rawName)
           .limit(1)
           .maybeSingle(),
-        supabase
-          .from('artists')
-          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
-          .eq('nickname', rawName)
-          .not('building_type', 'in', '("cafe","plaza_city")')
-          .limit(1)
-          .maybeSingle(),
+        runArtistSelectWithPlotFallback((cols) =>
+          supabase!
+            .from('artists')
+            .select(cols)
+            .eq('nickname', rawName)
+            .not('building_type', 'in', '("cafe","plaza_city")')
+            .limit(1)
+            .maybeSingle()
+        ),
       ]);
       if (query.isUserRoom === false && !artNickRes.error && artNickRes.data) return mapArtist(artNickRes.data);
       if (!profNickRes.error && profNickRes.data) return mapProfile(profNickRes.data);
@@ -2914,13 +2964,15 @@ export async function fetchPublicMemberProfileFromSupabase(query: {
           .eq('name', rawName)
           .limit(1)
           .maybeSingle(),
-        supabase
-          .from('artists')
-          .select(PUBLIC_ARTIST_SELECT_COLUMNS)
-          .eq('name', rawName)
-          .not('building_type', 'in', '("cafe","plaza_city")')
-          .limit(1)
-          .maybeSingle(),
+        runArtistSelectWithPlotFallback((cols) =>
+          supabase!
+            .from('artists')
+            .select(cols)
+            .eq('name', rawName)
+            .not('building_type', 'in', '("cafe","plaza_city")')
+            .limit(1)
+            .maybeSingle()
+        ),
       ]);
       if (query.isUserRoom === false && !artNameRes.error && artNameRes.data) return mapArtist(artNameRes.data);
       if (!profNameRes.error && profNameRes.data) return mapProfile(profNameRes.data);
@@ -2944,6 +2996,7 @@ function hasArtistVisualChanged(cached: Artist | undefined, row: Record<string, 
     normalizeArtistBuildingType(row.building_type, { id: cached.id }) !== cached.buildingType ||
     normalizeArtistRoofColor(row.theme_color) !== cached.themeColor ||
     nextHideFromMap !== Boolean(cached.hideFromWorldMap) ||
+    (normalizeSeoulPlotCode(row.plot_code) || '') !== (normalizeSeoulPlotCode(cached.plotCode) || '') ||
     Number(row.pos_x ?? 50) !== Number(cached.coordinates?.x ?? 50) ||
     Number(row.pos_y ?? 50) !== Number(cached.coordinates?.y ?? 50) ||
     String(row.bio ?? '') !== (cached.bio ?? '') ||

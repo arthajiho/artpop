@@ -132,6 +132,7 @@ export interface Artist {
   hideFromWorldMap?: boolean;
   isCafe?: boolean;
   isPlaza?: boolean;
+  plotCode?: string;
   coordinates: { x: number; y: number };
   visitorCount: number;
   artworks: Artwork[];
