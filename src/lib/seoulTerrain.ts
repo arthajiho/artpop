@@ -58,7 +58,7 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   tested_three_version: '0.169.0',
   renderer: {
     toneMapping: 'AgXToneMapping',
-    toneMappingExposure: 1.39,
+    toneMappingExposure: 1.38,
     outputColorSpace: 'SRGBColorSpace',
     pixelRatioCap: 1.5,
     shadowMap: 'PCFSoftShadowMap',
@@ -154,7 +154,7 @@ function resolveThreeToneMapping(name?: string): THREE.ToneMapping {
 
 export async function loadSeoulLightingJSON(): Promise<SeoulLightingJson> {
   try {
-    const res = await fetch('/data/ARTPOP_Lighting.json');
+    const res = await fetch('/data/ARTPOP_Lighting.json', { cache: 'no-cache' });
     if (!res.ok) return DEFAULT_SEOUL_LIGHTING_JSON;
     const raw = (await res.json()) as Partial<SeoulLightingJson>;
     return {

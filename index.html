@@ -8062,7 +8062,7 @@
 
       // Exact ARTPOP_Lighting.json loader & Three.js r128 calibrated luminous twilight lighting rig (낮과 밤 사이)
       const DEFAULT_SEOUL_LIGHTING_HTML = {
-        renderer: { toneMapping: 'AgXToneMapping', toneMappingExposure: 1.39, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFSoftShadowMap' },
+        renderer: { toneMapping: 'AgXToneMapping', toneMappingExposure: 1.38, outputColorSpace: 'SRGBColorSpace', pixelRatioCap: 1.5, shadowMap: 'PCFSoftShadowMap' },
         directional: { color: '#FFD29D', intensity: 3.1, offset_xyz: [-8, 7.5, 5], shadowMapSize: 2048, shadowOrthoHalfExtent: 16, normalBias: 0.045, bias: -0.0003 },
         hemisphere: { sky: '#B8C4E8', ground: '#B89578', intensity: 2.15 },
         materials: { lampEmissiveStrength: 2.4, grassMetallic: 0, stoneMetallic: 0 },
@@ -8112,7 +8112,7 @@
           } else if (THREE.ACESFilmicToneMapping) {
             wmRenderer.toneMapping = THREE.ACESFilmicToneMapping;
             // Calibrate Three.js r128 ACESFilmic (0.6 pre-scale) to match Three.js r169 AgXToneMapping midtone brightness
-            wmRenderer.toneMappingExposure = (rCfg.toneMappingExposure || 1.39) * 1.15;
+            wmRenderer.toneMappingExposure = (rCfg.toneMappingExposure || 1.38) * 1.15;
           }
         }
 
@@ -8930,7 +8930,7 @@
             const [rPlot, rCol, rLight] = await Promise.all([
               fetch(prefix + 'ARTPOP_Seoul_Plot_List.json'),
               fetch(prefix + 'ARTPOP_Seoul_Collision.json'),
-              fetch(prefix + 'ARTPOP_Lighting.json').catch(() => null)
+              fetch(prefix + 'ARTPOP_Lighting.json', { cache: 'no-cache' }).catch(() => null)
             ]);
             if (!rPlot.ok || !rCol.ok) throw new Error('HTTP ' + rPlot.status);
             const lighting = rLight && rLight.ok ? await rLight.json() : DEFAULT_SEOUL_LIGHTING_HTML;
