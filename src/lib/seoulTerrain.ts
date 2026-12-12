@@ -58,7 +58,7 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   tested_three_version: '0.169.0',
   renderer: {
     toneMapping: 'AgXToneMapping',
-    toneMappingExposure: 1.32,
+    toneMappingExposure: 1.39,
     outputColorSpace: 'SRGBColorSpace',
     pixelRatioCap: 1.5,
     shadowMap: 'PCFSoftShadowMap',
