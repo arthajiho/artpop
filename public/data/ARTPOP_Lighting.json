@@ -1,0 +1,61 @@
+{
+  "tested_three_version": "0.169.0",
+  "renderer": {
+    "toneMapping": "AgXToneMapping",
+    "toneMappingExposure": 1.0,
+    "outputColorSpace": "SRGBColorSpace",
+    "pixelRatioCap": 1.5,
+    "shadowMap": "PCFSoftShadowMap"
+  },
+  "directional": {
+    "color": "#F3DDB6",
+    "intensity": 2.0,
+    "offset_xyz": [
+      -6,
+      10,
+      4
+    ],
+    "shadowMapSize": 2048,
+    "shadowOrthoHalfExtent": 16,
+    "normalBias": 0.045,
+    "bias": -0.0003
+  },
+  "hemisphere": {
+    "sky": "#D9E1E6",
+    "ground": "#8F8A75",
+    "intensity": 1.2
+  },
+  "materials": {
+    "baseColorTexture": "sRGB",
+    "normalAndRoughnessTextures": "NoColorSpace",
+    "lampEmissiveStrength": 0.3,
+    "grassMetallic": 0,
+    "stoneMetallic": 0
+  },
+  "water": {
+    "color": "#387FA6",
+    "roughness": 0.29,
+    "metalness": 0.05,
+    "animatedRoughnessAmplitude": 0.025,
+    "reflection": "PBR specular only; no planar reflection or SSR"
+  },
+  "notes": [
+    "Full-city V1. Same V3 light colors and strengths; only shadow coverage adapted.",
+    "Use one sun and one hemisphere; replace existing world lights instead of adding duplicates.",
+    "Blender preview lights are excluded from GLB.",
+    "Runtime avatar and actual mobile hardware remain unverified."
+  ],
+  "overview": {
+    "shadowOrthoHalfExtent": 62,
+    "offsetMultiplier": 7,
+    "shadowMapSize": 4096,
+    "far": 220
+  },
+  "runtime_shadow": {
+    "shadowOrthoHalfExtent": 16,
+    "offsetMultiplier": 2,
+    "shadowMapSize": 2048,
+    "follow": "camera focus",
+    "far": 65
+  }
+}

@@ -1,0 +1,7222 @@
+{
+  "version": "Full Seoul V1",
+  "coordinate_reference": {
+    "source_image_px": [
+      1888,
+      1086
+    ],
+    "output_image_px": [
+      5664,
+      3258
+    ],
+    "origin_px": [
+      755,
+      530
+    ],
+    "pixels_per_unit": 15,
+    "x_positive": "right",
+    "z_positive": "down",
+    "front_angle_deg": "clockwise from image right",
+    "yaw_y_deg_for_model_front_plus_z": "Three.js rotation around Y, model forward +Z",
+    "previous_pixels_per_unit": 21,
+    "map_region_px": [
+      0,
+      0,
+      1448,
+      1086
+    ],
+    "output_scale": 3,
+    "source_image_filename": "ARTPOP_Seoul_road_plan_legend.png",
+    "source_image_sha256": "8f4b618f393101fccd2f940593f7640bc9d358727e08d51852a76c8c4bc1edd0",
+    "world_scale_relative_to_v2": 1.4
+  },
+  "instances": [
+    {
+      "id": "TREE_001",
+      "prototype": "Tree",
+      "position_xyz": [
+        -2.0734627849703813,
+        0,
+        0.05130301682108751
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_002",
+      "prototype": "Tree",
+      "position_xyz": [
+        3.4867555314281162,
+        0,
+        -7.31171228184656
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_003",
+      "prototype": "Tree",
+      "position_xyz": [
+        -0.0034898480288489964,
+        0,
+        -12.15178051093497
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_004",
+      "prototype": "Tree",
+      "position_xyz": [
+        -1.9709992520716995,
+        0,
+        -4.988111320986285
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_005",
+      "prototype": "Tree",
+      "position_xyz": [
+        26.15538196861435,
+        0,
+        20.235649932044105
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_006",
+      "prototype": "Tree",
+      "position_xyz": [
+        -2.5672494572267794,
+        0,
+        -7.79247048248709
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_007",
+      "prototype": "Tree",
+      "position_xyz": [
+        31.606917645920674,
+        0,
+        -14.09536521682189
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_008",
+      "prototype": "Tree",
+      "position_xyz": [
+        -5.071852213735298,
+        0,
+        -5.6887493817924195
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_009",
+      "prototype": "Tree",
+      "position_xyz": [
+        11.540450077945586,
+        0,
+        17.92360960202198
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_010",
+      "prototype": "Tree",
+      "position_xyz": [
+        -2.5502965377396905,
+        0,
+        -3.762868283187025
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_011",
+      "prototype": "Tree",
+      "position_xyz": [
+        -21.332448168555345,
+        0,
+        -10.973704092773666
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_012",
+      "prototype": "Tree",
+      "position_xyz": [
+        8.9598122622249,
+        0,
+        -33.18076323133273
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_013",
+      "prototype": "Tree",
+      "position_xyz": [
+        2.590665017887538,
+        0,
+        -6.570811954433708
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_014",
+      "prototype": "Tree",
+      "position_xyz": [
+        -1.6525281632445896,
+        0,
+        22.31640595476925
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_015",
+      "prototype": "Tree",
+      "position_xyz": [
+        14.659614385759511,
+        0,
+        24.452877745357725
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_016",
+      "prototype": "Tree",
+      "position_xyz": [
+        2.5575084848256324,
+        0,
+        -4.5753223576498385
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_017",
+      "prototype": "Tree",
+      "position_xyz": [
+        -3.8839211343559867,
+        0,
+        -15.711888158960178
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_018",
+      "prototype": "Tree",
+      "position_xyz": [
+        17.993342793642157,
+        0,
+        -28.364573411970255
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_019",
+      "prototype": "Tree",
+      "position_xyz": [
+        -18.154827129121543,
+        0,
+        24.7513039949399
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_020",
+      "prototype": "Tree",
+      "position_xyz": [
+        -38.56726789714539,
+        0,
+        3.623805007330869
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_021",
+      "prototype": "Tree",
+      "position_xyz": [
+        -3.813417480649946,
+        0,
+        -4.139695960469922
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_022",
+      "prototype": "Tree",
+      "position_xyz": [
+        10.994146163236415,
+        0,
+        14.847264285124677
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_023",
+      "prototype": "Tree",
+      "position_xyz": [
+        9.193650394862509,
+        0,
+        12.550812188049843
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_024",
+      "prototype": "Tree",
+      "position_xyz": [
+        8.087433801785878,
+        0,
+        10.623341589742012
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_025",
+      "prototype": "Tree",
+      "position_xyz": [
+        -42.93738639272947,
+        0,
+        -13.138698301889193
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_026",
+      "prototype": "Tree",
+      "position_xyz": [
+        6.859634157412266,
+        0,
+        9.72348692417437
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_027",
+      "prototype": "Tree",
+      "position_xyz": [
+        -17.894723964517134,
+        0,
+        -23.790136205604647
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_028",
+      "prototype": "Tree",
+      "position_xyz": [
+        -3.8924823069264107,
+        0,
+        11.471365999300797
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_029",
+      "prototype": "Tree",
+      "position_xyz": [
+        5.887371997106861,
+        0,
+        10.406644660732049
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_030",
+      "prototype": "Tree",
+      "position_xyz": [
+        -9.06737966758913,
+        0,
+        -1.5171612124506382
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_031",
+      "prototype": "Tree",
+      "position_xyz": [
+        -11.7148510489059,
+        0,
+        -25.40379835483288
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_032",
+      "prototype": "Tree",
+      "position_xyz": [
+        -23.977470921954623,
+        0,
+        24.768885437134998
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_033",
+      "prototype": "Tree",
+      "position_xyz": [
+        -34.715376991565144,
+        0,
+        -5.046473905819404
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_034",
+      "prototype": "Tree",
+      "position_xyz": [
+        -3.8442253172443017,
+        0,
+        -6.095350513339142
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_035",
+      "prototype": "Tree",
+      "position_xyz": [
+        -14.680494631814,
+        0,
+        -11.308673785715008
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_036",
+      "prototype": "Tree",
+      "position_xyz": [
+        -22.544111760363453,
+        0,
+        -10.675747495411912
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_037",
+      "prototype": "Tree",
+      "position_xyz": [
+        -16.486609337503864,
+        0,
+        -11.458950878550873
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_038",
+      "prototype": "Tree",
+      "position_xyz": [
+        -6.265159814807738,
+        0,
+        3.5146885663536054
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_039",
+      "prototype": "Tree",
+      "position_xyz": [
+        -24.336672762671263,
+        0,
+        -1.07093481415151
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_040",
+      "prototype": "Tree",
+      "position_xyz": [
+        30.215768571693445,
+        0,
+        -22.01919674392144
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_041",
+      "prototype": "Tree",
+      "position_xyz": [
+        -37.65614622679704,
+        0,
+        -16.940479686847084
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_042",
+      "prototype": "Tree",
+      "position_xyz": [
+        -1.4510457133192247,
+        0,
+        -22.92383562405074
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_043",
+      "prototype": "Tree",
+      "position_xyz": [
+        3.8681788647321014,
+        0,
+        -5.6869954733502865
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_044",
+      "prototype": "Tree",
+      "position_xyz": [
+        -22.230942929331746,
+        0,
+        -11.821091499067329
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_045",
+      "prototype": "Tree",
+      "position_xyz": [
+        11.038194570738902,
+        0,
+        -11.550519819329665
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_046",
+      "prototype": "Tree",
+      "position_xyz": [
+        2.1755167983785597,
+        0,
+        -8.273736349433818
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_047",
+      "prototype": "Tree",
+      "position_xyz": [
+        -4.567669181501586,
+        0,
+        1.4900052202002243
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_048",
+      "prototype": "Tree",
+      "position_xyz": [
+        9.062648488461718,
+        0,
+        -1.8613910435022234
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_049",
+      "prototype": "Tree",
+      "position_xyz": [
+        -14.501189141218198,
+        0,
+        10.897887300593162
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_050",
+      "prototype": "Tree",
+      "position_xyz": [
+        -15.860957143308,
+        0,
+        -7.069739332528009
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_051",
+      "prototype": "Tree",
+      "position_xyz": [
+        13.253390529905786,
+        0,
+        14.251152741313616
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_052",
+      "prototype": "Tree",
+      "position_xyz": [
+        -5.560459511783925,
+        0,
+        -4.494981166730113
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_053",
+      "prototype": "Tree",
+      "position_xyz": [
+        -40.235664172376495,
+        0,
+        9.84765530781025
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_054",
+      "prototype": "Tree",
+      "position_xyz": [
+        -17.118929470140756,
+        0,
+        -12.889677579910504
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_055",
+      "prototype": "Tree",
+      "position_xyz": [
+        -1.569813971110399,
+        0,
+        -24.56360583870194
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_056",
+      "prototype": "Tree",
+      "position_xyz": [
+        13.24522456211644,
+        0,
+        -31.362271983119122
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_057",
+      "prototype": "Tree",
+      "position_xyz": [
+        -0.8048334051176198,
+        0,
+        -4.180147335035642
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_058",
+      "prototype": "Tree",
+      "position_xyz": [
+        1.3700195069845051,
+        0,
+        -11.920292960662934
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_059",
+      "prototype": "Tree",
+      "position_xyz": [
+        -43.713599954016395,
+        0,
+        -2.1006058136525816
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_060",
+      "prototype": "Tree",
+      "position_xyz": [
+        13.643240526580527,
+        0,
+        13.025625791229139
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_061",
+      "prototype": "Tree",
+      "position_xyz": [
+        22.429327680873868,
+        0,
+        -23.838564925421316
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_062",
+      "prototype": "Tree",
+      "position_xyz": [
+        5.951991904589967,
+        0,
+        13.772831418799434
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_063",
+      "prototype": "Tree",
+      "position_xyz": [
+        -0.31778436172554336,
+        0,
+        -8.295932812959947
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_064",
+      "prototype": "Tree",
+      "position_xyz": [
+        -27.49754765079187,
+        0,
+        17.5537417538984
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_065",
+      "prototype": "Tree",
+      "position_xyz": [
+        23.46248608559489,
+        0,
+        -1.0868448376753932
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_066",
+      "prototype": "Tree",
+      "position_xyz": [
+        20.313665505507842,
+        0,
+        -7.7499591976665485
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_067",
+      "prototype": "Tree",
+      "position_xyz": [
+        -38.309793828003414,
+        0,
+        21.339575478263548
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_068",
+      "prototype": "Tree",
+      "position_xyz": [
+        33.39501490548908,
+        0,
+        12.039056668742791
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_069",
+      "prototype": "Tree",
+      "position_xyz": [
+        38.89100276650397,
+        0,
+        0.8839417535082816
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_070",
+      "prototype": "Tree",
+      "position_xyz": [
+        30.997967395321396,
+        0,
+        17.225735929205467
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_071",
+      "prototype": "Tree",
+      "position_xyz": [
+        7.326284585158099,
+        0,
+        -33.089978203469364
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "TREE_072",
+      "prototype": "Tree",
+      "position_xyz": [
+        -45.04562684937432,
+        0,
+        -0.6189547129793844
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.52
+    },
+    {
+      "id": "LAMP_001",
+      "prototype": "Lamp",
+      "position_xyz": [
+        15.794296691447784,
+        0,
+        -15.57048949298715
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_002",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -41.014696673772015,
+        0,
+        1.9239033143358633
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_003",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -24.84370402086082,
+        0,
+        17.975733502763767
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_004",
+      "prototype": "Lamp",
+      "position_xyz": [
+        9.005009163895465,
+        0,
+        -29.153682517633307
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_005",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -23.951635243884397,
+        0,
+        9.719339744540832
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_006",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -4.567434021910493,
+        0,
+        -7.592957495926541
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_007",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -5.266437671507326,
+        0,
+        11.014674959007344
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_008",
+      "prototype": "Lamp",
+      "position_xyz": [
+        27.92932662735319,
+        0,
+        9.00037001300107
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_009",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -24.591715446946935,
+        0,
+        7.276890557578383
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_010",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -37.636995810171996,
+        0,
+        -9.914361650841329
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_011",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -7.812038092903769,
+        0,
+        13.098735185738992
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_012",
+      "prototype": "Lamp",
+      "position_xyz": [
+        17.553805449292625,
+        0,
+        -19.265433828890124
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_013",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -1.849322766568342,
+        0,
+        3.418496084468007
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_014",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -23.219509157686275,
+        0,
+        -20.455849797824342
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_015",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -8.011298241034723,
+        0,
+        -9.251190542880742
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_016",
+      "prototype": "Lamp",
+      "position_xyz": [
+        9.956567790316015,
+        0,
+        25.342027828603634
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_017",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -10.450518365827236,
+        0,
+        -15.934323661351591
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_018",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -2.0313634877328752,
+        0,
+        -1.2621300300871887
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_019",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -39.87102008969225,
+        0,
+        3.5207513552170973
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_020",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.435077973176377,
+        0,
+        -12.887760980839097
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_021",
+      "prototype": "Lamp",
+      "position_xyz": [
+        15.683761504696662,
+        0,
+        -14.291025105138871
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_022",
+      "prototype": "Lamp",
+      "position_xyz": [
+        3.866223017078795,
+        0,
+        1.5984266471477682
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_023",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -10.810180328723476,
+        0,
+        14.242099347557952
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_024",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -22.070901376968603,
+        0,
+        -21.772128748000533
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_025",
+      "prototype": "Lamp",
+      "position_xyz": [
+        4.591482537937047,
+        0,
+        -20.54889890251691
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_026",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -3.8921757443086094,
+        0,
+        -18.73535333638347
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_027",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -22.46491766478857,
+        0,
+        11.316178113809613
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_028",
+      "prototype": "Lamp",
+      "position_xyz": [
+        16.157736329653048,
+        0,
+        -14.354744664303297
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_029",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -38.78605081818138,
+        0,
+        -17.4874545698637
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_030",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -18.425901586121526,
+        0,
+        -16.05338600633909
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_031",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -29.267398594531716,
+        0,
+        -13.904533935950703
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_032",
+      "prototype": "Lamp",
+      "position_xyz": [
+        21.616045823054137,
+        0,
+        -15.585391223618913
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_033",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -22.437979586331103,
+        0,
+        -9.836544320747684
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_034",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -10.085831853136938,
+        0,
+        13.574480085335733
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_035",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -8.98506240768129,
+        0,
+        -7.690065977931752
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_036",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -39.55849784757466,
+        0,
+        15.344765138585387
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_037",
+      "prototype": "Lamp",
+      "position_xyz": [
+        0.6541300476373735,
+        0,
+        -3.895462476133204
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_038",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -19.984999339140852,
+        0,
+        -21.01546237732603
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_039",
+      "prototype": "Lamp",
+      "position_xyz": [
+        10.850803829349985,
+        0,
+        18.312991399936905
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_040",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -8.89509357365899,
+        0,
+        16.00864093584154
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_041",
+      "prototype": "Lamp",
+      "position_xyz": [
+        23.76896114740171,
+        0,
+        12.547180867964126
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_042",
+      "prototype": "Lamp",
+      "position_xyz": [
+        32.34395206630741,
+        0,
+        -4.775064132574563
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_043",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -11.971008215128208,
+        0,
+        -0.9460294122568556
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_044",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -6.297953054934801,
+        0,
+        -8.094666962203377
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_045",
+      "prototype": "Lamp",
+      "position_xyz": [
+        27.046412555147228,
+        0,
+        -5.735828330248616
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_046",
+      "prototype": "Lamp",
+      "position_xyz": [
+        10.427267143914541,
+        0,
+        -17.77706158153736
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_047",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -25.810724777413462,
+        0,
+        28.345485679099976
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_048",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -0.5435881573308521,
+        0,
+        21.918687970052915
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_049",
+      "prototype": "Lamp",
+      "position_xyz": [
+        19.637977928987127,
+        0,
+        -5.294783097831434
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_050",
+      "prototype": "Lamp",
+      "position_xyz": [
+        10.203199294151979,
+        0,
+        -11.525593949287895
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_051",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -39.538484372826616,
+        0,
+        14.534699337855898
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_052",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -46.178237386288366,
+        0,
+        -3.414279632015486
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_053",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -23.262008180360972,
+        0,
+        -21.07532276864267
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_054",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -4.450509468275065,
+        0,
+        -20.28993838975377
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_055",
+      "prototype": "Lamp",
+      "position_xyz": [
+        26.23620328102548,
+        0,
+        1.0305706278861066
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_056",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -40.70585287838181,
+        0,
+        12.578167194330337
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_057",
+      "prototype": "Lamp",
+      "position_xyz": [
+        8.467394481373226,
+        0,
+        24.733426141111888
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_058",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -24.1812426579196,
+        0,
+        -13.079737416017863
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_059",
+      "prototype": "Lamp",
+      "position_xyz": [
+        3.1325170005589413,
+        0,
+        4.889457434588078
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_060",
+      "prototype": "Lamp",
+      "position_xyz": [
+        22.278847577247788,
+        0,
+        -2.676738898492033
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_061",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.39446710953783,
+        0,
+        -14.787266549891314
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_062",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -21.50292726494917,
+        0,
+        -0.8406468607509048
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_063",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -34.474253719479606,
+        0,
+        -4.251471967962829
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_064",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -33.836960641038814,
+        0,
+        7.497519955227958
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_065",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -2.4482676387683924,
+        0,
+        13.691398521918895
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_066",
+      "prototype": "Lamp",
+      "position_xyz": [
+        9.987314582572353,
+        0,
+        -2.1133945225570336
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_067",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -15.554717947060603,
+        0,
+        -12.233176682574978
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_068",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -29.789794147901425,
+        0,
+        23.950086389584605
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_069",
+      "prototype": "Lamp",
+      "position_xyz": [
+        3.6379960379298026,
+        0,
+        -4.372803841103405
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_070",
+      "prototype": "Lamp",
+      "position_xyz": [
+        11.530685563487523,
+        0,
+        -22.159915767568087
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_071",
+      "prototype": "Lamp",
+      "position_xyz": [
+        28.90490763794253,
+        0,
+        -6.6379491572148765
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_072",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -20.333754854816732,
+        0,
+        -10.837398809192479
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_073",
+      "prototype": "Lamp",
+      "position_xyz": [
+        22.88159101762521,
+        0,
+        16.735681988001303
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_074",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -18.279499648008066,
+        0,
+        -10.623025713530787
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_075",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -31.327705422622664,
+        0,
+        20.393703860520525
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_076",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -7.703712863461654,
+        0,
+        5.103604952079891
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_077",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -18.935223648953645,
+        0,
+        7.066393800330392
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_078",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -16.26748829958148,
+        0,
+        -18.242591317393895
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_079",
+      "prototype": "Lamp",
+      "position_xyz": [
+        22.51145356636222,
+        0,
+        8.259976048421333
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_080",
+      "prototype": "Lamp",
+      "position_xyz": [
+        19.530247826434135,
+        0,
+        3.407916333271185
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_081",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -11.672687215265867,
+        0,
+        -20.729462213252425
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_082",
+      "prototype": "Lamp",
+      "position_xyz": [
+        18.02245395140035,
+        0,
+        -25.21228267701327
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_083",
+      "prototype": "Lamp",
+      "position_xyz": [
+        20.533606657225164,
+        0,
+        -0.6500834547053813
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_084",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -0.257757562767857,
+        0,
+        20.320277330330285
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_085",
+      "prototype": "Lamp",
+      "position_xyz": [
+        10.154118637144165,
+        0,
+        -4.153257401905094
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_086",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -36.92029762187916,
+        0,
+        21.622147389691033
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_087",
+      "prototype": "Lamp",
+      "position_xyz": [
+        0.5735301773274486,
+        0,
+        1.707649756812426
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_088",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -16.753876944973488,
+        0,
+        -4.0710139018816704
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_089",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -34.92584786389965,
+        0,
+        4.907519836073032
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_090",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.339579740878023,
+        0,
+        18.3962690904618
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_091",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -7.945818460289843,
+        0,
+        1.0393855656159872
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_092",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -46.01088434149121,
+        0,
+        7.375678275419624
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_093",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -23.069996002239314,
+        0,
+        -18.327659073992848
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_094",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -44.884933148157536,
+        0,
+        0.17999485654186742
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_095",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -16.174000862800852,
+        0,
+        15.04463428892667
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_096",
+      "prototype": "Lamp",
+      "position_xyz": [
+        17.155753227915113,
+        0,
+        -0.8756310942770149
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_097",
+      "prototype": "Lamp",
+      "position_xyz": [
+        36.99099310079028,
+        0,
+        3.07186590199208
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_098",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.967713713625074,
+        0,
+        10.64646357571717
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_099",
+      "prototype": "Lamp",
+      "position_xyz": [
+        11.939094807711918,
+        0,
+        -1.094413059625495
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_100",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -40.87358956934079,
+        0,
+        4.7520580399983885
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_101",
+      "prototype": "Lamp",
+      "position_xyz": [
+        29.79668028768863,
+        0,
+        18.95989618128916
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_102",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.97772791153824,
+        0,
+        -8.984179897242633
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_103",
+      "prototype": "Lamp",
+      "position_xyz": [
+        14.311306619645705,
+        0,
+        -11.908578777829824
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_104",
+      "prototype": "Lamp",
+      "position_xyz": [
+        29.542805422322374,
+        0,
+        -2.67596500487997
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_105",
+      "prototype": "Lamp",
+      "position_xyz": [
+        15.863528317701878,
+        0,
+        9.485768796553781
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_106",
+      "prototype": "Lamp",
+      "position_xyz": [
+        7.836912450951637,
+        0,
+        -33.74768506967756
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_107",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -41.07525092554762,
+        0,
+        11.155048087319987
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_108",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -6.829971497492473,
+        0,
+        4.5594704643553285
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_109",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -21.63941223588118,
+        0,
+        21.48642294283344
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_110",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -25.86275827708415,
+        0,
+        -10.113941323761935
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_111",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -5.173791511700713,
+        0,
+        -12.291921294579815
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_112",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -17.86124361404534,
+        0,
+        13.557885926629083
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_113",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -6.14076769640964,
+        0,
+        -18.255295830022924
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_114",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.493081477247713,
+        0,
+        15.535272602288945
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_115",
+      "prototype": "Lamp",
+      "position_xyz": [
+        30.345457000555385,
+        0,
+        -17.93998792533734
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_116",
+      "prototype": "Lamp",
+      "position_xyz": [
+        1.7705255218625453,
+        0,
+        -1.024171419037053
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_117",
+      "prototype": "Lamp",
+      "position_xyz": [
+        5.330504831222157,
+        0,
+        4.293057028598486
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_118",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -24.63848906647386,
+        0,
+        -12.375741919289595
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_119",
+      "prototype": "Lamp",
+      "position_xyz": [
+        4.206352820381056,
+        0,
+        -25.52163487024633
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_120",
+      "prototype": "Lamp",
+      "position_xyz": [
+        13.063963358567399,
+        0,
+        -11.578833425534043
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_121",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -15.766407662900129,
+        0,
+        -2.1427737849924497
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_122",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -7.901278804085841,
+        0,
+        -6.088453470211974
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_123",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -18.456557114339827,
+        0,
+        -22.323019889516807
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_124",
+      "prototype": "Lamp",
+      "position_xyz": [
+        0.07676931785217533,
+        0,
+        -4.182872481228678
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_125",
+      "prototype": "Lamp",
+      "position_xyz": [
+        13.138243110341683,
+        0,
+        15.85534447096169
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_126",
+      "prototype": "Lamp",
+      "position_xyz": [
+        26.45779617635496,
+        0,
+        -8.46592262980225
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_127",
+      "prototype": "Lamp",
+      "position_xyz": [
+        26.934351730228983,
+        0,
+        -16.661584648685306
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_128",
+      "prototype": "Lamp",
+      "position_xyz": [
+        17.998738680368177,
+        0,
+        -19.470575901131774
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_129",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -13.130069890137591,
+        0,
+        -22.75282249937576
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_130",
+      "prototype": "Lamp",
+      "position_xyz": [
+        5.951790930238886,
+        0,
+        -9.885681177293272
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_131",
+      "prototype": "Lamp",
+      "position_xyz": [
+        8.376939885199015,
+        0,
+        0.7440077698934751
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_132",
+      "prototype": "Lamp",
+      "position_xyz": [
+        26.54551252390212,
+        0,
+        18.58178691510883
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_133",
+      "prototype": "Lamp",
+      "position_xyz": [
+        3.1936598241381517,
+        0,
+        14.358619375951909
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_134",
+      "prototype": "Lamp",
+      "position_xyz": [
+        31.916622406632627,
+        0,
+        -2.682053253630656
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_135",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -7.534750467620171,
+        0,
+        21.159800624069035
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_136",
+      "prototype": "Lamp",
+      "position_xyz": [
+        24.65034671206766,
+        0,
+        17.821877074099007
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_137",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -25.57800005786961,
+        0,
+        -12.378550642986795
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_138",
+      "prototype": "Lamp",
+      "position_xyz": [
+        20.74598565312344,
+        0,
+        -31.640548916933653
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_139",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -1.0101681935282443,
+        0,
+        -25.825536258411894
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_140",
+      "prototype": "Lamp",
+      "position_xyz": [
+        30.011123968017145,
+        0,
+        9.710684082599201
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_141",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -17.828873858662437,
+        0,
+        22.721930824014986
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_142",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -39.90907946694531,
+        0,
+        -12.055875822474462
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_143",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -14.04161872801491,
+        0,
+        2.561983376203756
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "LAMP_144",
+      "prototype": "Lamp",
+      "position_xyz": [
+        -4.962801780104712,
+        0,
+        21.204875355855478
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.13
+    },
+    {
+      "id": "BENCH_001",
+      "prototype": "Bench",
+      "position_xyz": [
+        -14.01897048183389,
+        0,
+        -18.4043402596419
+      ],
+      "yaw_y_rad": -2.7792471294432683,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_002",
+      "prototype": "Bench",
+      "position_xyz": [
+        26.307134044283842,
+        0,
+        -15.657561558061204
+      ],
+      "yaw_y_rad": 0.37298342666403866,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_003",
+      "prototype": "Bench",
+      "position_xyz": [
+        13.71072640099036,
+        0,
+        -13.904712927242123
+      ],
+      "yaw_y_rad": 0.0,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_004",
+      "prototype": "Bench",
+      "position_xyz": [
+        -2.990077101330087,
+        0,
+        -10.714182908877973
+      ],
+      "yaw_y_rad": 0.38707086317599193,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_005",
+      "prototype": "Bench",
+      "position_xyz": [
+        29.788583924274818,
+        0,
+        -15.84506348854029
+      ],
+      "yaw_y_rad": 1.5173141986964265,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_006",
+      "prototype": "Bench",
+      "position_xyz": [
+        -21.696236330398055,
+        0,
+        -7.867937767640932
+      ],
+      "yaw_y_rad": -2.366834396102603,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_007",
+      "prototype": "Bench",
+      "position_xyz": [
+        25.678177309372444,
+        0,
+        3.137303166236844
+      ],
+      "yaw_y_rad": 0.0,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_008",
+      "prototype": "Bench",
+      "position_xyz": [
+        -20.591679007697312,
+        0,
+        25.136689075247993
+      ],
+      "yaw_y_rad": -0.785398163397453,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_009",
+      "prototype": "Bench",
+      "position_xyz": [
+        -15.074507295928811,
+        0,
+        -7.902948547961195
+      ],
+      "yaw_y_rad": -2.684387744477557,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_010",
+      "prototype": "Bench",
+      "position_xyz": [
+        6.663424298987465,
+        0,
+        -31.72199768862707
+      ],
+      "yaw_y_rad": -2.9245816328923118,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_011",
+      "prototype": "Bench",
+      "position_xyz": [
+        21.027135936446186,
+        0,
+        -2.9564266985678174
+      ],
+      "yaw_y_rad": -2.8916773461343497,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_012",
+      "prototype": "Bench",
+      "position_xyz": [
+        -13.551903486593233,
+        0,
+        -22.20115566434741
+      ],
+      "yaw_y_rad": -2.773028706657657,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_013",
+      "prototype": "Bench",
+      "position_xyz": [
+        -20.607882827876356,
+        0,
+        16.765598904466646
+      ],
+      "yaw_y_rad": -0.45345184431592206,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_014",
+      "prototype": "Bench",
+      "position_xyz": [
+        -15.686540326641257,
+        0,
+        8.763050576972407
+      ],
+      "yaw_y_rad": 0.5013782901264291,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_015",
+      "prototype": "Bench",
+      "position_xyz": [
+        6.61442011881504,
+        0,
+        -2.2086650020172165
+      ],
+      "yaw_y_rad": 1.5707963267948966,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_016",
+      "prototype": "Bench",
+      "position_xyz": [
+        31.02098487308929,
+        0,
+        -3.0430336725942837
+      ],
+      "yaw_y_rad": 0.0,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_017",
+      "prototype": "Bench",
+      "position_xyz": [
+        1.8185683485006194,
+        0,
+        0.7920131131047761
+      ],
+      "yaw_y_rad": 0.9365457830315373,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_018",
+      "prototype": "Bench",
+      "position_xyz": [
+        -33.89307685462203,
+        0,
+        13.583542974557794
+      ],
+      "yaw_y_rad": 0.0,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_019",
+      "prototype": "Bench",
+      "position_xyz": [
+        20.59714539685666,
+        0,
+        -30.295905761154657
+      ],
+      "yaw_y_rad": 1.5707963267948966,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_020",
+      "prototype": "Bench",
+      "position_xyz": [
+        29.709758819960527,
+        0,
+        -7.0079642107490585
+      ],
+      "yaw_y_rad": -2.3561944901923337,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_021",
+      "prototype": "Bench",
+      "position_xyz": [
+        33.37749097134734,
+        0,
+        3.39185835173582
+      ],
+      "yaw_y_rad": -1.887800097602037,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_022",
+      "prototype": "Bench",
+      "position_xyz": [
+        -45.31619527661127,
+        0,
+        -12.066165541113733
+      ],
+      "yaw_y_rad": -2.3561944901923475,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_023",
+      "prototype": "Bench",
+      "position_xyz": [
+        30.254957437127757,
+        0,
+        -12.257735990102574
+      ],
+      "yaw_y_rad": 0.7560044018861186,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_024",
+      "prototype": "Bench",
+      "position_xyz": [
+        3.957842526966168,
+        0,
+        -10.355646884742626
+      ],
+      "yaw_y_rad": 0.9983171177311105,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_025",
+      "prototype": "Bench",
+      "position_xyz": [
+        9.564012454754263,
+        0,
+        -21.802819529025506
+      ],
+      "yaw_y_rad": -3.034210886686818,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_026",
+      "prototype": "Bench",
+      "position_xyz": [
+        -20.731861233311914,
+        0,
+        -12.651729234300689
+      ],
+      "yaw_y_rad": -2.696037609501618,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_027",
+      "prototype": "Bench",
+      "position_xyz": [
+        4.279526717426506,
+        0,
+        10.080334720212111
+      ],
+      "yaw_y_rad": 3.141592653589793,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_028",
+      "prototype": "Bench",
+      "position_xyz": [
+        15.615481499383222,
+        0,
+        1.070834336408172
+      ],
+      "yaw_y_rad": 3.141592653589793,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_029",
+      "prototype": "Bench",
+      "position_xyz": [
+        -16.988163289343916,
+        0,
+        -17.545556657400738
+      ],
+      "yaw_y_rad": -2.560894056263551,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_030",
+      "prototype": "Bench",
+      "position_xyz": [
+        25.383822324780184,
+        0,
+        -4.820337256312079
+      ],
+      "yaw_y_rad": -2.6169726396324657,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_031",
+      "prototype": "Bench",
+      "position_xyz": [
+        22.14644176603963,
+        0,
+        -11.95375932083909
+      ],
+      "yaw_y_rad": 2.158798930342489,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_032",
+      "prototype": "Bench",
+      "position_xyz": [
+        21.742542677975152,
+        0,
+        -25.317670470293926
+      ],
+      "yaw_y_rad": 1.5707963267948966,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_033",
+      "prototype": "Bench",
+      "position_xyz": [
+        -7.967994708121019,
+        0,
+        -19.665435284008453
+      ],
+      "yaw_y_rad": -0.3613624432763774,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_034",
+      "prototype": "Bench",
+      "position_xyz": [
+        10.580778781797164,
+        0,
+        -33.050908583045526
+      ],
+      "yaw_y_rad": 2.6810815141969613,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_035",
+      "prototype": "Bench",
+      "position_xyz": [
+        21.75636132684359,
+        0,
+        -16.718684827114615
+      ],
+      "yaw_y_rad": -2.67469837425818,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_036",
+      "prototype": "Bench",
+      "position_xyz": [
+        28.622996557484527,
+        0,
+        -2.1447361046868494
+      ],
+      "yaw_y_rad": 1.3545501625141354,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_037",
+      "prototype": "Bench",
+      "position_xyz": [
+        -26.29082222315808,
+        0,
+        -7.378438709802765
+      ],
+      "yaw_y_rad": 0.0,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_038",
+      "prototype": "Bench",
+      "position_xyz": [
+        -31.093173427614754,
+        0,
+        9.078779660089765
+      ],
+      "yaw_y_rad": -0.5282621959612782,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_039",
+      "prototype": "Bench",
+      "position_xyz": [
+        13.735492077615866,
+        0,
+        -26.995869363932975
+      ],
+      "yaw_y_rad": 3.141592653589793,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "BENCH_040",
+      "prototype": "Bench",
+      "position_xyz": [
+        22.013535122528566,
+        0,
+        -9.930768472495217
+      ],
+      "yaw_y_rad": -0.5502881826654766,
+      "scale": 1,
+      "radius": 0.38
+    },
+    {
+      "id": "PLANT_001",
+      "prototype": "Plant",
+      "position_xyz": [
+        -14.7841972196033,
+        0,
+        -10.353050009059793
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_002",
+      "prototype": "Plant",
+      "position_xyz": [
+        -16.02622034154657,
+        0,
+        21.276045128796504
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_003",
+      "prototype": "Plant",
+      "position_xyz": [
+        -15.386328941938473,
+        0,
+        -4.748153383004535
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_004",
+      "prototype": "Plant",
+      "position_xyz": [
+        15.094823610269039,
+        0,
+        -21.77885976574109
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_005",
+      "prototype": "Plant",
+      "position_xyz": [
+        17.870733751439047,
+        0,
+        -4.850859996030046
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_006",
+      "prototype": "Plant",
+      "position_xyz": [
+        -1.1875128777692723,
+        0,
+        1.6186528389687993
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_007",
+      "prototype": "Plant",
+      "position_xyz": [
+        21.801394062814666,
+        0,
+        14.499098503064454
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_008",
+      "prototype": "Plant",
+      "position_xyz": [
+        -15.588954546746713,
+        0,
+        -12.928516151686402
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_009",
+      "prototype": "Plant",
+      "position_xyz": [
+        -5.003675297534279,
+        0,
+        -16.88152320801047
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_010",
+      "prototype": "Plant",
+      "position_xyz": [
+        -36.48917516667359,
+        0,
+        16.10389988584884
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_011",
+      "prototype": "Plant",
+      "position_xyz": [
+        -1.525551107421201,
+        0,
+        -7.433924635920398
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_012",
+      "prototype": "Plant",
+      "position_xyz": [
+        13.026790250790853,
+        0,
+        20.112002353010364
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_013",
+      "prototype": "Plant",
+      "position_xyz": [
+        -40.88347924325345,
+        0,
+        13.119693867156567
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_014",
+      "prototype": "Plant",
+      "position_xyz": [
+        0.6480012603606653,
+        0,
+        -9.030634524872582
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_015",
+      "prototype": "Plant",
+      "position_xyz": [
+        -12.917977694653985,
+        0,
+        1.7066380628407316
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_016",
+      "prototype": "Plant",
+      "position_xyz": [
+        -26.635739383879184,
+        0,
+        -1.7535440748871238
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_017",
+      "prototype": "Plant",
+      "position_xyz": [
+        -10.12224993060007,
+        0,
+        -10.304800505775866
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_018",
+      "prototype": "Plant",
+      "position_xyz": [
+        5.486466378773422,
+        0,
+        0.8948810989450706
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_019",
+      "prototype": "Plant",
+      "position_xyz": [
+        -16.211261271314427,
+        0,
+        -22.595402100870942
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_020",
+      "prototype": "Plant",
+      "position_xyz": [
+        -25.320350526535847,
+        0,
+        -5.237797199364245
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_021",
+      "prototype": "Plant",
+      "position_xyz": [
+        -29.92560025493442,
+        0,
+        23.397844203276286
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_022",
+      "prototype": "Plant",
+      "position_xyz": [
+        15.356998841376168,
+        0,
+        -24.53751345441966
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_023",
+      "prototype": "Plant",
+      "position_xyz": [
+        1.9882292854336043,
+        0,
+        22.189811519143298
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_024",
+      "prototype": "Plant",
+      "position_xyz": [
+        36.89149439180672,
+        0,
+        4.283156807137786
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_025",
+      "prototype": "Plant",
+      "position_xyz": [
+        -27.903248065041893,
+        0,
+        -3.903508368091572
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_026",
+      "prototype": "Plant",
+      "position_xyz": [
+        -13.600607905954526,
+        0,
+        20.536485684657393
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_027",
+      "prototype": "Plant",
+      "position_xyz": [
+        21.1522484373849,
+        0,
+        3.1999465366202244
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_028",
+      "prototype": "Plant",
+      "position_xyz": [
+        3.4948875170984905,
+        0,
+        -25.916811481609294
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_029",
+      "prototype": "Plant",
+      "position_xyz": [
+        -1.6923602024740703,
+        0,
+        -8.771777421681414
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_030",
+      "prototype": "Plant",
+      "position_xyz": [
+        -26.631291806018794,
+        0,
+        10.313766252153592
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_031",
+      "prototype": "Plant",
+      "position_xyz": [
+        -12.664230071538746,
+        0,
+        10.82029634526063
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_032",
+      "prototype": "Plant",
+      "position_xyz": [
+        14.210832797255947,
+        0,
+        14.762418089283704
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_033",
+      "prototype": "Plant",
+      "position_xyz": [
+        7.3642643619321575,
+        0,
+        11.28942322670029
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_034",
+      "prototype": "Plant",
+      "position_xyz": [
+        8.235919697663427,
+        0,
+        9.51166898984535
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_035",
+      "prototype": "Plant",
+      "position_xyz": [
+        -37.49993532143192,
+        0,
+        15.649987094822734
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_036",
+      "prototype": "Plant",
+      "position_xyz": [
+        -31.814585649409484,
+        0,
+        -8.265528074728145
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_037",
+      "prototype": "Plant",
+      "position_xyz": [
+        9.874565526210503,
+        0,
+        11.294791438120221
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_038",
+      "prototype": "Plant",
+      "position_xyz": [
+        -45.12506561861017,
+        0,
+        -10.968693393168635
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_039",
+      "prototype": "Plant",
+      "position_xyz": [
+        -23.743000672227666,
+        0,
+        -20.685280427550317
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_040",
+      "prototype": "Plant",
+      "position_xyz": [
+        27.106237449738558,
+        0,
+        18.38460195529602
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_041",
+      "prototype": "Plant",
+      "position_xyz": [
+        23.32068559600394,
+        0,
+        -14.891672368331697
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_042",
+      "prototype": "Plant",
+      "position_xyz": [
+        8.287377836963536,
+        0,
+        4.226649407047262
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_043",
+      "prototype": "Plant",
+      "position_xyz": [
+        5.282110932963789,
+        0,
+        -26.93663229322521
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_044",
+      "prototype": "Plant",
+      "position_xyz": [
+        7.920782560053709,
+        0,
+        -8.22155154094736
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_045",
+      "prototype": "Plant",
+      "position_xyz": [
+        -5.055818276516064,
+        0,
+        -6.740772346011113
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_046",
+      "prototype": "Plant",
+      "position_xyz": [
+        0.5271254154271432,
+        0,
+        -11.014108565633407
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_047",
+      "prototype": "Plant",
+      "position_xyz": [
+        20.403554065465542,
+        0,
+        -31.065620222069384
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_048",
+      "prototype": "Plant",
+      "position_xyz": [
+        30.397465277006518,
+        0,
+        17.95809103300342
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_049",
+      "prototype": "Plant",
+      "position_xyz": [
+        5.46497932907959,
+        0,
+        -29.143553216256123
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_050",
+      "prototype": "Plant",
+      "position_xyz": [
+        -42.77692245320415,
+        0,
+        0.1864993620167148
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_051",
+      "prototype": "Plant",
+      "position_xyz": [
+        -45.13718350074413,
+        0,
+        -9.089534316168027
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_052",
+      "prototype": "Plant",
+      "position_xyz": [
+        18.487385453905787,
+        0,
+        9.047073268754424
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_053",
+      "prototype": "Plant",
+      "position_xyz": [
+        -15.856706930944583,
+        0,
+        -10.723737991413827
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_054",
+      "prototype": "Plant",
+      "position_xyz": [
+        13.972109516603865,
+        0,
+        -7.696265648724463
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_055",
+      "prototype": "Plant",
+      "position_xyz": [
+        -2.8742914958068226,
+        0,
+        -4.646443201943519
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_056",
+      "prototype": "Plant",
+      "position_xyz": [
+        1.2013385966920112,
+        0,
+        -25.087530734965746
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_057",
+      "prototype": "Plant",
+      "position_xyz": [
+        -4.185008512449535,
+        0,
+        -14.188246554085794
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_058",
+      "prototype": "Plant",
+      "position_xyz": [
+        0.3865844692503373,
+        0,
+        -28.985802261844007
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_059",
+      "prototype": "Plant",
+      "position_xyz": [
+        34.47591586358253,
+        0,
+        -2.9187658033074584
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_060",
+      "prototype": "Plant",
+      "position_xyz": [
+        -22.59953430966242,
+        0,
+        24.105705040815145
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_061",
+      "prototype": "Plant",
+      "position_xyz": [
+        27.176898003250855,
+        0,
+        -3.5865620160633043
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_062",
+      "prototype": "Plant",
+      "position_xyz": [
+        -3.2570103371551227,
+        0,
+        5.321788671090108
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_063",
+      "prototype": "Plant",
+      "position_xyz": [
+        -12.04795226422194,
+        0,
+        11.504201845028756
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_064",
+      "prototype": "Plant",
+      "position_xyz": [
+        32.32415564885274,
+        0,
+        12.927040137939365
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_065",
+      "prototype": "Plant",
+      "position_xyz": [
+        -21.26993198618538,
+        0,
+        -15.746072035246293
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_066",
+      "prototype": "Plant",
+      "position_xyz": [
+        -3.7005337773368012,
+        0,
+        -7.953938312777147
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_067",
+      "prototype": "Plant",
+      "position_xyz": [
+        -28.629173208871897,
+        0,
+        15.523436370018612
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_068",
+      "prototype": "Plant",
+      "position_xyz": [
+        7.574346318519957,
+        0,
+        1.7202140604851905
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_069",
+      "prototype": "Plant",
+      "position_xyz": [
+        4.197494913645222,
+        0,
+        -29.000474372257848
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_070",
+      "prototype": "Plant",
+      "position_xyz": [
+        -41.80853682983012,
+        0,
+        -7.650032698809987
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_071",
+      "prototype": "Plant",
+      "position_xyz": [
+        14.861074867851364,
+        0,
+        -18.742365096560917
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_072",
+      "prototype": "Plant",
+      "position_xyz": [
+        -17.61756336281171,
+        0,
+        -20.387629428881482
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_073",
+      "prototype": "Plant",
+      "position_xyz": [
+        4.538738402317044,
+        0,
+        -4.45356753558918
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_074",
+      "prototype": "Plant",
+      "position_xyz": [
+        -14.537248751472461,
+        0,
+        21.869940371496835
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_075",
+      "prototype": "Plant",
+      "position_xyz": [
+        -31.047345273730503,
+        0,
+        -2.9898194286427113
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_076",
+      "prototype": "Plant",
+      "position_xyz": [
+        13.535586717102177,
+        0,
+        -9.758173840561135
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_077",
+      "prototype": "Plant",
+      "position_xyz": [
+        24.62074268433426,
+        0,
+        -4.4987235658648785
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_078",
+      "prototype": "Plant",
+      "position_xyz": [
+        -32.394290912322205,
+        0,
+        16.79382886917289
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_079",
+      "prototype": "Plant",
+      "position_xyz": [
+        5.138240738271584,
+        0,
+        -28.481073211559504
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    },
+    {
+      "id": "PLANT_080",
+      "prototype": "Plant",
+      "position_xyz": [
+        -23.218990977738,
+        0,
+        -9.994566027965675
+      ],
+      "yaw_y_rad": 0,
+      "scale": 1,
+      "radius": 0.29
+    }
+  ],
+  "bench_seats": [
+    {
+      "bench": "BENCH_001",
+      "position_xyz": [
+        -14.01897048183389,
+        0.25,
+        -18.4043402596419
+      ],
+      "facing_xz": [
+        -0.3544684308459019,
+        -0.9350679823059092
+      ]
+    },
+    {
+      "bench": "BENCH_002",
+      "position_xyz": [
+        26.307134044283842,
+        0.25,
+        -15.657561558061204
+      ],
+      "facing_xz": [
+        0.3643953487627423,
+        0.9312443448419321
+      ]
+    },
+    {
+      "bench": "BENCH_003",
+      "position_xyz": [
+        13.71072640099036,
+        0.25,
+        -13.904712927242123
+      ],
+      "facing_xz": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "bench": "BENCH_004",
+      "position_xyz": [
+        -2.990077101330087,
+        0.25,
+        -10.714182908877973
+      ],
+      "facing_xz": [
+        0.3774776028339354,
+        0.9260187143674504
+      ]
+    },
+    {
+      "bench": "BENCH_005",
+      "position_xyz": [
+        29.788583924274818,
+        0.25,
+        -15.84506348854029
+      ],
+      "facing_xz": [
+        0.9985701718517627,
+        0.053456635583819016
+      ]
+    },
+    {
+      "bench": "BENCH_006",
+      "position_xyz": [
+        -21.696236330398055,
+        0.25,
+        -7.867937767640932
+      ],
+      "facing_xz": [
+        -0.6995433489668003,
+        -0.7145901643014082
+      ]
+    },
+    {
+      "bench": "BENCH_007",
+      "position_xyz": [
+        25.678177309372444,
+        0.25,
+        3.137303166236844
+      ],
+      "facing_xz": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "bench": "BENCH_008",
+      "position_xyz": [
+        -20.591679007697312,
+        0.25,
+        25.136689075247993
+      ],
+      "facing_xz": [
+        -0.7071067811865509,
+        0.7071067811865441
+      ]
+    },
+    {
+      "bench": "BENCH_009",
+      "position_xyz": [
+        -15.074507295928811,
+        0.25,
+        -7.902948547961195
+      ],
+      "facing_xz": [
+        -0.44144182787736647,
+        -0.897289871000609
+      ]
+    },
+    {
+      "bench": "BENCH_010",
+      "position_xyz": [
+        6.663424298987465,
+        0.25,
+        -31.72199768862707
+      ],
+      "facing_xz": [
+        -0.21531171531605311,
+        -0.9765453728566118
+      ]
+    },
+    {
+      "bench": "BENCH_011",
+      "position_xyz": [
+        21.027135936446186,
+        0.25,
+        -2.9564266985678174
+      ],
+      "facing_xz": [
+        -0.2473218987088811,
+        -0.9689333715065417
+      ]
+    },
+    {
+      "bench": "BENCH_012",
+      "position_xyz": [
+        -13.551903486593233,
+        0.25,
+        -22.20115566434741
+      ],
+      "facing_xz": [
+        -0.36027618800987077,
+        -0.9328456830328777
+      ]
+    },
+    {
+      "bench": "BENCH_013",
+      "position_xyz": [
+        -20.607882827876356,
+        0.25,
+        16.765598904466646
+      ],
+      "facing_xz": [
+        -0.43807113979634676,
+        0.8989403075163165
+      ]
+    },
+    {
+      "bench": "BENCH_014",
+      "position_xyz": [
+        -15.686540326641257,
+        0.25,
+        8.763050576972407
+      ],
+      "facing_xz": [
+        0.4806346462230564,
+        0.876920941048871
+      ]
+    },
+    {
+      "bench": "BENCH_015",
+      "position_xyz": [
+        6.61442011881504,
+        0.25,
+        -2.2086650020172165
+      ],
+      "facing_xz": [
+        1.0,
+        6.123233995736766e-17
+      ]
+    },
+    {
+      "bench": "BENCH_016",
+      "position_xyz": [
+        31.02098487308929,
+        0.25,
+        -3.0430336725942837
+      ],
+      "facing_xz": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "bench": "BENCH_017",
+      "position_xyz": [
+        1.8185683485006194,
+        0.25,
+        0.7920131131047761
+      ],
+      "facing_xz": [
+        0.8055160309212179,
+        0.5925739818190868
+      ]
+    },
+    {
+      "bench": "BENCH_018",
+      "position_xyz": [
+        -33.89307685462203,
+        0.25,
+        13.583542974557794
+      ],
+      "facing_xz": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "bench": "BENCH_019",
+      "position_xyz": [
+        20.59714539685666,
+        0.25,
+        -30.295905761154657
+      ],
+      "facing_xz": [
+        1.0,
+        6.123233995736766e-17
+      ]
+    },
+    {
+      "bench": "BENCH_020",
+      "position_xyz": [
+        29.709758819960527,
+        0.25,
+        -7.0079642107490585
+      ],
+      "facing_xz": [
+        -0.7071067811865555,
+        -0.7071067811865396
+      ]
+    },
+    {
+      "bench": "BENCH_021",
+      "position_xyz": [
+        33.37749097134734,
+        0.25,
+        3.39185835173582
+      ],
+      "facing_xz": [
+        -0.9501736693594471,
+        -0.31172102600884
+      ]
+    },
+    {
+      "bench": "BENCH_022",
+      "position_xyz": [
+        -45.31619527661127,
+        0.25,
+        -12.066165541113733
+      ],
+      "facing_xz": [
+        -0.7071067811865457,
+        -0.7071067811865493
+      ]
+    },
+    {
+      "bench": "BENCH_023",
+      "position_xyz": [
+        30.254957437127757,
+        0.25,
+        -12.257735990102574
+      ],
+      "facing_xz": [
+        0.6860198001785384,
+        0.7275828707185171
+      ]
+    },
+    {
+      "bench": "BENCH_024",
+      "position_xyz": [
+        3.957842526966168,
+        0.25,
+        -10.355646884742626
+      ],
+      "facing_xz": [
+        0.8405605285050496,
+        0.5417176367069025
+      ]
+    },
+    {
+      "bench": "BENCH_025",
+      "position_xyz": [
+        9.564012454754263,
+        0.25,
+        -21.802819529025506
+      ],
+      "facing_xz": [
+        -0.10717551878498321,
+        -0.9942401159544759
+      ]
+    },
+    {
+      "bench": "BENCH_026",
+      "position_xyz": [
+        -20.731861233311914,
+        0.25,
+        -12.651729234300689
+      ],
+      "facing_xz": [
+        -0.43095880268251135,
+        -0.902371603271322
+      ]
+    },
+    {
+      "bench": "BENCH_027",
+      "position_xyz": [
+        4.279526717426506,
+        0.25,
+        10.080334720212111
+      ],
+      "facing_xz": [
+        1.2246467991473532e-16,
+        -1.0
+      ]
+    },
+    {
+      "bench": "BENCH_028",
+      "position_xyz": [
+        15.615481499383222,
+        0.25,
+        1.070834336408172
+      ],
+      "facing_xz": [
+        1.2246467991473532e-16,
+        -1.0
+      ]
+    },
+    {
+      "bench": "BENCH_029",
+      "position_xyz": [
+        -16.988163289343916,
+        0.25,
+        -17.545556657400738
+      ],
+      "facing_xz": [
+        -0.548608153586766,
+        -0.8360795977765032
+      ]
+    },
+    {
+      "bench": "BENCH_030",
+      "position_xyz": [
+        25.383822324780184,
+        0.25,
+        -4.820337256312079
+      ],
+      "facing_xz": [
+        -0.5008841574765833,
+        -0.8655143330927416
+      ]
+    },
+    {
+      "bench": "BENCH_031",
+      "position_xyz": [
+        22.14644176603963,
+        0.25,
+        -11.95375932083909
+      ],
+      "facing_xz": [
+        0.8320502943378301,
+        -0.5547001962252496
+      ]
+    },
+    {
+      "bench": "BENCH_032",
+      "position_xyz": [
+        21.742542677975152,
+        0.25,
+        -25.317670470293926
+      ],
+      "facing_xz": [
+        1.0,
+        6.123233995736766e-17
+      ]
+    },
+    {
+      "bench": "BENCH_033",
+      "position_xyz": [
+        -7.967994708121019,
+        0.25,
+        -19.665435284008453
+      ],
+      "facing_xz": [
+        -0.3535490122606383,
+        0.935416001535962
+      ]
+    },
+    {
+      "bench": "BENCH_034",
+      "position_xyz": [
+        10.580778781797164,
+        0.25,
+        -33.050908583045526
+      ],
+      "facing_xz": [
+        0.4444060566813949,
+        -0.895825461116669
+      ]
+    },
+    {
+      "bench": "BENCH_035",
+      "position_xyz": [
+        21.75636132684359,
+        0.25,
+        -16.718684827114615
+      ],
+      "facing_xz": [
+        -0.45011514361470334,
+        -0.8929705244232393
+      ]
+    },
+    {
+      "bench": "BENCH_036",
+      "position_xyz": [
+        28.622996557484527,
+        0.25,
+        -2.1447361046868494
+      ],
+      "facing_xz": [
+        0.9767097697454955,
+        0.21456473541498197
+      ]
+    },
+    {
+      "bench": "BENCH_037",
+      "position_xyz": [
+        -26.29082222315808,
+        0.25,
+        -7.378438709802765
+      ],
+      "facing_xz": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "bench": "BENCH_038",
+      "position_xyz": [
+        -31.093173427614754,
+        0.25,
+        9.078779660089765
+      ],
+      "facing_xz": [
+        -0.5040331890019825,
+        0.8636842851322999
+      ]
+    },
+    {
+      "bench": "BENCH_039",
+      "position_xyz": [
+        13.735492077615866,
+        0.25,
+        -26.995869363932975
+      ],
+      "facing_xz": [
+        1.2246467991473532e-16,
+        -1.0
+      ]
+    },
+    {
+      "bench": "BENCH_040",
+      "position_xyz": [
+        22.013535122528566,
+        0.25,
+        -9.930768472495217
+      ],
+      "facing_xz": [
+        -0.5229328900120191,
+        0.8523738572619866
+      ]
+    }
+  ],
+  "bridges": [
+    {
+      "id": "BRIDGE_01",
+      "source_px": [
+        177.25418090820312,
+        484.5621643066406
+      ],
+      "centre_xy": [
+        -38.51639175415039,
+        3.029189109802246
+      ],
+      "axis_xy": [
+        -0.5525634223381121,
+        -0.8334708538959196
+      ],
+      "length": 4.561017798251986,
+      "width": 1.25,
+      "water_lower": [
+        -0.15607548947527747,
+        -1.7531824713852628
+      ],
+      "water_upper": [
+        -0.12468109033907607,
+        1.759175686478725
+      ],
+      "source_width": 1.423264748174095,
+      "centre_xz": [
+        -38.51639175415039,
+        -3.029189109802246
+      ],
+      "axis_xz": [
+        -0.5525634223381121,
+        0.8334708538959196
+      ],
+      "rise": 0.19917108289309984,
+      "half_open": 1.7427469753146234,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.811500379681042,
+      "position_xyz": [
+        -38.51639175415039,
+        0,
+        -3.029189109802246
+      ],
+      "yaw_y_rad": -2.1562330395195914,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_02",
+      "source_px": [
+        348.07470703125,
+        550.7117919921875
+      ],
+      "centre_xy": [
+        -27.128353118896484,
+        -1.3807861804962158
+      ],
+      "axis_xy": [
+        -0.4347399744308054,
+        -0.9005560252598961
+      ],
+      "length": 4.7793477560432,
+      "width": 1.25,
+      "water_lower": [
+        -0.15653587521411902,
+        -1.8215608589027523
+      ],
+      "water_upper": [
+        -0.1691576246777412,
+        1.861828355150983
+      ],
+      "source_width": 1.3940900956875086,
+      "centre_xz": [
+        -27.128353118896484,
+        1.3807861804962158
+      ],
+      "axis_xz": [
+        -0.4347399744308054,
+        0.9005560252598961
+      ],
+      "rise": 0.2,
+      "half_open": 1.82616999412131,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.489458545456642,
+      "position_xyz": [
+        -27.128353118896484,
+        0,
+        1.3807861804962158
+      ],
+      "yaw_y_rad": -2.0205458445211155,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_03",
+      "source_px": [
+        467.7929382324219,
+        589.1231079101562
+      ],
+      "centre_xy": [
+        -19.147136688232422,
+        -3.941540479660034
+      ],
+      "axis_xy": [
+        -0.4514244009907962,
+        -0.8923093691036202
+      ],
+      "length": 4.4383528864529636,
+      "width": 1.25,
+      "water_lower": [
+        -0.08916598214437622,
+        -1.7046096869827079
+      ],
+      "water_upper": [
+        -0.1000848850623614,
+        1.7936523421718482
+      ],
+      "source_width": 1.4302271316077417,
+      "centre_xz": [
+        -19.147136688232422,
+        3.941540479660034
+      ],
+      "axis_xz": [
+        -0.4514244009907962,
+        0.8923093691036202
+      ],
+      "rise": 0.1938145365263303,
+      "half_open": 1.6958771946053899,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.811500379681042,
+      "position_xyz": [
+        -19.147136688232422,
+        0,
+        3.941540479660034
+      ],
+      "yaw_y_rad": -2.0391573309197764,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_07",
+      "source_px": [
+        644.8087768554688,
+        648.4263305664062
+      ],
+      "centre_xy": [
+        -7.346081733703613,
+        -7.8950886726379395
+      ],
+      "axis_xy": [
+        -0.39329891750819584,
+        -0.9194106598723344
+      ],
+      "length": 4.803851664861549,
+      "width": 1.25,
+      "water_lower": [
+        -0.2540050055465057,
+        -1.8819180762224386
+      ],
+      "water_upper": [
+        -0.23256209448814757,
+        1.7777430876368188
+      ],
+      "source_width": 1.4446723621646282,
+      "centre_xz": [
+        -7.346081733703613,
+        7.8950886726379395
+      ],
+      "axis_xz": [
+        -0.39329891750819584,
+        0.9194106598723344
+      ],
+      "rise": 0.2,
+      "half_open": 1.8355328413772294,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.451686075926657,
+      "position_xyz": [
+        -7.346081733703613,
+        0,
+        7.8950886726379395
+      ],
+      "yaw_y_rad": -1.9750132561247755,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_08",
+      "source_px": [
+        778.4676513671875,
+        646.7999877929688
+      ],
+      "centre_xy": [
+        1.5645101070404053,
+        -7.786665916442871
+      ],
+      "axis_xy": [
+        0.35966776430017,
+        -0.9330804356127703
+      ],
+      "length": 3.9913761358887343,
+      "width": 1.25,
+      "water_lower": [
+        0.27544057855154375,
+        -1.4905895006080863
+      ],
+      "water_upper": [
+        0.15450818384138168,
+        1.454099629198643
+      ],
+      "source_width": 1.494864117169776,
+      "centre_xz": [
+        1.5645101070404053,
+        7.786665916442871
+      ],
+      "axis_xz": [
+        0.35966776430017,
+        0.9330804356127703
+      ],
+      "rise": 0.1742959011305124,
+      "half_open": 1.5250891348919835,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.81150037968104,
+      "position_xyz": [
+        1.5645101070404053,
+        0,
+        7.786665916442871
+      ],
+      "yaw_y_rad": -1.2028845211046433,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_06",
+      "source_px": [
+        878.8935546875,
+        632.4634399414062
+      ],
+      "centre_xy": [
+        8.259570121765137,
+        -6.830895900726318
+      ],
+      "axis_xy": [
+        0.44630751277087993,
+        -0.8948796589733564
+      ],
+      "length": 4.045189485686463,
+      "width": 1.25,
+      "water_lower": [
+        0.37854395320592743,
+        -1.386300288031415
+      ],
+      "water_upper": [
+        0.5198378445238674,
+        1.6365596014125954
+      ],
+      "source_width": 1.502462632517018,
+      "centre_xz": [
+        8.259570121765137,
+        6.830895900726318
+      ],
+      "axis_xz": [
+        0.44630751277087993,
+        0.8948796589733564
+      ],
+      "rise": 0.17664582906927787,
+      "half_open": 1.5456510043561813,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.81150037968104,
+      "position_xyz": [
+        8.259570121765137,
+        0,
+        6.830895900726318
+      ],
+      "yaw_y_rad": -1.1081614928266603,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_04",
+      "source_px": [
+        1033.624755859375,
+        623.4752197265625
+      ],
+      "centre_xy": [
+        18.574983596801758,
+        -6.2316813468933105
+      ],
+      "axis_xy": [
+        0.45350068570331775,
+        -0.8912559273668931
+      ],
+      "length": 4.348905177782287,
+      "width": 1.25,
+      "water_lower": [
+        0.3377873099897785,
+        -1.6551865286775316
+      ],
+      "water_upper": [
+        0.3213239619126793,
+        1.676314626187263
+      ],
+      "source_width": 1.5251184657594907,
+      "centre_xz": [
+        18.574983596801758,
+        6.2316813468933105
+      ],
+      "axis_xz": [
+        0.45350068570331775,
+        0.8912559273668931
+      ],
+      "rise": 0.18990852304726144,
+      "half_open": 1.6616995766635376,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.811500379681042,
+      "position_xyz": [
+        18.574983596801758,
+        0,
+        6.2316813468933105
+      ],
+      "yaw_y_rad": -1.1001070829596789,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "BRIDGE_05",
+      "source_px": [
+        1201.8260498046875,
+        633.801025390625
+      ],
+      "centre_xy": [
+        29.788402557373047,
+        -6.920068264007568
+      ],
+      "axis_xy": [
+        -0.445404248551831,
+        -0.8953295791896851
+      ],
+      "length": 4.252799316211875,
+      "width": 1.25,
+      "water_lower": [
+        -0.14871421602608553,
+        -1.4946888581451712
+      ],
+      "water_upper": [
+        -0.16920814654337324,
+        1.6688364542642182
+      ],
+      "source_width": 1.4425651116703182,
+      "centre_xz": [
+        29.788402557373047,
+        6.920068264007568
+      ],
+      "axis_xz": [
+        -0.445404248551831,
+        0.8953295791896851
+      ],
+      "rise": 0.18571176053326965,
+      "half_open": 1.6249779046661095,
+      "deck_height": "-.008 + rise * cos(pi*t/length)^2",
+      "end_height": -0.008,
+      "water_y": -0.23,
+      "max_slope_degrees": 7.811500379681042,
+      "position_xyz": [
+        29.788402557373047,
+        0,
+        6.920068264007568
+      ],
+      "yaw_y_rad": -2.0324220450428663,
+      "scale_xyz": [
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "city_connections": [
+    {
+      "source_px": [
+        243.64827586206897,
+        295.73655172413794
+      ],
+      "id": "CITY_GATE_01",
+      "centre_xy": [
+        -34.090114942528736,
+        15.617563218390805
+      ],
+      "out_xy": [
+        0.005172080576560057,
+        0.9999866247018055
+      ],
+      "exit_end_xy": [
+        -34.059864478157344,
+        21.46628489134838
+      ],
+      "direction_yaw": 3.1364205499537365,
+      "position_xyz": [
+        -34.090114942528736,
+        0,
+        -15.617563218390805
+      ],
+      "outward_xz": [
+        0.005172080576560057,
+        -0.9999866247018055
+      ],
+      "yaw_y_rad": -0.005172103643417358,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        614.0769230769231,
+        139.9902097902098
+      ],
+      "id": "CITY_GATE_02",
+      "centre_xy": [
+        -9.394871794871793,
+        26.00065268065268
+      ],
+      "out_xy": [
+        -0.0008156150548685446,
+        0.9999996673859858
+      ],
+      "exit_end_xy": [
+        -9.39862300521849,
+        30.599892330039342
+      ],
+      "direction_yaw": -3.1407770384444964,
+      "position_xyz": [
+        -9.394871794871793,
+        0,
+        -26.00065268065268
+      ],
+      "outward_xz": [
+        -0.0008156150548685446,
+        -0.9999996673859858
+      ],
+      "yaw_y_rad": 0.0008156151743605733,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        1160.9487908961594,
+        165.39118065433854
+      ],
+      "id": "CITY_GATE_03",
+      "centre_xy": [
+        27.063252726410624,
+        24.3072546230441
+      ],
+      "out_xy": [
+        0.00937123672149675,
+        0.9999560889970667
+      ],
+      "exit_end_xy": [
+        27.110351476497986,
+        29.33291807960467
+      ],
+      "direction_yaw": 3.132221279699086,
+      "position_xyz": [
+        27.063252726410624,
+        0,
+        -24.3072546230441
+      ],
+      "outward_xz": [
+        0.00937123672149675,
+        -0.9999560889970667
+      ],
+      "yaw_y_rad": -0.009371373802423477,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        1210.4048991354466,
+        511.5100864553314
+      ],
+      "id": "CITY_GATE_04",
+      "centre_xy": [
+        30.360326609029773,
+        1.2326609029779054
+      ],
+      "out_xy": [
+        0.9983895667654169,
+        -0.056729824378039105
+      ],
+      "exit_end_xy": [
+        40.6615648193355,
+        0.6473308334337238
+      ],
+      "direction_yaw": 1.5140360295879811,
+      "position_xyz": [
+        30.360326609029773,
+        0,
+        -1.2326609029779054
+      ],
+      "outward_xz": [
+        0.9983895667654169,
+        0.056729824378039105
+      ],
+      "yaw_y_rad": -1.6275566816329956,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        1083.0335329341317,
+        858.8934131736527
+      ],
+      "id": "CITY_GATE_05",
+      "centre_xy": [
+        21.86890219560878,
+        -21.92622754491018
+      ],
+      "out_xy": [
+        0.03699119826331302,
+        -0.9993155914179686
+      ],
+      "exit_end_xy": [
+        22.111033749385705,
+        -28.467400802969244
+      ],
+      "direction_yaw": 0.03699963960547271,
+      "position_xyz": [
+        21.86890219560878,
+        0,
+        21.92622754491018
+      ],
+      "outward_xz": [
+        0.03699119826331302,
+        0.9993155914179686
+      ],
+      "yaw_y_rad": -3.10459303855896,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        697.8243412797992,
+        876.0803011292346
+      ],
+      "id": "CITY_GATE_06",
+      "centre_xy": [
+        -3.811710581346718,
+        -23.072020075282307
+      ],
+      "out_xy": [
+        -0.019848252976069344,
+        -0.9998030040231916
+      ],
+      "exit_end_xy": [
+        -3.941248918986935,
+        -29.597169632022005
+      ],
+      "direction_yaw": -0.019849556420773587,
+      "position_xyz": [
+        -3.811710581346718,
+        0,
+        23.072020075282307
+      ],
+      "outward_xz": [
+        -0.019848252976069344,
+        0.9998030040231916
+      ],
+      "yaw_y_rad": 3.1217432022094727,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        243.67234042553193,
+        852.5432624113475
+      ],
+      "id": "CITY_GATE_07",
+      "centre_xy": [
+        -34.08851063829787,
+        -21.5028841607565
+      ],
+      "out_xy": [
+        0.0022330870103560298,
+        -0.9999975066580937
+      ],
+      "exit_end_xy": [
+        -34.07355532501247,
+        -28.200015050565412
+      ],
+      "direction_yaw": 0.0022330888663076886,
+      "position_xyz": [
+        -34.08851063829787,
+        0,
+        21.5028841607565
+      ],
+      "outward_xz": [
+        0.0022330870103560298,
+        0.9999975066580937
+      ],
+      "yaw_y_rad": -3.139359474182129,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    },
+    {
+      "source_px": [
+        118.46577181208053,
+        652.738255033557
+      ],
+      "id": "CITY_GATE_08",
+      "centre_xy": [
+        -42.43561521252796,
+        -8.18255033557047
+      ],
+      "out_xy": [
+        -0.9971373514616946,
+        -0.07561152240205807
+      ],
+      "exit_end_xy": [
+        -45.939403236902194,
+        -8.448237651674594
+      ],
+      "direction_yaw": -1.4951125719375877,
+      "position_xyz": [
+        -42.43561521252796,
+        0,
+        8.18255033557047
+      ],
+      "outward_xz": [
+        -0.9971373514616946,
+        0.07561152240205807
+      ],
+      "yaw_y_rad": 1.6464800834655762,
+      "clear_opening_width": 1.38,
+      "clear_opening_height": 1.74,
+      "trigger_size_xyz": [
+        1.25,
+        1.7,
+        0.2
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "id": "ZONE_0_2",
+      "bounds_xz": [
+        -48.66666666666667,
+        -7.84808326112069,
+        -48.0,
+        -5.9479300944331674
+      ],
+      "nodes": [
+        "ZONE_0_2_water",
+        "ZONE_0_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_1_1",
+      "bounds_xz": [
+        -48.0,
+        -0.0,
+        -32.0,
+        16.0
+      ],
+      "nodes": [
+        "ZONE_1_1_water",
+        "ZONE_1_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_1_2",
+      "bounds_xz": [
+        -48.0,
+        -16.0,
+        -32.0,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_1_2_water",
+        "ZONE_1_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_2_1",
+      "bounds_xz": [
+        -32.0,
+        -0.0,
+        -16.0,
+        16.0
+      ],
+      "nodes": [
+        "ZONE_2_1_water",
+        "ZONE_2_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_2_2",
+      "bounds_xz": [
+        -32.0,
+        -16.0,
+        -16.0,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_2_2_water",
+        "ZONE_2_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_3_1",
+      "bounds_xz": [
+        -16.0,
+        -0.0,
+        0.0,
+        16.0
+      ],
+      "nodes": [
+        "ZONE_3_1_water",
+        "ZONE_3_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_4_1",
+      "bounds_xz": [
+        0.0,
+        -0.0,
+        16.0,
+        16.0
+      ],
+      "nodes": [
+        "ZONE_4_1_water",
+        "ZONE_4_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_5_1",
+      "bounds_xz": [
+        16.0,
+        -0.0,
+        32.0,
+        16.0
+      ],
+      "nodes": [
+        "ZONE_5_1_water",
+        "ZONE_5_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_6_1",
+      "bounds_xz": [
+        32.0,
+        -0.0,
+        40.62478261956336,
+        14.896427393068802
+      ],
+      "nodes": [
+        "ZONE_6_1_water",
+        "ZONE_6_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_0_1",
+      "bounds_xz": [
+        -48.06666666666667,
+        5.151916738879308,
+        -48.0,
+        5.944771525016923
+      ],
+      "nodes": [
+        "ZONE_0_1_path"
+      ]
+    },
+    {
+      "id": "ZONE_1_0",
+      "bounds_xz": [
+        -43.60041046859289,
+        16.0,
+        -32.0,
+        28.201503775238983
+      ],
+      "nodes": [
+        "ZONE_1_0_path"
+      ]
+    },
+    {
+      "id": "ZONE_1_3",
+      "bounds_xz": [
+        -42.53333333333334,
+        -21.46973294506609,
+        -32.53333333333333,
+        -16.0
+      ],
+      "nodes": [
+        "ZONE_1_3_path"
+      ]
+    },
+    {
+      "id": "ZONE_2_0",
+      "bounds_xz": [
+        -32.0,
+        16.0,
+        -16.0,
+        29.06666666666667
+      ],
+      "nodes": [
+        "ZONE_2_0_path"
+      ]
+    },
+    {
+      "id": "ZONE_2_3",
+      "bounds_xz": [
+        -28.97494901808449,
+        -24.6,
+        -16.0,
+        -16.0
+      ],
+      "nodes": [
+        "ZONE_2_3_path"
+      ]
+    },
+    {
+      "id": "ZONE_3_0",
+      "bounds_xz": [
+        -16.0,
+        16.0,
+        0.0,
+        29.61040180067271
+      ],
+      "nodes": [
+        "ZONE_3_0_path"
+      ]
+    },
+    {
+      "id": "ZONE_3_2",
+      "bounds_xz": [
+        -16.0,
+        -16.0,
+        0.0,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_3_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_3_3",
+      "bounds_xz": [
+        -16.0,
+        -30.60043607340926,
+        -0.418001212104165,
+        -16.0
+      ],
+      "nodes": [
+        "ZONE_3_3_path"
+      ]
+    },
+    {
+      "id": "ZONE_4_0",
+      "bounds_xz": [
+        0.0,
+        16.0,
+        16.0,
+        26.86666666666666
+      ],
+      "nodes": [
+        "ZONE_4_0_path"
+      ]
+    },
+    {
+      "id": "ZONE_4_2",
+      "bounds_xz": [
+        0.0,
+        -16.0,
+        16.0,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_4_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_4_3",
+      "bounds_xz": [
+        0.2179167388793104,
+        -32.0,
+        16.0,
+        -16.0
+      ],
+      "nodes": [
+        "ZONE_4_3_path"
+      ]
+    },
+    {
+      "id": "ZONE_4_4",
+      "bounds_xz": [
+        5.551916738879312,
+        -34.266666666666666,
+        15.982083261120685,
+        -32.0
+      ],
+      "nodes": [
+        "ZONE_4_4_path"
+      ]
+    },
+    {
+      "id": "ZONE_5_0",
+      "bounds_xz": [
+        16.0,
+        16.0,
+        31.666666666666664,
+        28.49206160181145
+      ],
+      "nodes": [
+        "ZONE_5_0_path"
+      ]
+    },
+    {
+      "id": "ZONE_5_2",
+      "bounds_xz": [
+        16.0,
+        -16.0,
+        32.0,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_5_2_path"
+      ]
+    },
+    {
+      "id": "ZONE_5_3",
+      "bounds_xz": [
+        16.0,
+        -31.710962841525575,
+        31.734,
+        -16.0
+      ],
+      "nodes": [
+        "ZONE_5_3_path"
+      ]
+    },
+    {
+      "id": "ZONE_5_4",
+      "bounds_xz": [
+        16.15125007221264,
+        -34.2,
+        21.133333333333333,
+        -32.28525007221265
+      ],
+      "nodes": [
+        "ZONE_5_4_path"
+      ]
+    },
+    {
+      "id": "ZONE_6_2",
+      "bounds_xz": [
+        32.0,
+        -15.133333333333335,
+        40.6993847022542,
+        -0.0
+      ],
+      "nodes": [
+        "ZONE_6_2_path"
+      ]
+    }
+  ],
+  "embedded_instances": true,
+  "do_not_place_twice": "GLB already contains these instances; JSON is for editing, seats and optional runtime replacement.",
+  "grass_patches": [
+    {
+      "id": "GRASS_PATCH_000_grass",
+      "bounds_xz": [
+        -8.666000000000004,
+        -24.799333333333337,
+        -5.600000000000001,
+        -21.734
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_001_grass",
+      "bounds_xz": [
+        -6.532666666666671,
+        -34.266666666666666,
+        25.93266666666667,
+        -9.534000000000002
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_002_grass",
+      "bounds_xz": [
+        -3.267333333333333,
+        -22.31169906251102,
+        -3.1363841986096728,
+        -22.17179246880363
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_003_grass",
+      "bounds_xz": [
+        -2.4000000000000057,
+        -24.84310485835026,
+        -2.334000000000003,
+        -24.678104858350252
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_004_grass",
+      "bounds_xz": [
+        -2.334000000000003,
+        -25.334000000000003,
+        -1.830426197429573,
+        -24.84310485835026
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_005_grass",
+      "bounds_xz": [
+        -1.7333333333333343,
+        -27.88591359979175,
+        -1.2822578247029794,
+        -27.114749927787358
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_006_grass",
+      "bounds_xz": [
+        -1.4000000000000057,
+        -29.083403636116277,
+        -1.2980129583377464,
+        -28.81143819168359
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_007_grass",
+      "bounds_xz": [
+        -0.6089003965318535,
+        -29.733915526775156,
+        -0.418001212104165,
+        -29.705849531255506
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_008_grass",
+      "bounds_xz": [
+        5.266666666666666,
+        -31.18141659445402,
+        5.299056356183248,
+        -31.068508299789347
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_009_grass",
+      "bounds_xz": [
+        5.266666666666666,
+        -31.605846640745423,
+        5.2910967129580655,
+        -31.418583405545984
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_010_grass",
+      "bounds_xz": [
+        9.787897702235783,
+        -33.867333333333335,
+        10.067178163064973,
+        -33.76931429668981
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_011_grass",
+      "bounds_xz": [
+        10.067178163064973,
+        -33.93333333333334,
+        10.255228474983078,
+        -33.867333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_012_grass",
+      "bounds_xz": [
+        14.532666666666664,
+        -32.91169906251101,
+        14.93028246805698,
+        -32.51222456092159
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_013_grass",
+      "bounds_xz": [
+        14.93028246805698,
+        -33.11501079861478,
+        15.333594204160757,
+        -32.91169906251101
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_014_grass",
+      "bounds_xz": [
+        17.198347279054133,
+        -34.06733333333334,
+        17.76811736387197,
+        -33.60978547073773
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_015_grass",
+      "bounds_xz": [
+        18.06326303055041,
+        -34.2,
+        18.248083261120684,
+        -34.17801295833775
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_016_grass",
+      "bounds_xz": [
+        18.833072462505893,
+        -34.14834413194812,
+        18.98810485835024,
+        -34.06733333333334
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_017_grass",
+      "bounds_xz": [
+        20.611438191683582,
+        -33.0,
+        20.86482633508369,
+        -32.79933333333334
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_018_grass",
+      "bounds_xz": [
+        21.06666666666667,
+        -32.54477152501692,
+        21.133333333333333,
+        -32.28525007221265
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_019_grass",
+      "bounds_xz": [
+        23.4,
+        -28.22109756299019,
+        23.573014301869502,
+        -27.933333333333337
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_020_grass",
+      "bounds_xz": [
+        25.599542780432238,
+        -25.28189879758959,
+        25.90048220313557,
+        -24.780959374886258
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_021_grass",
+      "bounds_xz": [
+        25.90048220313557,
+        -25.36382413927437,
+        25.982407544820354,
+        -25.28189879758959
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_022_grass",
+      "bounds_xz": [
+        25.982407544820354,
+        -25.533333333333335,
+        26.25565536348057,
+        -25.36382413927437
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_023_grass",
+      "bounds_xz": [
+        27.874784482908414,
+        -25.546983950904966,
+        27.94477152501691,
+        -25.533333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_024_grass",
+      "bounds_xz": [
+        22.000666666666667,
+        -23.533333333333335,
+        39.4,
+        -1.3340000000000032
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_025_grass",
+      "bounds_xz": [
+        29.660697296005907,
+        -23.533333333333335,
+        29.848083261120678,
+        -23.508780557126602
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_026_grass",
+      "bounds_xz": [
+        31.135895295946234,
+        -22.06193818676543,
+        31.280521592311416,
+        -21.75934537626882
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_027_grass",
+      "bounds_xz": [
+        29.133333333333333,
+        -11.600000000000001,
+        29.38141659445402,
+        -11.533333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_028_grass",
+      "bounds_xz": [
+        26.842525538193847,
+        -6.660043194459137,
+        27.34529326667178,
+        -6.157275465981196
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_029_grass",
+      "bounds_xz": [
+        27.34529326667178,
+        -6.866666666666671,
+        27.78856180831641,
+        -6.660043194459137
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_030_grass",
+      "bounds_xz": [
+        35.41090406795737,
+        -3.6000000000000014,
+        36.085250072212645,
+        -3.192320662411399
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_031_grass",
+      "bounds_xz": [
+        36.35191673887931,
+        -3.6000000000000014,
+        36.5836244185232,
+        -3.531125509264156
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_032_grass",
+      "bounds_xz": [
+        36.5836244185232,
+        -3.531125509264156,
+        36.74477152501692,
+        -3.4666666666666686
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_033_grass",
+      "bounds_xz": [
+        31.338988310338298,
+        -0.3757616174490532,
+        31.86787048824927,
+        -0.3340000000000032
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_034_grass",
+      "bounds_xz": [
+        31.133999999999993,
+        -0.12592396893072788,
+        39.6,
+        6.332666666666661
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_035_grass",
+      "bounds_xz": [
+        34.13399999999999,
+        6.79933333333333,
+        34.135335984159674,
+        6.853534142986282
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_036_grass",
+      "bounds_xz": [
+        34.13399999999999,
+        7.146479226264765,
+        34.33316624437292,
+        7.551749649918913
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_037_grass",
+      "bounds_xz": [
+        34.51498255491675,
+        7.733565960462732,
+        34.6356381775743,
+        7.79933333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_038_grass",
+      "bounds_xz": [
+        34.9816692626198,
+        8.066919334832447,
+        35.333333333333336,
+        8.521895141649743
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_039_grass",
+      "bounds_xz": [
+        35.199999999999996,
+        9.048083261120667,
+        35.333333333333336,
+        9.344771525016917
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_040_grass",
+      "bounds_xz": [
+        34.77710485835025,
+        9.411979082222619,
+        35.13266666666666,
+        9.733999999999995
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_041_grass",
+      "bounds_xz": [
+        34.24728594903332,
+        9.848060961332159,
+        34.503855777547145,
+        9.90463078984599
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_042_grass",
+      "bounds_xz": [
+        34.033588700908666,
+        9.90463078984599,
+        34.24728594903332,
+        9.987663040141337
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_043_grass",
+      "bounds_xz": [
+        33.714083261120685,
+        10.120466414795109,
+        33.83438363892801,
+        10.200666666666663
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_044_grass",
+      "bounds_xz": [
+        22.881416594454002,
+        9.267333333333333,
+        34.2025619626129,
+        21.33266666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_045_grass",
+      "bounds_xz": [
+        -2.8660000000000068,
+        16.133999999999993,
+        25.199333333333335,
+        26.86666666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_046_grass",
+      "bounds_xz": [
+        -3.0352692732956044,
+        23.487819879272436,
+        -3.0006666666666675,
+        24.266666666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_047_grass",
+      "bounds_xz": [
+        -5.735836709134925,
+        22.45522847498308,
+        -5.733333333333334,
+        22.622106574283706
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_048_grass",
+      "bounds_xz": [
+        -5.733333333333334,
+        22.07978200999894,
+        -5.533999999999999,
+        22.45522847498308
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_049_grass",
+      "bounds_xz": [
+        -32.46600000000001,
+        16.867333333333328,
+        -3.600666666666669,
+        29.06666666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_050_grass",
+      "bounds_xz": [
+        -7.61143819168359,
+        21.599999999999994,
+        -7.2185834055459885,
+        21.733333333333327
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_051_grass",
+      "bounds_xz": [
+        -26.94477152501692,
+        28.999999999999993,
+        -26.685250072212643,
+        29.06666666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_052_grass",
+      "bounds_xz": [
+        -31.01501079861479,
+        26.499739129172564,
+        -30.666666666666668,
+        27.07810485835025
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_053_grass",
+      "bounds_xz": [
+        -43.800000000000004,
+        6.400666666666666,
+        -32.867333333333335,
+        22.33333333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_054_grass",
+      "bounds_xz": [
+        -39.22001439815305,
+        21.561402196300975,
+        -39.01143819168359,
+        21.86666666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_055_grass",
+      "bounds_xz": [
+        -39.333333333333336,
+        20.883042248143468,
+        -39.26445884259749,
+        21.055228474983075
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_056_grass",
+      "bounds_xz": [
+        -37.733333333333334,
+        17.37295522333593,
+        -37.60066666666667,
+        17.618583405545976
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_057_grass",
+      "bounds_xz": [
+        -39.79779217593082,
+        16.91695775185653,
+        -39.733333333333334,
+        17.07810485835025
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_058_grass",
+      "bounds_xz": [
+        -42.944771525016925,
+        16.733333333333327,
+        -42.55126752921275,
+        16.86731587633323
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_059_grass",
+      "bounds_xz": [
+        -43.800000000000004,
+        15.551916738879314,
+        -43.722516197922175,
+        15.792233729865174
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_060_grass",
+      "bounds_xz": [
+        -43.800000000000004,
+        14.543263030550385,
+        -43.65801295833774,
+        14.921895141649742
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_061_grass",
+      "bounds_xz": [
+        -43.65801295833774,
+        14.296161808316418,
+        -43.534000000000006,
+        14.543263030550385
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_062_grass",
+      "bounds_xz": [
+        -43.534000000000006,
+        12.732666666666667,
+        -41.97883444562663,
+        14.296161808316418
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_063_grass",
+      "bounds_xz": [
+        -41.266666666666666,
+        11.485640008875643,
+        -41.14808326112069,
+        11.721895141649746
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_064_grass",
+      "bounds_xz": [
+        -42.0,
+        9.466927537494087,
+        -41.91501079861478,
+        9.721895141649746
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_065_grass",
+      "bounds_xz": [
+        -41.91501079861478,
+        9.321895141649748,
+        -41.86666666666667,
+        9.466927537494087
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_066_grass",
+      "bounds_xz": [
+        -41.6765846171584,
+        8.367594112175308,
+        -41.66733333333333,
+        8.956168062739135
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_067_grass",
+      "bounds_xz": [
+        -48.06666666666667,
+        -4.266000000000002,
+        -40.26733333333333,
+        7.658843003129642
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_068_grass",
+      "bounds_xz": [
+        -47.7633549305629,
+        0.6659999999999968,
+        -47.15041131467748,
+        1.1819383361088722
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_069_grass",
+      "bounds_xz": [
+        -47.15041131467748,
+        0.5993333333333339,
+        -46.95797546285625,
+        0.6659999999999968
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_070_grass",
+      "bounds_xz": [
+        -47.20584953125551,
+        -4.091099603468158,
+        -47.13333333333333,
+        -3.921895141649749
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_071_grass",
+      "bounds_xz": [
+        -47.302929682885576,
+        -4.878104858350255,
+        -47.266666666666666,
+        -4.6118202449017796
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_072_grass",
+      "bounds_xz": [
+        -47.20251794903552,
+        -5.200000000000003,
+        -47.2,
+        -4.977870761010109
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_073_grass",
+      "bounds_xz": [
+        -48.66666666666667,
+        -7.250291085189864,
+        -48.59779217593083,
+        -7.078104858350255
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_074_grass",
+      "bounds_xz": [
+        -48.59779217593083,
+        -7.551731169504784,
+        -48.42968542494924,
+        -7.250291085189864
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_075_grass",
+      "bounds_xz": [
+        -48.42968542494924,
+        -7.718869140962003,
+        -48.262547453492026,
+        -7.551731169504784
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_076_grass",
+      "bounds_xz": [
+        -48.262547453492026,
+        -8.122429265375962,
+        -47.7923206624114,
+        -7.718869140962003
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_077_grass",
+      "bounds_xz": [
+        -47.7923206624114,
+        -8.478133442805039,
+        -47.70328315164899,
+        -8.122429265375962
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_078_grass",
+      "bounds_xz": [
+        -47.70328315164899,
+        -9.003050865276345,
+        -47.51169906251101,
+        -8.478133442805039
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_079_grass",
+      "bounds_xz": [
+        -47.51169906251101,
+        -18.400000000000002,
+        -31.948083261120686,
+        -6.867333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_080_grass",
+      "bounds_xz": [
+        -46.24845488322426,
+        -9.862215595199194,
+        -46.11920099925483,
+        -9.799628377896429
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_081_grass",
+      "bounds_xz": [
+        -46.11920099925483,
+        -10.480755606891305,
+        -45.500660987562725,
+        -9.862215595199194
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_082_grass",
+      "bounds_xz": [
+        -44.754863540569666,
+        -13.997792175930828,
+        -44.250291085189865,
+        -13.559886387217691
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_083_grass",
+      "bounds_xz": [
+        -44.250291085189865,
+        -14.06666666666667,
+        -44.07810485835026,
+        -13.997792175930828
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_084_grass",
+      "bounds_xz": [
+        -42.53333333333334,
+        -16.34477152501692,
+        -42.46666666666667,
+        -16.14477152501692
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_085_grass",
+      "bounds_xz": [
+        -42.29668826389623,
+        -16.879136779619632,
+        -42.16894648150106,
+        -16.684728330557796
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_086_grass",
+      "bounds_xz": [
+        -42.16894648150106,
+        -17.123581224064072,
+        -41.99116870372328,
+        -16.879136779619632
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_087_grass",
+      "bounds_xz": [
+        -40.608900396531844,
+        -18.400000000000002,
+        -40.41858340554598,
+        -18.372516197922177
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_088_grass",
+      "bounds_xz": [
+        -38.18206580412059,
+        -18.333982542999905,
+        -37.92189514164975,
+        -18.26666666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_089_grass",
+      "bounds_xz": [
+        -35.5337905529011,
+        -16.376938191683593,
+        -35.400666666666666,
+        -16.114292708219594
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_090_grass",
+      "bounds_xz": [
+        -35.400666666666666,
+        -16.541387798147937,
+        -35.306695462972755,
+        -16.376938191683593
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_091_grass",
+      "bounds_xz": [
+        -35.306695462972755,
+        -16.79246714422981,
+        -34.98894945022421,
+        -16.541387798147937
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_092_grass",
+      "bounds_xz": [
+        -34.98894945022421,
+        -16.861077524320017,
+        -34.883694000696906,
+        -16.79246714422981
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_093_grass",
+      "bounds_xz": [
+        -34.88803541005956,
+        -16.021695532732778,
+        -34.760381307854765,
+        -16.014749927787356
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_094_grass",
+      "bounds_xz": [
+        -33.28805681053667,
+        -16.867887474405734,
+        -33.18856180831642,
+        -16.01342020381028
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_095_grass",
+      "bounds_xz": [
+        -31.999333333333336,
+        -26.71027152501692,
+        -5.533999999999999,
+        -11.134
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_096_grass",
+      "bounds_xz": [
+        -30.321155193394688,
+        -14.000456305920407,
+        -29.980960288533613,
+        -13.793594734392668
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_097_grass",
+      "bounds_xz": [
+        -29.267333333333337,
+        -14.354592400516994,
+        -29.20066666666667,
+        -14.243627780566822
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_098_grass",
+      "bounds_xz": [
+        -29.067333333333334,
+        -16.267333333333337,
+        -28.710438191683586,
+        -15.906629882491998
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_099_grass",
+      "bounds_xz": [
+        -28.710438191683586,
+        -16.40066666666667,
+        -28.409438191683584,
+        -16.267333333333337
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_100_grass",
+      "bounds_xz": [
+        -28.409438191683584,
+        -16.46666666666667,
+        -28.211438191683587,
+        -16.40066666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_101_grass",
+      "bounds_xz": [
+        -25.134,
+        -15.47062605841787,
+        -25.067333333333334,
+        -15.265201504029362
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_102_grass",
+      "bounds_xz": [
+        -24.26666666666667,
+        -18.897969393343544,
+        -24.134000000000004,
+        -18.61143819168359
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_103_grass",
+      "bounds_xz": [
+        -24.134000000000004,
+        -19.160185155949478,
+        -23.934,
+        -18.897969393343544
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_104_grass",
+      "bounds_xz": [
+        -23.934,
+        -21.726709861125812,
+        -23.65470673332821,
+        -21.444971718150853
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_105_grass",
+      "bounds_xz": [
+        -23.65470673332821,
+        -21.86004319445914,
+        -23.454706733328216,
+        -21.726709861125812
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_106_grass",
+      "bounds_xz": [
+        -23.454706733328216,
+        -21.99337652779247,
+        -23.25470673332822,
+        -21.86004319445914
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_107_grass",
+      "bounds_xz": [
+        -23.25470673332822,
+        -22.134,
+        -22.94277152501693,
+        -21.99337652779247
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_108_grass",
+      "bounds_xz": [
+        -22.94277152501693,
+        -22.200000000000003,
+        -22.744771525016922,
+        -22.134
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_109_grass",
+      "bounds_xz": [
+        -22.514749927787353,
+        -22.200000000000003,
+        -22.410757703509876,
+        -22.170268111037714
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_110_grass",
+      "bounds_xz": [
+        -22.188561808316418,
+        -22.133333333333336,
+        -21.701847119498765,
+        -21.866000000000003
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_111_grass",
+      "bounds_xz": [
+        -16.622895141649753,
+        -24.334000000000003,
+        -16.396981816816012,
+        -24.13266666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_112_grass",
+      "bounds_xz": [
+        -13.734000000000002,
+        -23.867333333333335,
+        -13.242606069327193,
+        -23.440267398425917
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_113_grass",
+      "bounds_xz": [
+        -12.917929749327161,
+        -24.612669731428912,
+        -12.600666666666669,
+        -23.996820178460194
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_114_grass",
+      "bounds_xz": [
+        -12.733333333333334,
+        -24.98856180831642,
+        -12.600666666666669,
+        -24.613138651210257
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_115_grass",
+      "bounds_xz": [
+        -12.733333333333334,
+        -25.75173116950478,
+        -12.563018758282576,
+        -25.411438191683587
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_116_grass",
+      "bounds_xz": [
+        -10.800666666666672,
+        -26.874721131481255,
+        -10.706695462972766,
+        -26.71027152501692
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_117_grass",
+      "bounds_xz": [
+        -10.706695462972766,
+        -27.28218755790028,
+        -10.195892834330104,
+        -26.874721131481255
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_118_grass",
+      "bounds_xz": [
+        -44.01143819168359,
+        9.066677086259993,
+        -43.51476034738069,
+        9.151721476733439
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_119_grass",
+      "bounds_xz": [
+        -43.51476034738069,
+        9.04280925198183,
+        -43.2,
+        9.066677086259993
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_120_grass",
+      "bounds_xz": [
+        -36.199333333333335,
+        -6.5993333333333375,
+        -22.667333333333335,
+        -1.114674501918363
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_121_grass",
+      "bounds_xz": [
+        -7.185120923004944,
+        5.43346248254104,
+        -7.1250593708903445,
+        5.466000000000001
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_122_grass",
+      "bounds_xz": [
+        -17.266000000000005,
+        0.6006666666666618,
+        -5.400666666666666,
+        5.399333333333331
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_123_grass",
+      "bounds_xz": [
+        -7.799333333333337,
+        10.42337083641302,
+        -1.2147499277873521,
+        12.466000000000001
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_124_grass",
+      "bounds_xz": [
+        10.400666666666666,
+        8.561172970300154,
+        19.199333333333335,
+        11.932666666666663
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_125_grass",
+      "bounds_xz": [
+        8.230213738609997,
+        8.933999999999997,
+        8.406486007838055,
+        8.951487273128155
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_126_grass",
+      "bounds_xz": [
+        3.0006666666666604,
+        8.933999999999997,
+        15.065999999999995,
+        16.132666666666665
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_127_grass",
+      "bounds_xz": [
+        1.1480832611206822,
+        9.987690844867815,
+        1.9185834055459807,
+        10.399333333333331
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_128_grass",
+      "bounds_xz": [
+        -33.680749927787346,
+        1.2673333333333332,
+        -33.58074992778735,
+        1.333999999999996
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_129_grass",
+      "bounds_xz": [
+        -44.95258340554598,
+        -7.800666666666668,
+        -44.852583405545985,
+        -7.734000000000002
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_130_grass",
+      "bounds_xz": [
+        -44.15258340554598,
+        -7.467333333333336,
+        -44.05258340554598,
+        -7.40066666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_131_grass",
+      "bounds_xz": [
+        -14.485916738879318,
+        3.9326666666666625,
+        -14.385916738879311,
+        3.9993333333333325
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_132_grass",
+      "bounds_xz": [
+        1.5781762526124834,
+        5.690241131096795,
+        1.7844044019144425,
+        5.732666666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_133_grass",
+      "bounds_xz": [
+        1.267333333333326,
+        3.8006666666666646,
+        6.465999999999994,
+        5.665999999999997
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_134_grass",
+      "bounds_xz": [
+        8.02910173378369,
+        4.711141166962748,
+        8.442076962246837,
+        4.866
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_135_grass",
+      "bounds_xz": [
+        18.3327365764037,
+        3.9739668417370897,
+        18.555748711974594,
+        3.9993333333333325
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_136_grass",
+      "bounds_xz": [
+        5.9339999999999975,
+        0.40066666666666606,
+        24.93266666666667,
+        4.79933333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_137_grass",
+      "bounds_xz": [
+        24.467333333333336,
+        -0.3993333333333382,
+        31.532666666666664,
+        4.657576305790115
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_138_grass",
+      "bounds_xz": [
+        20.06733333333333,
+        8.06733333333333,
+        28.33266666666666,
+        12.45191673887932
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_139_grass",
+      "bounds_xz": [
+        20.267333333333333,
+        -18.066000000000003,
+        27.79933333333333,
+        -14.467333333333336
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_140_grass",
+      "bounds_xz": [
+        16.000666666666667,
+        11.200666666666663,
+        27.599333333333327,
+        16.999333333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_141_grass",
+      "bounds_xz": [
+        8.00066666666666,
+        -3.666000000000004,
+        25.318583405545986,
+        -0.20066666666667032
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_142_grass",
+      "bounds_xz": [
+        16.867333333333328,
+        -15.666000000000004,
+        22.999333333333333,
+        -8.867333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_143_grass",
+      "bounds_xz": [
+        7.533999999999999,
+        -8.73266666666667,
+        21.732666666666667,
+        -3.800666666666668
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_144_grass",
+      "bounds_xz": [
+        14.06733333333333,
+        -20.266000000000005,
+        20.865999999999993,
+        -16.667333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_145_grass",
+      "bounds_xz": [
+        5.200666666666663,
+        -12.399333333333338,
+        19.599333333333327,
+        -7.0006666666666675
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_146_grass",
+      "bounds_xz": [
+        3.600666666666662,
+        -27.666000000000004,
+        18.466,
+        -21.400666666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_147_grass",
+      "bounds_xz": [
+        7.467333333333329,
+        -16.799333333333337,
+        16.666000000000004,
+        -12.467333333333336
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_148_grass",
+      "bounds_xz": [
+        3.400666666666666,
+        -22.466,
+        13.665999999999997,
+        -16.267333333333337
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_149_grass",
+      "bounds_xz": [
+        -2.466000000000001,
+        15.667333333333332,
+        13.399333333333331,
+        20.665999999999997
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_150_grass",
+      "bounds_xz": [
+        -3.2660000000000053,
+        11.467333333333329,
+        7.665999999999997,
+        17.132666666666665
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_151_grass",
+      "bounds_xz": [
+        3.400666666666666,
+        -2.732666666666667,
+        7.065999999999995,
+        -0.6006666666666689
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_152_grass",
+      "bounds_xz": [
+        -7.0660000000000025,
+        -9.466000000000005,
+        6.9326666666666625,
+        -2.7340000000000018
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_153_grass",
+      "bounds_xz": [
+        3.600666666666662,
+        0.5339999999999989,
+        6.199333333333328,
+        2.332666666666661
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_154_grass",
+      "bounds_xz": [
+        0.8006666666666646,
+        2.533999999999999,
+        3.718583405545978,
+        4.051916738879314
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_155_grass",
+      "bounds_xz": [
+        -2.9326666666666696,
+        -2.399333333333338,
+        2.9326666666666625,
+        2.2659999999999982
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_156_grass",
+      "bounds_xz": [
+        -5.532666666666671,
+        4.133999999999993,
+        0.13266666666666538,
+        5.9993333333333325
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_157_grass",
+      "bounds_xz": [
+        -3.3852500722126493,
+        2.600666666666662,
+        -0.3340000000000032,
+        4.065999999999995
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_158_grass",
+      "bounds_xz": [
+        -6.199333333333335,
+        0.6006666666666618,
+        -3.533999999999999,
+        2.599333333333334
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_159_grass",
+      "bounds_xz": [
+        -7.266000000000005,
+        -2.666000000000004,
+        -3.533999999999999,
+        -0.5339999999999989
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_160_grass",
+      "bounds_xz": [
+        -9.332666666666668,
+        12.06733333333333,
+        -3.9340000000000046,
+        17.33266666666666
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_161_grass",
+      "bounds_xz": [
+        -13.132666666666672,
+        -14.532666666666671,
+        -5.20066666666667,
+        -7.734000000000002
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_162_grass",
+      "bounds_xz": [
+        -19.33266666666667,
+        -18.999333333333336,
+        -7.0006666666666675,
+        -13.667333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_163_grass",
+      "bounds_xz": [
+        -17.399333333333338,
+        -9.132666666666669,
+        -7.134,
+        -3.6673333333333353
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_164_grass",
+      "bounds_xz": [
+        -25.266000000000002,
+        -2.9326666666666696,
+        -8.134,
+        -0.21474992778735214
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_165_grass",
+      "bounds_xz": [
+        -10.45191673887932,
+        9.867333333333328,
+        -8.934000000000005,
+        10.532666666666664
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_166_grass",
+      "bounds_xz": [
+        -23.399333333333338,
+        10.200666666666663,
+        -9.400666666666666,
+        17.451916738879312
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_167_grass",
+      "bounds_xz": [
+        -18.53266666666667,
+        14.600666666666662,
+        -11.014749927787356,
+        17.999333333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_168_grass",
+      "bounds_xz": [
+        -19.866000000000003,
+        6.467333333333329,
+        -13.667333333333339,
+        9.732666666666667
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_169_grass",
+      "bounds_xz": [
+        -23.73266666666667,
+        -14.132666666666669,
+        -13.934000000000005,
+        -8.667333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_170_grass",
+      "bounds_xz": [
+        -22.918583405545984,
+        -9.066000000000003,
+        -16.60066666666667,
+        -3.800666666666668
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_171_grass",
+      "bounds_xz": [
+        -20.38525007221265,
+        0.6673333333333318,
+        -18.000666666666667,
+        1.532666666666664
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_172_grass",
+      "bounds_xz": [
+        -27.666000000000004,
+        8.667333333333332,
+        -18.067333333333337,
+        12.466000000000001
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_173_grass",
+      "bounds_xz": [
+        -32.732666666666674,
+        16.933999999999997,
+        -19.800666666666668,
+        22.999333333333333
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_174_grass",
+      "bounds_xz": [
+        -32.266000000000005,
+        4.00066666666666,
+        -20.667333333333335,
+        10.399333333333331
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_175_grass",
+      "bounds_xz": [
+        -34.266000000000005,
+        11.600666666666662,
+        -24.134000000000004,
+        18.665999999999997
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_176_grass",
+      "bounds_xz": [
+        -33.46600000000001,
+        -10.98525007221265,
+        -24.20066666666667,
+        -6.867333333333335
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_177_grass",
+      "bounds_xz": [
+        -32.666000000000004,
+        2.400666666666666,
+        -28.748083261120687,
+        6.399333333333331
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_178_grass",
+      "bounds_xz": [
+        -39.199333333333335,
+        10.00066666666666,
+        -29.534000000000002,
+        14.332666666666661
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_179_grass",
+      "bounds_xz": [
+        -41.266000000000005,
+        2.533999999999999,
+        -32.734,
+        6.065999999999995
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_180_grass",
+      "bounds_xz": [
+        -39.93266666666667,
+        -11.066000000000003,
+        -33.80066666666667,
+        -5.467333333333336
+      ]
+    },
+    {
+      "id": "GRASS_PATCH_181_grass",
+      "bounds_xz": [
+        -39.666000000000004,
+        -0.5993333333333339,
+        -35.20066666666667,
+        1.8659999999999997
+      ]
+    }
+  ]
+}
