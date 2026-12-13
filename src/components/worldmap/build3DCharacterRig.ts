@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CharacterCustom, UserProfile } from '@/types';
 import {
   CHAR_SKIN_PRESETS,
   DEFAULT_CHAR_CUSTOM,
-} from '@/components/auth/CharacterCustomizerCard';
+} from '@/lib/defaultCharCustom';
 
 // Module-level 2D canvas caches (WebGL-context-independent; avoids redrawing 1024x512 face & 512x512 hair canvases per peer spawn)
 let cachedShadowCanvas: HTMLCanvasElement | null = null;
@@ -12,6 +13,358 @@ let cachedShirtCanvas: HTMLCanvasElement | null = null;
 let cachedShortsCanvas: HTMLCanvasElement | null = null;
 const cachedFaceCanvases = new Map<string, HTMLCanvasElement>();
 const cachedSkinCanvases = new Map<string, HTMLCanvasElement>();
+
+// Module-level merged & shared BufferGeometry caches (reduces ~75 draw calls/avatar -> ~15~20 & eliminates geometry allocations on peer spawn)
+interface SharedAvatarGeoPack {
+  shadowPlane: THREE.BufferGeometry;
+  tagPlane: THREE.BufferGeometry;
+  speechPlane: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  headSkin: THREE.BufferGeometry;
+  headEarInner: THREE.BufferGeometry | null;
+  hair: THREE.BufferGeometry | null;
+  torso: THREE.BufferGeometry;
+  shoulderBridge: THREE.BufferGeometry;
+  collarRing: THREE.BufferGeometry;
+  shortsWaist: THREE.BufferGeometry;
+  armUpper: THREE.BufferGeometry;
+  armHem: THREE.BufferGeometry | null;
+  armSkinLeft: THREE.BufferGeometry;
+  armSkinRight: THREE.BufferGeometry;
+  legUpperLeft: THREE.BufferGeometry;
+  legUpperRight: THREE.BufferGeometry;
+  legCuff: THREE.BufferGeometry | null;
+  legSkinLeft: THREE.BufferGeometry;
+  legSkinRight: THREE.BufferGeometry;
+}
+
+const cachedAvatarGeoPacks = new Map<string, SharedAvatarGeoPack>();
+let sharedShadowPlaneGeo: THREE.BufferGeometry | null = null;
+let sharedTagPlaneGeo: THREE.BufferGeometry | null = null;
+let sharedSpeechPlaneGeo: THREE.BufferGeometry | null = null;
+
+function bakeAvatarPart(
+  geo: THREE.BufferGeometry,
+  pos?: [number, number, number],
+  rot?: [number, number, number],
+  scale?: [number, number, number]
+): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (g !== geo) geo.dispose();
+  if (!g.attributes.normal) g.computeVertexNormals();
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(rot?.[0] || 0, rot?.[1] || 0, rot?.[2] || 0, 'XYZ')
+  );
+  mat4.compose(
+    new THREE.Vector3(pos?.[0] || 0, pos?.[1] || 0, pos?.[2] || 0),
+    quat,
+    new THREE.Vector3(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1)
+  );
+  g.applyMatrix4(mat4);
+  return g;
+}
+
+function mergeAvatarParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (parts.length === 1) {
+    parts[0].userData.shared = true;
+    return parts[0];
+  }
+  const merged = mergeGeometries(parts, false);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  if (!merged) {
+    throw new Error('Failed to merge avatar sub-geometries');
+  }
+  merged.userData.shared = true;
+  return merged;
+}
+
+function getSharedAvatarGeoPack(isGuestMannequin: boolean, isMaleChar: boolean): SharedAvatarGeoPack {
+  const key = isGuestMannequin ? 'guest' : isMaleChar ? 'male' : 'female';
+  const existing = cachedAvatarGeoPacks.get(key);
+  if (existing) return existing;
+
+  if (!sharedShadowPlaneGeo) {
+    sharedShadowPlaneGeo = new THREE.PlaneGeometry(0.36, 0.22);
+    sharedShadowPlaneGeo.userData.shared = true;
+  }
+  if (!sharedTagPlaneGeo) {
+    sharedTagPlaneGeo = new THREE.PlaneGeometry(0.42, 0.105);
+    sharedTagPlaneGeo.userData.shared = true;
+  }
+  if (!sharedSpeechPlaneGeo) {
+    sharedSpeechPlaneGeo = new THREE.PlaneGeometry(0.76, 0.27);
+    sharedSpeechPlaneGeo.userData.shared = true;
+  }
+
+  const headScaleFactor = isGuestMannequin ? 0.75 : 1.0;
+  const head = mergeAvatarParts([
+    bakeAvatarPart(
+      new THREE.SphereGeometry(0.112 * headScaleFactor, 28, 22),
+      [0, isGuestMannequin ? 0.084 : 0.105, 0],
+      [0, -Math.PI / 2, 0],
+      [isMaleChar ? 1.03 : 1.09, isMaleChar ? 1.0 : 0.97, 0.97]
+    ),
+  ]);
+
+  const headSkinParts: THREE.BufferGeometry[] = [
+    bakeAvatarPart(
+      new THREE.CylinderGeometry(isMaleChar ? 0.028 : 0.025, isMaleChar ? 0.032 : 0.029, 0.038, 12),
+      [0, 0.014, 0]
+    ),
+  ];
+  let headEarInner: THREE.BufferGeometry | null = null;
+  let hair: THREE.BufferGeometry | null = null;
+
+  if (!isGuestMannequin) {
+    headSkinParts.push(
+      bakeAvatarPart(
+        new THREE.SphereGeometry(isMaleChar ? 0.0105 : 0.0095, 8, 8),
+        [0, 0.095, 0.111],
+        undefined,
+        [isMaleChar ? 0.82 : 0.85, isMaleChar ? 1.08 : 0.9, isMaleChar ? 1.32 : 1.22]
+      )
+    );
+    const earInnerParts: THREE.BufferGeometry[] = [];
+    [-1, 1].forEach((side) => {
+      headSkinParts.push(
+        bakeAvatarPart(
+          new THREE.SphereGeometry(0.024, 10, 10),
+          [side * (isMaleChar ? 0.115 : 0.12), 0.095, -0.002],
+          undefined,
+          [0.68, 1.05, 0.58]
+        )
+      );
+      earInnerParts.push(
+        bakeAvatarPart(
+          new THREE.SphereGeometry(0.013, 8, 8),
+          [side * (isMaleChar ? 0.118 : 0.123), 0.095, 0.005],
+          undefined,
+          [0.65, 1.0, 0.55]
+        )
+      );
+    });
+    headEarInner = mergeAvatarParts(earInnerParts);
+
+    const hairParts: THREE.BufferGeometry[] = [];
+    if (isMaleChar) {
+      hairParts.push(
+        bakeAvatarPart(
+          new THREE.SphereGeometry(0.114, 22, 18),
+          [0, 0.134, -0.016],
+          [-0.22, 0, 0],
+          [1.01, 0.88, 0.99]
+        )
+      );
+      [-1, 1].forEach((side) => {
+        hairParts.push(
+          bakeAvatarPart(
+            new THREE.ConeGeometry(0.028, 0.068, 4),
+            [side * 0.066, 0.165, 0.08],
+            [Math.PI - 0.25, side * 0.22, side * -0.44],
+            [1.0, 1.0, 0.22]
+          ),
+          bakeAvatarPart(
+            new THREE.ConeGeometry(0.0085, 0.046, 4),
+            [side * 0.024, 0.168, 0.1],
+            [Math.PI - 0.22, 0, side * -0.1],
+            [1.0, 1.0, 0.22]
+          ),
+          bakeAvatarPart(
+            new THREE.ConeGeometry(0.013, 0.05, 4),
+            [side * 0.107, 0.1, 0.032],
+            [Math.PI - 0.06, 0, 0],
+            [0.36, 1.0, 0.72]
+          )
+        );
+      });
+    } else {
+      hairParts.push(
+        bakeAvatarPart(new THREE.SphereGeometry(0.123, 22, 18), [0, 0.132, -0.012], undefined, [1.1, 0.96, 1.06]),
+        bakeAvatarPart(
+          new THREE.CylinderGeometry(0.12, 0.13, 0.124, 22, 1, false, Math.PI * 0.34, Math.PI * 1.32),
+          [0, 0.096, -0.012],
+          undefined,
+          [1.07, 1.0, 1.04]
+        ),
+        bakeAvatarPart(new THREE.SphereGeometry(0.112, 16, 14), [0, 0.092, -0.062], undefined, [1.02, 0.86, 0.66]),
+        bakeAvatarPart(
+          new THREE.TorusGeometry(0.119, 0.015, 8, 22, Math.PI * 1.34),
+          [0, 0.034, -0.012],
+          [-Math.PI / 2, 0, -Math.PI * 0.17]
+        )
+      );
+      for (let i = 0; i < 12; i++) {
+        const ang = Math.PI * 0.56 + (i / 11) * Math.PI * 0.88;
+        hairParts.push(
+          bakeAvatarPart(
+            new THREE.ConeGeometry(0.019, 0.042, 6),
+            [Math.sin(ang) * 0.123, 0.036 + (i % 2) * 0.006, Math.cos(ang) * 0.119 - 0.012],
+            [Math.PI + 0.18, 0, (i - 5.5) * -0.05],
+            [1.08, 1.0, 0.65]
+          )
+        );
+      }
+      [-1, 1].forEach((side) => {
+        hairParts.push(
+          bakeAvatarPart(
+            new THREE.SphereGeometry(0.029, 10, 10),
+            [side * 0.109, 0.078, side < 0 ? 0.028 : 0.046],
+            [0, 0, side * -0.14],
+            [0.62, 1.72, 0.78]
+          ),
+          bakeAvatarPart(
+            new THREE.SphereGeometry(0.017, 8, 8),
+            [side * 0.098, 0.032, side < 0 ? 0.036 : 0.052],
+            undefined,
+            [0.85, 1.0, 0.88]
+          )
+        );
+      });
+      [
+        { x: -0.082, y: 0.16, z: 0.08, rx: 0.28, rz: -0.22, h: 0.062 },
+        { x: -0.06, y: 0.166, z: 0.092, rx: 0.24, rz: -0.12, h: 0.056 },
+        { x: -0.032, y: 0.171, z: 0.1, rx: 0.2, rz: -0.05, h: 0.054 },
+        { x: -0.008, y: 0.173, z: 0.104, rx: 0.19, rz: -0.01, h: 0.053 },
+        { x: 0.014, y: 0.173, z: 0.104, rx: 0.19, rz: 0.02, h: 0.053 },
+        { x: 0.044, y: 0.17, z: 0.098, rx: 0.21, rz: 0.08, h: 0.054 },
+        { x: 0.072, y: 0.163, z: 0.086, rx: 0.26, rz: 0.18, h: 0.06 },
+      ].forEach((b) => {
+        hairParts.push(
+          bakeAvatarPart(
+            new THREE.ConeGeometry(0.017, b.h, 6),
+            [b.x, b.y, b.z],
+            [Math.PI - b.rx, 0, b.rz],
+            [1.0, 1.0, 0.55]
+          )
+        );
+      });
+    }
+    hair = mergeAvatarParts(hairParts);
+  }
+  const headSkin = mergeAvatarParts(headSkinParts);
+
+  const torsoTopR = isMaleChar ? 0.064 : 0.059;
+  const torsoBotR = isMaleChar ? 0.056 : 0.052;
+  const shoulderSpan = isMaleChar ? 0.13 : 0.12;
+  const torso = mergeAvatarParts([
+    bakeAvatarPart(
+      new THREE.CylinderGeometry(torsoTopR, torsoBotR, 0.14, 18),
+      [0, 0.254, 0],
+      [0, Math.PI, 0],
+      [1.02, 1.0, 0.68]
+    ),
+  ]);
+  const shoulderBridge = mergeAvatarParts([
+    bakeAvatarPart(
+      new THREE.CylinderGeometry(0.022, 0.022, shoulderSpan, 12),
+      [0, 0.308, 0],
+      [0, 0, Math.PI / 2],
+      [1.0, 1.0, 0.85]
+    ),
+  ]);
+  const collarRing = mergeAvatarParts([
+    bakeAvatarPart(
+      new THREE.TorusGeometry(0.031, 0.0045, 8, 18),
+      [0, 0.326, 0.002],
+      [Math.PI / 2, 0, 0],
+      [1.04, 0.82, 1.0]
+    ),
+  ]);
+  const shortsWaist = mergeAvatarParts([
+    bakeAvatarPart(
+      new THREE.CylinderGeometry(torsoBotR, torsoBotR, 0.032, 18),
+      [0, 0.172, 0],
+      [0, Math.PI, 0],
+      [1.02, 1.0, 0.68]
+    ),
+  ]);
+
+  const armUpper = mergeAvatarParts([
+    bakeAvatarPart(new THREE.SphereGeometry(0.0235, 10, 10), [0, -0.002, 0], undefined, [1.0, 1.0, 0.88]),
+    bakeAvatarPart(
+      new THREE.CylinderGeometry(0.0225, isGuestMannequin ? 0.021 : 0.025, 0.046, 12),
+      [0, -0.023, 0]
+    ),
+  ]);
+  const armHem = isGuestMannequin
+    ? null
+    : mergeAvatarParts([
+        bakeAvatarPart(new THREE.CylinderGeometry(0.0255, 0.0245, 0.007, 12), [0, -0.046, 0]),
+      ]);
+  const buildArmSkin = (side: number) =>
+    mergeAvatarParts([
+      bakeAvatarPart(new THREE.CylinderGeometry(0.0195, 0.0175, 0.058, 12), [0, -0.074, 0]),
+      bakeAvatarPart(new THREE.SphereGeometry(0.0205, 10, 10), [0, -0.108, 0.002], undefined, [0.95, 1.05, 1.05]),
+      bakeAvatarPart(new THREE.SphereGeometry(0.0078, 6, 6), [-side * 0.013, -0.104, 0.011]),
+    ]);
+  const armSkinLeft = buildArmSkin(1);
+  const armSkinRight = buildArmSkin(-1);
+
+  const buildLegUpper = (side: number) =>
+    mergeAvatarParts([
+      bakeAvatarPart(new THREE.SphereGeometry(0.025, 10, 10), [0, 0.01, 0]),
+      bakeAvatarPart(
+        new THREE.CylinderGeometry(0.0265, isGuestMannequin ? 0.0225 : 0.0285, 0.068, 14),
+        [0, -0.022, 0],
+        [0, 0, side * 0.02]
+      ),
+    ]);
+  const legUpperLeft = buildLegUpper(1);
+  const legUpperRight = buildLegUpper(-1);
+  const legCuff = isGuestMannequin
+    ? null
+    : mergeAvatarParts([
+        bakeAvatarPart(new THREE.CylinderGeometry(0.029, 0.029, 0.008, 14), [0, -0.054, 0]),
+      ]);
+  const buildLegSkin = (side: number) => {
+    const parts: THREE.BufferGeometry[] = [
+      bakeAvatarPart(new THREE.CylinderGeometry(0.021, 0.017, 0.072, 12), [0, -0.092, 0]),
+      bakeAvatarPart(new THREE.BoxGeometry(0.036, 0.016, 0.05), [0, -0.13, 0.01]),
+      bakeAvatarPart(new THREE.SphereGeometry(0.017, 8, 8), [0, -0.13, -0.012], undefined, [1.0, 0.58, 1.0]),
+    ];
+    [-0.013, -0.0065, 0, 0.0065, 0.013].forEach((tx, ti) => {
+      const isBigToe = (side > 0 && ti === 0) || (side < 0 && ti === 4);
+      const toeRadius = isBigToe ? 0.0052 : 0.004;
+      parts.push(
+        bakeAvatarPart(
+          new THREE.SphereGeometry(toeRadius, 6, 6),
+          [tx, -0.134, 0.036 - Math.abs(ti - 2) * 0.0012],
+          undefined,
+          [0.95, 0.72, 1.25]
+        )
+      );
+    });
+    return mergeAvatarParts(parts);
+  };
+  const legSkinLeft = buildLegSkin(1);
+  const legSkinRight = buildLegSkin(-1);
+
+  const pack: SharedAvatarGeoPack = {
+    shadowPlane: sharedShadowPlaneGeo,
+    tagPlane: sharedTagPlaneGeo,
+    speechPlane: sharedSpeechPlaneGeo,
+    head,
+    headSkin,
+    headEarInner,
+    hair,
+    torso,
+    shoulderBridge,
+    collarRing,
+    shortsWaist,
+    armUpper,
+    armHem,
+    armSkinLeft,
+    armSkinRight,
+    legUpperLeft,
+    legUpperRight,
+    legCuff,
+    legSkinLeft,
+    legSkinRight,
+  };
+  cachedAvatarGeoPacks.set(key, pack);
+  return pack;
+}
 
 export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15) {
   // Ground shadow under character & cat companion
@@ -635,9 +988,12 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   };
 
   const characterGroup = new THREE.Group();
+  const isGuestMannequin = !user;
+  const isMaleChar = activeCharCustom.gender === 'male';
+  const geoPack = getSharedAvatarGeoPack(isGuestMannequin, isMaleChar);
 
   const shadowMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.36, 0.22),
+    geoPack.shadowPlane,
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
   );
   shadowMesh.rotation.x = -Math.PI / 2;
@@ -647,11 +1003,12 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const girlBodyRoot = new THREE.Group();
   characterGroup.add(girlBodyRoot);
 
-  const isGuestMannequin = !user;
-  const isMaleChar = activeCharCustom.gender === 'male';
-
-  const mannequinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 });
-  const mannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
+  const mannequinMat = isGuestMannequin
+    ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 })
+    : null;
+  const mannequinJointMat = isGuestMannequin
+    ? new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 })
+    : null;
 
   const create3DShadedSkinTexture = (skinP: (typeof CHAR_SKIN_PRESETS)['cream']): THREE.CanvasTexture => {
     const skinKey = `${skinP.top}:${skinP.mid}:${skinP.bot}`;
@@ -688,249 +1045,69 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   };
 
   const skinMat = isGuestMannequin
-    ? mannequinMat
+    ? mannequinMat!
     : new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
   const faceMat = isGuestMannequin
-    ? mannequinMat
+    ? mannequinMat!
     : new THREE.MeshBasicMaterial({
         map: createDetailed3DFaceTexture(activeCharCustom),
       });
-  const hairMat = new THREE.MeshStandardMaterial({
-    map: createHairTexture(),
-    roughness: 0.52,
-    metalness: 0.04,
-    side: THREE.DoubleSide,
-  });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
-  const shirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
-  const shirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
-  const blackShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
+  const hairMat = isGuestMannequin
+    ? null
+    : new THREE.MeshStandardMaterial({
+        map: createHairTexture(),
+        roughness: 0.52,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
+  const whiteMat = isGuestMannequin
+    ? mannequinMat!
+    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
+  const shirtMat = isGuestMannequin
+    ? mannequinMat!
+    : new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
+  const shirtCollarMat = isGuestMannequin
+    ? mannequinJointMat!
+    : new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
+  const blackShortsMat = isGuestMannequin
+    ? mannequinMat!
+    : new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
+  const shortsCuffMat = isGuestMannequin
+    ? null
+    : new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 });
 
-  // 1. 3D Chibi Head Group (Proportioned like the Reference Photos)
+  // 1. 3D Chibi Head Group (Merged & Cached Geometries -> ~4 draw calls instead of 34!)
   const girlHeadGroup = new THREE.Group();
   girlHeadGroup.position.set(0, 0.326, 0);
   girlHeadGroup.scale.set(1.16, 1.13, 1.13);
   girlBodyRoot.add(girlHeadGroup);
 
-  const neck = new THREE.Mesh(
-    new THREE.CylinderGeometry(isMaleChar ? 0.028 : 0.025, isMaleChar ? 0.032 : 0.029, 0.038, 16),
-    isGuestMannequin ? mannequinJointMat : skinMat
-  );
-  neck.position.set(0, 0.014, 0);
-  girlHeadGroup.add(neck);
-
-  const headScaleFactor = isGuestMannequin ? 0.75 : 1.0;
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.112 * headScaleFactor, 48, 48), faceMat);
-  headMesh.scale.set(isMaleChar ? 1.03 : 1.09, isMaleChar ? 1.00 : 0.97, 0.97);
-  headMesh.position.set(0, isGuestMannequin ? 0.084 : 0.105, 0);
-  headMesh.rotation.y = -Math.PI / 2;
-  girlHeadGroup.add(headMesh);
-
-  if (!isGuestMannequin) {
+  girlHeadGroup.add(new THREE.Mesh(geoPack.head, faceMat));
+  girlHeadGroup.add(new THREE.Mesh(geoPack.headSkin, isGuestMannequin ? mannequinJointMat! : skinMat));
+  if (!isGuestMannequin && geoPack.headEarInner) {
     const earInnerMat = new THREE.MeshBasicMaterial({ color: activeSkinPreset.bot });
-
-    // 3D Sculpted Nose Tip on front of face (slightly stronger bridge projection for male)
-    const noseMesh = new THREE.Mesh(new THREE.SphereGeometry(isMaleChar ? 0.0105 : 0.0095, 12, 12), skinMat);
-    noseMesh.scale.set(isMaleChar ? 0.82 : 0.85, isMaleChar ? 1.08 : 0.90, isMaleChar ? 1.32 : 1.22);
-    noseMesh.position.set(0, 0.095, 0.111);
-    girlHeadGroup.add(noseMesh);
-
-    // Detailed 3D Ears with Outer Pinna & Recessed Inner Concha
-    [-1, 1].forEach((side) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 16, 16), skinMat);
-      ear.scale.set(0.68, 1.05, 0.58);
-      ear.position.set(side * (isMaleChar ? 0.115 : 0.120), 0.095, -0.002);
-      girlHeadGroup.add(ear);
-
-      const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 12), earInnerMat);
-      earInner.scale.set(0.65, 1.0, 0.55);
-      earInner.position.set(side * (isMaleChar ? 0.118 : 0.123), 0.095, 0.005);
-      girlHeadGroup.add(earInner);
-    });
-
-    if (isMaleChar) {
-      // Male 3D Hairstyle: Sleek, Straight Center-Parted Boyish Short Cut (앞머리 곱슬기/엠보싱 없이 반듯하고 깔끔한 직모 가르마 숏컷!)
-      // 1) Single smooth, sleek backward-tilted cranium cap (no bumpy sub-spheres on the forehead!)
-      const craniumBase = new THREE.Mesh(new THREE.SphereGeometry(0.114, 36, 36), hairMat);
-      craniumBase.scale.set(1.01, 0.88, 0.99);
-      craniumBase.position.set(0, 0.134, -0.016);
-      craniumBase.rotation.x = -0.22;
-      girlHeadGroup.add(craniumBase);
-
-      // 2) Straight, flat-planed parted side bangs & straight pointed sideburns (radialSegments=4 flat straight blades, zero curls!)
-      [-1, 1].forEach((side) => {
-        // Flat, straight-swept upper temple bang blade from center part toward temple
-        const straightSideBang = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.068, 4), hairMat);
-        straightSideBang.scale.set(1.0, 1.0, 0.22);
-        straightSideBang.rotation.set(Math.PI - 0.25, side * 0.22, side * -0.44);
-        straightSideBang.position.set(side * 0.066, 0.165, 0.080);
-        girlHeadGroup.add(straightSideBang);
-
-        // Straight, needle-sharp inner parted strand framing the open center forehead
-        const straightInnerStrand = new THREE.Mesh(new THREE.ConeGeometry(0.0085, 0.046, 4), hairMat);
-        straightInnerStrand.scale.set(1.0, 1.0, 0.22);
-        straightInnerStrand.rotation.set(Math.PI - 0.22, 0, side * -0.10);
-        straightInnerStrand.position.set(side * 0.024, 0.168, 0.100);
-        girlHeadGroup.add(straightInnerStrand);
-
-        // Straight, flat pointed sideburn right in front of the ear
-        const sideburn = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.050, 4), hairMat);
-        sideburn.scale.set(0.36, 1.0, 0.72);
-        sideburn.rotation.x = Math.PI - 0.06;
-        sideburn.position.set(side * 0.107, 0.100, 0.032);
-        girlHeadGroup.add(sideburn);
-      });
-    } else {
-      // Female 3D Hairstyle: Shorter Neat Chin/Upper-Jaw Bob Cut (짧은 단발 머리, matching updated Preview!)
-      const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.123, 36, 36), hairMat);
-      hairTop.scale.set(1.10, 0.96, 1.06);
-      hairTop.position.set(0, 0.132, -0.012);
-      girlHeadGroup.add(hairTop);
-
-      // Shorter bob back & side curtain ending neatly at upper-jaw/earlobe height (y ≈ 0.034) so the neck is clearly visible!
-      const hairCurtain = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.120, 0.130, 0.124, 36, 1, false, Math.PI * 0.34, Math.PI * 1.32),
-        hairMat
-      );
-      hairCurtain.scale.set(1.07, 1.0, 1.04);
-      hairCurtain.position.set(0, 0.096, -0.012);
-      girlHeadGroup.add(hairCurtain);
-
-      const hairBackPad = new THREE.Mesh(new THREE.SphereGeometry(0.112, 24, 24), hairMat);
-      hairBackPad.scale.set(1.02, 0.86, 0.66);
-      hairBackPad.position.set(0, 0.092, -0.062);
-      girlHeadGroup.add(hairBackPad);
-
-      // Inward C-curl bottom rim at the shorter bob hem (y = 0.034)
-      const hairCurlRimGroup = new THREE.Group();
-      hairCurlRimGroup.position.set(0, 0.034, -0.012);
-      const hairCurlRim = new THREE.Mesh(new THREE.TorusGeometry(0.119, 0.015, 12, 36, Math.PI * 1.34), hairMat);
-      hairCurlRim.rotation.x = -Math.PI / 2;
-      hairCurlRim.rotation.z = -Math.PI * 0.17;
-      hairCurlRimGroup.add(hairCurlRim);
-      girlHeadGroup.add(hairCurlRimGroup);
-
-      // Shorter tapered bob tips around back/sides
-      for (let i = 0; i < 12; i++) {
-        const ang = Math.PI * 0.56 + (i / 11) * Math.PI * 0.88;
-        const lock = new THREE.Mesh(new THREE.ConeGeometry(0.019, 0.042, 10), hairMat);
-        lock.scale.set(1.08, 1.0, 0.65);
-        lock.position.set(Math.sin(ang) * 0.123, 0.036 + (i % 2) * 0.006, Math.cos(ang) * 0.119 - 0.012);
-        lock.rotation.set(Math.PI + 0.18, 0, (i - 5.5) * -0.05);
-        girlHeadGroup.add(lock);
-      }
-
-      // Shorter side C-curl locks framing the cheeks while keeping the jawline & neck clean
-      [-1, 1].forEach((side) => {
-        const sideLock = new THREE.Mesh(new THREE.SphereGeometry(0.029, 16, 16), hairMat);
-        sideLock.scale.set(0.62, 1.72, 0.78);
-        // Right side (viewer's right = -X in character local space) tucked slightly behind ear like Reference Photo 2
-        sideLock.position.set(side * 0.109, 0.078, side < 0 ? 0.028 : 0.046);
-        sideLock.rotation.z = side * -0.14;
-        girlHeadGroup.add(sideLock);
-
-        const curlTip = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 12), hairMat);
-        curlTip.scale.set(0.85, 1.0, 0.88);
-        curlTip.position.set(side * 0.098, 0.032, side < 0 ? 0.036 : 0.052);
-        girlHeadGroup.add(curlTip);
-      });
-
-      // Parted front bangs sitting cleanly above the eyebrows so eyes & brows are 100% visible
-      [
-        { x: -0.082, y: 0.160, z: 0.080, rx: 0.28, rz: -0.22, h: 0.062 },
-        { x: -0.060, y: 0.166, z: 0.092, rx: 0.24, rz: -0.12, h: 0.056 },
-        { x: -0.032, y: 0.171, z: 0.100, rx: 0.20, rz: -0.05, h: 0.054 },
-        { x: -0.008, y: 0.173, z: 0.104, rx: 0.19, rz: -0.01, h: 0.053 },
-        { x: 0.014, y: 0.173, z: 0.104, rx: 0.19, rz: 0.02, h: 0.053 },
-        { x: 0.044, y: 0.170, z: 0.098, rx: 0.21, rz: 0.08, h: 0.054 },
-        { x: 0.072, y: 0.163, z: 0.086, rx: 0.26, rz: 0.18, h: 0.060 },
-      ].forEach((b) => {
-        const bang = new THREE.Mesh(new THREE.ConeGeometry(0.017, b.h, 10), hairMat);
-        bang.scale.set(1.0, 1.0, 0.55);
-        bang.rotation.set(Math.PI - b.rx, 0, b.rz);
-        bang.position.set(b.x, b.y, b.z);
-        girlHeadGroup.add(bang);
-      });
-    }
+    girlHeadGroup.add(new THREE.Mesh(geoPack.headEarInner, earInnerMat));
+  }
+  if (!isGuestMannequin && geoPack.hair && hairMat) {
+    girlHeadGroup.add(new THREE.Mesh(geoPack.hair, hairMat));
   }
 
-  // 2. Torso: Natural Trapezoidal Human/Chibi Upper Body with Connected Shoulder Bridge (타원형 원통 느낌 제거 + 어깨와 팔 완전 연결!)
-  const torsoTopR = isMaleChar ? 0.064 : 0.059;
-  const torsoBotR = isMaleChar ? 0.056 : 0.052;
-  const torsoScaleX = 1.02;
-  const torsoScaleZ = 0.68;
-  const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(torsoTopR, torsoBotR, 0.140, 28),
-    isGuestMannequin ? mannequinMat : shirtMat
-  );
-  torso.scale.set(torsoScaleX, 1.0, torsoScaleZ);
-  torso.position.set(0, 0.254, 0);
-  torso.rotation.y = Math.PI;
-  girlBodyRoot.add(torso);
+  // 2. Torso, Shoulder Bridge, Collar, Shorts Waistband (Shared cached geometries)
+  girlBodyRoot.add(new THREE.Mesh(geoPack.torso, shirtMat));
+  girlBodyRoot.add(new THREE.Mesh(geoPack.shoulderBridge, whiteMat));
+  girlBodyRoot.add(new THREE.Mesh(geoPack.collarRing, shirtCollarMat));
 
-  // Horizontal 3D Shoulder & Clavicle Bridge connecting torso directly into left & right arms (어깨 라인 자연스럽게 형성 및 팔과 몸통 밀착 연결)
-  const shoulderSpan = isMaleChar ? 0.130 : 0.120;
-  const shoulderBridge = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.022, shoulderSpan, 16),
-    isGuestMannequin ? mannequinMat : whiteMat
-  );
-  shoulderBridge.rotation.z = Math.PI / 2;
-  shoulderBridge.scale.set(1.0, 1.0, 0.85);
-  shoulderBridge.position.set(0, 0.308, 0);
-  girlBodyRoot.add(shoulderBridge);
-
-  const collarRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.031, 0.0045, 10, 24),
-    isGuestMannequin ? mannequinJointMat : shirtCollarMat
-  );
-  collarRing.rotation.x = Math.PI / 2;
-  collarRing.scale.set(1.04, 0.82, 1.0);
-  collarRing.position.set(0, 0.326, 0.002);
-  girlBodyRoot.add(collarRing);
-
-  // 3. Articulated 3D Left & Right Arms (Directly anchored at shoulderBridge ends with rounded sleeve shoulder cap so zero gap exists!)
+  // 3. Articulated 3D Left & Right Arms (Merged per material -> 2~3 draw calls per arm instead of 6!)
   const createArm = (side: number): THREE.Group => {
     const armPivot = new THREE.Group();
-    armPivot.position.set(side * (isMaleChar ? 0.065 : 0.060), 0.308, 0);
+    armPivot.position.set(side * (isMaleChar ? 0.065 : 0.06), 0.308, 0);
     armPivot.rotation.z = side * 0.11;
 
-    const upperArmMat = isGuestMannequin ? mannequinMat : whiteMat;
-    const limbSkinMat = isGuestMannequin ? mannequinMat : skinMat;
-
-    // Rounded 3D Shoulder Cap seamlessly joining shoulderBridge and upper arm / sleeve
-    const sleeveShoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.0235, 16, 16), upperArmMat);
-    sleeveShoulderCap.scale.set(1.0, 1.0, 0.88);
-    sleeveShoulderCap.position.set(0, -0.002, 0);
-    armPivot.add(sleeveShoulderCap);
-
-    // Upper Arm / Short White T-Shirt Sleeve
-    const shortSleeve = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0225, isGuestMannequin ? 0.021 : 0.025, 0.046, 16),
-      upperArmMat
-    );
-    shortSleeve.position.set(0, -0.023, 0);
-    armPivot.add(shortSleeve);
-
-    if (!isGuestMannequin) {
-      const sleeveHem = new THREE.Mesh(new THREE.CylinderGeometry(0.0255, 0.0245, 0.007, 16), shirtCollarMat);
-      sleeveHem.position.set(0, -0.046, 0);
-      armPivot.add(sleeveHem);
+    armPivot.add(new THREE.Mesh(geoPack.armUpper, whiteMat));
+    if (!isGuestMannequin && geoPack.armHem) {
+      armPivot.add(new THREE.Mesh(geoPack.armHem, shirtCollarMat));
     }
-
-    // Forearm seamlessly connected to upper arm
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.0195, 0.0175, 0.058, 16), limbSkinMat);
-    forearm.position.set(0, -0.074, 0);
-    armPivot.add(forearm);
-
-    // Sculpted Chibi Fist with Thumb Bump
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.0205, 14, 14), limbSkinMat);
-    hand.scale.set(0.95, 1.05, 1.05);
-    hand.position.set(0, -0.108, 0.002);
-    armPivot.add(hand);
-
-    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.0078, 10, 10), limbSkinMat);
-    thumb.position.set(-side * 0.013, -0.104, 0.011);
-    armPivot.add(thumb);
+    armPivot.add(new THREE.Mesh(side > 0 ? geoPack.armSkinLeft : geoPack.armSkinRight, skinMat));
 
     girlBodyRoot.add(armPivot);
     return armPivot;
@@ -939,70 +1116,19 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const leftArmGroup = createArm(1);
   const rightArmGroup = createArm(-1);
 
-  // 4. Lower Garment / Pelvis Waistband matching torso waist circumference 1:1 (로그인 캐릭터 및 비로그인 흰색 마네킹 모두 몸통-하체 매끄럽게 일체 연결)
-  const shortsWaist = new THREE.Mesh(
-    new THREE.CylinderGeometry(torsoBotR, torsoBotR, 0.032, 28),
-    isGuestMannequin ? mannequinMat : blackShortsMat
-  );
-  shortsWaist.scale.set(torsoScaleX, 1.0, torsoScaleZ);
-  shortsWaist.position.set(0, 0.172, 0);
-  shortsWaist.rotation.y = Math.PI;
-  girlBodyRoot.add(shortsWaist);
+  // 4. Lower Garment / Pelvis Waistband
+  girlBodyRoot.add(new THREE.Mesh(geoPack.shortsWaist, blackShortsMat));
 
-  // 5. Articulated 3D Legs (Seamlessly connected to pelvis/shortsWaist for both logged-in character & guest mannequin!)
+  // 5. Articulated 3D Legs (Merged per material -> 2~3 draw calls per leg instead of 11!)
   const createLeg = (side: number): THREE.Group => {
     const legPivot = new THREE.Group();
     legPivot.position.set(side * 0.032, 0.148, 0);
 
-    const upperLegMat = isGuestMannequin ? mannequinMat : blackShortsMat;
-    const lowerLegMat = isGuestMannequin ? mannequinMat : skinMat;
-
-    // Hip socket sphere overlapping directly into shortsWaist so there is zero gap between torso and legs
-    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.025, 14, 14), upperLegMat);
-    hipCap.position.set(0, 0.010, 0);
-    legPivot.add(hipCap);
-
-    // Distinct Left / Right Upper Leg / Shorts Pant-Leg Tube seamlessly connected from hip
-    const shortsLeg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0265, isGuestMannequin ? 0.0225 : 0.0285, 0.068, 20),
-      upperLegMat
-    );
-    shortsLeg.position.set(0, -0.022, 0);
-    shortsLeg.rotation.z = side * 0.02;
-    legPivot.add(shortsLeg);
-
-    if (!isGuestMannequin) {
-      const shortsCuff = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.029, 0.029, 0.008, 20),
-        new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 })
-      );
-      shortsCuff.position.set(0, -0.054, 0);
-      legPivot.add(shortsCuff);
+    legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legUpperLeft : geoPack.legUpperRight, blackShortsMat));
+    if (!isGuestMannequin && geoPack.legCuff && shortsCuffMat) {
+      legPivot.add(new THREE.Mesh(geoPack.legCuff, shortsCuffMat));
     }
-
-    // Lower Leg / Calf seamlessly connected to upper leg
-    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.072, 16), lowerLegMat);
-    calf.position.set(0, -0.092, 0);
-    legPivot.add(calf);
-
-    // Sculpted 3D Bare Foot & 5 Toes
-    const bareFootArch = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.016, 0.050), lowerLegMat);
-    bareFootArch.position.set(0, -0.130, 0.010);
-    legPivot.add(bareFootArch);
-
-    const bareHeel = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 12), lowerLegMat);
-    bareHeel.scale.set(1.0, 0.58, 1.0);
-    bareHeel.position.set(0, -0.130, -0.012);
-    legPivot.add(bareHeel);
-
-    [-0.013, -0.0065, 0, 0.0065, 0.013].forEach((tx, ti) => {
-      const isBigToe = (side > 0 && ti === 0) || (side < 0 && ti === 4);
-      const toeRadius = isBigToe ? 0.0052 : 0.0040;
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(toeRadius, 10, 10), lowerLegMat);
-      toe.scale.set(0.95, 0.72, 1.25);
-      toe.position.set(tx, -0.134, 0.036 - Math.abs(ti - 2) * 0.0012);
-      legPivot.add(toe);
-    });
+    legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legSkinLeft : geoPack.legSkinRight, skinMat));
 
     girlBodyRoot.add(legPivot);
     return legPivot;
@@ -1011,45 +1137,49 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const leftLegGroup = createLeg(1);
   const rightLegGroup = createLeg(-1);
 
-    // Nametag above head (without emoticon)
+    // Nametag above head (without emoticon; supports live zero-flicker updateNameTag)
+    let activeNickname = isGuestMannequin ? '관람객' : (user?.nickname || user?.name || '관람객');
     const tagCanvas = document.createElement('canvas');
     tagCanvas.width = 256;
     tagCanvas.height = 64;
     const tagCtx = tagCanvas.getContext('2d')!;
-    tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
-    tagCtx.roundRect(10, 10, 236, 44, 18);
-    tagCtx.fill();
-    tagCtx.strokeStyle = isGuestMannequin ? '#cbd5e1' : '#fbbf24';
-    tagCtx.lineWidth = 3.5;
-    tagCtx.stroke();
-    tagCtx.fillStyle = '#fffbeb';
-    tagCtx.font = 'bold 22px sans-serif';
-    tagCtx.textAlign = 'center';
-    tagCtx.textBaseline = 'middle';
-    tagCtx.fillText(isGuestMannequin ? '관람객' : (user?.nickname || '관람객'), 128, 32);
-
     const tagTex = new THREE.CanvasTexture(tagCanvas);
+
+    const updateNameTag = (nextNickname: string) => {
+      activeNickname = isGuestMannequin ? '관람객' : (String(nextNickname || '').trim() || '관람객');
+      tagCtx.clearRect(0, 0, 256, 64);
+      tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
+      tagCtx.beginPath();
+      tagCtx.roundRect(10, 10, 236, 44, 18);
+      tagCtx.fill();
+      tagCtx.strokeStyle = isGuestMannequin ? '#cbd5e1' : '#fbbf24';
+      tagCtx.lineWidth = 3.5;
+      tagCtx.stroke();
+      tagCtx.fillStyle = '#fffbeb';
+      tagCtx.font = 'bold 22px sans-serif';
+      tagCtx.textAlign = 'center';
+      tagCtx.textBaseline = 'middle';
+      tagCtx.fillText(activeNickname, 128, 32);
+      tagTex.needsUpdate = true;
+    };
+    updateNameTag(activeNickname);
+
     const tagMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.105),
+      geoPack.tagPlane,
       new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
     );
     tagMesh.position.set(0, isGuestMannequin ? 0.65 : 0.72, 0);
     characterGroup.add(tagMesh);
 
-    // Overhead Speech Bubble (visible for 2.5s when user sends chat)
-    const speechCanvas = document.createElement('canvas');
-    speechCanvas.width = 512;
-    speechCanvas.height = 180;
-    const speechTex = new THREE.CanvasTexture(speechCanvas);
-    const charSpeechBubbleMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.27),
-      new THREE.MeshBasicMaterial({
-        map: speechTex,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthTest: false,
-      })
-    );
+    // Overhead Speech Bubble (lazy-allocated 512x180 CanvasTexture ONLY on first chat message -> 0 VRAM wasted for silent peers!)
+    let speechCanvas: HTMLCanvasElement | null = null;
+    let speechTex: THREE.CanvasTexture | null = null;
+    const speechMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const charSpeechBubbleMesh = new THREE.Mesh(geoPack.speechPlane, speechMat);
     charSpeechBubbleMesh.position.set(0, 0.94, 0);
     charSpeechBubbleMesh.visible = false;
     charSpeechBubbleMesh.renderOrder = 999;
@@ -1058,8 +1188,17 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     let speechTimer: ReturnType<typeof setTimeout> | null = null;
     const showSpeechBubble = (text: string) => {
       if (isGuestMannequin) return;
+      if (!speechCanvas) {
+        speechCanvas = document.createElement('canvas');
+        speechCanvas.width = 512;
+        speechCanvas.height = 180;
+        speechTex = new THREE.CanvasTexture(speechCanvas);
+        speechTex.colorSpace = THREE.SRGBColorSpace;
+        speechMat.map = speechTex;
+        speechMat.needsUpdate = true;
+      }
       const sCtx = speechCanvas.getContext('2d');
-      if (!sCtx) return;
+      if (!sCtx || !speechTex) return;
       sCtx.clearRect(0, 0, 512, 180);
 
       // Rounded speech pill + pointer tail
@@ -1091,7 +1230,7 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
       sCtx.fillStyle = '#292524';
       sCtx.textAlign = 'center';
       sCtx.textBaseline = 'middle';
-      const nick = user?.nickname || '관람객';
+      const nick = activeNickname || '관람객';
       const displayMsg = `${nick}: ${text}`;
       const maxW = 436;
       sCtx.font = 'bold 26px sans-serif';
@@ -1144,5 +1283,5 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   characterGroup.scale.setScalar(scaleFactor);
   tagMesh.scale.setScalar(1.3);
   charSpeechBubbleMesh.scale.setScalar(1.4);
-  return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, charSpeechBubbleMesh, showSpeechBubble, disposeSpeechTimer: () => { if (speechTimer) clearTimeout(speechTimer); } };
+  return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, charSpeechBubbleMesh, updateNameTag, showSpeechBubble, disposeSpeechTimer: () => { if (speechTimer) clearTimeout(speechTimer); } };
 }

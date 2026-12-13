@@ -1478,22 +1478,28 @@ export function prepareSeoulTerrain(
   applyMaterialSpec(initialSpec);
   const detailedTreeMeshes = upgradeSeoulTerrainTrees(terrain);
 
+  const waterMatsArr = Array.from(waterMaterials);
+  const fountainJetMatsArr = Array.from(fountainJetMaterials);
+  const fountainSurfaceMatsArr = Array.from(fountainSurfaceMaterials);
+
   const animateWater = (elapsedSeconds: number) => {
     const wave =
       Math.sin(elapsedSeconds * 1.45) * waterRoughAmp * 0.65 +
       Math.cos(elapsedSeconds * 2.3) * waterRoughAmp * 0.35;
-    waterMaterials.forEach((mat) => {
-      mat.roughness = waterBaseRoughness + wave;
-    });
+    for (let i = 0; i < waterMatsArr.length; i++) {
+      waterMatsArr[i].roughness = waterBaseRoughness + wave;
+    }
     const jetPulse = Math.sin(elapsedSeconds * 4.2);
-    fountainJetMaterials.forEach((mat) => {
+    for (let i = 0; i < fountainJetMatsArr.length; i++) {
+      const mat = fountainJetMatsArr[i];
       const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.16;
       mat.roughness = Math.max(0.05, Math.min(0.6, baseR + jetPulse * 0.035));
       if (typeof mat.userData.__baseOpacity === 'number') {
         mat.opacity = Math.max(0.18, Math.min(0.95, mat.userData.__baseOpacity + jetPulse * 0.04));
       }
-    });
-    fountainSurfaceMaterials.forEach((mat) => {
+    }
+    for (let i = 0; i < fountainSurfaceMatsArr.length; i++) {
+      const mat = fountainSurfaceMatsArr[i];
       const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.21;
       mat.roughness = Math.max(0.08, Math.min(0.45, baseR + wave * 0.85));
       if (mat.normalMap) {
@@ -1502,7 +1508,7 @@ export function prepareSeoulTerrain(
       if (mat.map) {
         mat.map.offset.set((elapsedSeconds * 0.01) % 1, (elapsedSeconds * -0.008) % 1);
       }
-    });
+    }
   };
 
   return { animateWater, fountainMeshes, detailedTreeMeshes, applyLightingSpec: applyMaterialSpec };
@@ -1765,7 +1771,6 @@ export function optimizeSeoulTerrainDrawCalls(
     lastOverview = isOverview;
 
     const smallPropLimit = 28;
-    const majorLimit = 140; // Keep all major terrain, roads, bridges, river, and islands always visible
     for (let i = 0; i < cullEntries.length; i++) {
       const e = cullEntries[i];
       if (isOverview) {
@@ -1781,7 +1786,6 @@ export function optimizeSeoulTerrainDrawCalls(
         e.obj.visible = dx * dx + dz * dz <= limit * limit;
       }
     }
-    void majorLimit;
   };
 
   return { instancedBatches, mergedBatches, updateVisibility };
@@ -1818,6 +1822,18 @@ let cachedCustomFountainPromise: Promise<THREE.Group | null> | null = null;
 let cachedPlotListPromise: Promise<SeoulPlotListData> | null = null;
 let cachedCollisionEnginePromise: Promise<SeoulTerrainCollisionEngine> | null = null;
 
+// 5개 동시 WASM 디코더 스폰 방지: 단일 공유 DRACOLoader 재사용
+let sharedSeoulDracoLoader: DRACOLoader | null = null;
+function getSharedSeoulDracoLoader(): DRACOLoader {
+  if (!sharedSeoulDracoLoader) {
+    sharedSeoulDracoLoader = new DRACOLoader();
+    sharedSeoulDracoLoader.setDecoderPath('/draco/');
+    sharedSeoulDracoLoader.setDecoderConfig({ type: 'wasm' });
+    sharedSeoulDracoLoader.setWorkerLimit(2);
+  }
+  return sharedSeoulDracoLoader;
+}
+
 /**
  * Loads the Draco-compressed custom central plaza fountain (ARTPOP_FOUNTAIN.glb) ONCE per session.
  */
@@ -1825,23 +1841,16 @@ export function loadSeoulCustomFountainTemplate(): Promise<THREE.Group | null> {
   if (cachedCustomFountainPromise) return cachedCustomFountainPromise;
   cachedCustomFountainPromise = new Promise<THREE.Group | null>((resolve) => {
     THREE.ColorManagement.enabled = true;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath('/draco/');
-    draco.setDecoderConfig({ type: 'wasm' });
-    draco.setWorkerLimit(1);
-
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
+    loader.setDRACOLoader(getSharedSeoulDracoLoader());
 
     loader.load(
       '/models/ARTPOP_FOUNTAIN.glb',
       (gltf) => {
-        draco.dispose();
         resolve(gltf.scene);
       },
       undefined,
       (err) => {
-        draco.dispose();
         console.warn('[SeoulTerrain] Failed to load ARTPOP_FOUNTAIN.glb; keeping legacy fountain:', err);
         cachedCustomFountainPromise = null;
         resolve(null);
@@ -1863,18 +1872,12 @@ export function loadCachedSeoulTerrainBundle(
   const fountainPromise = loadSeoulCustomFountainTemplate();
   cachedTerrainBundlePromise = new Promise<CachedSeoulTerrainBundle>((resolve, reject) => {
     THREE.ColorManagement.enabled = true;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath('/draco/');
-    draco.setDecoderConfig({ type: 'wasm' });
-    draco.setWorkerLimit(1);
-
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
+    loader.setDRACOLoader(getSharedSeoulDracoLoader());
 
     loader.load(
       '/models/ARTPOP_Seoul_Terrain_V1.glb',
       (gltf) => {
-        draco.dispose();
         const terrain = gltf.scene;
         fountainPromise
           .catch(() => null)
@@ -1905,7 +1908,6 @@ export function loadCachedSeoulTerrainBundle(
       },
       undefined,
       (err) => {
-        draco.dispose();
         cachedTerrainBundlePromise = null;
         reject(err);
       }
@@ -2180,13 +2182,8 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
   if (cachedGalleryV3Promise) return cachedGalleryV3Promise;
   cachedGalleryV3Promise = new Promise<SeoulGalleryV3Template>((resolve, reject) => {
     THREE.ColorManagement.enabled = true;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath('/draco/');
-    draco.setDecoderConfig({ type: 'wasm' });
-    draco.setWorkerLimit(1);
-
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
+    loader.setDRACOLoader(getSharedSeoulDracoLoader());
 
     loader.load(
       '/models/Gallery_v3_33KB.glb',
@@ -2204,15 +2201,20 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
           }> = [];
           const overallBox = new THREE.Box3();
           const tmpBox = new THREE.Box3();
+          const sourceGeosToDispose = new Set<THREE.BufferGeometry>();
 
           root.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh || !mesh.geometry) return;
+            sourceGeosToDispose.add(mesh.geometry);
             const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
             if (!mat) return;
             const mName = String(mat.name || '');
             // Strip giant 200x200 studio backdrop embedded inside the GLB
-            if (/studio background/i.test(mName)) return;
+            if (/studio background/i.test(mName)) {
+              mat.dispose();
+              return;
+            }
 
             const bakedGeo = mesh.geometry.clone();
             bakedGeo.applyMatrix4(mesh.matrixWorld);
@@ -2235,6 +2237,7 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
 
             rawParts.push({ geo: bakedGeo, mat: stdMat, matName: mName, isGlass, isLamp });
           });
+          sourceGeosToDispose.forEach((g) => g.dispose());
 
           const size = new THREE.Vector3();
           const center = new THREE.Vector3();
@@ -2300,17 +2303,14 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
             }
           }
 
-          draco.dispose();
           resolve({ parts, unitWidth, unitDepth, unitHeight });
         } catch (err) {
-          draco.dispose();
           cachedGalleryV3Promise = null;
           reject(err);
         }
       },
       undefined,
       (err) => {
-        draco.dispose();
         cachedGalleryV3Promise = null;
         reject(err);
       }
@@ -2346,13 +2346,8 @@ function loadSingleSeoulCustomBuildingTemplate(
 ): Promise<SeoulCustomBuildingTemplate | null> {
   return new Promise((resolve) => {
     THREE.ColorManagement.enabled = true;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath('/draco/');
-    draco.setDecoderConfig({ type: 'wasm' });
-    draco.setWorkerLimit(1);
-
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
+    loader.setDRACOLoader(getSharedSeoulDracoLoader());
     loader.setMeshoptDecoder(MeshoptDecoder);
 
     const startLoad = () => {
@@ -2374,9 +2369,11 @@ function loadSingleSeoulCustomBuildingTemplate(
             const tmpBox = new THREE.Box3();
             const tmpSize = new THREE.Vector3();
 
+            const sourceGeosToDispose = new Set<THREE.BufferGeometry>();
             root.traverse((obj) => {
               const mesh = obj as THREE.Mesh;
               if (!mesh.isMesh || !mesh.geometry) return;
+              sourceGeosToDispose.add(mesh.geometry);
               const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
               if (!mat) return;
               const mName = String(mat.name || '');
@@ -2392,11 +2389,13 @@ function loadSingleSeoulCustomBuildingTemplate(
                   ((tmpSize.x > 30 || tmpSize.z > 30) && tmpSize.y < 0.25);
                 if (isGiantBackdrop) {
                   bakedGeo.dispose();
+                  mat.dispose();
                   return;
                 }
                 overallBox.union(tmpBox);
               } else if (/studio\s*(floor|background)/i.test(mName)) {
                 bakedGeo.dispose();
+                mat.dispose();
                 return;
               }
 
@@ -2414,9 +2413,9 @@ function loadSingleSeoulCustomBuildingTemplate(
 
               rawParts.push({ geo: bakedGeo, mat: stdMat, isGlass, isLamp, isSign });
             });
+            sourceGeosToDispose.forEach((g) => g.dispose());
 
             if (rawParts.length === 0 || overallBox.isEmpty()) {
-              draco.dispose();
               resolve(null);
               return;
             }
@@ -2451,18 +2450,15 @@ function loadSingleSeoulCustomBuildingTemplate(
               };
             });
 
-            draco.dispose();
             resolve({ plotCode, parts, unitWidth, unitDepth, unitHeight });
           } catch (err) {
             console.warn(`[WorldMap] Failed to normalize custom building ${plotCode} (${modelUrl}):`, err);
-            draco.dispose();
             resolve(null);
           }
         },
         undefined,
         (err) => {
           console.warn(`[WorldMap] Failed to load custom building ${plotCode} (${modelUrl}):`, err);
-          draco.dispose();
           resolve(null);
         }
       );

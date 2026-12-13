@@ -92,7 +92,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     bio: '아트 빌리지 중심에 위치한 야외 도시 광장입니다. 클래식 시계탑과 고층 빌딩 스카이라인, 시원한 분수대와 가로수 벤치가 어우러진 열린 광장에서 산책과 대화를 즐겨보세요.',
     statement: '탁 트인 하늘 아래 분수대 물소리와 도시의 활기가 흐르는 중앙 광장에 오신 것을 환영합니다.',
     themeColor: '#0369a1',
-    buildingType: 'city_plaza',
+    buildingType: 'plaza_city',
     buildingName: '아트팝 시티 광장',
     isPlaza: true,
     coordinates: { x: 50.0, y: 50.0 },
@@ -101,4 +101,4 @@ export const INITIAL_ARTISTS: Artist[] = [
   },
 ];
 
-export const INITIAL_SPONSORSHIPS: Record<string, any[]> = {};
+export const INITIAL_SPONSORSHIPS: Record<string, import('@/types').SponsorshipRecord[]> = {};

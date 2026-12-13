@@ -14,7 +14,7 @@ interface ArtworkModalProps {
   onSponsorshipSuccess: (updatedArtwork?: Artwork) => void;
 }
 
-export const ArtworkModal: React.FC<ArtworkModalProps> = ({
+export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
   artwork,
   artist,
   onClose,
@@ -303,6 +303,8 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
               <img
                 src={displayImgUrl}
                 alt={artwork?.title || artist.buildingName}
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 className="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
               />
@@ -594,6 +596,8 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
           <img
             src={displayImgUrl}
             alt={artwork?.title || artist.buildingName}
+            loading="lazy"
+            decoding="async"
             draggable={false}
             className="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-sm shadow-2xl pointer-events-none select-none"
           />
@@ -606,4 +610,5 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = ({
     )}
     </>
   );
-};
+});
+ArtworkModal.displayName = 'ArtworkModal';

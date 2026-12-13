@@ -331,6 +331,25 @@ export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMate
 }
 
 export function createCubeWallMaterials(wallpaperId: string): CubeWallStyleSpec {
+  // 기본 단색 벽지(classic_white)는 불필요한 512x512 캔버스 할당 생략
+  if (wallpaperId === 'classic_white' || !wallpaperId) {
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xeeede6,
+      roughness: 0.90,
+      metalness: 0.0,
+      emissive: 0xeeede6,
+      emissiveIntensity: 0.14,
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({
+      color: 0xeeede6,
+      roughness: 0.92,
+      metalness: 0.0,
+      emissive: 0xeeede6,
+      emissiveIntensity: 0.14,
+    });
+    return { wallMat, ceilMat, bgColor: 0xeeede6 };
+  }
+
   const cv = document.createElement('canvas');
   cv.width = 512;
   cv.height = 512;
@@ -1095,6 +1114,17 @@ export function buildCubeDecor3DGroup(
   }
 
   const obstacles = applyCubeDecorPlacements(itemRoots, decor, GW, GD, GH);
+
+  // 장착되지 않은 공유 재질이 GPU에 미부착 상태로 누수되지 않도록 즉시 정리
+  const attachedMats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    const m = (obj as THREE.Mesh).material;
+    if (Array.isArray(m)) m.forEach((mt) => attachedMats.add(mt));
+    else if (m) attachedMats.add(m);
+  });
+  [oakMat, walnutMat, creamFabricMat, terracottaMat, brassMat, marbleMat].forEach((mat) => {
+    if (!attachedMats.has(mat)) mat.dispose();
+  });
 
   return { group, obstacles, itemRoots };
 }

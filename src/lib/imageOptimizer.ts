@@ -32,13 +32,22 @@ export interface OptimizedArtworkImageResult {
 
 export function validateArtworkImageFile(file: File): ArtworkValidationResult {
   const mime = (file.type || '').toLowerCase();
-  const isAllowedType =
-    ALLOWED_ARTWORK_MIME_TYPES.has(mime) || ALLOWED_ARTWORK_EXT_REGEX.test(file.name || '');
+  // 브라우저가 MIME 타입을 제공하는 경우 허용 목록(JPG/PNG/WebP)과 정확히 일치해야 하며, MIME이 비어있을 때만 확장자 검사 허용
+  const isAllowedType = mime
+    ? ALLOWED_ARTWORK_MIME_TYPES.has(mime)
+    : ALLOWED_ARTWORK_EXT_REGEX.test(file.name || '');
 
   if (!isAllowedType) {
     return {
       ok: false,
       message: 'JPG, PNG, WebP 형식의 이미지 파일만 업로드할 수 있습니다.',
+    };
+  }
+
+  if (!file.size || file.size <= 0) {
+    return {
+      ok: false,
+      message: '비어 있는 이미지 파일은 업로드할 수 없습니다.',
     };
   }
 
@@ -97,6 +106,8 @@ function encodeCanvasToWebpBlob(
     canvas.height = targetH;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
       resolve(null);
       return;
     }
@@ -139,16 +150,18 @@ async function ensureWebpWithinBudget(blob: Blob, webpFileName: string): Promise
     const naturalW = img.naturalWidth || 1;
     const naturalH = img.naturalHeight || 1;
     // 원본이 2048px 이하이면 절대 확대하지 않고 유지
-    const baseScale = Math.min(1, MAX_ARTWORK_LONGEST_EDGE_PX / Math.max(naturalW, naturalH));
-    let targetW = Math.max(1, Math.round(naturalW * baseScale));
-    let targetH = Math.max(1, Math.round(naturalH * baseScale));
+    let currentScale = Math.min(1, MAX_ARTWORK_LONGEST_EDGE_PX / Math.max(naturalW, naturalH));
+    let targetW = Math.max(1, Math.round(naturalW * currentScale));
+    let targetH = Math.max(1, Math.round(naturalH * currentScale));
     let quality = ARTWORK_WEBP_INITIAL_QUALITY;
 
     let bestBlob: Blob | null = null;
     for (let attempt = 0; attempt < 12; attempt++) {
       const candidate = await encodeCanvasToWebpBlob(img, targetW, targetH, quality);
       if (!candidate) break;
-      bestBlob = candidate;
+      if (!bestBlob || candidate.size < bestBlob.size) {
+        bestBlob = candidate;
+      }
       if (candidate.size <= MAX_ARTWORK_OPTIMIZED_BYTES) {
         return new File([candidate], webpFileName, {
           type: 'image/webp',
@@ -158,8 +171,13 @@ async function ensureWebpWithinBudget(blob: Blob, webpFileName: string): Promise
       if (quality > 0.45) {
         quality = Number((quality - 0.08).toFixed(2));
       } else {
-        targetW = Math.max(320, Math.round(targetW * 0.88));
-        targetH = Math.max(320, Math.round(targetH * 0.88));
+        // 가로·세로 동일 비율 축소로 파노라마/세로형 작품의 종횡비 왜곡 및 소형 이미지 확대 방지
+        const minScale = Math.min(currentScale, 320 / Math.max(naturalW, naturalH));
+        const nextScale = Math.max(minScale, currentScale * 0.88);
+        if (nextScale >= currentScale - 0.001) break;
+        currentScale = nextScale;
+        targetW = Math.max(1, Math.round(naturalW * currentScale));
+        targetH = Math.max(1, Math.round(naturalH * currentScale));
         quality = 0.72;
       }
     }
@@ -209,16 +227,28 @@ export async function optimizeArtworkImageToWebp(
           lastModified: rawFile.lastModified || Date.now(),
         });
 
-  const compressedBlob = await imageCompression(inputFile, {
+  const compressionOptions = {
     maxSizeMB: MAX_ARTWORK_OPTIMIZED_MB,
     maxWidthOrHeight: MAX_ARTWORK_LONGEST_EDGE_PX,
-    useWebWorker: true,
     fileType: 'image/webp',
     initialQuality: ARTWORK_WEBP_INITIAL_QUALITY,
     maxIteration: 16,
     alwaysKeepResolution: false,
     preserveExif: false,
-  });
+  };
+  let compressedBlob: Blob;
+  try {
+    compressedBlob = await imageCompression(inputFile, {
+      ...compressionOptions,
+      useWebWorker: true,
+    });
+  } catch {
+    // WebView/엄격 CSP 환경에서 Web Worker 생성 실패 시 메인 스레드 폴백
+    compressedBlob = await imageCompression(inputFile, {
+      ...compressionOptions,
+      useWebWorker: false,
+    });
+  }
 
   const webpFile = await ensureWebpWithinBudget(compressedBlob, webpFileName);
   const dims = await readImageDimensions(webpFile);

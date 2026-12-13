@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import Image from 'next/image';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Artist,
@@ -21,9 +21,9 @@ import {
   saveArtistsToStorage,
   fetchArtistsFromSupabase,
   fetchSingleArtistFromSupabase,
-  fetchSponsorshipsFromSupabase,
+  fetchSponsorshipsPageFromSupabase,
+  SPONSORSHIP_PAGE_LIMIT,
   upsertArtistMetaToSupabase,
-  upsertArtistToSupabase,
   upsertArtworkToSupabase,
   uploadArtworkWebpToSupabaseStorage,
   deleteArtworkImageFromSupabaseStorage,
@@ -50,13 +50,18 @@ import {
 import { WhiteCube3D } from '@/components/gallery/WhiteCube3D';
 import { ArtworkModal } from '@/components/gallery/ArtworkModal';
 import { GuestbookDrawer } from '@/components/gallery/GuestbookDrawer';
-import { ArtistStudioModal } from '@/components/artist/ArtistStudioModal';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
 import { TopRightHudPanel } from '@/components/worldmap/TopRightHudPanel';
 import { useUser } from '@/context/UserContext';
+
+// 122KB 스튜디오 모달을 실제 열릴 때만 동적 로드하여 갤러리 초기 로딩 속도 개선
+const ArtistStudioModal = dynamic(
+  () => import('@/components/artist/ArtistStudioModal').then((m) => m.ArtistStudioModal),
+  { ssr: false }
+);
 
 const SPONSOR_DISPLAY_META: Record<string, { emoji: string; name: string }> = {
   postit: { emoji: '📝', name: '응원 포스트잇' },
@@ -159,46 +164,6 @@ const MemoizedGalleryBottomLeftControls = React.memo<GalleryBottomLeftControlsPr
 );
 MemoizedGalleryBottomLeftControls.displayName = 'MemoizedGalleryBottomLeftControls';
 
-// Memoized Artwork Quick Navigation Strip with Optimized Next.js Image
-interface ArtworkStripProps {
-  artworks: Artwork[];
-  onSelect: (art: Artwork) => void;
-}
-
-const MemoizedArtworkStrip = React.memo<ArtworkStripProps>(({ artworks, onSelect }) => (
-  <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 hidden md:flex items-center gap-2 bg-stone-900/95 px-3.5 py-2 rounded-2xl border border-white/10 shadow-sm">
-    <span className="text-xs font-semibold text-stone-400 px-1 flex items-center gap-1">
-      <span>🖼️</span>
-      전시 작품:
-    </span>
-    {artworks.map((art) => {
-      const isDataUrl = art.imageUrl.startsWith('data:');
-      return (
-        <button
-          key={art.id}
-          type="button"
-          onClick={() => onSelect(art)}
-          className="flex items-center gap-2 px-3 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs border border-white/10 hover:border-amber-400"
-        >
-          <Image
-            src={art.imageUrl}
-            alt={art.title}
-            width={20}
-            height={20}
-            sizes="20px"
-            loading="lazy"
-            unoptimized={isDataUrl}
-            className="w-5 h-5 rounded object-cover"
-          />
-          <span className="max-w-[100px] truncate">{art.title}</span>
-          <span className="text-[10px] text-pink-300">💐{art.sponsorshipCount.bouquet}</span>
-        </button>
-      );
-    })}
-  </div>
-));
-MemoizedArtworkStrip.displayName = 'MemoizedArtworkStrip';
-
 // Memoized Chat Input Bar (Typing never re-renders GalleryPage or 3D canvas)
 interface GalleryChatBarProps {
   chatInputRef: React.MutableRefObject<HTMLInputElement | null>;
@@ -266,6 +231,176 @@ const MemoizedGalleryChatBar = React.memo<GalleryChatBarProps>(({ chatInputRef, 
 });
 MemoizedGalleryChatBar.displayName = 'MemoizedGalleryChatBar';
 
+// Memoized Cube Poster View & Edit Modal (Typing in poster inputs never re-renders GalleryPage or WhiteCube3D)
+interface CubePosterModalProps {
+  isOpen: boolean;
+  artist: Artist;
+  isOwnUserRoom: boolean;
+  onClose: () => void;
+  onSavePoster: (values: { buildingName: string; bio: string; statement: string }) => void;
+}
+
+const MemoizedCubePosterModal = React.memo<CubePosterModalProps>(
+  ({ isOpen, artist, isOwnUserRoom, onClose, onSavePoster }) => {
+    const [roomName, setRoomName] = useState(artist.buildingName || '');
+    const [bio, setBio] = useState(artist.bio || '');
+    const [statement, setStatement] = useState(artist.statement || '');
+
+    useEffect(() => {
+      if (isOpen) {
+        setRoomName(artist.buildingName || '');
+        setBio(artist.bio || '');
+        setStatement(artist.statement || '');
+      }
+    }, [isOpen, artist.id, artist.buildingName, artist.bio, artist.statement]);
+
+    if (!isOpen) return null;
+
+    const handleSubmit = (e: React.FormEvent) => {
+      e.preventDefault();
+      onSavePoster({
+        buildingName: roomName.trim() || artist.buildingName,
+        bio: bio.trim(),
+        statement: statement.trim(),
+      });
+    };
+
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div className="w-full max-w-md bg-white border border-[#dfd4c5] rounded-3xl p-7 shadow-xl">
+          {isOwnUserRoom ? (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="flex items-start justify-between border-b border-[#e8dfd3] pb-3">
+                <div>
+                  <h3 className="text-lg font-bold text-[#292524]">{artist.name}의 방</h3>
+                  <p className="text-xs text-[#8c735e] mt-0.5">내 큐브 포스터 수정</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-xs px-2.5 py-1 rounded-lg bg-[#efe6d8] text-[#5e4736] hover:bg-[#e5d8c3]"
+                >
+                  닫기
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
+                  큐브 이름
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={roomName}
+                  onChange={(e) => setRoomName(e.target.value)}
+                  placeholder="큐브 이름을 입력하세요"
+                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1] text-[#292524] outline-none focus:border-[#7c4f24]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
+                  프로필
+                </label>
+                <textarea
+                  rows={3}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="프로필 소개를 입력하세요"
+                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1] text-[#292524] outline-none focus:border-[#7c4f24] resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
+                  인사말
+                </label>
+                <textarea
+                  rows={3}
+                  value={statement}
+                  onChange={(e) => setStatement(e.target.value)}
+                  placeholder="방문객에게 전할 인사말을 입력하세요"
+                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#f2ece1] border border-[#e3d2b9] text-[#292524] outline-none focus:border-[#7c4f24] resize-none"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 py-3 rounded-xl bg-[#efe6d8] text-[#5e4736] text-xs font-semibold hover:bg-[#e5d8c3]"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3 rounded-xl bg-[#7c4f24] text-white text-xs font-semibold hover:bg-[#5e3a19]"
+                >
+                  포스터 저장
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex items-start justify-between mb-4 border-b border-[#e8dfd3] pb-3">
+                <div>
+                  <h3 className="text-lg font-bold text-[#292524]">
+                    {artist.isPlaza || artist.isCafe
+                      ? artist.name
+                      : artist.isUserRoom
+                      ? `${artist.name}의 방`
+                      : `${artist.name} 작가`}
+                  </h3>
+                  <p className="text-xs text-[#8c735e] mt-0.5">{artist.buildingName}</p>
+                </div>
+                <button
+                  onClick={onClose}
+                  className="text-xs px-2.5 py-1 rounded-lg bg-[#efe6d8] text-[#5e4736] hover:bg-[#e5d8c3]"
+                >
+                  닫기
+                </button>
+              </div>
+              <div className="bg-[#faf6f0] p-4 rounded-2xl border border-[#e8ded1] mb-4">
+                <h4 className="text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
+                  {artist.isPlaza
+                    ? '광장 소개'
+                    : artist.isCafe
+                    ? '카페 소개'
+                    : '프로필'}
+                </h4>
+                <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
+                  {artist.bio || (artist.isUserRoom ? '등록된 프로필이 없습니다.' : '')}
+                </p>
+              </div>
+              <div className="mb-6 bg-[#f2ece1] border border-[#e3d2b9] rounded-2xl p-4">
+                <h4 className="text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
+                  {artist.isPlaza
+                    ? '광장 안내 및 환영 인사'
+                    : artist.isCafe
+                    ? '카페 안내 및 환영 인사'
+                    : artist.isUserRoom
+                    ? '인사말'
+                    : '전시 서문 (Artist Statement)'}
+                </h4>
+                <p className={`text-xs sm:text-sm text-stone-800 leading-relaxed ${artist.isUserRoom ? '' : 'font-serif italic'}`}>
+                  {artist.isUserRoom ? (artist.statement || '방문을 환영합니다!') : `“${artist.statement}”`}
+                </p>
+              </div>
+              <button
+                onClick={onClose}
+                className="w-full py-3 rounded-xl bg-[#7c4f24] text-white text-xs font-semibold hover:bg-[#5e3a19]"
+              >
+                닫기
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+);
+MemoizedCubePosterModal.displayName = 'MemoizedCubePosterModal';
+
 export default function GalleryPage() {
   const params = useParams();
   const router = useRouter();
@@ -288,9 +423,6 @@ export default function GalleryPage() {
   const [selectedProp, setSelectedProp] = useState<any | null>(null);
   const [isGuestbookOpen, setIsGuestbookOpen] = useState(false);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
-  const [posterEditRoomName, setPosterEditRoomName] = useState('');
-  const [posterEditBio, setPosterEditBio] = useState('');
-  const [posterEditStatement, setPosterEditStatement] = useState('');
   const [isExitConfirmOpen, setIsExitConfirmOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'artworks' | 'shop' | 'location'>('artworks');
@@ -306,6 +438,13 @@ export default function GalleryPage() {
   const [isSavingArtworkPlacement, setIsSavingArtworkPlacement] = useState(false);
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
   const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
+  const [hasMoreSponsorships, setHasMoreSponsorships] = useState(false);
+  const [isLoadingMoreSponsorships, setIsLoadingMoreSponsorships] = useState(false);
+  const sponsorshipsNextOffsetRef = useRef(0);
+  const sponsorshipsRef = useRef<SponsorshipRecord[]>([]);
+  sponsorshipsRef.current = sponsorships;
+  const artistRef = useRef<Artist | null>(null);
+  artistRef.current = artist;
   const [latestChat, setLatestChat] = useState<{ id: number; text: string } | null>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const userRef = useRef(user);
@@ -322,24 +461,28 @@ export default function GalleryPage() {
     return () => window.removeEventListener('oag-open-char-profile', onOpenCharProfile);
   }, []);
 
-  // Immediately reflect live profile, nickname, greeting, gallery info, artwork, or decor edits
+  // Immediately reflect live profile, nickname, greeting, gallery info, artwork, or decor edits (단일 리스너로 통합)
   useEffect(() => {
     if (!artistId) return;
-    const onArtistsUpdated = () => {
+    const onArtistsUpdated = (ev: Event) => {
       const nextList = getStoredArtists();
       setAllArtistsList(nextList);
+      const detailArtist = (ev as CustomEvent<Artist | undefined>).detail;
+      if (detailArtist && detailArtist.id === artistId) {
+        setArtist(detailArtist);
+        return;
+      }
       const cached = getCachedSingleArtist(artistId);
       const fromList = nextList.find((a) => a.id === artistId) || null;
       const latest = cached || fromList;
       if (!latest) return;
       setArtist((prev) => {
         if (!prev) return latest;
-        const mergedArtworks =
-          Array.isArray(latest.artworks) && latest.artworks.length > 0
-            ? latest.artworks
-            : fromList && Array.isArray(fromList.artworks) && fromList.artworks.length > 0
-            ? fromList.artworks
-            : prev.artworks;
+        const mergedArtworks = cached
+          ? cached.artworks || []
+          : Array.isArray(latest.artworks) && latest.artworks.length > 0
+          ? latest.artworks
+          : prev.artworks;
         return {
           ...prev,
           ...latest,
@@ -454,11 +597,14 @@ export default function GalleryPage() {
         ? found.id
         : '';
 
-    // Hydrate ONLY this single room + its sponsorships immediately (never stalls on full-DB artworks dump!)
+    // Hydrate ONLY this single room + latest 25 sponsorships immediately (페이지네이션으로 초기 전송량 경량화)
+    sponsorshipsNextOffsetRef.current = 0;
+    setHasMoreSponsorships(false);
+    setIsLoadingMoreSponsorships(false);
     const hydrateGalleryFromSupabase = async () => {
-      const [liveFound, liveSponsorships, liveDirectory] = await Promise.all([
+      const [liveFound, liveSponsorPage, liveDirectory] = await Promise.all([
         fetchSingleArtistFromSupabase(artistId),
-        fetchSponsorshipsFromSupabase(artistId),
+        fetchSponsorshipsPageFromSupabase(artistId, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }),
         fetchArtistsFromSupabase(),
       ]);
       if (!active) return;
@@ -466,22 +612,14 @@ export default function GalleryPage() {
       const resolvedArtist = liveFound || liveDirectory.find((a) => a.id === artistId) || null;
       if (resolvedArtist) {
         setArtist(resolvedArtist);
-        setSponsorships(liveSponsorships);
+        setSponsorships(liveSponsorPage.records);
+        setHasMoreSponsorships(liveSponsorPage.hasMore);
+        sponsorshipsNextOffsetRef.current = liveSponsorPage.nextOffset;
       } else if (!found) {
         router.push('/worldmap');
       }
     };
     hydrateGalleryFromSupabase();
-
-    const handleArtistsUpdated = () => {
-      const refreshedAll = getStoredArtists();
-      setAllArtistsList(refreshedAll);
-      const refreshed = refreshedAll.find((a) => a.id === artistId);
-      if (refreshed) {
-        setArtist(refreshed);
-      }
-    };
-    window.addEventListener('oag-artists-updated', handleArtistsUpdated);
 
     const unsubRealtime = subscribeGalleryRealtime(artistId, {
       onArtistOrArtworkChange: async () => {
@@ -496,14 +634,25 @@ export default function GalleryPage() {
         );
       },
       onSponsorshipChange: async () => {
-        const liveSp = await fetchSponsorshipsFromSupabase(artistId);
-        if (active) setSponsorships(liveSp);
+        const refreshLimit = Math.max(
+          SPONSORSHIP_PAGE_LIMIT,
+          sponsorshipsNextOffsetRef.current || SPONSORSHIP_PAGE_LIMIT
+        );
+        const livePage = await fetchSponsorshipsPageFromSupabase(artistId, {
+          offset: 0,
+          limit: refreshLimit,
+        });
+        if (!active) return;
+        setSponsorships(livePage.records);
+        setHasMoreSponsorships(livePage.hasMore);
+        sponsorshipsNextOffsetRef.current = livePage.nextOffset;
       },
+      hasArtworkId: (awId) => Boolean(artistRef.current?.artworks?.some((aw) => aw.id === awId)),
+      hasSponsorshipId: (recId) => sponsorshipsRef.current.some((rec) => rec.id === recId),
     });
 
     return () => {
       active = false;
-      window.removeEventListener('oag-artists-updated', handleArtistsUpdated);
       unsubRealtime();
       const curUserOnLeave = userRef.current;
       const shouldClearActiveCube = Boolean(
@@ -548,14 +697,107 @@ export default function GalleryPage() {
     setSelectedProp(prop);
   }, []);
 
+  const activeArtistIdRef = useRef(artistId);
+  activeArtistIdRef.current = artistId;
+  const artworkDraftRef = useRef<ArtworkPlacementDraft | null>(null);
+  artworkDraftRef.current = artworkPlacementDraft;
+
+  // 페이지 이탈 시 미저장 작품 배치 blob: ObjectURL 누수 방지
+  useEffect(() => {
+    return () => {
+      const curDraft = artworkDraftRef.current;
+      if (curDraft?.pendingFile && curDraft.artwork.imageUrl?.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(curDraft.artwork.imageUrl);
+        } catch {}
+      }
+    };
+  }, []);
+
   const handleOpenGuestbook = useCallback(() => {
     setIsGuestbookOpen(true);
     if (artistId) {
-      fetchSponsorshipsFromSupabase(artistId)
-        .then((liveSp) => setSponsorships(liveSp))
+      const reqArtistId = artistId;
+      const refreshLimit = Math.max(
+        SPONSORSHIP_PAGE_LIMIT,
+        sponsorshipsNextOffsetRef.current || SPONSORSHIP_PAGE_LIMIT
+      );
+      fetchSponsorshipsPageFromSupabase(reqArtistId, { offset: 0, limit: refreshLimit })
+        .then((page) => {
+          if (activeArtistIdRef.current !== reqArtistId) return;
+          setSponsorships(page.records);
+          setHasMoreSponsorships(page.hasMore);
+          sponsorshipsNextOffsetRef.current = page.nextOffset;
+        })
         .catch(() => {});
     }
   }, [artistId]);
+
+  const handleLoadMoreSponsorships = useCallback(async () => {
+    if (!artistId || isLoadingMoreSponsorships || !hasMoreSponsorships) return;
+    const reqArtistId = artistId;
+    setIsLoadingMoreSponsorships(true);
+    try {
+      const offset = sponsorshipsNextOffsetRef.current || sponsorshipsRef.current.length;
+      const page = await fetchSponsorshipsPageFromSupabase(reqArtistId, {
+        offset,
+        limit: SPONSORSHIP_PAGE_LIMIT,
+      });
+      if (activeArtistIdRef.current !== reqArtistId) return;
+      setSponsorships((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        const additions = page.records.filter((r) => !seen.has(r.id));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+      setHasMoreSponsorships(page.hasMore);
+      sponsorshipsNextOffsetRef.current = page.nextOffset;
+    } finally {
+      if (activeArtistIdRef.current === reqArtistId) {
+        setIsLoadingMoreSponsorships(false);
+      }
+    }
+  }, [artistId, isLoadingMoreSponsorships, hasMoreSponsorships]);
+
+  const handleGuestbookRecordDeleted = useCallback((recordId: string) => {
+    setSponsorships((prev) => prev.filter((r) => r.id !== recordId));
+    sponsorshipsNextOffsetRef.current = Math.max(0, sponsorshipsNextOffsetRef.current - 1);
+    setSelectedProp((prev: any) => (prev && prev.id === recordId ? null : prev));
+  }, []);
+
+  const handleCloseArtworkModal = useCallback(() => {
+    setSelectedArtwork(null);
+    setIsRoomGiftOpen(false);
+  }, []);
+
+  const handleCloseGuestbook = useCallback(() => {
+    setIsGuestbookOpen(false);
+  }, []);
+
+  const handleGuestbookRecordAdded = useCallback(() => {
+    handleSponsorshipSuccess();
+    sponsorshipsNextOffsetRef.current = Math.max(
+      sponsorshipsNextOffsetRef.current + 1,
+      SPONSORSHIP_PAGE_LIMIT
+    );
+  }, [handleSponsorshipSuccess]);
+
+  const handleSelectGuestbookRecord = useCallback((rec: SponsorshipRecord) => {
+    setSelectedProp(rec);
+  }, []);
+
+  const handleCloseStudio = useCallback(() => {
+    setPreviewCubeDecor(null);
+    setReopenArtworkDraft(null);
+    setIsStudioOpen(false);
+  }, []);
+
+  const handleArtistUpdatedFromStudio = useCallback((updated: Artist) => {
+    setArtist(updated);
+  }, []);
+
+  const handleCloseInfo = useCallback(() => {
+    setIsInfoOpen(false);
+  }, []);
 
   const handleExitGallery = useCallback(() => {
     setIsExitConfirmOpen(true);
@@ -589,32 +831,31 @@ export default function GalleryPage() {
   }, [artist, user]);
 
   const handleSaveUserRoomPoster = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
+    (values: { buildingName: string; bio: string; statement: string }) => {
       if (!artist) return;
       const updated: Artist = {
         ...artist,
-        buildingName: posterEditRoomName.trim() || artist.buildingName,
-        bio: posterEditBio.trim(),
-        statement: posterEditStatement.trim(),
+        buildingName: values.buildingName || artist.buildingName,
+        bio: values.bio,
+        statement: values.statement,
       };
       const allArtists = getStoredArtists();
       const nextArtists = allArtists.map((a) => (a.id === updated.id ? updated : a));
-      saveArtistsToStorage(nextArtists);
-      if (updated.isUserRoom) {
+      saveArtistsToStorage(nextArtists, { exactArtworkArtistId: updated.id });
+      if (updated.isUserRoom || user?.isArtist) {
         updateProfile({
           buildingName: updated.buildingName,
           bio: updated.bio,
           statement: updated.statement,
         });
       } else {
-        upsertArtistToSupabase(updated);
+        upsertArtistMetaToSupabase(updated);
       }
       setArtist(updated);
       playSfx('gift');
       setIsInfoOpen(false);
     },
-    [artist, posterEditRoomName, posterEditBio, posterEditStatement, updateProfile, playSfx]
+    [artist, user?.isArtist, updateProfile, playSfx]
   );
 
   const handleOpenRoomGiftBtn = useCallback(() => {
@@ -778,9 +1019,10 @@ export default function GalleryPage() {
     const nextArtists = allArtists.some((a) => a.id === updatedArtist.id)
       ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
       : [...allArtists, updatedArtist];
-    saveArtistsToStorage(nextArtists);
+    saveArtistsToStorage(nextArtists, { exactArtworkArtistId: updatedArtist.id });
     updateProfile({ cubeDecor: finalDecor });
-    if (!updatedArtist.isUserRoom) {
+    // updateProfile()이 이미 user.isArtist=true일 때 public.artists를 갱신하므로 중복 DB UPDATE 방지
+    if (!updatedArtist.isUserRoom && !user.isArtist) {
       upsertArtistMetaToSupabase(updatedArtist);
     }
     setArtist(updatedArtist);
@@ -788,7 +1030,6 @@ export default function GalleryPage() {
     setIsDecorPlacementMode(false);
     setPlacementDraftDecor(null);
     setSelectedDecorItemId(null);
-    window.dispatchEvent(new Event('oag-artists-updated'));
     playSfx('gift');
     showPlacementToastMsg('가구·소품 배치가 저장되었습니다!');
   }, [artist, user, placementDraftDecor, updateProfile, playSfx, showPlacementToastMsg]);
@@ -995,6 +1236,10 @@ export default function GalleryPage() {
 
   const handleConfirmArtworkPlacement = useCallback(async () => {
     if (!artist || !artworkPlacementDraft || isSavingArtworkPlacement) return;
+    if (artworkPlacementDraft.mode === 'create' && (artist.artworks || []).length >= 6) {
+      showPlacementToastMsg('작품은 갤러리당 최대 6점까지만 등록할 수 있습니다.');
+      return;
+    }
     if (!artworkPlacementCheck.valid) {
       showPlacementToastMsg(artworkPlacementCheck.reason || '설치할 수 없는 위치입니다.');
       return;
@@ -1110,12 +1355,12 @@ export default function GalleryPage() {
       const nextAll = allArtists.some((a) => a.id === updatedArtist.id)
         ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
         : [...allArtists, updatedArtist];
-      saveArtistsToStorage(nextAll);
+      saveArtistsToStorage(nextAll, { exactArtworkArtistId: updatedArtist.id });
       setArtist(updatedArtist);
       setAllArtistsList(nextAll);
       setArtworkPlacementDraft(null);
       setReopenArtworkDraft(null);
-      window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+      window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: updatedArtist }));
       playSfx('gift');
       showPlacementToastMsg(
         artworkPlacementDraft.mode === 'edit'
@@ -1188,7 +1433,13 @@ export default function GalleryPage() {
     [playSfx, router]
   );
 
-  if (!isAuthReady || (!user && !isGuest) || !artist) {
+  const displayArtistForCube = useMemo(() => {
+    if (!artist) return null;
+    const effDecor = placementDraftDecor || previewCubeDecor;
+    return effDecor ? { ...artist, cubeDecor: effDecor } : artist;
+  }, [artist, placementDraftDecor, previewCubeDecor]);
+
+  if (!isAuthReady || (!user && !isGuest) || !artist || !displayArtistForCube) {
     return (
       <div className="w-full h-screen bg-stone-900 flex flex-col items-center justify-center text-white">
         <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin mb-3" />
@@ -1197,7 +1448,6 @@ export default function GalleryPage() {
     );
   }
 
-  const effectiveCubeDecor = placementDraftDecor || previewCubeDecor;
   const activePlacementDecor = placementDraftDecor || normalizeCubeDecor(artist.cubeDecor || user?.cubeDecor);
   const equippedPlaceableIds = [...activePlacementDecor.interior, ...activePlacementDecor.props];
   const selectedDecorSpec = selectedDecorItemId ? DECOR_PLACEMENT_SPECS[selectedDecorItemId] : null;
@@ -1208,11 +1458,10 @@ export default function GalleryPage() {
 
   return (
     <div className="relative w-full h-screen pt-16 overflow-hidden bg-[#e4e4e7]">
-      {/* 3D Gallery / User Cube View (Memoized) */}
+      {/* 3D Gallery / User Cube View (Memoized — 모달 열기/닫기 및 입력 타이핑 시 리렌더링 차단) */}
       <WhiteCube3D
-        artist={effectiveCubeDecor ? { ...artist, cubeDecor: effectiveCubeDecor } : artist}
+        artist={displayArtistForCube}
         onSelectArtwork={setSelectedArtwork}
-        selectedArtwork={selectedArtwork}
         sponsorships={sponsorships}
         onSelectSponsorProp={handleSelectSponsorProp}
         onOpenGuestbook={handleOpenGuestbook}
@@ -1621,18 +1870,15 @@ export default function GalleryPage() {
         <ArtworkModal
           artwork={selectedArtwork}
           artist={artist}
-          onClose={() => {
-            setSelectedArtwork(null);
-            setIsRoomGiftOpen(false);
-          }}
+          onClose={handleCloseArtworkModal}
           onSponsorshipSuccess={handleSponsorshipSuccess}
         />
       )}
 
-      {/* Guestbook Drawer */}
+      {/* Guestbook Drawer (Isolated Write Form + 25-row Pagination + Delete) */}
       <GuestbookDrawer
         isOpen={isGuestbookOpen}
-        onClose={() => setIsGuestbookOpen(false)}
+        onClose={handleCloseGuestbook}
         artistId={artist.id}
         artistName={artist.name}
         isUserRoom={Boolean(artist.isUserRoom)}
@@ -1640,143 +1886,22 @@ export default function GalleryPage() {
         isCafe={Boolean(artist.isCafe)}
         isOwner={Boolean(user && (user.artistId === artist.id || user.nickname === artist.name))}
         sponsorships={sponsorships}
-        onRecordAdded={() => handleSponsorshipSuccess()}
-        onSelectRecord={(rec) => setSelectedProp(rec)}
+        hasMore={hasMoreSponsorships}
+        isLoadingMore={isLoadingMoreSponsorships}
+        onLoadMore={handleLoadMoreSponsorships}
+        onRecordAdded={handleGuestbookRecordAdded}
+        onRecordDeleted={handleGuestbookRecordDeleted}
+        onSelectRecord={handleSelectGuestbookRecord}
       />
 
-      {/* Artist Statement / User Cube Poster View & Edit Modal */}
-      {isInfoOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-          <div className="w-full max-w-md bg-white border border-[#dfd4c5] rounded-3xl p-7 shadow-xl">
-            {artist.isUserRoom && user?.artistId === artist.id ? (
-              <form onSubmit={handleSaveUserRoomPoster} className="space-y-4">
-                <div className="flex items-start justify-between border-b border-[#e8dfd3] pb-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-[#292524]">{artist.name}의 방</h3>
-                    <p className="text-xs text-[#8c735e] mt-0.5">내 큐브 포스터 수정</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsInfoOpen(false)}
-                    className="text-xs px-2.5 py-1 rounded-lg bg-[#efe6d8] text-[#5e4736] hover:bg-[#e5d8c3]"
-                  >
-                    닫기
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    큐브 이름
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={posterEditRoomName}
-                    onChange={(e) => setPosterEditRoomName(e.target.value)}
-                    placeholder="큐브 이름을 입력하세요"
-                    className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1] text-[#292524] outline-none focus:border-[#7c4f24]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    프로필
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={posterEditBio}
-                    onChange={(e) => setPosterEditBio(e.target.value)}
-                    placeholder="프로필 소개를 입력하세요"
-                    className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#e8ded1] text-[#292524] outline-none focus:border-[#7c4f24] resize-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    인사말
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={posterEditStatement}
-                    onChange={(e) => setPosterEditStatement(e.target.value)}
-                    placeholder="방문객에게 전할 인사말을 입력하세요"
-                    className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-[#f2ece1] border border-[#e3d2b9] text-[#292524] outline-none focus:border-[#7c4f24] resize-none"
-                  />
-                </div>
-
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsInfoOpen(false)}
-                    className="flex-1 py-3 rounded-xl bg-[#efe6d8] text-[#5e4736] text-xs font-semibold hover:bg-[#e5d8c3]"
-                  >
-                    취소
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 py-3 rounded-xl bg-[#7c4f24] text-white text-xs font-semibold hover:bg-[#5e3a19]"
-                  >
-                    포스터 저장
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <div className="flex items-start justify-between mb-4 border-b border-[#e8dfd3] pb-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-[#292524]">
-                      {artist.isPlaza || artist.isCafe
-                        ? artist.name
-                        : artist.isUserRoom
-                        ? `${artist.name}의 방`
-                        : `${artist.name} 작가`}
-                    </h3>
-                    <p className="text-xs text-[#8c735e] mt-0.5">{artist.buildingName}</p>
-                  </div>
-                  <button
-                    onClick={() => setIsInfoOpen(false)}
-                    className="text-xs px-2.5 py-1 rounded-lg bg-[#efe6d8] text-[#5e4736] hover:bg-[#e5d8c3]"
-                  >
-                    닫기
-                  </button>
-                </div>
-                <div className="bg-[#faf6f0] p-4 rounded-2xl border border-[#e8ded1] mb-4">
-                  <h4 className="text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    {artist.isPlaza
-                      ? '광장 소개'
-                      : artist.isCafe
-                      ? '카페 소개'
-                      : '프로필'}
-                  </h4>
-                  <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
-                    {artist.bio || (artist.isUserRoom ? '등록된 프로필이 없습니다.' : '')}
-                  </p>
-                </div>
-                <div className="mb-6 bg-[#f2ece1] border border-[#e3d2b9] rounded-2xl p-4">
-                  <h4 className="text-[11px] font-bold text-[#8c735e] uppercase tracking-wider mb-1">
-                    {artist.isPlaza
-                      ? '광장 안내 및 환영 인사'
-                      : artist.isCafe
-                      ? '카페 안내 및 환영 인사'
-                      : artist.isUserRoom
-                      ? '인사말'
-                      : '전시 서문 (Artist Statement)'}
-                  </h4>
-                  <p className={`text-xs sm:text-sm text-stone-800 leading-relaxed ${artist.isUserRoom ? '' : 'font-serif italic'}`}>
-                    {artist.isUserRoom ? (artist.statement || '방문을 환영합니다!') : `“${artist.statement}”`}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setIsInfoOpen(false)}
-                  className="w-full py-3 rounded-xl bg-[#7c4f24] text-white text-xs font-semibold hover:bg-[#5e3a19]"
-                >
-                  닫기
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Artist Statement / User Cube Poster View & Edit Modal (Isolated Form State) */}
+      <MemoizedCubePosterModal
+        isOpen={isInfoOpen}
+        artist={artist}
+        isOwnUserRoom={Boolean(artist.isUserRoom && user?.artistId === artist.id)}
+        onClose={handleCloseInfo}
+        onSavePoster={handleSaveUserRoomPoster}
+      />
 
       {/* Gallery Exit Confirmation Modal */}
       {isExitConfirmOpen && (
@@ -1809,24 +1934,23 @@ export default function GalleryPage() {
           </div>
         </div>
       )}
-      {/* Artist Studio Modal */}
-      <ArtistStudioModal
-        isOpen={isStudioOpen}
-        onClose={() => {
-          setPreviewCubeDecor(null);
-          setReopenArtworkDraft(null);
-          setIsStudioOpen(false);
-        }}
-        targetArtistId={artist.id}
-        initialTab={studioInitialTab}
-        onArtistUpdated={(updated) => setArtist(updated)}
-        onPreviewCubeDecor={setPreviewCubeDecor}
-        onStartDecorPlacement={handleStartDecorPlacement}
-        onStartArtworkPlacement={handleStartArtworkPlacement}
-        initialArtworkDraft={reopenArtworkDraft}
-      />
+      {/* Artist Studio Modal (동적 로드 + 열려있을 때만 마운트) */}
+      {isStudioOpen && (
+        <ArtistStudioModal
+          isOpen={isStudioOpen}
+          onClose={handleCloseStudio}
+          targetArtistId={artist.id}
+          initialTab={studioInitialTab}
+          onArtistUpdated={handleArtistUpdatedFromStudio}
+          onPreviewCubeDecor={setPreviewCubeDecor}
+          onStartDecorPlacement={handleStartDecorPlacement}
+          onStartArtworkPlacement={handleStartArtworkPlacement}
+          initialArtworkDraft={reopenArtworkDraft}
+        />
+      )}
 
-      {/* Character Profile Modal */}
+      {/* Character Profile Modal (닫혀있을 때 온라인 프레즌스·이벤트 구독 차단) */}
+      {selectedCharProfile && (
       <CharacterProfileModal
         target={selectedCharProfile}
         isSelf={Boolean(selectedCharProfile?.isSelf)}
@@ -1877,9 +2001,12 @@ export default function GalleryPage() {
                   }
                 : a
             );
-            saveArtistsToStorage(nextArtists);
+            saveArtistsToStorage(nextArtists, { exactArtworkArtistId: targetId });
             const updatedTarget = nextArtists.find((a) => a.id === targetId);
-            if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
+            // updateProfile()이 이미 본인(user.isArtist) artists 테이블을 갱신하므로 중복 DB 호출 방지
+            if (updatedTarget && !updatedTarget.isUserRoom && !(selectedCharProfile.isSelf && user?.isArtist)) {
+              upsertArtistMetaToSupabase(updatedTarget);
+            }
             if (artist && artist.id === targetId) {
               setArtist({
                 ...artist,
@@ -1888,7 +2015,7 @@ export default function GalleryPage() {
                 statement: updated.statement,
               });
             }
-            window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+            window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: updatedTarget }));
           }
           setSelectedCharProfile({
             ...selectedCharProfile,
@@ -1910,6 +2037,7 @@ export default function GalleryPage() {
         }}
         onClose={() => setSelectedCharProfile(null)}
       />
+      )}
     </div>
   );
 }

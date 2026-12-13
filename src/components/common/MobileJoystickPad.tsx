@@ -18,10 +18,10 @@ const MAX_RADIUS = 34;
 export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
   ({ vectorRef, onJump, className = '' }) => {
     const [isVisible, setIsVisible] = useState(false);
-    const [knobPos, setKnobPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const [isDragging, setIsDragging] = useState(false);
 
     const padRef = useRef<HTMLDivElement | null>(null);
+    const knobRef = useRef<HTMLDivElement | null>(null);
     const activeTouchIdRef = useRef<number | null>(null);
     const isMouseDraggingRef = useRef(false);
     const centerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -46,9 +46,15 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
     }, []);
 
     useEffect(() => {
+      const applyKnobTransform = (x: number, y: number) => {
+        if (knobRef.current) {
+          knobRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        }
+      };
+
       if (!isVisible) {
         vectorRef.current = { x: 0, y: 0 };
-        setKnobPos({ x: 0, y: 0 });
+        applyKnobTransform(0, 0);
         setIsDragging(false);
         return;
       }
@@ -64,7 +70,8 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
         const kx = dist > 0.001 ? Math.cos(angle) * clampedDist : 0;
         const ky = dist > 0.001 ? Math.sin(angle) * clampedDist : 0;
 
-        setKnobPos({ x: kx, y: ky });
+        // 드래그 중 60~120Hz React setState 대신 DOM GPU transform 직접 갱신
+        applyKnobTransform(kx, ky);
         const normMag = clampedDist / MAX_RADIUS;
         if (normMag < 0.1) {
           vectorRef.current = { x: 0, y: 0 };
@@ -80,7 +87,7 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
         activeTouchIdRef.current = null;
         isMouseDraggingRef.current = false;
         vectorRef.current = { x: 0, y: 0 };
-        setKnobPos({ x: 0, y: 0 });
+        applyKnobTransform(0, 0);
         setIsDragging(false);
       };
 
@@ -210,10 +217,11 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
             ▶
           </span>
 
-          {/* Movable Circular Thumb Knob */}
+          {/* Movable Circular Thumb Knob (DOM ref GPU transform) */}
           <div
+            ref={knobRef}
             style={{
-              transform: `translate3d(${knobPos.x}px, ${knobPos.y}px, 0)`,
+              transform: 'translate3d(0px, 0px, 0)',
               transition: isDragging ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
               willChange: 'transform',
             }}
@@ -223,13 +231,13 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
           </div>
         </div>
 
-        {/* Compact Circular Jump Button */}
+        {/* Compact Circular Jump Button (onPointerDown 단일 핸들러로 터치 중복 점프 방지) */}
         {onJump && (
           <button
             type="button"
             aria-label="점프"
             style={{ touchAction: 'none' }}
-            onTouchStart={(e) => {
+            onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onJump();
@@ -237,7 +245,6 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onJump();
             }}
             className="w-11 h-11 rounded-full bg-[#fffaf2]/80 active:bg-[#7c4f24] active:text-[#fff9e6] text-[#5e3a19] border-2 border-[#c7a57a]/90 shadow-md text-[11px] font-bold flex items-center justify-center active:scale-95 transition-transform"
           >

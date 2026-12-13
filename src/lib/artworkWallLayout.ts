@@ -367,7 +367,7 @@ export function resolveGalleryArtworkLayout(
         list.forEach((it) => {
           it.artW = Number((it.artW * scale).toFixed(3));
           it.artH = Number((it.artH * scale).toFixed(3));
-          it.artY = Math.max(it.artH * 0.5 + 0.14, Math.min(gh - it.artH * 0.5 - 0.08, 1.50));
+          it.artY = clampArtworkWallY(it.artH, it.artY, gh);
         });
         solveSingleWall1D(list, wallSpan, minGap);
       }

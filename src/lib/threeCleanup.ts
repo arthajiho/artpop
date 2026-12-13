@@ -28,6 +28,15 @@ export function disposeObject3D(root: THREE.Object3D): void {
   };
 
   root.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && typeof inst.dispose === 'function') {
+      inst.dispose();
+    }
+    const light = obj as THREE.Light;
+    if (light.isLight && light.shadow && light.shadow.map) {
+      light.shadow.map.dispose();
+      light.shadow.map = null;
+    }
     const mesh = obj as THREE.Mesh;
     const isSprite = Boolean((obj as THREE.Sprite).isSprite);
     if (!isSprite && mesh.geometry && !disposedGeos.has(mesh.geometry) && !mesh.geometry.userData?.shared) {

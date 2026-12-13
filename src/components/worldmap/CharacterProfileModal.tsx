@@ -114,15 +114,18 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const [editBio, setEditBio] = useState('');
   const [editStatement, setEditStatement] = useState('');
 
+  const isModalOpen = Boolean(target);
+
   useEffect(() => {
+    if (!isModalOpen) return;
     return subscribeGlobalOnlineMembers(() => {
       setOnlineVersion((v) => v + 1);
     });
-  }, []);
+  }, [isModalOpen]);
 
   useEffect(() => {
-    if (!user?.id) {
-      setMyFollowingList([]);
+    if (!isModalOpen || !user?.id) {
+      if (!user?.id) setMyFollowingList([]);
       return;
     }
     setMyFollowingList(getStoredUserSocialLists(user.id).following);
@@ -131,7 +134,13 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     };
     window.addEventListener('oag-friends-updated', onFriendsUpdated);
     return () => window.removeEventListener('oag-friends-updated', onFriendsUpdated);
-  }, [user?.id]);
+  }, [isModalOpen, user?.id]);
+
+  const userCharCustomKey = user?.characterCustom
+    ? `${user.characterCustom.gender}|${user.characterCustom.hairStyle}|${user.characterCustom.skinColor}|${user.characterCustom.eyeShape}`
+    : '';
+  const userLatestRef = useRef(user);
+  userLatestRef.current = user;
 
   useEffect(() => {
     setSocialTab(null);
@@ -239,7 +248,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.name, user?.isArtist, user?.buildingName, user?.bio, user?.statement, user?.characterCustom]);
+  }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.name, user?.isArtist, user?.buildingName, user?.bio, user?.statement, userCharCustomKey]);
 
   const displayTarget = resolvedTarget || target;
   const isSelf = Boolean(
@@ -284,7 +293,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       THREE.ColorManagement.enabled = false;
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(348, 444, false);
+      renderer.setSize(116, 148, false);
       renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
       scene = new THREE.Scene();

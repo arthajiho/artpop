@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Artist } from '@/types';
 import {
   fetchMonthlyRankingsFromSupabase,
@@ -20,7 +20,7 @@ interface MonthlyRankingModalProps {
 
 const RANK_BADGES = ['🥇', '🥈', '🥉'];
 
-export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
+export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.memo(({
   isOpen,
   onClose,
   artists,
@@ -31,6 +31,9 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
   const { playSfx } = useUser();
   const [activeTab, setActiveTab] = useState<'artists' | 'sponsors'>('artists');
   const [loading, setLoading] = useState(false);
+  const artistsRef = useRef(artists);
+  artistsRef.current = artists;
+  const loadSeqRef = useRef(0);
   const [rankings, setRankings] = useState<MonthlyRankingsResult>(() => {
     const now = new Date();
     return {
@@ -41,18 +44,26 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
   });
 
   const loadRankings = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
-      const result = await fetchMonthlyRankingsFromSupabase(artists);
-      setRankings(result);
+      const result = await fetchMonthlyRankingsFromSupabase(artistsRef.current);
+      if (loadSeqRef.current === seq) {
+        setRankings(result);
+      }
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
-  }, [artists]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     loadRankings();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [isOpen, loadRankings]);
 
   if (!isOpen) return null;
@@ -284,4 +295,5 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = ({
       </div>
     </div>
   );
-};
+});
+MonthlyRankingModal.displayName = 'MonthlyRankingModal';

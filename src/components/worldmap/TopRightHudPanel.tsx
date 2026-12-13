@@ -61,10 +61,11 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
 
     useEffect(() => {
+      if (!isFriendsOpen) return;
       return subscribeGlobalOnlineMembers(() => {
         setOnlineVersion((v) => v + 1);
       });
-    }, []);
+    }, [isFriendsOpen]);
 
     useEffect(() => {
       if (!user?.id) {
@@ -161,6 +162,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           a.name.toLowerCase().includes(q) ||
           a.nickname.toLowerCase().includes(q) ||
           a.buildingName.toLowerCase().includes(q) ||
+          (a.plotCode || '').toLowerCase().includes(q) ||
           a.bio.toLowerCase().includes(q)
       );
     }, [artists, searchTerm]);
@@ -409,6 +411,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           )}
         </div>
 
+        {selectedCharProfile && (
         <CharacterProfileModal
           target={selectedCharProfile}
           isSelf={Boolean(selectedCharProfile?.isSelf)}
@@ -446,7 +449,9 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           }}
           onClose={() => setSelectedCharProfile(null)}
         />
+        )}
 
+        {isRankingOpen && (
         <MonthlyRankingModal
           isOpen={isRankingOpen}
           onClose={() => setIsRankingOpen(false)}
@@ -513,6 +518,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
             }
           }}
         />
+        )}
       </>
     );
   }

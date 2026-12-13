@@ -15,6 +15,7 @@ import {
   PeerMotionState,
   pushPeerMotionSnapshot,
   RealtimePeerPositionPayload,
+  RealtimePositionController,
   stepPeerMotionState,
 } from '@/lib/supabase';
 import { disposeObject3D } from '@/lib/threeCleanup';
@@ -52,7 +53,6 @@ import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoy
 interface WhiteCube3DProps {
   artist: Artist;
   onSelectArtwork: (artwork: Artwork) => void;
-  selectedArtwork: Artwork | null;
   sponsorships: any[];
   onSelectSponsorProp: (prop: any) => void;
   onOpenGuestbook?: () => void;
@@ -67,6 +67,151 @@ interface WhiteCube3DProps {
   artworkPlacementValid?: boolean;
   onMoveArtworkPlacement?: (wall: 'north' | 'south' | 'west', wallPosition: number, wallY: number) => void;
   artworkCameraFocusSeq?: number;
+}
+
+// 큐브 재방문 및 동적 갱신 시 작품 이미지 재다운로드/재디코딩 방지용 LRU 디코딩 캐시 (최대 48점)
+const ARTWORK_IMAGE_LRU_LIMIT = 48;
+const artworkDecodedImageCache = new Map<string, HTMLImageElement>();
+
+function getCachedArtworkImage(url: string): HTMLImageElement | undefined {
+  const hit = artworkDecodedImageCache.get(url);
+  if (!hit) return undefined;
+  artworkDecodedImageCache.delete(url);
+  artworkDecodedImageCache.set(url, hit);
+  return hit;
+}
+
+function setCachedArtworkImage(url: string, img: HTMLImageElement): void {
+  if (!url || !img || url.startsWith('blob:')) return;
+  if (artworkDecodedImageCache.has(url)) {
+    artworkDecodedImageCache.delete(url);
+  } else if (artworkDecodedImageCache.size >= ARTWORK_IMAGE_LRU_LIMIT) {
+    const oldestKey = artworkDecodedImageCache.keys().next().value;
+    if (oldestKey) artworkDecodedImageCache.delete(oldestKey);
+  }
+  artworkDecodedImageCache.set(url, img);
+}
+
+// 세션 동안 Door / TeddyBear / Monstera GLB 템플릿을 1회만 로드·디코딩하여 큐브 이동 시 재다운로드 및 Draco 워커 누수 방지
+const GLB_SHARED_TEX_SLOTS = [
+  'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap',
+  'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap',
+];
+
+function markGlbTemplateShared(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const m = child as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (m.geometry) m.geometry.userData.shared = true;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    mats.forEach((mat) => {
+      if (!mat) return;
+      mat.userData.shared = true;
+      const matAny = mat as unknown as Record<string, any>;
+      for (let ti = 0; ti < GLB_SHARED_TEX_SLOTS.length; ti++) {
+        const tex = matAny[GLB_SHARED_TEX_SLOTS[ti]];
+        if (tex && tex.isTexture) {
+          tex.userData = tex.userData || {};
+          tex.userData.shared = true;
+        }
+      }
+    });
+  });
+}
+
+let cachedDoorSlimPromise: Promise<THREE.Group | null> | null = null;
+function loadCachedDoorSlimTemplate(): Promise<THREE.Group | null> {
+  if (cachedDoorSlimPromise) return cachedDoorSlimPromise;
+  cachedDoorSlimPromise = new Promise<THREE.Group | null>((resolve) => {
+    const loader = new GLTFLoader();
+    loader.load(
+      '/models/ARTPOP_Door_Ivory_Slim.glb',
+      (gltf) => {
+        const model = gltf.scene;
+        model.scale.set(0.90, 0.90, 1.0);
+        model.position.set(0, 0, -0.006);
+        markGlbTemplateShared(model);
+        resolve(model);
+      },
+      undefined,
+      (err) => {
+        console.warn('Failed to load ARTPOP_Door_Ivory_Slim.glb:', err);
+        cachedDoorSlimPromise = null;
+        resolve(null);
+      }
+    );
+  });
+  return cachedDoorSlimPromise;
+}
+
+const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> = {
+  teddy: { url: '/models/TeddyBear.glb', targetHeight: 0.46 },
+  monstera: { url: '/models/Monstera_Optimized.glb', targetHeight: 0.68 },
+};
+const cachedSponsorGlbPromises = new Map<string, Promise<THREE.Group | null>>();
+let sharedSponsorDracoLoader: DRACOLoader | null = null;
+
+function loadCachedSponsorGlbTemplate(propType: string): Promise<THREE.Group | null> {
+  const spec = SPONSOR_GLB_SPECS[propType];
+  if (!spec) return Promise.resolve(null);
+  const existing = cachedSponsorGlbPromises.get(propType);
+  if (existing) return existing;
+
+  if (!sharedSponsorDracoLoader) {
+    sharedSponsorDracoLoader = new DRACOLoader();
+    sharedSponsorDracoLoader.setDecoderPath('/draco/');
+    sharedSponsorDracoLoader.setDecoderConfig({ type: 'wasm' });
+    sharedSponsorDracoLoader.setWorkerLimit(1);
+  }
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(sharedSponsorDracoLoader);
+
+  const promise = new Promise<THREE.Group | null>((resolve) => {
+    loader.load(
+      spec.url,
+      (gltf) => {
+        const rawRoot = gltf.scene;
+        rawRoot.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(rawRoot);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
+
+        const wrapper = new THREE.Group();
+        rawRoot.scale.multiplyScalar(scale);
+        rawRoot.position.set(
+          rawRoot.position.x * scale - center.x * scale,
+          rawRoot.position.y * scale - box.min.y * scale,
+          rawRoot.position.z * scale - center.z * scale
+        );
+        rawRoot.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (!m.isMesh) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          let hasTransparent = false;
+          mats.forEach((mat) => {
+            if (!mat) return;
+            const stdMat = mat as THREE.MeshStandardMaterial;
+            if (stdMat.transparent || (typeof stdMat.opacity === 'number' && stdMat.opacity < 0.99)) {
+              hasTransparent = true;
+            }
+          });
+          m.castShadow = !hasTransparent;
+          m.receiveShadow = true;
+        });
+        markGlbTemplateShared(rawRoot);
+        wrapper.add(rawRoot);
+        resolve(wrapper);
+      },
+      undefined,
+      () => {
+        cachedSponsorGlbPromises.delete(propType);
+        resolve(null);
+      }
+    );
+  });
+  cachedSponsorGlbPromises.set(propType, promise);
+  return promise;
 }
 
 const normalizeMoveKey = (e: KeyboardEvent): string => {
@@ -195,6 +340,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   }, []);
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
+  const selfTagUpdaterRef = useRef<((nextNickname: string) => void) | null>(null);
+  const realtimeSyncRef = useRef<RealtimePositionController | null>(null);
+  const selfProfileTargetRef = useRef<CharacterProfileTarget | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
   const lastRoomIdRef = useRef<string>('');
   const latestArtistRef = useRef(artist);
@@ -208,16 +356,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     [artist.cubeDecor]
   );
 
-  // Split base room key from artworks/sponsorships AND decor placements so dragging furniture NEVER tears down WebGL or Realtime!
+  // Split base room key from artworks/sponsorships, poster/profile text, AND decor placements so profile edits & furniture dragging NEVER tear down WebGL or Realtime!
   const roomBaseVisualKey = useMemo(
     () =>
       JSON.stringify({
         id: artist.id,
-        name: artist.name,
-        nickname: artist.nickname || '',
-        buildingName: artist.buildingName,
-        bio: artist.bio,
-        statement: artist.statement,
         themeColor: artist.themeColor || '',
         isUserRoom: Boolean(artist.isUserRoom),
         isCafe: Boolean(artist.isCafe),
@@ -234,11 +377,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }),
     [
       artist.id,
-      artist.name,
-      artist.nickname,
-      artist.buildingName,
-      artist.bio,
-      artist.statement,
       artist.themeColor,
       artist.isUserRoom,
       artist.isCafe,
@@ -256,20 +394,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   );
   const artworksVisualKey = useMemo(
     () =>
-      JSON.stringify(
-        (artist.artworks || []).map((aw) => ({
+      JSON.stringify({
+        artistLabel: artist.nickname || artist.name || '',
+        artworks: (artist.artworks || []).map((aw) => ({
           id: aw.id,
           title: aw.title,
           medium: aw.medium,
           imageUrl: aw.imageUrl,
           wall: aw.wall,
           wallPosition: aw.wallPosition,
+          wallY: typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? Number(aw.wallY.toFixed(3)) : null,
           widthMeter: aw.widthMeter,
           heightMeter: aw.heightMeter,
           frameStyle: aw.frameStyle || 'none',
-        }))
-      ),
-    [artist.artworks]
+        })),
+      }),
+    [artist.nickname, artist.name, artist.artworks]
   );
   const wallPosterVisualKey = `${artist.nickname || artist.name}|${artist.buildingName || ''}|${artist.bio || ''}|${artist.statement || ''}|${artist.themeColor || ''}|${(artist.artworks || []).length}`;
   const [sponsorExpiryTick, setSponsorExpiryTick] = useState(0);
@@ -297,12 +437,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const userVisualKey = useMemo(
     () =>
       user
-        ? `${user.id}:${user.nickname}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
+        ? `${user.id}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
         : isGuest
         ? 'guest'
         : 'logged_out',
-    [user?.id, user?.nickname, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
+    [user?.id, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
   );
+
+  // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
+  useEffect(() => {
+    const nextNick = isGuest ? '관람객' : (user?.nickname || user?.name || '관람객');
+    selfTagUpdaterRef.current?.(nextNick);
+    realtimeSyncRef.current?.updateNickname(nextNick);
+    if (selfProfileTargetRef.current && user) {
+      selfProfileTargetRef.current.name = nextNick;
+      if (user.buildingName) selfProfileTargetRef.current.buildingName = user.buildingName;
+      if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
+      if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
+    }
+  }, [user?.nickname, user?.name, user?.buildingName, user?.bio, user?.statement, isGuest]);
 
   useEffect(() => {
     if (chatMessage?.text) {
@@ -397,7 +550,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     // 3. Renderer
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(initW, initH);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -510,16 +663,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const edgeLineMat = new THREE.MeshBasicMaterial({
-      color: isPlaza ? 0x94a3b8 : isCafe ? 0x5c3718 : 0xcbd5e1,
-    });
     const edgeT = 0.0035;
-    const addBoundaryLine = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-      const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edgeLineMat);
-      lineMesh.position.set(x, y, z);
-      scene.add(lineMesh);
-    };
+    let addBoundaryLine: ((w: number, h: number, d: number, x: number, y: number, z: number) => void) | null = null;
     if (isPlaza || isCafe) {
+      const edgeLineMat = new THREE.MeshBasicMaterial({
+        color: isPlaza ? 0x94a3b8 : 0x5c3718,
+      });
+      addBoundaryLine = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+        const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edgeLineMat);
+        lineMesh.position.set(x, y, z);
+        scene.add(lineMesh);
+      };
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, -GD / 2 + edgeT / 2);
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, GD / 2 - edgeT / 2);
       addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, edgeT / 2, 0);
@@ -673,10 +827,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     scene.add(floorSelectGroup);
 
     const wallSelectMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 });
+    const tmpWallSelectBox = new THREE.BoxGeometry(1, 1, 0.14);
     const wallSelectFrame = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 0.14)),
+      new THREE.EdgesGeometry(tmpWallSelectBox),
       wallSelectMat
     );
+    tmpWallSelectBox.dispose();
     wallSelectFrame.visible = false;
     scene.add(wallSelectFrame);
 
@@ -743,10 +899,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       scene.add(slabFrontFascia);
 
       // Architectural 1F/2F division line along the walls at y = 3.0m
-      addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, -GD / 2 + edgeT / 2);
-      addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, GD / 2 - edgeT / 2);
-      addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, secondFloorY, 0);
-      addBoundaryLine(edgeT, edgeT, GD, -GW / 2 + edgeT / 2, secondFloorY, 0);
+      if (addBoundaryLine) {
+        addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, -GD / 2 + edgeT / 2);
+        addBoundaryLine(GW, edgeT, edgeT, 0, secondFloorY, GD / 2 - edgeT / 2);
+        addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, secondFloorY, 0);
+        addBoundaryLine(edgeT, edgeT, GD, -GW / 2 + edgeT / 2, secondFloorY, 0);
+      }
 
       // Support columns under the 2nd floor front edge
       [-5.1, 0, 5.1].forEach((cx) => {
@@ -1187,31 +1345,34 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const pbY = isPlaza ? 0.08 : isCustomCube ? GUESTBOOK_PLACEMENT_V2.position[1] : 0;
     const pbZ = isPlaza ? 1.85 : isCustomCube ? GUESTBOOK_PLACEMENT_V2.position[2] : 0;
 
-    const gbCanvas = document.createElement('canvas');
-    gbCanvas.width = 256; gbCanvas.height = 64;
-    const gbCtx = gbCanvas.getContext('2d')!;
-    gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
-    gbCtx.roundRect(8, 8, 240, 48, 20);
-    gbCtx.fill();
-    gbCtx.strokeStyle = '#d6c7b2';
-    gbCtx.lineWidth = 3;
-    gbCtx.stroke();
-    gbCtx.fillStyle = '#fffdf9';
-    gbCtx.font = 'bold 20px sans-serif';
-    gbCtx.textAlign = 'center';
-    gbCtx.textBaseline = 'middle';
-    gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
+    let guestbookLabelMesh: THREE.Mesh | null = null;
+    if (!isPlaza) {
+      const gbCanvas = document.createElement('canvas');
+      gbCanvas.width = 256; gbCanvas.height = 64;
+      const gbCtx = gbCanvas.getContext('2d')!;
+      gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
+      gbCtx.roundRect(8, 8, 240, 48, 20);
+      gbCtx.fill();
+      gbCtx.strokeStyle = '#d6c7b2';
+      gbCtx.lineWidth = 3;
+      gbCtx.stroke();
+      gbCtx.fillStyle = '#fffdf9';
+      gbCtx.font = 'bold 20px sans-serif';
+      gbCtx.textAlign = 'center';
+      gbCtx.textBaseline = 'middle';
+      gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
 
-    const gbLabelTex = new THREE.CanvasTexture(gbCanvas);
-    if (isCustomCube) {
-      gbLabelTex.colorSpace = THREE.SRGBColorSpace;
+      const gbLabelTex = new THREE.CanvasTexture(gbCanvas);
+      if (isCustomCube) {
+        gbLabelTex.colorSpace = THREE.SRGBColorSpace;
+      }
+      guestbookLabelMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.42, 0.105),
+        new THREE.MeshBasicMaterial({ map: gbLabelTex, transparent: true, side: THREE.DoubleSide })
+      );
     }
-    const guestbookLabelMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.105),
-      new THREE.MeshBasicMaterial({ map: gbLabelTex, transparent: true, side: THREE.DoubleSide })
-    );
 
-    if (isCustomCube) {
+    if (isCustomCube && guestbookLabelMesh) {
       guestbookLabelMesh.position.set(pbX, 1.05, pbZ);
       scene.add(guestbookLabelMesh);
       clickableObjectsRef.current.push({ mesh: guestbookLabelMesh, type: 'guestbook', data: null });
@@ -1313,8 +1474,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       gbRibbon.position.set(0, 0.445, 0.01);
       guestbookGroup.add(gbRibbon);
 
-      guestbookLabelMesh.position.set(0, 0.62, 0);
-      guestbookGroup.add(guestbookLabelMesh);
+      guestbookLabelMesh!.position.set(0, 0.62, 0);
+      guestbookGroup.add(guestbookLabelMesh!);
 
       scene.add(plinthShadowBase);
       scene.add(plinth);
@@ -1388,47 +1549,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       ivoryDoorHitbox.position.set(0, 1.09, 0.01);
       doorGroup.add(ivoryDoorHitbox);
 
-      const doorLoader = new GLTFLoader();
-      doorLoader.load(
-        '/models/ARTPOP_Door_Ivory_Slim.glb',
-        (gltf) => {
-          if (isSceneDisposed || doorGroup.parent !== scene) {
-            disposeObject3D(gltf.scene);
-            return;
-          }
-          const doorModel = gltf.scene;
-          // 1.02m x 2.413m -> 0.918m x 2.172m (fits V2 East skirting gap [-2.38, -1.32] cleanly!)
-          doorModel.scale.set(0.90, 0.90, 1.0);
-          // Rear contact plane is local glTF Z=0; place 4mm proud of Wall_East (inner face x = 3.00)
-          doorModel.position.set(0, 0, -0.006);
-
-          doorModel.traverse((child) => {
-            const mesh = child as THREE.Mesh;
-            if (!mesh.isMesh) return;
-            mesh.castShadow = false;
-            mesh.receiveShadow = true;
-
-            clickableObjectsRef.current.push({
-              mesh,
-              type: 'door',
-              data: null,
-            });
-          });
-
-          doorGroup.add(doorModel);
-
-          if (ivoryDoorHitbox) {
-            const hbIdx = clickableObjectsRef.current.findIndex((o) => o.mesh === ivoryDoorHitbox);
-            if (hbIdx >= 0) clickableObjectsRef.current.splice(hbIdx, 1);
-            doorGroup.remove(ivoryDoorHitbox);
-            ivoryDoorHitbox.geometry.dispose();
-            (ivoryDoorHitbox.material as THREE.Material).dispose();
-            ivoryDoorHitbox = null;
-          }
-        },
-        undefined,
-        () => {
-          if (isSceneDisposed || doorGroup.parent !== scene) return;
+      loadCachedDoorSlimTemplate().then((doorTemplate) => {
+        if (isSceneDisposed || doorGroup.parent !== scene) return;
+        if (!doorTemplate) {
           buildProceduralWoodDoor();
           doorGroup.traverse((child) => {
             const m = child as THREE.Mesh;
@@ -1436,8 +1559,33 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               clickableObjectsRef.current.push({ mesh: m, type: 'door', data: null });
             }
           });
+          return;
         }
-      );
+        const doorModel = doorTemplate.clone(true);
+        doorModel.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = false;
+          mesh.receiveShadow = true;
+
+          clickableObjectsRef.current.push({
+            mesh,
+            type: 'door',
+            data: null,
+          });
+        });
+
+        doorGroup.add(doorModel);
+
+        if (ivoryDoorHitbox) {
+          const hbIdx = clickableObjectsRef.current.findIndex((o) => o.mesh === ivoryDoorHitbox);
+          if (hbIdx >= 0) clickableObjectsRef.current.splice(hbIdx, 1);
+          doorGroup.remove(ivoryDoorHitbox);
+          ivoryDoorHitbox.geometry.dispose();
+          (ivoryDoorHitbox.material as THREE.Material).dispose();
+          ivoryDoorHitbox = null;
+        }
+      });
     } else {
       buildProceduralWoodDoor();
     }
@@ -1692,6 +1840,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       shadowMesh,
       tagMesh,
       charSpeechBubbleMesh,
+      updateNameTag,
       showSpeechBubble,
       disposeSpeechTimer,
     } = build3DCharacterRig(user, 1.0);
@@ -1699,29 +1848,28 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       applySrgbToCubeTextures(characterGroup);
     }
     showSpeechBubbleRef.current = showSpeechBubble;
+    selfTagUpdaterRef.current = updateNameTag;
     characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     characterGroup.rotation.y = charPosRef.current.angle;
     scene.add(characterGroup);
 
     const charHitGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.9, 10);
+    charHitGeo.userData.shared = true;
     const charHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    charHitMat.userData.shared = true;
     const registerGalleryCharacterClick = (
       rigGroup: THREE.Group,
       profileTarget: CharacterProfileTarget
-    ) => {
+    ): THREE.Mesh => {
       const hitBox = new THREE.Mesh(charHitGeo, charHitMat);
       hitBox.position.set(0, 0.45, 0);
       rigGroup.add(hitBox);
-      rigGroup.traverse((ch) => {
-        const m = ch as THREE.Mesh;
-        if (m.isMesh) {
-          clickableObjectsRef.current.push({
-            mesh: m,
-            type: 'character',
-            data: profileTarget,
-          });
-        }
+      clickableObjectsRef.current.push({
+        mesh: hitBox,
+        type: 'character',
+        data: profileTarget,
       });
+      return hitBox;
     };
 
     const isMyOwnSpace =
@@ -1731,7 +1879,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         user.nickname === (artist.nickname || artist.name) ||
         user.nickname === artist.name);
     if (user) {
-      registerGalleryCharacterClick(characterGroup, {
+      const selfProfileTarget: CharacterProfileTarget = {
         id: isMyOwnSpace ? artist.id : user.artistId || '__SELF__',
         userId: user.id,
         name: user.nickname || user.name || '관람객',
@@ -1748,12 +1896,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               : '아직 등록된 프로필 소개가 없습니다.'),
         statement: isMyOwnSpace ? artist.statement : user.statement || '방문을 환영합니다!',
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
-      });
+      };
+      selfProfileTargetRef.current = selfProfileTarget;
+      registerGalleryCharacterClick(characterGroup, selfProfileTarget);
     }
     // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (60ms ~16Hz + 60fps Snapshot Interpolation)
     // 로그아웃/오프라인 상태인 방 주인 NPC는 생성하지 않고 실제 접속 중인 캐릭터만 실시간 동기화로 표시
     interface RemotePeerRigEntry {
       userId?: string;
+      nickname: string;
+      profileTarget: CharacterProfileTarget;
+      hitBox: THREE.Mesh;
       rig: ReturnType<typeof build3DCharacterRig>;
       motion: PeerMotionState;
       curX: number;
@@ -1765,15 +1918,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     const removePeerFromScene = (peerKey: string, peer: RemotePeerRigEntry) => {
       peer.rig.disposeSpeechTimer();
-      const peerMeshes = new Set<THREE.Object3D>();
-      peer.rig.characterGroup.traverse((ch) => {
-        if ((ch as THREE.Mesh).isMesh) {
-          peerMeshes.add(ch);
-        }
-      });
-      if (peerMeshes.size > 0) {
-        clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => !peerMeshes.has(o.mesh));
-      }
+      clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => o.mesh !== peer.hitBox);
       scene.remove(peer.rig.characterGroup);
       disposeObject3D(peer.rig.characterGroup);
       remotePeers.delete(peerKey);
@@ -1787,7 +1932,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const nowPerf = performance.now();
       let peer = remotePeers.get(payload.peerId);
       // Presence sync snapshots ONLY spawn missing peers; never rewind an active live-moving peer!
+      // Still apply live nickname edits immediately so remote avatars reflect new names right away.
       if (payload.fromPresence && peer) {
+        if (payload.nickname && payload.nickname !== peer.nickname) {
+          peer.nickname = payload.nickname;
+          peer.rig.updateNameTag(payload.nickname);
+          peer.profileTarget.name = payload.nickname;
+        }
         peer.lastSeen = nowPerf;
         return;
       }
@@ -1827,7 +1978,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               payload.nickname === (artist.nickname || artist.name) ||
               payload.nickname === artist.name
           );
-        registerGalleryCharacterClick(rig.characterGroup, {
+        const peerProfileTarget: CharacterProfileTarget = {
           id: isPeerGalleryOwner ? artist.id : payload.userId || payload.peerId,
           userId: payload.userId || (isPeerGalleryOwner ? artist.userId : undefined),
           name: isPeerGalleryOwner ? artist.nickname || artist.name : payload.nickname,
@@ -1836,7 +1987,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           bio: isPeerGalleryOwner ? artist.bio : '',
           statement: isPeerGalleryOwner ? artist.statement : '방문을 환영합니다!',
           characterCustom: payload.characterCustom || (isPeerGalleryOwner ? artist.characterCustom : undefined),
-        });
+        };
+        const peerHitBox = registerGalleryCharacterClick(rig.characterGroup, peerProfileTarget);
         const motion = createPeerMotionState(
           payload.x,
           peerY,
@@ -1851,6 +2003,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         );
         peer = {
           userId: payload.userId,
+          nickname: payload.nickname || '관람객',
+          profileTarget: peerProfileTarget,
+          hitBox: peerHitBox,
           rig,
           motion,
           curX: payload.x,
@@ -1861,6 +2016,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         remotePeers.set(payload.peerId, peer);
       } else {
         peer.userId = payload.userId || peer.userId;
+        if (payload.nickname && payload.nickname !== peer.nickname) {
+          peer.nickname = payload.nickname;
+          peer.rig.updateNameTag(payload.nickname);
+          peer.profileTarget.name = payload.nickname;
+        }
         pushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
         peer.lastSeen = nowPerf;
       }
@@ -1907,6 +2067,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onPeerLeave: handlePeerLeave,
     });
     broadcastChatRef.current = realtimeSync.sendChatBubble;
+    realtimeSyncRef.current = realtimeSync;
 
     // 7. Hang Frameless Protruding Artworks on Walls (증분 업데이트 가능: 작품/후원 데이터 도착 시 씬·WebGL·Realtime 파괴 없이 갱신)
     const dynamicContentGroup = new THREE.Group();
@@ -1932,12 +2093,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (isCustomCube) tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     };
+    const woodFrameTex = createWoodFrameTexture();
+    woodFrameTex.userData = { shared: true };
     const sharedFrameMaterials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial> = {
       white: new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.38, metalness: 0.02 }),
-      wood: new THREE.MeshStandardMaterial({ map: createWoodFrameTexture(), color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
+      wood: new THREE.MeshStandardMaterial({ map: woodFrameTex, color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
       black: new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.44, metalness: 0.08 }),
     };
+    sharedFrameMaterials.white.userData.shared = true;
+    sharedFrameMaterials.wood.userData.shared = true;
+    sharedFrameMaterials.black.userData.shared = true;
     const sharedFrameShadowLipMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.85 });
+    sharedFrameShadowLipMat.userData.shared = true;
 
     const appendArtworkFrameToGroup = (
       artGroup: THREE.Group,
@@ -2078,8 +2245,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             previewFaceMat.needsUpdate = true;
           } else {
             const loadUrl = aw.imageUrl;
+            const expectedSig = sig;
             artworkPreviewLoader.load(loadUrl, (loadedTex) => {
-              if (isSceneDisposed) {
+              if (isSceneDisposed || artworkPreviewSignature !== expectedSig) {
                 loadedTex.dispose();
                 return;
               }
@@ -2163,7 +2331,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const artworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
       artworkGroupById.clear();
 
-      if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks)) {
+      if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks) && curArtist.artworks.length > 0) {
         const textureLoader = new THREE.TextureLoader();
         textureLoader.setCrossOrigin('anonymous');
         const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
@@ -2235,24 +2403,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           lbCtx.fillStyle = '#fcfaf7';
           lbCtx.fillRect(0, 0, 256, 80);
           lbCtx.textAlign = 'center';
+          const artistDisplayLabel = curArtist.nickname || curArtist.name;
           if (cleanTitle && cleanMedium) {
             lbCtx.fillStyle = '#292524';
             lbCtx.font = 'bold 17px sans-serif';
             lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '13px sans-serif';
-            lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 54);
+            lbCtx.fillText(`${artistDisplayLabel}  •  ${cleanMedium}`, 128, 54);
           } else if (cleanTitle) {
             lbCtx.fillStyle = '#292524';
             lbCtx.font = 'bold 17px sans-serif';
             lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '13px sans-serif';
-            lbCtx.fillText(curArtist.name, 128, 56);
+            lbCtx.fillText(artistDisplayLabel, 128, 56);
           } else {
             lbCtx.fillStyle = '#78716c';
             lbCtx.font = '14px sans-serif';
-            lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 46);
+            lbCtx.fillText(`${artistDisplayLabel}  •  ${cleanMedium}`, 128, 46);
           }
           const labelTex = new THREE.CanvasTexture(labelCv);
           if (isCustomCube) {
@@ -2279,17 +2448,31 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
         const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
-        textureLoader.load(art.imageUrl, (loadedTex) => {
-          if (isSceneDisposed || myGen !== dynamicContentGen) {
-            loadedTex.dispose();
-            return;
-          }
+        const cachedImg = getCachedArtworkImage(art.imageUrl);
+        if (cachedImg) {
+          const reusedTex = new THREE.Texture(cachedImg);
           if (isCustomCube) {
-            loadedTex.colorSpace = THREE.SRGBColorSpace;
+            reusedTex.colorSpace = THREE.SRGBColorSpace;
           }
-          canvasMat.map = loadedTex;
+          reusedTex.needsUpdate = true;
+          canvasMat.map = reusedTex;
           canvasMat.needsUpdate = true;
-        });
+        } else {
+          textureLoader.load(art.imageUrl, (loadedTex) => {
+            if (loadedTex.image instanceof HTMLImageElement) {
+              setCachedArtworkImage(art.imageUrl, loadedTex.image);
+            }
+            if (isSceneDisposed || myGen !== dynamicContentGen) {
+              loadedTex.dispose();
+              return;
+            }
+            if (isCustomCube) {
+              loadedTex.colorSpace = THREE.SRGBColorSpace;
+            }
+            canvasMat.map = loadedTex;
+            canvasMat.needsUpdate = true;
+          });
+        }
 
         const canvasMaterials = [
           canvasEdgeMat, // +X right edge
@@ -2582,7 +2765,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         tubeCap.position.y = 0.044;
         tubePivot.add(tubeCap);
         model.add(tubePivot);
-      } else {
+      } else if (propType !== 'wreath') {
         // 'bouquet' (3D 축하의 꽃다발)
         const stemMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
         const kraftMat = new THREE.MeshStandardMaterial({ color: 0xc8925a, roughness: 0.8, side: THREE.DoubleSide });
@@ -2662,65 +2845,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         }
       }
 
-      if (propType === 'postit') {
-        // Re-build with cute 3D wooden easel stand + colorful sticky-notes board (10P)
-        while (model.children.length > 0) model.remove(model.children[0]);
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x855328, roughness: 0.72 });
-        const corkMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.9 });
-        const notePinkMat = new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.65 });
-        const pinRedMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 });
-
-        const base = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.018, 0.09), woodMat);
-        base.position.set(0, 0.009, 0);
-        model.add(base);
-
-        const easelPivot = new THREE.Group();
-        easelPivot.position.set(0, 0.11, 0);
-        easelPivot.rotation.x = -0.22;
-        model.add(easelPivot);
-
-        const board = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.014), corkMat);
-        easelPivot.add(board);
-
-        const noteCv = document.createElement('canvas');
-        noteCv.width = 128;
-        noteCv.height = 128;
-        const nCtx = noteCv.getContext('2d')!;
-        nCtx.fillStyle = '#fef08a';
-        nCtx.fillRect(0, 0, 128, 128);
-        nCtx.strokeStyle = 'rgba(202, 138, 4, 0.28)';
-        nCtx.lineWidth = 2;
-        for (let y = 34; y <= 106; y += 18) {
-          nCtx.beginPath();
-          nCtx.moveTo(16, y);
-          nCtx.lineTo(112, y);
-          nCtx.stroke();
-        }
-        nCtx.fillStyle = '#e11d48';
-        nCtx.font = 'bold 28px sans-serif';
-        nCtx.textAlign = 'center';
-        nCtx.fillText('♥', 64, 62);
-        const noteTex = new THREE.CanvasTexture(noteCv);
-
-        const mainNote = new THREE.Mesh(
-          new THREE.BoxGeometry(0.105, 0.105, 0.006),
-          new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.7 })
-        );
-        mainNote.position.set(-0.014, 0.008, 0.010);
-        mainNote.rotation.z = 0.07;
-        easelPivot.add(mainNote);
-
-        const sideNote = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.004), notePinkMat);
-        sideNote.position.set(0.036, -0.026, 0.008);
-        sideNote.rotation.z = -0.14;
-        easelPivot.add(sideNote);
-
-        const pushPin = new THREE.Mesh(new THREE.SphereGeometry(0.010, 12, 12), pinRedMat);
-        pushPin.position.set(-0.014, 0.052, 0.016);
-        easelPivot.add(pushPin);
-      } else if (propType === 'wreath') {
-        // Replace fallback with Grand Standing Congratulatory Wreath (~1.05m tall, much larger than other items!)
-        while (model.children.length > 0) model.remove(model.children[0]);
+      if (propType === 'wreath') {
+        // Grand Standing Congratulatory Wreath (~1.05m tall, built directly without creating/discarding bouquet meshes)
         const woodStandMat = new THREE.MeshStandardMaterial({ color: 0x5c3714, roughness: 0.7 });
         const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
         const leafBrightMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.65 });
@@ -2904,99 +3030,27 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return group;
     };
 
-    let sponsorDracoLoader: DRACOLoader | null = null;
-    let sponsorGltfLoader: GLTFLoader | null = null;
-    const sponsorGlbTemplates = new Map<string, Promise<THREE.Group | null>>();
-    const loadedTemplateRoots: THREE.Group[] = [];
     let sharedPropShadowMat: THREE.MeshBasicMaterial | null = null;
 
-    const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> = {
-      teddy: { url: '/models/TeddyBear.glb', targetHeight: 0.46 },
-      monstera: { url: '/models/Monstera_Optimized.glb', targetHeight: 0.68 },
-    };
-
     const getSponsorGlbTemplate = (propType: string): Promise<THREE.Group | null> => {
-      const spec = SPONSOR_GLB_SPECS[propType];
-      if (!spec) return Promise.resolve(null);
-      const existing = sponsorGlbTemplates.get(propType);
-      if (existing) return existing;
-
-      if (!sponsorGltfLoader) {
-        sponsorDracoLoader = new DRACOLoader();
-        sponsorDracoLoader.setDecoderPath('/draco/');
-        sponsorGltfLoader = new GLTFLoader();
-        sponsorGltfLoader.setDRACOLoader(sponsorDracoLoader);
-      }
-
-      const promise = new Promise<THREE.Group | null>((resolve) => {
-        sponsorGltfLoader!.load(
-          spec.url,
-          (gltf) => {
-            if (isSceneDisposed) {
-              disposeObject3D(gltf.scene);
-              resolve(null);
-              return;
+      return loadCachedSponsorGlbTemplate(propType).then((tpl) => {
+        if (!tpl || isSceneDisposed) return null;
+        // 커스텀 큐브(sRGB)와 레거시 카페/광장(NoColorSpace)의 텍스처 색공간만 동기화
+        const targetSpace = isCustomCube ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        tpl.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (!m.isMesh) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          mats.forEach((mat) => {
+            const stdMat = mat as THREE.MeshStandardMaterial;
+            if (stdMat?.map && stdMat.map.colorSpace !== targetSpace) {
+              stdMat.map.colorSpace = targetSpace;
+              stdMat.map.needsUpdate = true;
             }
-            const rawRoot = gltf.scene;
-            rawRoot.updateMatrixWorld(true);
-            const box = new THREE.Box3().setFromObject(rawRoot);
-            const size = box.getSize(new THREE.Vector3());
-            const center = box.getCenter(new THREE.Vector3());
-            const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
-
-            const wrapper = new THREE.Group();
-            rawRoot.scale.multiplyScalar(scale);
-            rawRoot.position.set(
-              rawRoot.position.x * scale - center.x * scale,
-              rawRoot.position.y * scale - box.min.y * scale,
-              rawRoot.position.z * scale - center.z * scale
-            );
-            const glbTexSlots = [
-              'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap',
-              'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap',
-            ];
-            rawRoot.traverse((child) => {
-              const m = child as THREE.Mesh;
-              if (m.isMesh) {
-                if (m.geometry) m.geometry.userData.shared = true;
-                const mats = Array.isArray(m.material) ? m.material : [m.material];
-                let hasTransparent = false;
-                mats.forEach((mat) => {
-                  if (!mat) return;
-                  mat.userData.shared = true;
-                  if (mat.transparent) hasTransparent = true;
-                  const matAny = mat as unknown as Record<string, any>;
-                  for (let ti = 0; ti < glbTexSlots.length; ti++) {
-                    const tex = matAny[glbTexSlots[ti]];
-                    if (tex && typeof tex === 'object') {
-                      tex.userData = tex.userData || {};
-                      tex.userData.shared = true;
-                    }
-                  }
-                  const stdMat = mat as THREE.MeshStandardMaterial;
-                  if (stdMat.map) {
-                    stdMat.map.colorSpace = isCustomCube ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-                    stdMat.map.needsUpdate = true;
-                  }
-                });
-                m.castShadow = !hasTransparent;
-                m.receiveShadow = true;
-              }
-            });
-            wrapper.add(rawRoot);
-            loadedTemplateRoots.push(wrapper);
-            resolve(wrapper);
-          },
-          undefined,
-          (err) => {
-            console.warn(`[WhiteCube3D] Failed to load sponsor GLB (${spec.url}):`, err);
-            resolve(null);
-          }
-        );
+          });
+        });
+        return tpl;
       });
-
-      sponsorGlbTemplates.set(propType, promise);
-      return promise;
     };
 
     const rebuildDynamicContent = (curArtist: Artist, curSponsorships: any[], contentKey: string) => {
@@ -3867,6 +3921,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (canvasTouches.length >= 2) {
         activeOrbitTouchId = null;
         draggingDecorItemId = null;
+        isDraggingArtworkPreview = false;
+        dragArtworkWallOffset = null;
         pinchStartDist = Math.hypot(
           canvasTouches[0].clientX - canvasTouches[1].clientX,
           canvasTouches[0].clientY - canvasTouches[1].clientY
@@ -4236,6 +4292,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const clock = new THREE.Clock();
     let walkAnimTime = 0;
     let idleTime = 0;
+    const reusablePosPayload = { x: 0, y: 0, z: 0, vx: 0, vz: 0, angle: 0, isMoving: false };
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
@@ -4356,67 +4413,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       characterGroup.rotation.y = charPosRef.current.angle;
       tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
       tagMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
-      const selfCubeBubbleMult = Math.max(1.0, Math.min(2.1, cameraOrbitRef.current.distance / 3.2));
-      charSpeechBubbleMesh.scale.setScalar(1.4 * selfCubeBubbleMult);
-      charSpeechBubbleMesh.position.y = 0.94 + jumpY + (selfCubeBubbleMult - 1.0) * 0.22;
-      charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
-      guestbookLabelMesh.rotation.y = cameraOrbitRef.current.yaw;
-
-      // 60ms (~16Hz) real-time position+velocity sync + 60fps Snapshot Interpolation of remote peers
-      const safeDt = Math.max(dt, 0.001);
-      const charVx = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.x - prevCharX) / safeDt)) : 0;
-      const charVz = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.z - prevCharZ) / safeDt)) : 0;
-      realtimeSync.sendPositionThrottled({
-        x: charPosRef.current.x,
-        y: charFloorY + jumpY,
-        z: charPosRef.current.z,
-        vx: charVx,
-        vz: charVz,
-        angle: charPosRef.current.angle,
-        isMoving: isMovingNow,
-      });
-
-      const nowPerf = performance.now();
-      remotePeers.forEach((peer, peerId) => {
-        if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
-          removePeerFromScene(peerId, peer);
-          return;
+      if (charSpeechBubbleMesh.visible) {
+        const selfCubeBubbleMult = Math.max(1.0, Math.min(2.1, cameraOrbitRef.current.distance / 3.2));
+        charSpeechBubbleMesh.scale.setScalar(1.4 * selfCubeBubbleMult);
+        charSpeechBubbleMesh.position.y = 0.94 + jumpY + (selfCubeBubbleMult - 1.0) * 0.22;
+        charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
+      }
+      if (guestbookLabelMesh) {
+        guestbookLabelMesh.rotation.y = cameraOrbitRef.current.yaw;
+      }
+      if (propTagMeshes.length > 0) {
+        const camYaw = cameraOrbitRef.current.yaw;
+        for (let pi = 0; pi < propTagMeshes.length; pi++) {
+          const pTag = propTagMeshes[pi];
+          pTag.rotation.y = camYaw - (pTag.parent ? pTag.parent.rotation.y : 0);
         }
-        stepPeerMotionState(peer.motion, nowPerf, dt);
-        peer.curX = peer.motion.curX;
-        peer.curZ = peer.motion.curZ;
+      }
 
-        peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
-        peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
-        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
-        const peerCubeDist = Math.hypot(
-          camera.position.x - peer.motion.curX,
-          camera.position.y - (peer.motion.curY + 0.94),
-          camera.position.z - peer.motion.curZ
-        );
-        const peerCubeBubbleMult = Math.max(1.0, Math.min(2.1, peerCubeDist / 3.2));
-        peer.rig.charSpeechBubbleMesh.scale.setScalar(1.4 * peerCubeBubbleMult);
-        peer.rig.charSpeechBubbleMesh.position.y = 0.94 + (peerCubeBubbleMult - 1.0) * 0.22;
-        peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
-
-        if (peer.motion.isMoving) {
-          peer.walkTime += dt * 11;
-          const sw = Math.sin(peer.walkTime);
-          peer.rig.leftArmGroup.rotation.x = sw * 0.52;
-          peer.rig.rightArmGroup.rotation.x = -sw * 0.52;
-          peer.rig.leftLegGroup.rotation.x = -sw * 0.58;
-          peer.rig.rightLegGroup.rotation.x = sw * 0.58;
-          peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016;
-        } else {
-          const st = Math.min(1, dt * 12);
-          peer.rig.leftArmGroup.rotation.x *= 1 - st;
-          peer.rig.rightArmGroup.rotation.x *= 1 - st;
-          peer.rig.leftLegGroup.rotation.x *= 1 - st;
-          peer.rig.rightLegGroup.rotation.x *= 1 - st;
-          peer.rig.girlBodyRoot.position.y = Math.sin(idleTime * 2.2) * 0.004;
-        }
-      });
-
+      // 카메라 위치를 타 유저 말풍선 거리 계산 전에 먼저 갱신 (1프레임 지연 제거)
       const camOrbit = cameraOrbitRef.current;
       const charPos = charPosRef.current;
       const rawCamX = charPos.x + Math.sin(camOrbit.yaw) * camOrbit.distance * Math.cos(camOrbit.pitch);
@@ -4440,6 +4454,64 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       camera.position.set(camX, camY, camZ);
       camera.lookAt(lookAtX, lookAtY, lookAtZ);
 
+      // 60ms (~16Hz) real-time position+velocity sync + 60fps Snapshot Interpolation of remote peers
+      const safeDt = Math.max(dt, 0.001);
+      const charVx = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.x - prevCharX) / safeDt)) : 0;
+      const charVz = isMovingNow ? Math.max(-3.0, Math.min(3.0, (charPosRef.current.z - prevCharZ) / safeDt)) : 0;
+      reusablePosPayload.x = charPosRef.current.x;
+      reusablePosPayload.y = charFloorY + jumpY;
+      reusablePosPayload.z = charPosRef.current.z;
+      reusablePosPayload.vx = charVx;
+      reusablePosPayload.vz = charVz;
+      reusablePosPayload.angle = charPosRef.current.angle;
+      reusablePosPayload.isMoving = isMovingNow;
+      realtimeSync.sendPositionThrottled(reusablePosPayload);
+
+      const nowPerf = performance.now();
+      remotePeers.forEach((peer, peerId) => {
+        if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
+          removePeerFromScene(peerId, peer);
+          return;
+        }
+        stepPeerMotionState(peer.motion, nowPerf, dt);
+        peer.curX = peer.motion.curX;
+        peer.curZ = peer.motion.curZ;
+
+        peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
+        peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
+        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        if (peer.rig.charSpeechBubbleMesh.visible) {
+          const peerCubeDist = Math.hypot(
+            camera.position.x - peer.motion.curX,
+            camera.position.y - (peer.motion.curY + 0.94),
+            camera.position.z - peer.motion.curZ
+          );
+          const peerCubeBubbleMult = Math.max(1.0, Math.min(2.1, peerCubeDist / 3.2));
+          peer.rig.charSpeechBubbleMesh.scale.setScalar(1.4 * peerCubeBubbleMult);
+          peer.rig.charSpeechBubbleMesh.position.y = 0.94 + (peerCubeBubbleMult - 1.0) * 0.22;
+          peer.rig.charSpeechBubbleMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        }
+
+        if (peer.motion.isMoving) {
+          const spdScale = Math.max(0.45, Math.min(1.15, peer.motion.visualSpeed / 2.8));
+          peer.walkTime += dt * 11 * spdScale;
+          const sw = Math.sin(peer.walkTime);
+          const amp = Math.min(1, 0.55 + spdScale * 0.45);
+          peer.rig.leftArmGroup.rotation.x = sw * 0.52 * amp;
+          peer.rig.rightArmGroup.rotation.x = -sw * 0.52 * amp;
+          peer.rig.leftLegGroup.rotation.x = -sw * 0.58 * amp;
+          peer.rig.rightLegGroup.rotation.x = sw * 0.58 * amp;
+          peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016 * amp;
+        } else {
+          const st = Math.min(1, dt * 12);
+          peer.rig.leftArmGroup.rotation.x *= 1 - st;
+          peer.rig.rightArmGroup.rotation.x *= 1 - st;
+          peer.rig.leftLegGroup.rotation.x *= 1 - st;
+          peer.rig.rightLegGroup.rotation.x *= 1 - st;
+          peer.rig.girlBodyRoot.position.y = Math.sin(idleTime * 2.2) * 0.004;
+        }
+      });
+
       renderer.render(scene, camera);
     };
 
@@ -4460,31 +4532,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       isSceneDisposed = true;
       rebuildDynamicContentRef.current = null;
       cancelAnimationFrame(animationFrameId);
-      sponsorDracoLoader?.dispose();
-      const glbCleanupTexSlots = [
-        'map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap',
-        'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap',
-      ];
-      loadedTemplateRoots.forEach((tpl) => {
-        tpl.traverse((child) => {
-          const m = child as THREE.Mesh;
-          if (m.isMesh) {
-            if (m.geometry) m.geometry.userData.shared = false;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            mats.forEach((mat) => {
-              if (!mat) return;
-              mat.userData.shared = false;
-              const matAny = mat as unknown as Record<string, any>;
-              for (let ti = 0; ti < glbCleanupTexSlots.length; ti++) {
-                const tex = matAny[glbCleanupTexSlots[ti]];
-                if (tex && tex.userData) tex.userData.shared = false;
-              }
-            });
-          }
-        });
-        disposeObject3D(tpl);
-      });
-      loadedTemplateRoots.length = 0;
       latteArtTex.userData.shared = false;
       latteArtTex.dispose();
       if (sharedPropShadowMat) {
@@ -4507,6 +4554,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       clickableObjectsRef.current = [];
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
+      selfTagUpdaterRef.current = null;
+      realtimeSyncRef.current = null;
+      selfProfileTargetRef.current = null;
       triggerJumpRef.current = null;
       applyDecorPlacementsRef.current = null;
       syncPlacementVisualsRef.current = null;
@@ -4516,7 +4566,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         artworkPreviewTex.dispose();
         artworkPreviewTex = null;
       }
-      if (sharedFrameMaterials.wood.map) sharedFrameMaterials.wood.map.dispose();
+      if (isPlaza) {
+        // Plaza에서는 scene에 부착되지 않은 posterGroup(CanvasTexture/Geometry/Material)도 누수 없이 해제
+        disposeObject3D(posterGroup);
+      }
+      if (sharedFrameMaterials.wood.map) {
+        sharedFrameMaterials.wood.map.userData.shared = false;
+        sharedFrameMaterials.wood.map.dispose();
+      }
+      sharedFrameMaterials.white.userData.shared = false;
+      sharedFrameMaterials.wood.userData.shared = false;
+      sharedFrameMaterials.black.userData.shared = false;
+      sharedFrameShadowLipMat.userData.shared = false;
       sharedFrameMaterials.white.dispose();
       sharedFrameMaterials.wood.dispose();
       sharedFrameMaterials.black.dispose();
@@ -4548,6 +4609,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       lightingV2Handle?.dispose();
       lightingV2Handle = null;
       disposeObject3D(scene);
+      charHitGeo.dispose();
+      charHitMat.dispose();
       renderer.dispose();
       THREE.ColorManagement.enabled = true;
       container.innerHTML = '';

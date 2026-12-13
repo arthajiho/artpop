@@ -5,7 +5,13 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
-import { getStoredArtists, saveArtistsToStorage, upsertArtistToSupabase } from '@/lib/supabase';
+import {
+  getStoredArtists,
+  saveArtistsToStorage,
+  fetchSingleArtistFromSupabase,
+  upsertArtistToSupabase,
+  isSupabaseConfigured,
+} from '@/lib/supabase';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import type { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 
@@ -38,6 +44,7 @@ export const Navbar: React.FC = React.memo(() => {
   const [editNewPwConfirm, setEditNewPwConfirm] = useState('');
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [isNoticeError, setIsNoticeError] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const closeMyPageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -110,7 +117,7 @@ export const Navbar: React.FC = React.memo(() => {
     setIsMyProfileOpen(true);
   }, [user, playSfx]);
 
-  const handleOpenMySpaceOrStudio = useCallback(() => {
+  const handleOpenMySpaceOrStudio = useCallback(async () => {
     if (!user) return;
     let targetCubeId = user.artistId;
     const allArtists = getStoredArtists();
@@ -127,28 +134,35 @@ export const Navbar: React.FC = React.memo(() => {
     }
     if (targetCubeId) {
       if (!allArtists.some((a) => a.id === targetCubeId)) {
+        // 캐시가 아직 로딩되지 않았을 때 기존 DB의 cubeDecor/theme_color를 덮어쓰지 않도록 서버 단건 조회 우선 확인
         const isReg = !user.isArtist;
-        const createdRoom = {
-          id: targetCubeId,
-          userId: user.id,
-          name: user.nickname || user.name,
-          nickname: user.nickname,
-          avatar: isReg ? '🏠' : '🎨',
-          bio: user.bio || '',
-          statement: user.statement || '방문을 환영합니다!',
-          characterCustom: user.characterCustom,
-          themeColor: 'auto',
-          buildingType: 'atelier1',
-          buildingName: user.buildingName || `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
-          isUserRoom: isReg,
-          hideFromWorldMap: true,
-          coordinates: { x: 52, y: 62 },
-          visitorCount: 1,
-          artworks: [],
-        };
-        saveArtistsToStorage([...allArtists, createdRoom]);
-        if (!isReg) {
-          upsertArtistToSupabase(createdRoom);
+        const remoteExisting = isSupabaseConfigured
+          ? await fetchSingleArtistFromSupabase(targetCubeId).catch(() => null)
+          : null;
+        if (!remoteExisting) {
+          const createdRoom = {
+            id: targetCubeId,
+            userId: user.id,
+            name: user.nickname || user.name,
+            nickname: user.nickname,
+            avatar: isReg ? '🏠' : '🎨',
+            bio: user.bio || '',
+            statement: user.statement || '방문을 환영합니다!',
+            characterCustom: user.characterCustom,
+            cubeDecor: user.cubeDecor,
+            themeColor: 'auto',
+            buildingType: 'atelier1',
+            buildingName: user.buildingName || `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
+            isUserRoom: isReg,
+            hideFromWorldMap: true,
+            coordinates: { x: 52, y: 62 },
+            visitorCount: 1,
+            artworks: [],
+          };
+          saveArtistsToStorage([...allArtists, createdRoom]);
+          if (!isReg) {
+            upsertArtistToSupabase(createdRoom);
+          }
         }
       }
       setIsStudioOpen(false);
@@ -184,7 +198,14 @@ export const Navbar: React.FC = React.memo(() => {
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || isSavingProfile) return;
+
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      setIsNoticeError(true);
+      setUpdateNotice('성명(이름)을 입력해주세요.');
+      return;
+    }
 
     const cleanNickname = editNickname.trim();
     if (!cleanNickname) {
@@ -193,29 +214,19 @@ export const Navbar: React.FC = React.memo(() => {
       return;
     }
 
-    if (cleanNickname.toLowerCase() !== String(user.nickname || '').trim().toLowerCase()) {
-      const nickDupErr = await checkNicknameDuplicate(cleanNickname, user.id);
-      if (nickDupErr) {
-        setIsNoticeError(true);
-        setUpdateNotice(nickDupErr);
-        return;
-      }
+    const cleanEmail = editEmail.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setIsNoticeError(true);
+      setUpdateNotice('올바른 이메일 주소를 입력해주세요.');
+      return;
     }
 
     const cleanPhone = editPhone.replace(/\D/g, '');
     const prevPhone = String(user.phone || '').replace(/\D/g, '');
-    if (cleanPhone && cleanPhone !== prevPhone) {
-      if (!/^010\d{8}$/.test(cleanPhone)) {
-        setIsNoticeError(true);
-        setUpdateNotice('핸드폰번호는 010으로 시작하는 숫자 11자리로 입력해주세요.');
-        return;
-      }
-      const phoneDupErr = await checkPhoneDuplicate(cleanPhone, Boolean(user.isArtist), user.id);
-      if (phoneDupErr) {
-        setIsNoticeError(true);
-        setUpdateNotice(phoneDupErr);
-        return;
-      }
+    if (!/^010\d{8}$/.test(cleanPhone)) {
+      setIsNoticeError(true);
+      setUpdateNotice('핸드폰번호는 010으로 시작하는 숫자 11자리로 입력해주세요.');
+      return;
     }
 
     const curPw = editCurPw.trim();
@@ -223,7 +234,13 @@ export const Navbar: React.FC = React.memo(() => {
     const newPwConfirm = editNewPwConfirm.trim();
 
     if (curPw || newPw || newPwConfirm) {
-      if (user.pw && curPw !== user.pw) {
+      if (!curPw) {
+        setIsNoticeError(true);
+        setUpdateNotice('비밀번호를 변경하려면 현재 비밀번호를 입력해주세요.');
+        return;
+      }
+      // Supabase 연결 시에는 타 기기에서 변경된 최신 비밀번호를 서버 RPC가 검증하므로 구 세션 pw 비교 생략
+      if (!isSupabaseConfigured && user.pw && curPw !== user.pw) {
         setIsNoticeError(true);
         setUpdateNotice('현재 비밀번호가 일치하지 않습니다.');
         return;
@@ -233,6 +250,16 @@ export const Navbar: React.FC = React.memo(() => {
         setUpdateNotice('새 비밀번호를 입력해주세요.');
         return;
       }
+      if (newPw.length < 4) {
+        setIsNoticeError(true);
+        setUpdateNotice('새 비밀번호는 4자 이상으로 입력해주세요.');
+        return;
+      }
+      if (newPw === curPw) {
+        setIsNoticeError(true);
+        setUpdateNotice('새 비밀번호는 현재 비밀번호와 다르게 입력해주세요.');
+        return;
+      }
       if (newPw !== newPwConfirm) {
         setIsNoticeError(true);
         setUpdateNotice('새 비밀번호와 새 비밀번호 확인이 일치하지 않습니다.');
@@ -240,36 +267,83 @@ export const Navbar: React.FC = React.memo(() => {
       }
     }
 
-    const payload: any = {
-      name: editName.trim(),
-      nickname: cleanNickname,
-      email: editEmail.trim(),
-      phone: cleanPhone || editPhone.trim(),
-    };
-    if (newPw) {
-      payload.pw = newPw;
-    }
-
-    updateProfile(payload);
-    if (myProfileTarget?.isSelf) {
-      setMyProfileTarget((prev) =>
-        prev
-          ? {
-              ...prev,
-              name: cleanNickname,
-            }
-          : prev
-      );
-    }
-    playSfx('gift');
+    setIsSavingProfile(true);
+    setUpdateNotice(null);
     setIsNoticeError(false);
-    setUpdateNotice('회원 정보가 성공적으로 수정되었습니다!');
+    try {
+      if (cleanNickname.toLowerCase() !== String(user.nickname || '').trim().toLowerCase()) {
+        const nickDupErr = await checkNicknameDuplicate(cleanNickname, user.id);
+        if (nickDupErr) {
+          setIsNoticeError(true);
+          setUpdateNotice(nickDupErr);
+          return;
+        }
+      }
 
-    if (closeMyPageTimerRef.current) clearTimeout(closeMyPageTimerRef.current);
-    closeMyPageTimerRef.current = setTimeout(() => {
-      closeMyPageTimerRef.current = null;
-      setIsMyPageOpen(false);
-    }, 1200);
+      if (cleanPhone !== prevPhone) {
+        const phoneDupErr = await checkPhoneDuplicate(cleanPhone, Boolean(user.isArtist), user.id);
+        if (phoneDupErr) {
+          setIsNoticeError(true);
+          setUpdateNotice(phoneDupErr);
+          return;
+        }
+      }
+
+      const payload: Partial<typeof user> = {
+        name: cleanName,
+        nickname: cleanNickname,
+        email: cleanEmail,
+        phone: cleanPhone,
+      };
+      if (newPw) {
+        payload.pw = newPw;
+      }
+
+      const res = await updateProfile(payload, {
+        currentPw: curPw || user.pw,
+        requireRemoteSuccess: true,
+      });
+
+      if (!res.ok) {
+        if (res.passwordChanged) {
+          setEditCurPw('');
+          setEditNewPw('');
+          setEditNewPwConfirm('');
+        }
+        setIsNoticeError(true);
+        setUpdateNotice(res.error || '회원 정보 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+        return;
+      }
+
+      setEditCurPw('');
+      setEditNewPw('');
+      setEditNewPwConfirm('');
+      if (myProfileTarget?.isSelf) {
+        setMyProfileTarget((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: cleanNickname,
+              }
+            : prev
+        );
+      }
+      playSfx('gift');
+      setIsNoticeError(false);
+      setUpdateNotice(
+        newPw
+          ? '회원 정보 및 비밀번호가 성공적으로 수정되었습니다!'
+          : '회원 정보가 성공적으로 수정되었습니다!'
+      );
+
+      if (closeMyPageTimerRef.current) clearTimeout(closeMyPageTimerRef.current);
+      closeMyPageTimerRef.current = setTimeout(() => {
+        closeMyPageTimerRef.current = null;
+        setIsMyPageOpen(false);
+      }, 1200);
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   return (
@@ -395,7 +469,13 @@ export const Navbar: React.FC = React.memo(() => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fadeIn">
           <div className="relative w-full max-w-md bg-white rounded-3xl p-7 sm:p-8 shadow-2xl border border-[#dfd4c5] text-stone-900">
             <button
-              onClick={() => setIsMyPageOpen(false)}
+              onClick={() => {
+                if (closeMyPageTimerRef.current) {
+                  clearTimeout(closeMyPageTimerRef.current);
+                  closeMyPageTimerRef.current = null;
+                }
+                setIsMyPageOpen(false);
+              }}
               className="absolute top-5 right-5 text-stone-400 hover:text-black"
             >
               ✕
@@ -483,7 +563,7 @@ export const Navbar: React.FC = React.memo(() => {
                   <label className="block font-semibold text-stone-700 mb-1">새 비밀번호</label>
                   <input
                     type="password"
-                    placeholder="새 비밀번호"
+                    placeholder="새 비밀번호 (4자 이상)"
                     value={editNewPw}
                     onChange={(e) => setEditNewPw(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
@@ -528,9 +608,10 @@ export const Navbar: React.FC = React.memo(() => {
 
               <button
                 type="submit"
-                className="w-full py-3 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-semibold shadow-md transition-all mt-2"
+                disabled={isSavingProfile}
+                className="w-full py-3 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold shadow-md transition-all mt-2"
               >
-                정보 수정 완료
+                {isSavingProfile ? '저장 중...' : '정보 수정 완료'}
               </button>
             </form>
 
@@ -596,29 +677,12 @@ export const Navbar: React.FC = React.memo(() => {
             })
           }
           onUpdateOwnPoster={(updated) => {
+            // updateProfile()이 DB + 로컬 artists 캐시 + oag-artists-updated 이벤트를 일괄 갱신하므로 중복 호출 생략
             updateProfile({
               buildingName: updated.buildingName,
               bio: updated.bio,
               statement: updated.statement,
             });
-            const allArtists = getStoredArtists();
-            const targetId = myProfileTarget?.id || user.artistId;
-            if (targetId && targetId !== '__SELF__' && allArtists.some((a) => a.id === targetId)) {
-              const nextArtists = allArtists.map((a) =>
-                a.id === targetId
-                  ? {
-                      ...a,
-                      buildingName: updated.buildingName,
-                      bio: updated.bio,
-                      statement: updated.statement,
-                    }
-                  : a
-              );
-              saveArtistsToStorage(nextArtists);
-              const updatedTarget = nextArtists.find((a) => a.id === targetId);
-              if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
-              window.dispatchEvent(new CustomEvent('oag-artists-updated'));
-            }
             if (myProfileTarget) {
               setMyProfileTarget({
                 ...myProfileTarget,

@@ -110,10 +110,10 @@ function renderSnsLinksHtml(artist?: NotifyArtworkPayload['artist']): string {
   pushEntry('Portfolio / SNS', artist?.portfolioUrl);
 
   if (Array.isArray(artist?.snsPortfolioLinks)) {
-    artist.snsPortfolioLinks.forEach((raw) => {
-      const val = (raw || '').trim();
+    artist.snsPortfolioLinks.slice(0, 10).forEach((raw) => {
+      const val = typeof raw === 'string' ? raw.trim().slice(0, 300) : '';
       if (!val) return;
-      if (seen.has(`Link:${val.toLowerCase()}`)) return;
+      if (seen.has(`링크:${val.toLowerCase()}`)) return;
       const alreadyPresent = items.some((it) => it.value.toLowerCase() === val.toLowerCase());
       if (!alreadyPresent) {
         pushEntry('링크', val);
@@ -188,29 +188,32 @@ function buildEmailHtml(payload: NotifyArtworkPayload, artistStageName: string):
   const artwork = payload.artwork || {};
   const registeredAt = formatKoreanTimestamp();
 
-  const memberEmailRaw = (member.email || '').trim();
+  const memberEmailRaw = typeof member.email === 'string' ? member.email.trim().slice(0, 200) : '';
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(memberEmailRaw);
   const memberEmailHtml = memberEmailRaw
-    ? `<a href="mailto:${escapeHtml(memberEmailRaw)}" style="color:#7c4f24;text-decoration:underline;">${escapeHtml(memberEmailRaw)}</a>`
+    ? isValidEmail
+      ? `<a href="mailto:${escapeHtml(memberEmailRaw)}" style="color:#7c4f24;text-decoration:underline;">${escapeHtml(memberEmailRaw)}</a>`
+      : escapeHtml(memberEmailRaw)
     : '<span style="color:#9a8c7e;">미등록</span>';
 
   const memberRows = [
     buildRow('닉네임', formatTextCell(member.nickname)),
     buildRow('가입 이메일', memberEmailHtml),
     buildRow('유저 ID', formatTextCell(member.userId)),
-    ...(member.name?.trim() ? [buildRow('성명', formatTextCell(member.name))] : []),
+    ...(typeof member.name === 'string' && member.name.trim() ? [buildRow('성명', formatTextCell(member.name))] : []),
   ].join('');
 
   const artistRows = [
     buildRow('작가 활동명', `<strong>${escapeHtml(artistStageName)}</strong>`),
-    ...(artist.galleryName?.trim() ? [buildRow('갤러리 명칭', formatTextCell(artist.galleryName))] : []),
-    ...(artist.field?.trim() ? [buildRow('활동 분야', formatTextCell(artist.field))] : []),
+    ...(typeof artist.galleryName === 'string' && artist.galleryName.trim() ? [buildRow('갤러리 명칭', formatTextCell(artist.galleryName))] : []),
+    ...(typeof artist.field === 'string' && artist.field.trim() ? [buildRow('활동 분야', formatTextCell(artist.field))] : []),
     buildRow('SNS / 포트폴리오 링크', renderSnsLinksHtml(artist)),
     buildRow('작가 소개', formatMultilineHtml(artist.bio)),
-    ...(artist.statement?.trim() ? [buildRow('전시 서문', formatMultilineHtml(artist.statement))] : []),
+    ...(typeof artist.statement === 'string' && artist.statement.trim() ? [buildRow('전시 서문', formatMultilineHtml(artist.statement))] : []),
   ].join('');
 
   const hasArtworkInfo = Boolean(
-    artwork.id || artwork.title || artwork.medium || artwork.year || artwork.dimensions || artwork.description
+    artwork.id || artwork.title || artwork.medium || artwork.year || artwork.dimensions || artwork.wall || artwork.description
   );
 
   const artworkSection = hasArtworkInfo
@@ -297,8 +300,42 @@ function buildEmailHtml(payload: NotifyArtworkPayload, artistStageName: string):
   `.trim();
 }
 
+const NOTIFY_RATE_WINDOW_MS = 10 * 60 * 1000;
+const NOTIFY_RATE_MAX = 20;
+const notifyRateMap = new Map<string, number[]>();
+
+function checkNotifyRateLimit(ip: string): boolean {
+  const now = Date.now();
+  if (notifyRateMap.size > 500) {
+    notifyRateMap.forEach((ts, k) => {
+      const fresh = ts.filter((t) => now - t < NOTIFY_RATE_WINDOW_MS);
+      if (fresh.length === 0) notifyRateMap.delete(k);
+      else notifyRateMap.set(k, fresh);
+    });
+  }
+  const existing = (notifyRateMap.get(ip) || []).filter((t) => now - t < NOTIFY_RATE_WINDOW_MS);
+  if (existing.length >= NOTIFY_RATE_MAX) {
+    notifyRateMap.set(ip, existing);
+    return false;
+  }
+  existing.push(now);
+  notifyRateMap.set(ip, existing);
+  return true;
+}
+
 export async function POST(request: NextRequest) {
   try {
+    const clientIp =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      'unknown';
+    if (!checkNotifyRateLimit(clientIp)) {
+      return NextResponse.json(
+        { ok: false, error: 'Too many requests.' },
+        { status: 429 }
+      );
+    }
+
     const naverEmail = sanitizeEnv(process.env.NAVER_EMAIL);
     const naverAppPassword = sanitizeEnv(process.env.NAVER_APP_PASSWORD);
     const adminEmail = sanitizeEnv(process.env.ADMIN_EMAIL);
@@ -312,16 +349,29 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json().catch(() => null)) as NotifyArtworkPayload | null;
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { ok: false, error: 'Invalid request payload.' },
         { status: 400 }
       );
     }
 
-    const artistStageName = sanitizeHeaderText(
-      body.artist?.stageName || body.member?.nickname || '미상 작가'
+    const hasValidTarget = Boolean(
+      (typeof body.artwork?.id === 'string' && body.artwork.id.trim()) ||
+        (typeof body.artwork?.title === 'string' && body.artwork.title.trim())
     );
+    const rawStage =
+      (typeof body.artist?.stageName === 'string' && body.artist.stageName.trim()) ||
+      (typeof body.member?.nickname === 'string' && body.member.nickname.trim()) ||
+      '';
+    if (!hasValidTarget || !rawStage) {
+      return NextResponse.json(
+        { ok: false, error: 'Missing required artwork or artist information.' },
+        { status: 400 }
+      );
+    }
+
+    const artistStageName = sanitizeHeaderText(rawStage.slice(0, 100));
     const subject = `[artpop 신규 작품 등록 / ${artistStageName}]`;
     const html = buildEmailHtml(body, artistStageName);
 

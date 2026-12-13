@@ -267,34 +267,77 @@ function getServerSupabaseClient() {
   });
 }
 
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 10;
+const artistApplyRateMap = new Map<string, number[]>();
+
+function checkApplyRateLimit(ip: string): boolean {
+  const now = Date.now();
+  if (artistApplyRateMap.size > 500) {
+    artistApplyRateMap.forEach((timestamps, key) => {
+      const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) artistApplyRateMap.delete(key);
+      else artistApplyRateMap.set(key, fresh);
+    });
+  }
+  const existing = (artistApplyRateMap.get(ip) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+  if (existing.length >= RATE_LIMIT_MAX_REQUESTS) {
+    artistApplyRateMap.set(ip, existing);
+    return false;
+  }
+  existing.push(now);
+  artistApplyRateMap.set(ip, existing);
+  return true;
+}
+
+function asTrimmedString(value: unknown, maxLen = 500): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+const ALLOWED_ATTACHMENT_MIME_REGEX = /^(application\/pdf|image\/(jpeg|png|webp|gif)|application\/(zip|x-zip-compressed|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document))$/i;
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function POST(request: NextRequest) {
   try {
+    const clientIp =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      'unknown';
+    if (!checkApplyRateLimit(clientIp)) {
+      return NextResponse.json(
+        { ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' },
+        { status: 429 }
+      );
+    }
+
     const body = (await request.json().catch(() => null)) as ArtistApplyPayload | null;
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { ok: false, error: '잘못된 요청 형식입니다.' },
         { status: 400 }
       );
     }
 
-    const userId = (body.user_id || '').trim();
-    const realName = (body.real_name || '').trim();
-    const artistName = (body.artist_name || realName || '').trim();
-    const contactEmail = (body.contact_email || '').trim();
-    const phone = (body.phone || '').trim();
-    const artistField = (body.artist_field || '').trim();
-    const instagram = (body.instagram || '').trim();
-    const youtube = (body.youtube || '').trim();
-    const homepage = (body.homepage || '').trim();
-    const attachmentName = (body.attachment_name || '').trim();
-    const attachmentSize = (body.attachment_size || '').trim();
+    const userId = asTrimmedString(body.user_id, 100);
+    const realName = asTrimmedString(body.real_name, 100);
+    const artistName = asTrimmedString(body.artist_name, 100) || realName;
+    const contactEmail = asTrimmedString(body.contact_email, 200);
+    const phone = asTrimmedString(body.phone, 40);
+    const artistField = asTrimmedString(body.artist_field, 100);
+    const instagram = asTrimmedString(body.instagram, 300);
+    const youtube = asTrimmedString(body.youtube, 300);
+    const homepage = asTrimmedString(body.homepage, 300);
+    const portfolioUrl = asTrimmedString(body.portfolio_url, 300);
+    const attachmentName = asTrimmedString(body.attachment_name, 200);
+    const attachmentSize = asTrimmedString(body.attachment_size, 50);
     const attachmentLabel = attachmentName
       ? attachmentSize
         ? `${attachmentName} (${attachmentSize})`
         : attachmentName
       : '';
-    const rawBio = (body.bio || '').trim();
-    const preferredBuilding = (body.preferred_building || artistField || '').trim();
+    const rawBio = asTrimmedString(body.bio, 2000);
+    const preferredBuilding = asTrimmedString(body.preferred_building, 100) || artistField;
 
     if (!artistName) {
       return NextResponse.json(
@@ -302,17 +345,34 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!contactEmail) {
+    if (!contactEmail || !SIMPLE_EMAIL_REGEX.test(contactEmail)) {
       return NextResponse.json(
-        { ok: false, error: '연락처 또는 이메일을 입력해주세요.' },
+        { ok: false, error: '올바른 이메일 주소를 입력해주세요.' },
         { status: 400 }
+      );
+    }
+
+    // SMTP 환경변수를 DB INSERT 이전에 먼저 검증하여 실패 시 고아 pending 행 누적 방지
+    const naverEmail = sanitizeEnv(process.env.NAVER_EMAIL);
+    const naverAppPassword = sanitizeEnv(process.env.NAVER_APP_PASSWORD);
+    const adminEmail = sanitizeEnv(process.env.ADMIN_EMAIL);
+
+    if (!naverEmail || !naverAppPassword || !adminEmail) {
+      console.error('[artist-apply] Missing Naver SMTP environment variables.');
+      return NextResponse.json(
+        {
+          ok: false,
+          dbSaved: false,
+          applicationId: null,
+          error: '관리자 메일 발송 설정이 완료되지 않았습니다. 운영팀에 문의해주세요.',
+        },
+        { status: 500 }
       );
     }
 
     // 1. Supabase artist_applications 테이블 저장 (작가 신청 핵심 정보 + status)
     let dbSaved = false;
     let applicationId: string | null = null;
-    let dbError: string | null = null;
 
     const serverSupabase = getServerSupabaseClient();
     if (serverSupabase) {
@@ -327,7 +387,7 @@ export async function POST(request: NextRequest) {
         artist_field: artistField,
         instagram,
         youtube,
-        homepage: homepage || (body.portfolio_url || '').trim(),
+        homepage: homepage || portfolioUrl,
         attachment_name: attachmentName,
         attachment_size: attachmentSize,
         status: 'pending',
@@ -338,46 +398,34 @@ export async function POST(request: NextRequest) {
         .insert([fullInsertPayload]);
 
       if (error) {
-        dbError = error.message;
         console.error('[artist-apply] Supabase insert error:', error.message);
       } else {
         dbSaved = true;
         applicationId = generatedAppId;
       }
     } else {
-      dbError = 'Supabase environment variables are not configured.';
-      console.warn('[artist-apply]', dbError);
+      console.warn('[artist-apply] Supabase environment variables are not configured.');
     }
 
-    // 2. 네이버 SMTP 관리자 알림 메일 발송
-    const naverEmail = sanitizeEnv(process.env.NAVER_EMAIL);
-    const naverAppPassword = sanitizeEnv(process.env.NAVER_APP_PASSWORD);
-    const adminEmail = sanitizeEnv(process.env.ADMIN_EMAIL);
-
-    if (!naverEmail || !naverAppPassword || !adminEmail) {
-      console.error('[artist-apply] Missing Naver SMTP environment variables.');
-      return NextResponse.json(
-        {
-          ok: false,
-          dbSaved,
-          applicationId,
-          error: '네이버 SMTP 환경변수(NAVER_EMAIL, NAVER_APP_PASSWORD, ADMIN_EMAIL)가 설정되지 않았습니다.',
-        },
-        { status: 500 }
-      );
-    }
-
+    // 2. 네이버 SMTP 관리자 알림 메일 발송 (Base64 디코딩 전 길이 상한 검증으로 메모리 급증 차단)
     const attachments: Array<{ filename: string; content: Buffer; contentType?: string }> = [];
-    if (attachmentName && body.attachment_base64) {
+    const maxBase64Chars = Math.ceil((MAX_INLINE_ATTACHMENT_BYTES * 4) / 3) + 256;
+    if (attachmentName && typeof body.attachment_base64 === 'string' && body.attachment_base64.length > 0) {
       try {
         const cleanBase64 = body.attachment_base64.replace(/^data:[^;]+;base64,/, '');
-        const buf = Buffer.from(cleanBase64, 'base64');
-        if (buf.length > 0 && buf.length <= MAX_INLINE_ATTACHMENT_BYTES) {
-          attachments.push({
-            filename: sanitizeHeaderText(attachmentName),
-            content: buf,
-            contentType: body.attachment_mime || undefined,
-          });
+        if (cleanBase64.length <= maxBase64Chars) {
+          const buf = Buffer.from(cleanBase64, 'base64');
+          if (buf.length > 0 && buf.length <= MAX_INLINE_ATTACHMENT_BYTES) {
+            const rawMime = sanitizeHeaderText(asTrimmedString(body.attachment_mime, 120));
+            const safeMime = ALLOWED_ATTACHMENT_MIME_REGEX.test(rawMime)
+              ? rawMime
+              : 'application/octet-stream';
+            attachments.push({
+              filename: sanitizeHeaderText(attachmentName),
+              content: buf,
+              contentType: safeMime,
+            });
+          }
         }
       } catch {
         // Ignore malformed optional attachment
@@ -398,7 +446,7 @@ export async function POST(request: NextRequest) {
       homepage,
       attachmentLabel,
       attachmentIncluded: attachments.length > 0,
-      portfolioUrl: (body.portfolio_url || '').trim(),
+      portfolioUrl,
       bio: rawBio,
       preferredBuilding,
       applicationId,
@@ -429,7 +477,6 @@ export async function POST(request: NextRequest) {
       ok: true,
       dbSaved,
       applicationId,
-      dbError: dbSaved ? undefined : dbError,
       messageId: info.messageId,
       message: '작가 입점 신청이 접수되었습니다. 운영팀 확인 후 갤러리 위치는 로드맵에 랜덤으로 지정되어 나타납니다. (1~2일 소요)',
     });

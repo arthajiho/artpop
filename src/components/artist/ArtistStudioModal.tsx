@@ -109,9 +109,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingBlobUrlRef = useRef<string | null>(null);
+  const optimizeGenRef = useRef(0);
   const userRef = useRef(user);
   userRef.current = user;
   const [editingArtworkId, setEditingArtworkId] = useState<string | null>(null);
+  const editingArtworkIdRef = useRef<string | null>(null);
+  editingArtworkIdRef.current = editingArtworkId;
+  const [artWallY, setArtWallY] = useState<number | undefined>(undefined);
   const [deleteConfirmArtId, setDeleteConfirmArtId] = useState<string | null>(null);
   const [artTitle, setArtTitle] = useState('');
   const [artYear, setArtYear] = useState('');
@@ -163,6 +167,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     revokePendingBlobUrl();
     setIsOptimizingArtwork(false);
     setArtFrameStyle('none');
+    setArtWallY(undefined);
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     // Restore draft if returning from 3D Direct Wall Placement via '정보 수정'
@@ -179,9 +184,14 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       setArtFrameStyle(aw.frameStyle || 'none');
       setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
       setArtWallPos(aw.wallPosition || 0);
+      setArtWallY(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? aw.wallY : undefined);
       if (initialArtworkDraft.pendingFile) {
         setPendingArtworkFile(initialArtworkDraft.pendingFile);
-        setPendingPreviewUrl(aw.imageUrl || '');
+        const restoredUrl = aw.imageUrl || '';
+        if (restoredUrl.startsWith('blob:')) {
+          pendingBlobUrlRef.current = restoredUrl;
+        }
+        setPendingPreviewUrl(restoredUrl);
         setArtFileName(`${initialArtworkDraft.pendingFile.name} (WebP 최적화 완료)`);
         setArtImgUrl(initialArtworkDraft.previousImageUrl || '');
       } else {
@@ -246,7 +256,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         fetchSingleArtistFromSupabase(found.id).then((liveArtist) => {
           if (cancelled || !liveArtist) return;
           setMyArtist(liveArtist);
-          if (!initialArtworkDraft) {
+          if (!initialArtworkDraft && !editingArtworkIdRef.current) {
             const liveSpot = computeInitialSpot(liveArtist);
             setArtWall(liveSpot.wall);
             setArtWallPos(liveSpot.posNorm);
@@ -279,7 +289,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
       : [...allArtists, updatedArtist];
 
-    saveArtistsToStorage(nextArtists);
+    saveArtistsToStorage(nextArtists, { exactArtworkArtistId: updatedArtist.id });
     if (!options?.skipSupabase && !updatedArtist.isUserRoom) {
       upsertArtistToSupabase(updatedArtist);
     }
@@ -454,12 +464,14 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       return;
     }
     setErrorNotice(null);
+    const myOptGen = ++optimizeGenRef.current;
     setIsOptimizingArtwork(true);
     setPendingArtworkFile(null);
     revokePendingBlobUrl();
     setArtFileName(`${file.name} (WebP 최적화 중...)`);
     try {
       const optimized = await optimizeArtworkImageToWebp(file);
+      if (optimizeGenRef.current !== myOptGen) return;
       const previewUrl = URL.createObjectURL(optimized.file);
       pendingBlobUrlRef.current = previewUrl;
       setPendingPreviewUrl(previewUrl);
@@ -468,6 +480,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         `${optimized.file.name} (${formatFileSizeKb(optimized.optimizedBytes)} WebP 최적화 완료)`
       );
     } catch (err) {
+      if (optimizeGenRef.current !== myOptGen) return;
       setPendingArtworkFile(null);
       revokePendingBlobUrl();
       setArtFileName('');
@@ -479,7 +492,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       window.alert(msg);
       e.target.value = '';
     } finally {
-      setIsOptimizingArtwork(false);
+      if (optimizeGenRef.current === myOptGen) {
+        setIsOptimizingArtwork(false);
+      }
     }
   };
 
@@ -554,6 +569,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setArtFileName('');
     setArtWall(nextWall);
     setArtWallPos(Number((resolved.u / WALL_SCALE).toFixed(3)));
+    setArtWallY(undefined);
     setArtFrameStyle('none');
     setErrorNotice(null);
   };
@@ -579,6 +595,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setArtFileName('');
     setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
     setArtWallPos(aw.wallPosition || 0);
+    setArtWallY(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? aw.wallY : undefined);
     setArtFrameStyle(aw.frameStyle || 'none');
     modalBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -654,6 +671,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       imageUrl: previewOrUrl,
       wall: chosenWall,
       wallPosition: chosenPos,
+      ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
       widthMeter,
       heightMeter,
       frameStyle: artFrameStyle,
@@ -927,7 +945,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     }
     setDeleteConfirmArtId(null);
     void deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl);
-    commitArtistChanges(updated, '작품이 전시 목록에서 삭제되었습니다.');
+    // deleteArtworkFromSupabase가 DB 삭제 및 Storage 정리를 처리하므로 중복 upsert 생략
+    commitArtistChanges(updated, '작품이 전시 목록에서 삭제되었습니다.', { skipSupabase: true });
     playSfx('click');
   };
 
@@ -967,7 +986,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
     // Update local artists list & notify live 3D gallery view immediately
     commitArtistChanges(updatedArtist, message, { skipSupabase: true });
-    if (!updatedArtist.isUserRoom) {
+    // updateProfile()이 이미 user.isArtist=true일 때 public.artists를 갱신하므로 중복 DB UPDATE 방지
+    if (!updatedArtist.isUserRoom && !user.isArtist) {
       upsertArtistMetaToSupabase(updatedArtist);
     }
     playSfx(costToDeduct > 0 ? 'gift' : 'click');
@@ -2073,7 +2093,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                       }}
                                       className="absolute bg-white border border-stone-400 shadow-xs overflow-hidden pointer-events-none opacity-85"
                                     >
-                                      <img src={aw.imageUrl} alt="" className="w-full h-full object-cover" />
+                                      <img src={aw.imageUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                     </div>
                                   );
                                 })}
@@ -2095,7 +2115,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                     }`}
                                   >
                                     {pendingPreviewUrl || artImgUrl ? (
-                                      <img src={pendingPreviewUrl || artImgUrl} alt="" className="w-full h-full object-cover" />
+                                      <img src={pendingPreviewUrl || artImgUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                     ) : (
                                       <div className="w-full h-full bg-[#efe6d8]" />
                                     )}
@@ -2153,7 +2173,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             editingArtworkId === aw.id ? 'border-[#7c4f24] ring-1 ring-[#7c4f24]/30' : 'border-[#e3d2b9]'
                           }`}
                         >
-                          <img src={aw.imageUrl} alt="" className="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
+                          <img src={aw.imageUrl} alt="" loading="lazy" decoding="async" className="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
                           <div className="flex-1 min-w-0">
                             {aw.title?.trim() && (
                               <div className="font-bold text-[#4a3525] truncate">{aw.title.trim()}</div>
