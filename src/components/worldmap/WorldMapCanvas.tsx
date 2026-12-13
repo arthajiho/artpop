@@ -1674,6 +1674,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             code &&
             targetPlot &&
             !targetPlot.type.startsWith('landmark') &&
+            code !== 'E-012' &&
             !assignedByPlotCode.has(code)
           ) {
             assignedByPlotCode.set(code, artist);

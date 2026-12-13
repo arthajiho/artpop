@@ -10022,6 +10022,7 @@
             code &&
             targetPlot &&
             !String(targetPlot.type || '').startsWith('landmark') &&
+            code !== 'E-012' &&
             !assignedByCode.has(code)
           ) {
             assignedByCode.set(code, art);
