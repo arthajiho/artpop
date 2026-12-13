@@ -621,6 +621,16 @@ export default function GalleryPage() {
     };
     hydrateGalleryFromSupabase();
 
+    const mergeIncomingSponsorshipRecord = (incoming: SponsorshipRecord) => {
+      if (!active || !incoming || !incoming.id) return;
+      setSponsorships((prev) => {
+        if (prev.some((r) => r.id === incoming.id)) return prev;
+        const next = [incoming, ...prev];
+        sponsorshipsNextOffsetRef.current = Math.max(next.length, SPONSORSHIP_PAGE_LIMIT);
+        return next;
+      });
+    };
+
     const unsubRealtime = subscribeGalleryRealtime(artistId, {
       onArtistOrArtworkChange: async () => {
         // 해당 갤러리 1건 + 작품만 단건 조회 (전체 작가/작품 테이블 재조회 방지)
@@ -633,6 +643,7 @@ export default function GalleryPage() {
             : [...prev, liveFound]
         );
       },
+      onSponsorshipInserted: mergeIncomingSponsorshipRecord,
       onSponsorshipChange: async () => {
         const refreshLimit = Math.max(
           SPONSORSHIP_PAGE_LIMIT,
@@ -643,7 +654,18 @@ export default function GalleryPage() {
           limit: refreshLimit,
         });
         if (!active) return;
-        setSponsorships(livePage.records);
+        setSponsorships((prev) => {
+          const dbIds = new Set(livePage.records.map((r) => r.id));
+          // 최근 15초 내 브로드캐스트로 먼저 도착한 레코드가 DB 복제 지연 중 사라지지 않도록 보존
+          const recentBroadcastOnly = prev.filter((r) => {
+            if (dbIds.has(r.id)) return false;
+            const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
+            return Number.isFinite(ts) && Date.now() - ts < 15000;
+          });
+          return recentBroadcastOnly.length > 0
+            ? [...recentBroadcastOnly, ...livePage.records]
+            : livePage.records;
+        });
         setHasMoreSponsorships(livePage.hasMore);
         sponsorshipsNextOffsetRef.current = livePage.nextOffset;
       },
@@ -696,6 +718,57 @@ export default function GalleryPage() {
   const handleSelectSponsorProp = useCallback((prop: any) => {
     setSelectedProp(prop);
   }, []);
+
+  const sponsorReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleRealtimeSponsorReceived = useCallback(
+    (incoming: SponsorshipRecord) => {
+      if (!incoming || !incoming.id || !artistId) return;
+      const reqArtistId = artistId;
+      setSponsorships((prev) => {
+        if (prev.some((r) => r.id === incoming.id)) return prev;
+        const next = [incoming, ...prev];
+        sponsorshipsNextOffsetRef.current = Math.max(next.length, SPONSORSHIP_PAGE_LIMIT);
+        return next;
+      });
+      if (sponsorReconcileTimerRef.current) clearTimeout(sponsorReconcileTimerRef.current);
+      sponsorReconcileTimerRef.current = setTimeout(() => {
+        sponsorReconcileTimerRef.current = null;
+        if (activeArtistIdRef.current !== reqArtistId) return;
+        const refreshLimit = Math.max(
+          SPONSORSHIP_PAGE_LIMIT,
+          sponsorshipsNextOffsetRef.current || SPONSORSHIP_PAGE_LIMIT
+        );
+        fetchSponsorshipsPageFromSupabase(reqArtistId, { offset: 0, limit: refreshLimit })
+          .then((page) => {
+            if (activeArtistIdRef.current !== reqArtistId) return;
+            setSponsorships((prev) => {
+              const dbIds = new Set(page.records.map((r) => r.id));
+              const recentBroadcastOnly = prev.filter((r) => {
+                if (dbIds.has(r.id)) return false;
+                const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
+                return Number.isFinite(ts) && Date.now() - ts < 15000;
+              });
+              return recentBroadcastOnly.length > 0
+                ? [...recentBroadcastOnly, ...page.records]
+                : page.records;
+            });
+            setHasMoreSponsorships(page.hasMore);
+            sponsorshipsNextOffsetRef.current = page.nextOffset;
+          })
+          .catch(() => {});
+      }, 950);
+    },
+    [artistId]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (sponsorReconcileTimerRef.current) {
+        clearTimeout(sponsorReconcileTimerRef.current);
+        sponsorReconcileTimerRef.current = null;
+      }
+    };
+  }, [artistId]);
 
   const activeArtistIdRef = useRef(artistId);
   activeArtistIdRef.current = artistId;
@@ -1464,6 +1537,7 @@ export default function GalleryPage() {
         onSelectArtwork={setSelectedArtwork}
         sponsorships={sponsorships}
         onSelectSponsorProp={handleSelectSponsorProp}
+        onRealtimeSponsorReceived={handleRealtimeSponsorReceived}
         onOpenGuestbook={handleOpenGuestbook}
         onExitGallery={handleExitGallery}
         onOpenStatement={handleOpenStatement}

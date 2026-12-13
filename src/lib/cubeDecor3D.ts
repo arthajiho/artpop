@@ -238,213 +238,101 @@ export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMate
   });
 }
 
+const CUBE_WALL_TEXTURE_SPECS: Record<
+  string,
+  { url: string; repeatX: number; repeatY: number; roughness: number; ceilColor: number; bgColor: number }
+> = {
+  wall_brown: {
+    url: '/textures/walls/ARTPOP_WALL_BROWN.webp',
+    repeatX: 2,
+    repeatY: 1,
+    roughness: 0.9,
+    ceilColor: 0xede6de,
+    bgColor: 0x735f4f,
+  },
+  wall_gray: {
+    url: '/textures/walls/ARTPOP_WALL_GRAY.webp',
+    repeatX: 2,
+    repeatY: 1,
+    roughness: 0.9,
+    ceilColor: 0xe6e7e9,
+    bgColor: 0x9a9a9a,
+  },
+  wall_white: {
+    url: '/textures/walls/ARTPOP_WALL_WHITE.webp',
+    repeatX: 2,
+    repeatY: 1,
+    roughness: 0.9,
+    ceilColor: 0xf8f8f7,
+    bgColor: 0xf6f6f5,
+  },
+  wall_black: {
+    url: '/textures/walls/ARTPOP_WALL_BLACK.webp',
+    repeatX: 2,
+    repeatY: 1,
+    roughness: 0.88,
+    ceilColor: 0x353638,
+    bgColor: 0x2e2e2f,
+  },
+  wall_wainscoting_white: {
+    url: '/textures/walls/ARTPOP_WALL_WHITE.webp',
+    repeatX: 2,
+    repeatY: 1,
+    roughness: 0.88,
+    ceilColor: 0xf8f8f7,
+    bgColor: 0xf6f6f5,
+  },
+};
+
 export function createCubeWallMaterials(wallpaperId: string): CubeWallStyleSpec {
-  // 기본 단색 벽지(classic_white)는 불필요한 512x512 캔버스 할당 생략
-  if (wallpaperId === 'classic_white' || !wallpaperId) {
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xeeede6,
-      roughness: 0.90,
-      metalness: 0.0,
-      emissive: 0xeeede6,
-      emissiveIntensity: 0.14,
-    });
-    const ceilMat = new THREE.MeshStandardMaterial({
-      color: 0xeeede6,
-      roughness: 0.92,
-      metalness: 0.0,
-      emissive: 0xeeede6,
-      emissiveIntensity: 0.14,
-    });
-    return { wallMat, ceilMat, bgColor: 0xeeede6 };
-  }
-
-  const cv = document.createElement('canvas');
-  cv.width = 512;
-  cv.height = 512;
-  const ctx = cv.getContext('2d')!;
-  let useTex = false;
-  let repeatX = 2;
-  let repeatY = 1;
-  let wallColor = 0xeeede6;
-  let ceilColor = 0xeeede6;
-  let emissiveColor = 0xeeede6;
-  let emissiveIntensity = 0.14;
-  let roughness = 0.90;
-
-  if (wallpaperId === 'warm_linen') {
-    useTex = true;
-    repeatX = 4;
-    repeatY = 2;
-    wallColor = 0xffffff;
-    ceilColor = 0xf4ede0;
-    emissiveColor = 0xe8ddc9;
-    emissiveIntensity = 0.10;
-    ctx.fillStyle = '#ece2d0';
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(176, 155, 126, 0.18)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 512; i += 8) {
-      ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(512, i);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, 512);
-      ctx.stroke();
-    }
-  } else if (wallpaperId === 'sage_plaster') {
-    useTex = true;
-    repeatX = 2;
-    repeatY = 1;
-    wallColor = 0xffffff;
-    ceilColor = 0xedf2ea;
-    emissiveColor = 0xc9d7c5;
-    emissiveIntensity = 0.08;
-    ctx.fillStyle = '#cfdccb';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 65; i++) {
-      const gx = (i * 89) % 512;
-      const gy = (i * 61) % 512;
-      const rad = 40 + (i % 4) * 26;
-      const grad = ctx.createRadialGradient(gx, gy, 4, gx, gy, rad);
-      grad.addColorStop(0, i % 2 === 0 ? 'rgba(244, 249, 242, 0.18)' : 'rgba(145, 166, 141, 0.15)');
-      grad.addColorStop(1, 'rgba(207, 220, 203, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(gx - rad, gy - rad, rad * 2, rad * 2);
-    }
-  } else if (wallpaperId === 'peach_stripe') {
-    useTex = true;
-    repeatX = 4;
-    repeatY = 1;
-    wallColor = 0xffffff;
-    ceilColor = 0xfef4ec;
-    emissiveColor = 0xf8e0cf;
-    emissiveIntensity = 0.10;
-    for (let x = 0; x < 512; x += 64) {
-      ctx.fillStyle = (x / 64) % 2 === 0 ? '#fbf0e6' : '#f4dfd0';
-      ctx.fillRect(x, 0, 64, 512);
-    }
-    ctx.fillStyle = '#e7cbb7';
-    ctx.fillRect(0, 488, 512, 24);
-  } else if (wallpaperId === 'sky_cloud') {
-    useTex = true;
-    repeatX = 1;
-    repeatY = 1;
-    wallColor = 0xffffff;
-    ceilColor = 0xf0f7ff;
-    emissiveColor = 0xdbeafe;
-    emissiveIntensity = 0.10;
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#d9ebff');
-    grad.addColorStop(0.65, '#eaf4ff');
-    grad.addColorStop(1, '#f4f8fc');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-  } else if (wallpaperId === 'wood_wainscot') {
-    useTex = true;
-    repeatX = 3;
-    repeatY = 1;
-    wallColor = 0xffffff;
-    ceilColor = 0xf6f1e7;
-    emissiveColor = 0xe8dfd0;
-    emissiveIntensity = 0.08;
-    // Upper cream plaster
-    ctx.fillStyle = '#f3ede2';
-    ctx.fillRect(0, 0, 512, 336);
-    // Chair rail molding
-    ctx.fillStyle = '#b48d65';
-    ctx.fillRect(0, 330, 512, 16);
-    ctx.fillStyle = '#926d47';
-    ctx.fillRect(0, 344, 512, 4);
-    // Lower wood wainscot panels
-    ctx.fillStyle = '#c8a47c';
-    ctx.fillRect(0, 348, 512, 164);
-    for (let px = 16; px < 512; px += 128) {
-      ctx.fillStyle = '#ba956d';
-      ctx.fillRect(px, 366, 96, 118);
-      ctx.strokeStyle = '#8b6642';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(px, 366, 96, 118);
-    }
-    // Baseboard
-    ctx.fillStyle = '#8b6642';
-    ctx.fillRect(0, 492, 512, 20);
-  } else if (wallpaperId === 'brick_loft') {
-    useTex = true;
-    repeatX = 4;
-    repeatY = 2;
-    wallColor = 0xffffff;
-    ceilColor = 0xe8e2d8;
-    emissiveColor = 0x5c3629;
-    emissiveIntensity = 0.05;
-    roughness = 0.95;
-    ctx.fillStyle = '#d7cbc0';
-    ctx.fillRect(0, 0, 512, 512);
-    const bh = 32;
-    const bw = 96;
-    const brickPalette = ['#b46349', '#a6573e', '#bf7156', '#9b4f39'];
-    for (let r = 0; r < 16; r++) {
-      const y = r * bh;
-      const offset = r % 2 === 0 ? 0 : bw / 2;
-      for (let x = -bw; x < 512 + bw; x += bw) {
-        ctx.fillStyle = brickPalette[(r * 3 + Math.abs(Math.floor(x / bw))) % brickPalette.length];
-        ctx.fillRect(x + offset + 3, y + 3, bw - 6, bh - 6);
-      }
-    }
-  } else if (wallpaperId === 'midnight_velvet') {
-    useTex = true;
-    repeatX = 2;
-    repeatY = 1;
-    wallColor = 0xffffff;
-    ceilColor = 0x262e3d;
-    emissiveColor = 0x1e2636;
-    emissiveIntensity = 0.14;
-    roughness = 0.86;
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#2a3447');
-    grad.addColorStop(1, '#1e2636');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
-    ctx.lineWidth = 2;
-    for (let x = 0; x < 512; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 512);
-      ctx.stroke();
-    }
-  }
-
-  let wallMap: THREE.CanvasTexture | undefined;
-  if (useTex) {
-    wallMap = new THREE.CanvasTexture(cv);
+  const spec = CUBE_WALL_TEXTURE_SPECS[wallpaperId];
+  if (spec) {
+    const loader = new THREE.TextureLoader();
+    const wallMap = loader.load(spec.url);
     wallMap.wrapS = THREE.RepeatWrapping;
     wallMap.wrapT = THREE.RepeatWrapping;
-    wallMap.repeat.set(repeatX, repeatY);
+    wallMap.repeat.set(spec.repeatX, spec.repeatY);
+    wallMap.colorSpace = THREE.SRGBColorSpace;
+    wallMap.anisotropy = 4;
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: wallMap,
+      roughness: spec.roughness,
+      metalness: 0.0,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({
+      color: spec.ceilColor,
+      roughness: 0.92,
+      metalness: 0.0,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
+    return {
+      wallMat,
+      ceilMat,
+      bgColor: spec.bgColor,
+    };
   }
 
+  // 기본 아이보리 벽지 fallback (V2 인테리어 적용 시 기본 Wall_WarmIvory_Matte 유지)
   const wallMat = new THREE.MeshStandardMaterial({
-    color: wallColor,
-    map: wallMap,
-    roughness,
+    color: 0xeeede6,
+    roughness: 0.9,
     metalness: 0.0,
-    emissive: emissiveColor,
-    emissiveIntensity,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
   });
-
   const ceilMat = new THREE.MeshStandardMaterial({
-    color: ceilColor,
+    color: 0xeeede6,
     roughness: 0.92,
-    emissive: ceilColor,
-    emissiveIntensity: wallpaperId === 'midnight_velvet' ? 0.12 : 0.14,
+    metalness: 0.0,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
   });
-
-  return {
-    wallMat,
-    ceilMat,
-    bgColor: ceilColor,
-  };
+  return { wallMat, ceilMat, bgColor: 0xeeede6 };
 }
 
 export function applyCubeDecorPlacements(

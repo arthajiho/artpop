@@ -932,27 +932,48 @@ const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendCh
 });
 MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
 
-// 6. Memoized Non-Clickable Roadmap Silhouette Mini-Map HUD (No zones, no zoom/click; shows self, plaza, and artist's own cube if on map)
+// 6. Memoized Non-Clickable Roadmap Silhouette Mini-Map HUD (No zones, no zoom/click; shows self, plaza, landmarks, and artist's own cube if on map)
+interface MiniMapLandmarkPin {
+  code: string;
+  label: string;
+  xPct: number;
+  zPct: number;
+}
+
+const SEOUL_MINIMAP_LANDMARK_SPECS: ReadonlyArray<{ code: string; label: string }> = [
+  { code: 'A-050', label: '경복궁' },
+  { code: 'B-085', label: '남산타워' },
+  { code: 'E-022', label: '롯데타워' },
+  { code: 'E-012', label: '잠실경기장' },
+];
+
 interface MiniMapProps {
   miniMapPinRef: React.MutableRefObject<HTMLDivElement | null>;
   roadPathsD: string;
   myCubePos: { xPct: number; zPct: number } | null;
+  landmarks: MiniMapLandmarkPin[];
 }
 
 const PLAZA_XPCT = SEOUL_MINIMAP_SVG.plaza[0];
 const PLAZA_ZPCT = (SEOUL_MINIMAP_SVG.plaza[1] / 72) * 100;
 
-const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, myCubePos }) => (
+const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, myCubePos, landmarks }) => (
   <div className="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
     <div className="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
       <div className="flex items-center justify-between mb-1 px-0.5 gap-1">
         <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
-        {myCubePos && (
-          <span className="inline-flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-bold text-amber-700 shrink-0">
-            <span className="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block" />
-            내 큐브
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-blue-700">
+            <span className="w-1.5 h-1.5 rounded-[2px] bg-blue-600 inline-block" />
+            랜드마크
           </span>
-        )}
+          {myCubePos && (
+            <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-amber-700">
+              <span className="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block" />
+              내 큐브
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="relative w-full aspect-[100/72] rounded-xl overflow-hidden bg-[#f4efe6] border border-[#c8b8a2]">
@@ -1008,6 +1029,24 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, m
             <span className="w-1.5 h-1.5 rounded-full bg-sky-600 border border-white shadow-sm" />
           </span>
         </div>
+
+        {/* Seoul Landmarks (경복궁, 남산타워, 롯데타워, 잠실경기장) */}
+        {landmarks.map((lm) => (
+          <div
+            key={lm.code}
+            style={{
+              left: `${lm.xPct}%`,
+              top: `${lm.zPct}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-[8] flex flex-col items-center"
+          >
+            <span className="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm" />
+            <span className="mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap">
+              {lm.label}
+            </span>
+          </div>
+        ))}
 
         {/* Logged-in Artist's Own Cube Marker (shown ONLY when their cube is actually placed on the roadmap) */}
         {myCubePos && (
@@ -1070,6 +1109,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [isTerrainLoading, setIsTerrainLoading] = useState(true);
   const [minimapRoadsD, setMinimapRoadsD] = useState('');
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
+  const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
   const collisionEngineRef = useRef<SeoulTerrainCollisionEngine | null>(null);
   const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v2_seoul';
   const loadSavedWorldMapState = () => {
@@ -1708,6 +1748,18 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           });
         }
         setMyCubePos(resolvedMyCubePos);
+
+        // Compute the 4 Seoul landmark pins dynamically on the roadmap minimap
+        const resolvedLandmarks: MiniMapLandmarkPin[] = [];
+        for (let i = 0; i < SEOUL_MINIMAP_LANDMARK_SPECS.length; i++) {
+          const spec = SEOUL_MINIMAP_LANDMARK_SPECS[i];
+          const lp = plotByCode.get(spec.code);
+          if (lp) {
+            const pct = worldToSeoulMiniMapPct(lp.x, lp.z);
+            resolvedLandmarks.push({ code: spec.code, label: spec.label, xPct: pct.xPct, zPct: pct.zPct });
+          }
+        }
+        setLandmarkPins(resolvedLandmarks);
 
         // Pass 3: Render ALL 520 roadmap buildings (100% always visible via full-detail Gallery_v3_33KB InstancedMesh + Custom Plot GLBs at A-109 / B-111 + Shadow Proxy + Instanced Hitbox)
         const unitHeight = galleryV3Template ? galleryV3Template.unitHeight : 1.02;
@@ -2791,11 +2843,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       {/* Bottom Center: Isolated Memoized Character Chat Bar */}
       <MemoizedMapChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
 
-      {/* Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Own Cube if on map) */}
+      {/* Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Landmarks + Own Cube if on map) */}
       <MemoizedMiniMap
         miniMapPinRef={miniMapPinRef}
         roadPathsD={minimapRoadsD}
         myCubePos={myCubePos}
+        landmarks={landmarkPins}
       />
     </div>
   );

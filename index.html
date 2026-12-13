@@ -14,6 +14,7 @@
   <script defer src="./public/models/SponsorModels.data.js"></script>
   <script defer src="./public/models/ARTPOP_Door_Ivory_Slim.data.js"></script>
   <script defer src="./public/textures/floors/FloorTextures.data.js"></script>
+  <script defer src="./public/textures/walls/WallTextures.data.js"></script>
   <!-- Canvas Confetti CDN -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <!-- Supabase JS v2 CDN -->
@@ -723,14 +724,19 @@
         </button>
       </form>
 
-      <!-- Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Artist's Own Cube if on roadmap) -->
+      <!-- Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Landmarks + Artist's Own Cube if on roadmap) -->
       <div class="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
         <div class="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
           <div class="flex items-center justify-between mb-1 px-0.5 gap-1">
             <span class="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
-            <span id="wmMiniLegendMyCube" class="hidden inline-flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-bold text-amber-700 shrink-0">
-              <span class="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block"></span>내 큐브
-            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-blue-700">
+                <span class="w-1.5 h-1.5 rounded-[2px] bg-blue-600 inline-block"></span>랜드마크
+              </span>
+              <span id="wmMiniLegendMyCube" class="hidden inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-amber-700">
+                <span class="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block"></span>내 큐브
+              </span>
+            </div>
           </div>
           <div id="wmMiniMapBoard" class="relative w-full aspect-[100/72] rounded-xl overflow-hidden bg-[#f4efe6] border border-[#c8b8a2]">
             <svg viewBox="0 0 100 72" preserveAspectRatio="none" class="absolute inset-0 w-full h-full">
@@ -761,6 +767,9 @@
                 <span class="w-1.5 h-1.5 rounded-full bg-sky-600 border border-white shadow-sm"></span>
               </span>
             </div>
+
+            <!-- Seoul Landmarks Container (경복궁, 남산타워, 롯데타워, 잠실경기장) -->
+            <div id="wmMiniMapLandmarks" class="absolute inset-0 z-[8] pointer-events-none"></div>
 
             <!-- Logged-in Artist's Own Cube Marker (shown ONLY when their cube is placed on the roadmap) -->
             <div id="wmMiniMapMyCube" style="left: 54.5%; top: 53.61%; transform: translate(-50%, -50%);" class="hidden absolute z-10 flex flex-col items-center">
@@ -2058,6 +2067,55 @@
       state.isMoving = movingFlag || state.visualSpeed > 0.12;
     }
 
+    const sbActiveRoomSponsorSenders = new Map();
+
+    function sbNormalizeBroadcastSponsorHtml(raw, fallbackAid) {
+      if (!raw || typeof raw !== 'object') return null;
+      const id = String(raw.id || '').trim();
+      if (!id) return null;
+      const rawAid = String(raw.artistId || raw.artist_id || fallbackAid || '').trim();
+      const resolvedAid = rawAid ? sbNormalizeArtistUuid(rawAid) : '';
+      if (!resolvedAid) return null;
+      const rawIso =
+        (typeof raw.createdAtIso === 'string' && raw.createdAtIso) ||
+        (typeof raw.created_at === 'string' && raw.created_at) ||
+        new Date().toISOString();
+      const parsedMs = Number(raw.createdAtMs);
+      const createdAtMs = Number.isFinite(parsedMs) ? parsedMs : (Date.parse(rawIso) || Date.now());
+      return {
+        id,
+        artistId: resolvedAid,
+        type: String(raw.type || raw.itemType || raw.item_type || 'bouquet'),
+        sender: String(raw.sender || raw.senderNickname || raw.sender_nickname || '관람객'),
+        artworkId: raw.artworkId || raw.artwork_id || undefined,
+        artworkTitle: String(raw.artworkTitle || raw.artwork_title || ''),
+        message: String(raw.message || ''),
+        wall: sbNormalizeSponsorWall(raw.wall),
+        wallPos: Number.isFinite(Number(raw.wallPos ?? raw.wall_pos)) ? Number(raw.wallPos ?? raw.wall_pos) : 0,
+        time: '방금 전',
+        createdAtIso: rawIso,
+        createdAtMs
+      };
+    }
+
+    function sbBroadcastSponsorshipToRoom(artistId, prop) {
+      if (!artistId || !prop) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const roomId = 'gallery:' + resolvedAid;
+      const sender = sbActiveRoomSponsorSenders.get(roomId);
+      if (sender) {
+        sender(prop);
+        return;
+      }
+      if ('BroadcastChannel' in window) {
+        try {
+          const tmpBc = new BroadcastChannel('artpop-pos-' + roomId);
+          tmpBc.postMessage({ type: 'sponsor', peerId: 'direct', record: prop });
+          tmpBc.close();
+        } catch (e) {}
+      }
+    }
+
     function createSbRealtimePositionSync(options) {
       const {
         roomId,
@@ -2067,6 +2125,7 @@
         initialPos,
         onPeerPosition,
         onPeerChat,
+        onPeerSponsor,
         onPeerLeave
       } = options;
       const prevDispose = sbActiveRoomControllers.get(roomId);
@@ -2260,6 +2319,13 @@
                 onPeerChat(payload.peerId, String(payload.text || ''));
               }
             })
+            .on('broadcast', { event: 'sponsor' }, ({ payload }) => {
+              if (disposed || !onPeerSponsor || !payload) return;
+              if (payload.peerId && payload.peerId === peerId) return;
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const rec = sbNormalizeBroadcastSponsorHtml(payload.record || payload, fallbackAid);
+              if (rec) onPeerSponsor(rec);
+            })
             .on('broadcast', { event: 'leave' }, ({ payload }) => {
               if (disposed || !onPeerLeave) return;
               const leftPeerId = String((payload && payload.peerId) || '');
@@ -2406,6 +2472,11 @@
               }
             }
             else if (msg.type === 'chat' && onPeerChat) onPeerChat(msg.peerId, String(msg.text || ''));
+            else if (msg.type === 'sponsor' && onPeerSponsor) {
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const rec = sbNormalizeBroadcastSponsorHtml(msg.record || msg.payload, fallbackAid);
+              if (rec) onPeerSponsor(rec);
+            }
             else if (msg.type === 'leave' && onPeerLeave) onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
           };
           try { bcChannel.postMessage({ type: 'hello', peerId }); } catch (e) {}
@@ -2475,6 +2546,38 @@
         }
         if (bcChannel) {
           try { bcChannel.postMessage({ type: 'chat', peerId, text }); } catch (e) {}
+        }
+      };
+
+      const sendSponsorEvent = (prop) => {
+        if (disposed || leaveSent || !prop) return;
+        const resolvedAid = prop.artistId
+          ? sbNormalizeArtistUuid(prop.artistId)
+          : (roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '');
+        const itemType = String(prop.type || prop.itemType || 'bouquet');
+        const senderNick = String(prop.sender || prop.senderNickname || '관람객');
+        const meta = typeof getSponsorItemMeta === 'function' ? getSponsorItemMeta(itemType) : null;
+        const wireRecord = {
+          id: String(prop.id || ''),
+          artistId: resolvedAid,
+          artworkId: prop.artworkId || '',
+          artworkTitle: prop.artworkTitle || '',
+          senderNickname: senderNick,
+          sender: senderNick,
+          itemType,
+          type: itemType,
+          itemEmoji: prop.itemEmoji || (meta ? meta.emoji : '💐'),
+          message: prop.message || '',
+          wall: sbNormalizeSponsorWall(prop.wall),
+          wallPos: Number.isFinite(Number(prop.wallPos)) ? Number(prop.wallPos) : 0,
+          createdAtIso: prop.createdAtIso || new Date().toISOString(),
+          createdAtMs: Number.isFinite(Number(prop.createdAtMs)) ? Number(prop.createdAtMs) : Date.now()
+        };
+        if (sbChannel && isSubscribed) {
+          sbChannel.send({ type: 'broadcast', event: 'sponsor', payload: { peerId, record: wireRecord } }).catch(() => {});
+        }
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'sponsor', peerId, record: wireRecord }); } catch (e) {}
         }
       };
 
@@ -2581,6 +2684,9 @@
         if (sbActiveRoomControllers.get(roomId) === dispose) {
           sbActiveRoomControllers.delete(roomId);
         }
+        if (sbActiveRoomSponsorSenders.get(roomId) === sendSponsorEvent) {
+          sbActiveRoomSponsorSenders.delete(roomId);
+        }
         window.removeEventListener('artpop-force-leave', handleForceLeave);
         window.removeEventListener('pagehide', handlePageExit);
         window.removeEventListener('beforeunload', handlePageExit);
@@ -2592,10 +2698,12 @@
       };
 
       sbActiveRoomControllers.set(roomId, dispose);
+      sbActiveRoomSponsorSenders.set(roomId, sendSponsorEvent);
 
       return {
         sendPositionThrottled,
         sendChatBubble,
+        sendSponsorEvent,
         updateNickname,
         isPeerPresent: (id) => activePresencePeers.has(id),
         leaveNow,
@@ -2786,15 +2894,13 @@
     ];
 
     const CUBE_DECOR_ITEMS = [
-      // 1. 벽지 (8종)
+      // 1. 벽지 (6종: 기본 아이보리 + 첨부 텍스처 4종 + 3D 화이트 웨인스코팅)
       { id: 'ivory_gallery', category: 'wallpaper', name: '아이보리', emoji: '⬜', cost: 0, description: '기본 제공되는 화이트큐브 아이보리 벽지', swatch: 'linear-gradient(135deg, #f7f4ec 0%, #ebe5d6 100%)', isDefault: true },
-      { id: 'warm_linen', category: 'wallpaper', name: '따뜻한 린넨 패브릭', emoji: '🧵', cost: 200, description: '부드러운 직조 질감이 살아있는 베이지 린넨 벽지', swatch: 'repeating-linear-gradient(45deg, #ede4d3, #ede4d3 4px, #e3d6c0 4px, #e3d6c0 8px)' },
-      { id: 'sage_plaster', category: 'wallpaper', name: '세이지 플라스터', emoji: '🟩', cost: 300, description: '유럽 아틀리에 감성의 차분한 세이지 그린 미장벽', swatch: 'linear-gradient(135deg, #d7e2d4 0%, #bfcfb9 100%)' },
-      { id: 'peach_stripe', category: 'wallpaper', name: '크림 피치 스트라이프', emoji: '🟧', cost: 350, description: '포근하고 사랑스러운 크림·피치 세로 줄무늬 벽지', swatch: 'repeating-linear-gradient(90deg, #fceee4 0px, #fceee4 10px, #f5d8c5 10px, #f5d8c5 20px)' },
-      { id: 'sky_cloud', category: 'wallpaper', name: '파스텔 스카이 블루', emoji: '🟦', cost: 350, description: '맑고 화사한 하늘빛 파스텔 모던 벽지', swatch: 'linear-gradient(180deg, #dbeafe 0%, #eef6ff 100%)' },
-      { id: 'wood_wainscot', category: 'wallpaper', name: '클래식 웨인스코팅', emoji: '🪵', cost: 500, description: '하단 원목 몰딩 패널과 크림 벽의 클래식 인테리어', swatch: 'linear-gradient(180deg, #f5efe3 0%, #f5efe3 62%, #c9a882 62%, #b08b64 100%)' },
-      { id: 'brick_loft', category: 'wallpaper', name: '브릭 로프트 벽돌', emoji: '🧱', cost: 550, description: '뉴욕 스튜디오 감성의 따뜻한 노출 테라코타 브릭', swatch: 'repeating-linear-gradient(0deg, #b86b52 0px, #b86b52 8px, #d8c3b4 8px, #d8c3b4 10px)' },
-      { id: 'midnight_velvet', category: 'wallpaper', name: '미드나잇 다크 갤러리', emoji: '⬛', cost: 600, description: '작품과 조명이 극적으로 돋보이는 딥 슬레이트 다크 벽', swatch: 'linear-gradient(135deg, #27303f 0%, #1a202c 100%)' },
+      { id: 'wall_brown', category: 'wallpaper', name: '브라운', emoji: '🟫', cost: 350, description: '차분하고 포근한 웜 브라운 매트 벽지', swatch: 'linear-gradient(135deg, #7f6856 0%, #685445 100%)' },
+      { id: 'wall_gray', category: 'wallpaper', name: '그레이', emoji: '🪨', cost: 350, description: '모던하고 세련된 뉴트럴 그레이 매트 벽지', swatch: 'linear-gradient(135deg, #a6a6a6 0%, #8f8f8f 100%)' },
+      { id: 'wall_white', category: 'wallpaper', name: '화이트', emoji: '⬜', cost: 350, description: '작품이 선명하게 돋보이는 깔끔한 순백 화이트 벽지', swatch: 'linear-gradient(135deg, #fafafa 0%, #efefef 100%)' },
+      { id: 'wall_black', category: 'wallpaper', name: '블랙', emoji: '⬛', cost: 350, description: '전시 집중도를 극대화하는 시크한 매트 블랙 벽지', swatch: 'linear-gradient(135deg, #353535 0%, #242424 100%)' },
+      { id: 'wall_wainscoting_white', category: 'wallpaper', name: '화이트 웨인스코팅', emoji: '🏛️', cost: 500, description: '입체적인 클래식 화이트 웨인스코팅 하단 몰딩 벽지', swatch: 'linear-gradient(180deg, #fafaf8 0%, #f5f5f2 56%, #e3e3de 56%, #e3e3de 61%, #f3f3ef 61%, #e9e9e4 100%)' },
       // 2. 바닥 (7종: 기본 그레이 + 첨부 텍스처 6종)
       { id: 'classic_gray', category: 'floor', name: '그레이', emoji: '🪨', cost: 0, description: '기본 제공되는 모던 화이트큐브 그레이 바닥', swatch: 'linear-gradient(135deg, #b2b8c2 0%, #98a0ad 100%)', isDefault: true },
       { id: 'floor_black', category: 'floor', name: '블랙', emoji: '⬛', cost: 350, description: '깊고 시크한 차콜 블랙 마블 포셀린 타일 바닥', swatch: 'linear-gradient(135deg, #2b2c2e 0%, #1c1d1f 100%)' },
@@ -2831,13 +2937,7 @@
 
     const CUBE_DECOR_ICON_SVG_INNER = {
       ivory_gallery: `<rect x="6" y="5" width="21" height="26" rx="2.5" fill="#f7f4ec" stroke="#c8bda8" stroke-width="1.5"/><path d="M24 5h4a2.5 2.5 0 0 1 2.5 2.5v21A2.5 2.5 0 0 1 28 31h-4" fill="#e9e1cf" stroke="#b5a890" stroke-width="1.4"/><ellipse cx="27.2" cy="8" rx="2.3" ry="1.3" fill="#d4c8b0"/><line x1="10" y1="11" x2="21" y2="11" stroke="#e4dccb" stroke-width="1.3" stroke-linecap="round"/><line x1="10" y1="16" x2="18" y2="16" stroke="#e4dccb" stroke-width="1.3" stroke-linecap="round"/>`,
-      warm_linen: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#ede4d3" stroke="#bda98d" stroke-width="1.5"/><path d="M8 10h20M8 15h20M8 20h20M8 25h20" stroke="#d5c4a9" stroke-width="1.2" stroke-linecap="round"/><path d="M11 8v20M16 8v20M21 8v20M26 8v20" stroke="#cbb89a" stroke-width="1.1" stroke-dasharray="2 2.5" stroke-linecap="round"/>`,
-      sage_plaster: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#cfe0ca" stroke="#89a383" stroke-width="1.5"/><path d="M9 12c3-2 7-1 11 0s6-1 8-2" fill="none" stroke="#eef5ec" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/><path d="M8 19c4 1.5 9-1.5 14 0 2 .6 4 .3 6-.5" fill="none" stroke="#9fb898" stroke-width="1.8" stroke-linecap="round"/><path d="M10 25c4-1 10 1 16-1" fill="none" stroke="#e4efe0" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>`,
-      peach_stripe: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#fceee4" stroke="#d9a88c" stroke-width="1.5"/><rect x="9.5" y="6" width="3.8" height="24" fill="#f2cbb4"/><rect x="16.2" y="6" width="3.8" height="24" fill="#f2cbb4"/><rect x="22.9" y="6" width="3.8" height="24" fill="#f2cbb4"/><rect x="5" y="5" width="26" height="26" rx="3" fill="none" stroke="#d9a88c" stroke-width="1.5"/>`,
-      sky_cloud: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#d9ecff" stroke="#84b4e3" stroke-width="1.5"/><path d="M11 22h13a3.5 3.5 0 0 0 .4-6.95A4.8 4.8 0 0 0 15.8 13.5a3.8 3.8 0 0 0-4.8 8.5Z" fill="#ffffff" opacity="0.92"/><path d="M9 11h6" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>`,
-      wood_wainscot: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#f5efe3" stroke="#9e7a52" stroke-width="1.5"/><rect x="5.8" y="18" width="24.4" height="12.2" rx="1" fill="#c7a176"/><line x1="5" y1="18" x2="31" y2="18" stroke="#8c673f" stroke-width="1.6"/><rect x="8.5" y="21" width="7.5" height="6.8" rx="0.8" fill="#d8b58b" stroke="#8f6b44" stroke-width="1.1"/><rect x="20" y="21" width="7.5" height="6.8" rx="0.8" fill="#d8b58b" stroke="#8f6b44" stroke-width="1.1"/>`,
-      brick_loft: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#dfd0c3" stroke="#8f4c36" stroke-width="1.5"/><rect x="6.5" y="7" width="10.5" height="5" rx="0.8" fill="#b8654b"/><rect x="19" y="7" width="10.5" height="5" rx="0.8" fill="#c7755a"/><rect x="6.5" y="14" width="5" height="5" rx="0.8" fill="#c7755a"/><rect x="13.5" y="14" width="10" height="5" rx="0.8" fill="#a8573f"/><rect x="25.5" y="14" width="4" height="5" rx="0.8" fill="#be6b50"/><rect x="6.5" y="21" width="10.5" height="5" rx="0.8" fill="#ad5c43"/><rect x="19" y="21" width="10.5" height="5" rx="0.8" fill="#c26e53"/><rect x="6.5" y="27.5" width="23" height="2.2" rx="0.6" fill="#9c4f38"/>`,
-      midnight_velvet: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#232c3d" stroke="#111827" stroke-width="1.5"/><polygon points="18,6 10,20 26,20" fill="#fde68a" opacity="0.24"/><rect x="12.5" y="13" width="11" height="12" rx="1" fill="#374359" stroke="#d4af5a" stroke-width="1.3"/><circle cx="18" cy="7" r="1.4" fill="#fde68a"/>`,
+      wall_wainscoting_white: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#fafaf8" stroke="#c9c9c2" stroke-width="1.5"/><rect x="5.8" y="17.5" width="24.4" height="12.7" rx="1" fill="#f1f1ed"/><line x1="5" y1="17.5" x2="31" y2="17.5" stroke="#b8b8b0" stroke-width="1.8"/><line x1="5.8" y1="19.1" x2="30.2" y2="19.1" stroke="#ffffff" stroke-width="1"/><rect x="8.2" y="21" width="8" height="6.8" rx="0.8" fill="#fafaf8" stroke="#c7c7bf" stroke-width="1.2"/><rect x="19.8" y="21" width="8" height="6.8" rx="0.8" fill="#fafaf8" stroke="#c7c7bf" stroke-width="1.2"/>`,
       classic_gray: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#aeb5c0" stroke="#6e7785" stroke-width="1.5"/><line x1="18" y1="5.5" x2="18" y2="30.5" stroke="#8c95a3" stroke-width="1.1"/><line x1="5.5" y1="18" x2="30.5" y2="18" stroke="#8c95a3" stroke-width="1.1"/><path d="M8 9l4 4M22 22l4 4" stroke="#d4dae3" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>`,
       gallery_warm: `<rect x="5" y="8" width="26" height="3" rx="1.5" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1.2"/><line x1="10" y1="11" x2="10" y2="14" stroke="#9ca3af" stroke-width="1.4"/><line x1="18" y1="11" x2="18" y2="14" stroke="#9ca3af" stroke-width="1.4"/><line x1="26" y1="11" x2="26" y2="14" stroke="#9ca3af" stroke-width="1.4"/><rect x="7.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><rect x="15.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><rect x="23.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><polygon points="8,19 12,19 14,29 6,29" fill="#fef3c7" opacity="0.85"/><polygon points="16,19 20,19 22,29 14,29" fill="#fef3c7" opacity="0.85"/><polygon points="24,19 28,19 30,29 22,29" fill="#fef3c7" opacity="0.85"/>`,
       sunlit_morning: `<rect x="10" y="6" width="16" height="3.2" rx="1.5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/><path d="M12 9.2h12a6 6 0 0 1-12 0Z" fill="#fef9c3" stroke="#eab308" stroke-width="1.3"/><line x1="18" y1="19" x2="18" y2="28" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/><line x1="12" y1="18" x2="8.5" y2="25.5" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/><line x1="24" y1="18" x2="27.5" y2="25.5" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/>`,
@@ -2862,6 +2962,27 @@
       neon_art_sign: `<rect x="4.5" y="10.5" width="27" height="15" rx="4" fill="#1f1827" stroke="#f472b6" stroke-width="2"/><text x="18" y="20.8" text-anchor="middle" font-size="8.6" font-weight="900" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fde68a">ART</text><circle cx="8" cy="14" r="1" fill="#38bdf8"/><circle cx="28" cy="22" r="1" fill="#38bdf8"/>`
     };
 
+    const CUBE_WALL_TEXTURE_SPECS_HTML = {
+      wall_brown: { file: 'ARTPOP_WALL_BROWN.webp', repeatX: 2, repeatY: 1, roughness: 0.90, ceilColor: 0xede6de, bgColor: 0x735f4f },
+      wall_gray:  { file: 'ARTPOP_WALL_GRAY.webp',  repeatX: 2, repeatY: 1, roughness: 0.90, ceilColor: 0xe6e7e9, bgColor: 0x9a9a9a },
+      wall_white: { file: 'ARTPOP_WALL_WHITE.webp', repeatX: 2, repeatY: 1, roughness: 0.90, ceilColor: 0xf8f8f7, bgColor: 0xf6f6f5 },
+      wall_black: { file: 'ARTPOP_WALL_BLACK.webp', repeatX: 2, repeatY: 1, roughness: 0.88, ceilColor: 0x353638, bgColor: 0x2e2e2f },
+      wall_wainscoting_white: { file: 'ARTPOP_WALL_WHITE.webp', texDataKey: 'wall_white', useSvgIcon: true, repeatX: 2, repeatY: 1, roughness: 0.88, ceilColor: 0xf8f8f7, bgColor: 0xf6f6f5 }
+    };
+
+    function getWallTextureUrlHtml(wallpaperId) {
+      const spec = CUBE_WALL_TEXTURE_SPECS_HTML[wallpaperId];
+      if (!spec) return '';
+      const dataKey = spec.texDataKey || wallpaperId;
+      const dataMap = window.__ARTPOP_WALL_TEX_DATA_URLS__;
+      if (dataMap && typeof dataMap[dataKey] === 'string' && dataMap[dataKey].length > 0) {
+        return dataMap[dataKey];
+      }
+      return window.location.protocol === 'file:'
+        ? `./public/textures/walls/${spec.file}`
+        : `/textures/walls/${spec.file}`;
+    }
+
     const CUBE_FLOOR_TEXTURE_SPECS_HTML = {
       floor_black: { file: 'ARTPOP_FLOOR_BLACK.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
       floor_brown: { file: 'ARTPOP_FLOOR_BROWN.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
@@ -2884,6 +3005,11 @@
     }
 
     function getCubeDecorSwatchHtml(item) {
+      const wallSpec = item && CUBE_WALL_TEXTURE_SPECS_HTML[item.id];
+      if (wallSpec && !wallSpec.useSvgIcon) {
+        const url = getWallTextureUrlHtml(item.id);
+        if (url) return `url('${url}') center / cover no-repeat`;
+      }
       if (item && CUBE_FLOOR_TEXTURE_SPECS_HTML[item.id]) {
         const url = getFloorTextureUrlHtml(item.id);
         if (url) return `url('${url}') center / cover no-repeat`;
@@ -2892,6 +3018,13 @@
     }
 
     function renderCubeDecorIconHtml(item) {
+      const wallSpec = item && CUBE_WALL_TEXTURE_SPECS_HTML[item.id];
+      if (wallSpec && !wallSpec.useSvgIcon) {
+        const url = getWallTextureUrlHtml(item.id);
+        if (url) {
+          return `<img src="${url}" alt="" loading="lazy" decoding="async" class="w-7 h-7 rounded-md object-cover border border-black/20 shadow-2xs block" />`;
+        }
+      }
       if (item && CUBE_FLOOR_TEXTURE_SPECS_HTML[item.id]) {
         const url = getFloorTextureUrlHtml(item.id);
         if (url) {
@@ -4451,7 +4584,16 @@
             }
             return true;
           });
-          merged = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+          // 최근 15초 내 브로드캐스트로 먼저 도착한 타 유저 후원 기록이 DB 복제 지연 중 사라지지 않도록 보존
+          const unsyncedIds = new Set(remainingUnsynced.map(r => r.id));
+          const prevLocal = Array.isArray(sponsorships[resolvedAid]) ? sponsorships[resolvedAid] : [];
+          const recentBroadcastOnly = prevLocal.filter(r => {
+            if (!r || !r.id || !r._fromBroadcast) return false;
+            if (dbIds.has(r.id) || unsyncedIds.has(r.id)) return false;
+            const ts = sbGetSponsorshipTimestampMs(r) ?? 0;
+            return ts > 0 && Date.now() - ts < 15000;
+          });
+          merged = [...recentBroadcastOnly, ...remainingUnsynced, ...dbRecords].sort((a, b) => {
             const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
             const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
             return tB - tA;
@@ -4510,14 +4652,46 @@
       return { ok: true };
     }
 
+    function sbMergeIncomingSponsorshipHtml(artistId, rawRec, opts = {}) {
+      if (!artistId || !rawRec) return false;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const norm = sbNormalizeBroadcastSponsorHtml(rawRec, resolvedAid);
+      if (!norm) return false;
+      if (opts.fromBroadcast) norm._fromBroadcast = true;
+      if (!Array.isArray(sponsorships[resolvedAid])) sponsorships[resolvedAid] = [];
+      if (sponsorships[resolvedAid].some(r => r && r.id === norm.id)) return false;
+      sponsorships[resolvedAid] = [norm, ...sponsorships[resolvedAid]];
+      guestbookNextOffsetByArtist[resolvedAid] = Math.max(
+        sponsorships[resolvedAid].length,
+        SB_SPONSORSHIP_PAGE_LIMIT
+      );
+      saveSponsorshipsData(resolvedAid);
+      if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
+        const countEl = document.getElementById('guestbookCount');
+        if (countEl) countEl.innerText = sbGetMergedArtistSponsorships(resolvedAid).length;
+        if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+          renderGallerySponsoredProps();
+        }
+        if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
+          renderGuestbookPage(guestbookCurrentPage);
+        }
+      }
+      return true;
+    }
+
     async function sbInsertSponsorship(artistId, prop, updatedArtwork) {
       if (!artistId || !prop) return;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
       sbMarkSponsorshipUnsynced(resolvedAid, prop);
+      // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
+      sbBroadcastSponsorshipToRoom(resolvedAid, prop);
       if (!sbClient) return;
 
       const insertTask = (async () => {
-        await sbPersistSponsorshipRow(resolvedAid, prop);
+        const ok = await sbPersistSponsorshipRow(resolvedAid, prop);
+        if (ok) {
+          sbBroadcastSponsorshipToRoom(resolvedAid, prop);
+        }
         if (updatedArtwork && updatedArtwork.id) {
           try {
             const payloadCounts = {
@@ -4797,6 +4971,7 @@
     let sbRealtimeSponsorPendingId = null;
     let sbRealtimeFollowsTimer = null;
     let sbRealtimeReconnectTimer = null;
+    let sbRealtimeSafetyInterval = null;
     let sbMainRealtimeChannel = null;
     let sbMainRealtimeSeq = 0;
     let sbMainRealtimeSubscribed = false;
@@ -4809,6 +4984,7 @@
       if (sbRealtimeSponsorTimer) { clearTimeout(sbRealtimeSponsorTimer); sbRealtimeSponsorTimer = null; }
       if (sbRealtimeFollowsTimer) { clearTimeout(sbRealtimeFollowsTimer); sbRealtimeFollowsTimer = null; }
       if (sbRealtimeReconnectTimer) { clearTimeout(sbRealtimeReconnectTimer); sbRealtimeReconnectTimer = null; }
+      if (sbRealtimeSafetyInterval) { clearInterval(sbRealtimeSafetyInterval); sbRealtimeSafetyInterval = null; }
       if (sbClient && sbMainRealtimeChannel) {
         const ch = sbMainRealtimeChannel;
         sbMainRealtimeChannel = null;
@@ -5043,7 +5219,12 @@
             const rawAid = payload.new?.artist_id || payload.old?.artist_id || '';
             const aid = rawAid ? sbNormalizeArtistUuid(rawAid) : '';
             if (aid) {
-              if (curAid === aid) scheduleSponsorSync(curAid);
+              if (curAid === aid) {
+                if (payload.eventType === 'INSERT' && payload.new && payload.new.id) {
+                  sbMergeIncomingSponsorshipHtml(curAid, payload.new, { fromBroadcast: false });
+                }
+                scheduleSponsorSync(curAid);
+              }
               return;
             }
             // REPLICA IDENTITY DEFAULT 환경의 DELETE 이벤트: payload.old.id로 현재 큐브 방명록 여부 판별
@@ -5074,6 +5255,9 @@
             if (sbMainRealtimeChannel !== ch) return;
             if (status === 'SUBSCRIBED') {
               sbMainRealtimeSubscribed = true;
+              if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+                scheduleSponsorSync(sbNormalizeArtistUuid(currentArtist.id));
+              }
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
               sbMainRealtimeSubscribed = false;
               if (sbRealtimeReconnectTimer) clearTimeout(sbRealtimeReconnectTimer);
@@ -5086,6 +5270,17 @@
             }
           });
         sbMainRealtimeChannel = ch;
+        sbRealtimeSafetyInterval = setInterval(() => {
+          if (document.hidden) return;
+          if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+            const curAid = sbNormalizeArtistUuid(currentArtist.id);
+            const refreshLimit = Math.max(
+              SB_SPONSORSHIP_PAGE_LIMIT,
+              guestbookNextOffsetByArtist[curAid] || SB_SPONSORSHIP_PAGE_LIMIT
+            );
+            sbHydrateSponsorships(curAid, { offset: 0, limit: refreshLimit });
+          }
+        }, 15000);
       } catch (e) {}
     }
 
@@ -10069,6 +10264,33 @@
           }
         }
 
+        // Render the 4 Seoul Landmarks (경복궁, 남산타워, 롯데타워, 잠실경기장) on the roadmap minimap
+        const miniLandmarksEl = document.getElementById('wmMiniMapLandmarks');
+        if (miniLandmarksEl) {
+          const { minX, maxX, minZ, maxZ } = SEOUL_WORLD_BOUNDS_HTML;
+          const lmSpecs = [
+            { code: 'A-050', label: '경복궁' },
+            { code: 'B-085', label: '남산타워' },
+            { code: 'E-022', label: '롯데타워' },
+            { code: 'E-012', label: '잠실경기장' }
+          ];
+          const lmHtml = [];
+          for (let i = 0; i < lmSpecs.length; i++) {
+            const spec = lmSpecs[i];
+            const lp = plotByCode.get(spec.code);
+            if (!lp) continue;
+            const lxPct = Math.max(2, Math.min(98, ((lp.x - minX) / (maxX - minX)) * 100));
+            const lzPct = Math.max(2, Math.min(98, ((lp.z - minZ) / (maxZ - minZ)) * 100));
+            lmHtml.push(
+              `<div style="left: ${lxPct.toFixed(2)}%; top: ${lzPct.toFixed(2)}%; transform: translate(-50%, -50%);" class="absolute flex flex-col items-center">` +
+                `<span class="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm"></span>` +
+                `<span class="mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap">${spec.label}</span>` +
+              `</div>`
+            );
+          }
+          miniLandmarksEl.innerHTML = lmHtml.join('');
+        }
+
         // Pass 3: Render ALL 520 buildings using unified 2-tier Distance LOD InstancedMesh + Custom Plot GLBs (A-109, B-111) + Shadow Proxy + Instanced Click Hitbox
         const unitHeight = galleryV3Template ? galleryV3Template.unitHeight : 1.02;
         const allBuildingSlots = [];
@@ -11972,7 +12194,7 @@
     let charSpeechTimeout = null;
     let clickableMeshes = [];
     let isMouseDown = false, prevMouse = { x: 0, y: 0 };
-    let cameraOrbit = { yaw: 0, pitch: 0.50, distance: 3.9 };
+    let cameraOrbit = { yaw: 0, pitch: 0.30, distance: 3.9 };
     let charPos = { x: 0, z: 0.90, angle: Math.PI };
     let keysPressed = {};
 
@@ -13334,83 +13556,50 @@
     }
 
     function createCubeWallMaterialsHtml(wallpaperId) {
-      const cv = document.createElement('canvas');
-      cv.width = 512; cv.height = 512;
-      const ctx = cv.getContext('2d');
-      let useTex = false, repeatX = 2, repeatY = 1;
-      let wallColor = 0xeeede6, ceilColor = 0xeeede6, emissiveColor = 0xeeede6, emissiveIntensity = 0.14, roughness = 0.90;
+      const spec = CUBE_WALL_TEXTURE_SPECS_HTML[wallpaperId];
+      if (spec) {
+        const url = getWallTextureUrlHtml(wallpaperId);
+        const loader = new THREE.TextureLoader();
+        const wallMap = loader.load(url);
+        wallMap.wrapS = THREE.RepeatWrapping;
+        wallMap.wrapT = THREE.RepeatWrapping;
+        wallMap.repeat.set(spec.repeatX, spec.repeatY);
+        wallMap.encoding = THREE.sRGBEncoding;
+        wallMap.anisotropy = 4;
 
-      if (wallpaperId === 'warm_linen') {
-        useTex = true; repeatX = 4; repeatY = 2; wallColor = 0xffffff; ceilColor = 0xf4ede0; emissiveColor = 0xe8ddc9; emissiveIntensity = 0.10;
-        ctx.fillStyle = '#ece2d0'; ctx.fillRect(0, 0, 512, 512);
-        ctx.strokeStyle = 'rgba(176, 155, 126, 0.18)'; ctx.lineWidth = 2;
-        for (let i = 0; i < 512; i += 8) {
-          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
-        }
-      } else if (wallpaperId === 'sage_plaster') {
-        useTex = true; repeatX = 2; repeatY = 1; wallColor = 0xffffff; ceilColor = 0xedf2ea; emissiveColor = 0xc9d7c5; emissiveIntensity = 0.08;
-        ctx.fillStyle = '#cfdccb'; ctx.fillRect(0, 0, 512, 512);
-        for (let i = 0; i < 65; i++) {
-          const gx = (i * 89) % 512, gy = (i * 61) % 512, rad = 40 + (i % 4) * 26;
-          const grad = ctx.createRadialGradient(gx, gy, 4, gx, gy, rad);
-          grad.addColorStop(0, i % 2 === 0 ? 'rgba(244, 249, 242, 0.18)' : 'rgba(145, 166, 141, 0.15)');
-          grad.addColorStop(1, 'rgba(207, 220, 203, 0)');
-          ctx.fillStyle = grad; ctx.fillRect(gx - rad, gy - rad, rad * 2, rad * 2);
-        }
-      } else if (wallpaperId === 'peach_stripe') {
-        useTex = true; repeatX = 4; repeatY = 1; wallColor = 0xffffff; ceilColor = 0xfef4ec; emissiveColor = 0xf8e0cf; emissiveIntensity = 0.10;
-        for (let x = 0; x < 512; x += 64) {
-          ctx.fillStyle = (x / 64) % 2 === 0 ? '#fbf0e6' : '#f4dfd0'; ctx.fillRect(x, 0, 64, 512);
-        }
-        ctx.fillStyle = '#e7cbb7'; ctx.fillRect(0, 488, 512, 24);
-      } else if (wallpaperId === 'sky_cloud') {
-        useTex = true; repeatX = 1; repeatY = 1; wallColor = 0xffffff; ceilColor = 0xf0f7ff; emissiveColor = 0xdbeafe; emissiveIntensity = 0.10;
-        const grad = ctx.createLinearGradient(0, 0, 0, 512);
-        grad.addColorStop(0, '#d9ebff'); grad.addColorStop(0.65, '#eaf4ff'); grad.addColorStop(1, '#f4f8fc');
-        ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
-      } else if (wallpaperId === 'wood_wainscot') {
-        useTex = true; repeatX = 3; repeatY = 1; wallColor = 0xffffff; ceilColor = 0xf6f1e7; emissiveColor = 0xe8dfd0; emissiveIntensity = 0.08;
-        ctx.fillStyle = '#f3ede2'; ctx.fillRect(0, 0, 512, 336);
-        ctx.fillStyle = '#b48d65'; ctx.fillRect(0, 330, 512, 16);
-        ctx.fillStyle = '#926d47'; ctx.fillRect(0, 344, 512, 4);
-        ctx.fillStyle = '#c8a47c'; ctx.fillRect(0, 348, 512, 164);
-        for (let px = 16; px < 512; px += 128) {
-          ctx.fillStyle = '#ba956d'; ctx.fillRect(px, 366, 96, 118);
-          ctx.strokeStyle = '#8b6642'; ctx.lineWidth = 4; ctx.strokeRect(px, 366, 96, 118);
-        }
-        ctx.fillStyle = '#8b6642'; ctx.fillRect(0, 492, 512, 20);
-      } else if (wallpaperId === 'brick_loft') {
-        useTex = true; repeatX = 4; repeatY = 2; wallColor = 0xffffff; ceilColor = 0xe8e2d8; emissiveColor = 0x5c3629; emissiveIntensity = 0.05; roughness = 0.95;
-        ctx.fillStyle = '#d7cbc0'; ctx.fillRect(0, 0, 512, 512);
-        const bh = 32, bw = 96, brickPalette = ['#b46349', '#a6573e', '#bf7156', '#9b4f39'];
-        for (let r = 0; r < 16; r++) {
-          const y = r * bh, offset = r % 2 === 0 ? 0 : bw / 2;
-          for (let x = -bw; x < 512 + bw; x += bw) {
-            ctx.fillStyle = brickPalette[(r * 3 + Math.abs(Math.floor(x / bw))) % brickPalette.length];
-            ctx.fillRect(x + offset + 3, y + 3, bw - 6, bh - 6);
-          }
-        }
-      } else if (wallpaperId === 'midnight_velvet') {
-        useTex = true; repeatX = 2; repeatY = 1; wallColor = 0xffffff; ceilColor = 0x262e3d; emissiveColor = 0x1e2636; emissiveIntensity = 0.14; roughness = 0.86;
-        const grad = ctx.createLinearGradient(0, 0, 0, 512);
-        grad.addColorStop(0, '#2a3447'); grad.addColorStop(1, '#1e2636');
-        ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)'; ctx.lineWidth = 2;
-        for (let x = 0; x < 512; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke(); }
+        const wallMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: wallMap,
+          roughness: spec.roughness,
+          metalness: 0.0,
+          emissive: 0x000000,
+          emissiveIntensity: 0
+        });
+        const ceilMat = new THREE.MeshStandardMaterial({
+          color: spec.ceilColor,
+          roughness: 0.92,
+          metalness: 0.0,
+          emissive: 0x000000,
+          emissiveIntensity: 0
+        });
+        return { wallMat, ceilMat, bgColor: spec.bgColor };
       }
 
-      let wallMap = undefined;
-      if (useTex) {
-        wallMap = new THREE.CanvasTexture(cv);
-        if (THREE.SRGBColorSpace) wallMap.colorSpace = THREE.SRGBColorSpace;
-        wallMap.wrapS = THREE.RepeatWrapping; wallMap.wrapT = THREE.RepeatWrapping;
-        wallMap.repeat.set(repeatX, repeatY);
-      }
-
-      const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, map: wallMap, roughness, metalness: 0.0, emissive: emissiveColor, emissiveIntensity });
-      const ceilMat = new THREE.MeshStandardMaterial({ color: ceilColor, roughness: 0.92, emissive: ceilColor, emissiveIntensity: wallpaperId === 'midnight_velvet' ? 0.12 : 0.14 });
-      return { wallMat, ceilMat, bgColor: ceilColor };
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xeeede6,
+        roughness: 0.90,
+        metalness: 0.0,
+        emissive: 0x000000,
+        emissiveIntensity: 0
+      });
+      const ceilMat = new THREE.MeshStandardMaterial({
+        color: 0xeeede6,
+        roughness: 0.92,
+        metalness: 0.0,
+        emissive: 0x000000,
+        emissiveIntensity: 0
+      });
+      return { wallMat, ceilMat, bgColor: 0xeeede6 };
     }
 
     function applyCubeDecorPlacementsHtml(itemRoots, rawDecor, w, d, h) {
@@ -13674,6 +13863,7 @@
     let gLightingV2Handle = null;
     let gGalleryV2InteriorPromise = null;
     let gGalleryV2GuestbookPromise = null;
+    let gGalleryV2WainscotingPromise = null;
     const gGalleryV2LoadedTemplates = [];
     const GUESTBOOK_PLACEMENT_V2_HTML = {
       position: [2.68, 0, -0.62],
@@ -13739,6 +13929,7 @@
       gGalleryV2LoadedTemplates.length = 0;
       gGalleryV2InteriorPromise = null;
       gGalleryV2GuestbookPromise = null;
+      gGalleryV2WainscotingPromise = null;
     }
 
     function getGalleryLightingV2OverridesHtml(lightingId) {
@@ -13984,13 +14175,25 @@
       });
     }
 
-    function loadGalleryV2GlbHelperHtml(glbFileName, dataJsPath, b64WindowKey) {
+    function loadGalleryV2GlbHelperHtml(glbFileName, dataJsPath, b64WindowKey, useDraco = false) {
       return new Promise((resolve, reject) => {
         if (typeof THREE.GLTFLoader !== 'function') {
           reject(new Error('GLTFLoader missing'));
           return;
         }
         const loader = new THREE.GLTFLoader();
+        if (useDraco && typeof THREE.DRACOLoader === 'function') {
+          if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
+            const draco = new THREE.DRACOLoader();
+            draco.setDecoderPath(
+              window.location.protocol === 'file:'
+                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+                : '/draco/'
+            );
+            window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
+          }
+          loader.setDRACOLoader(window.__ARTPOP_SHARED_DRACO_HTML__);
+        }
         const onLoaded = (gltf) => {
           markGalleryV2SharedHtml(gltf.scene);
           gGalleryV2LoadedTemplates.push(gltf.scene);
@@ -14053,6 +14256,29 @@
         });
       }
       return gGalleryV2GuestbookPromise;
+    }
+
+    function loadWhiteWainscotingWallTemplateHtml() {
+      if (!gGalleryV2WainscotingPromise) {
+        gGalleryV2WainscotingPromise = loadGalleryV2GlbHelperHtml(
+          'ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb',
+          './public/models/ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.data.js',
+          '__ARTPOP_WAINSCOTING_WHITE_GLB_B64__',
+          true
+        ).then((root) => {
+          root.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = false;
+              obj.receiveShadow = true;
+            }
+          });
+          return root;
+        }).catch((err) => {
+          gGalleryV2WainscotingPromise = null;
+          throw err;
+        });
+      }
+      return gGalleryV2WainscotingPromise;
     }
 
     // === NON-OVERLAPPING ARTWORK WALL LAYOUT SOLVER (1:1 parity with src/lib/artworkWallLayout.ts) ===
@@ -14426,7 +14652,7 @@
       if (!preserveView) {
         cameraOrbit = isPlaza
           ? (isMobileInit ? { yaw: 0, pitch: 0.34, distance: 6.6 } : { yaw: 0, pitch: 0.24, distance: 5.4 })
-          : (isMobileInit ? { yaw: 0, pitch: 0.54, distance: 4.5 } : { yaw: 0, pitch: 0.50, distance: 3.9 });
+          : (isMobileInit ? { yaw: 0, pitch: 0.34, distance: 4.4 } : { yaw: 0, pitch: 0.30, distance: 3.9 });
         charPos = isPlaza
           ? { x: 0.8, z: 3.6, angle: Math.PI }
           : { x: 0, z: 0.90, angle: Math.PI };
@@ -14665,6 +14891,20 @@
               floorMesh.material = customFloorMat;
             }
           });
+
+        // 3D 화이트 웨인스코팅 몰딩 GLB 장착 (벽지 = wall_wainscoting_white 선택 시)
+        if (activeDecor && activeDecor.wallpaper === 'wall_wainscoting_white') {
+          loadWhiteWainscotingWallTemplateHtml()
+            .then((template) => {
+              if (gScene !== activeV2SceneRef) return;
+              const wainscoting = template.clone(true);
+              wainscoting.name = 'WALL_WAINSCOTING_WHITE';
+              activeV2SceneRef.add(wainscoting);
+            })
+            .catch((err) => {
+              console.warn('[GalleryV2] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
+            });
+        }
       }
 
       gDecorItemRoots = new Map();
@@ -15829,8 +16069,28 @@
         }
       };
 
+      const resolvedGalleryAid = sbNormalizeArtistUuid(artist.id);
+      let gSponsorReconcileTimer = null;
+      const handleGPeerSponsor = (rec) => {
+        if (!rec || !rec.id) return;
+        const targetAid = rec.artistId ? sbNormalizeArtistUuid(rec.artistId) : resolvedGalleryAid;
+        if (targetAid !== resolvedGalleryAid) return;
+        sbMergeIncomingSponsorshipHtml(resolvedGalleryAid, rec, { fromBroadcast: true });
+        if (gSponsorReconcileTimer) clearTimeout(gSponsorReconcileTimer);
+        gSponsorReconcileTimer = setTimeout(() => {
+          gSponsorReconcileTimer = null;
+          if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedGalleryAid) {
+            const refreshLimit = Math.max(
+              SB_SPONSORSHIP_PAGE_LIMIT,
+              guestbookNextOffsetByArtist[resolvedGalleryAid] || SB_SPONSORSHIP_PAGE_LIMIT
+            );
+            sbHydrateSponsorships(resolvedGalleryAid, { offset: 0, limit: refreshLimit });
+          }
+        }, 950);
+      };
+
       gRealtimeSync = createSbRealtimePositionSync({
-        roomId: 'gallery:' + sbNormalizeArtistUuid(artist.id),
+        roomId: 'gallery:' + resolvedGalleryAid,
         peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
         userId: currentUser?.id,
         nickname: currentUser?.nickname || '관람객',
@@ -15838,6 +16098,7 @@
         initialPos: { x: charPos.x, y: 0, z: charPos.z, angle: charPos.angle, isMoving: false },
         onPeerPosition: handleGPeerPosition,
         onPeerChat: handleGPeerChat,
+        onPeerSponsor: handleGPeerSponsor,
         onPeerLeave: handleGPeerLeave
       });
 
@@ -17144,7 +17405,7 @@
               ? charFloorY + 1.0 - upRatio * 0.58
               : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(cameraOrbit.pitch) * cameraOrbit.distance);
           const lookAtY =
-            charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 0.88);
+            charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.02);
           const forwardBias =
             !isPlaza && cameraOrbit.pitch >= 0
               ? Math.max(0, Math.min(0.65, (cameraOrbit.pitch - 0.12) * 1.45))

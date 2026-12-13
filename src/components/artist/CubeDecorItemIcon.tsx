@@ -3,7 +3,7 @@
 import React from 'react';
 
 export const CUBE_DECOR_ICON_SVG_INNER: Record<string, string> = {
-  // ================= 1. 벽지 (8종 · 실제 벽지 패턴/패널 아이콘) =================
+  // ================= 1. 벽지 (기본 아이보리 + 3D 화이트 웨인스코팅 · 단색 4종은 WebP 이미지 사용) =================
   ivory_gallery: `
     <rect x="6" y="5" width="21" height="26" rx="2.5" fill="#f7f4ec" stroke="#c8bda8" stroke-width="1.5"/>
     <path d="M24 5h4a2.5 2.5 0 0 1 2.5 2.5v21A2.5 2.5 0 0 1 28 31h-4" fill="#e9e1cf" stroke="#b5a890" stroke-width="1.4"/>
@@ -11,52 +11,13 @@ export const CUBE_DECOR_ICON_SVG_INNER: Record<string, string> = {
     <line x1="10" y1="11" x2="21" y2="11" stroke="#e4dccb" stroke-width="1.3" stroke-linecap="round"/>
     <line x1="10" y1="16" x2="18" y2="16" stroke="#e4dccb" stroke-width="1.3" stroke-linecap="round"/>
   `,
-  warm_linen: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#ede4d3" stroke="#bda98d" stroke-width="1.5"/>
-    <path d="M8 10h20M8 15h20M8 20h20M8 25h20" stroke="#d5c4a9" stroke-width="1.2" stroke-linecap="round"/>
-    <path d="M11 8v20M16 8v20M21 8v20M26 8v20" stroke="#cbb89a" stroke-width="1.1" stroke-dasharray="2 2.5" stroke-linecap="round"/>
-  `,
-  sage_plaster: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#cfe0ca" stroke="#89a383" stroke-width="1.5"/>
-    <path d="M9 12c3-2 7-1 11 0s6-1 8-2" fill="none" stroke="#eef5ec" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
-    <path d="M8 19c4 1.5 9-1.5 14 0 2 .6 4 .3 6-.5" fill="none" stroke="#9fb898" stroke-width="1.8" stroke-linecap="round"/>
-    <path d="M10 25c4-1 10 1 16-1" fill="none" stroke="#e4efe0" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
-  `,
-  peach_stripe: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#fceee4" stroke="#d9a88c" stroke-width="1.5"/>
-    <rect x="9.5" y="6" width="3.8" height="24" fill="#f2cbb4"/>
-    <rect x="16.2" y="6" width="3.8" height="24" fill="#f2cbb4"/>
-    <rect x="22.9" y="6" width="3.8" height="24" fill="#f2cbb4"/>
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="none" stroke="#d9a88c" stroke-width="1.5"/>
-  `,
-  sky_cloud: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#d9ecff" stroke="#84b4e3" stroke-width="1.5"/>
-    <path d="M11 22h13a3.5 3.5 0 0 0 .4-6.95A4.8 4.8 0 0 0 15.8 13.5a3.8 3.8 0 0 0-4.8 8.5Z" fill="#ffffff" opacity="0.92"/>
-    <path d="M9 11h6" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>
-  `,
-  wood_wainscot: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#f5efe3" stroke="#9e7a52" stroke-width="1.5"/>
-    <rect x="5.8" y="18" width="24.4" height="12.2" rx="1" fill="#c7a176"/>
-    <line x1="5" y1="18" x2="31" y2="18" stroke="#8c673f" stroke-width="1.6"/>
-    <rect x="8.5" y="21" width="7.5" height="6.8" rx="0.8" fill="#d8b58b" stroke="#8f6b44" stroke-width="1.1"/>
-    <rect x="20" y="21" width="7.5" height="6.8" rx="0.8" fill="#d8b58b" stroke="#8f6b44" stroke-width="1.1"/>
-  `,
-  brick_loft: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#dfd0c3" stroke="#8f4c36" stroke-width="1.5"/>
-    <rect x="6.5" y="7" width="10.5" height="5" rx="0.8" fill="#b8654b"/>
-    <rect x="19" y="7" width="10.5" height="5" rx="0.8" fill="#c7755a"/>
-    <rect x="6.5" y="14" width="5" height="5" rx="0.8" fill="#c7755a"/>
-    <rect x="13.5" y="14" width="10" height="5" rx="0.8" fill="#a8573f"/>
-    <rect x="25.5" y="14" width="4" height="5" rx="0.8" fill="#be6b50"/>
-    <rect x="6.5" y="21" width="10.5" height="5" rx="0.8" fill="#ad5c43"/>
-    <rect x="19" y="21" width="10.5" height="5" rx="0.8" fill="#c26e53"/>
-    <rect x="6.5" y="27.5" width="23" height="2.2" rx="0.6" fill="#9c4f38"/>
-  `,
-  midnight_velvet: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#232c3d" stroke="#111827" stroke-width="1.5"/>
-    <polygon points="18,6 10,20 26,20" fill="#fde68a" opacity="0.24"/>
-    <rect x="12.5" y="13" width="11" height="12" rx="1" fill="#374359" stroke="#d4af5a" stroke-width="1.3"/>
-    <circle cx="18" cy="7" r="1.4" fill="#fde68a"/>
+  wall_wainscoting_white: `
+    <rect x="5" y="5" width="26" height="26" rx="3" fill="#fafaf8" stroke="#c9c9c2" stroke-width="1.5"/>
+    <rect x="5.8" y="17.5" width="24.4" height="12.7" rx="1" fill="#f1f1ed"/>
+    <line x1="5" y1="17.5" x2="31" y2="17.5" stroke="#b8b8b0" stroke-width="1.8"/>
+    <line x1="5.8" y1="19.1" x2="30.2" y2="19.1" stroke="#ffffff" stroke-width="1"/>
+    <rect x="8.2" y="21" width="8" height="6.8" rx="0.8" fill="#fafaf8" stroke="#c7c7bf" stroke-width="1.2"/>
+    <rect x="19.8" y="21" width="8" height="6.8" rx="0.8" fill="#fafaf8" stroke="#c7c7bf" stroke-width="1.2"/>
   `,
 
   // ================= 2. 바닥 (기본 그레이 · 신규 6종은 실제 WebP 텍스처 이미지 사용) =================
@@ -256,6 +217,10 @@ export const CUBE_DECOR_ICON_SVG_INNER: Record<string, string> = {
 };
 
 export const CUBE_DECOR_IMAGE_ICON_URLS: Record<string, string> = {
+  wall_brown: '/textures/walls/ARTPOP_WALL_BROWN.webp',
+  wall_gray: '/textures/walls/ARTPOP_WALL_GRAY.webp',
+  wall_white: '/textures/walls/ARTPOP_WALL_WHITE.webp',
+  wall_black: '/textures/walls/ARTPOP_WALL_BLACK.webp',
   floor_black: '/textures/floors/ARTPOP_FLOOR_BLACK.webp',
   floor_brown: '/textures/floors/ARTPOP_FLOOR_BROWN.webp',
   floor_ivory: '/textures/floors/ARTPOP_FLOOR_IVORY.webp',

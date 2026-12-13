@@ -336,6 +336,8 @@ export interface RealtimePositionController {
   }) => void;
   /** Immediate chat bubble broadcast */
   sendChatBubble: (text: string) => void;
+  /** Immediate sponsorship broadcast to all peers currently in the same cube */
+  sendSponsorEvent: (record: SponsorshipRecord) => void;
   /** Update live nickname in Presence & broadcast immediately without reconnecting */
   updateNickname: (nextNickname: string) => void;
   /** Whether this peer is currently confirmed online in Supabase Realtime Presence */
@@ -355,6 +357,64 @@ const AUTH_SYNC_CHANNEL_NAME = 'artpop-auth-sync';
 // Prevent overlapping / duplicate channel subscriptions on the same roomId within a single browser tab
 const pendingRoomTeardown = new Map<string, Promise<void>>();
 const activeRoomControllers = new Map<string, () => void>();
+const activeRoomSponsorSenders = new Map<string, (record: SponsorshipRecord) => void>();
+
+function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): SponsorshipRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim();
+  if (!id) return null;
+  const rawAid = String(raw.artistId || raw.artist_id || fallbackArtistId || '').trim();
+  const resolvedAid = rawAid ? normalizeArtistUuid(rawAid) : '';
+  if (!resolvedAid) return null;
+  const itemType = String(raw.itemType || raw.item_type || raw.type || 'bouquet') as SponsorItemType;
+  const createdAtIso =
+    typeof raw.createdAtIso === 'string' && raw.createdAtIso
+      ? raw.createdAtIso
+      : typeof raw.created_at === 'string' && raw.created_at
+      ? raw.created_at
+      : new Date().toISOString();
+  const parsedMs = Number(raw.createdAtMs);
+  const createdAtMs = Number.isFinite(parsedMs) ? parsedMs : Date.parse(createdAtIso) || Date.now();
+  const rawWall = String(raw.wall || 'north').toLowerCase();
+  const safeWall: 'north' | 'east' | 'south' | 'west' =
+    rawWall === 'east' || rawWall === 'south' || rawWall === 'west' ? rawWall : 'north';
+  const rawPos = Number(raw.wallPos ?? raw.wall_pos ?? 0);
+  const safeWallPos = Number.isFinite(rawPos) ? rawPos : 0;
+  return {
+    id,
+    artistId: resolvedAid,
+    artworkId: String(raw.artworkId || raw.artwork_id || ''),
+    artworkTitle: String(raw.artworkTitle || raw.artwork_title || ''),
+    senderNickname: String(raw.senderNickname || raw.sender_nickname || raw.sender || '관람객'),
+    itemType,
+    itemEmoji: String(raw.itemEmoji || raw.item_emoji || '💐'),
+    message: String(raw.message || ''),
+    wall: safeWall,
+    wallPos: safeWallPos,
+    createdAt: '방금 전',
+    createdAtIso,
+    createdAtMs,
+  };
+}
+
+export function broadcastSponsorshipToRoom(artistId: string, record: SponsorshipRecord): void {
+  if (typeof window === 'undefined' || !artistId || !record) return;
+  const resolvedAid = normalizeArtistUuid(artistId);
+  const roomId = `gallery:${resolvedAid}`;
+  const sender = activeRoomSponsorSenders.get(roomId);
+  if (sender) {
+    sender(record);
+    return;
+  }
+  // Fallback when user sponsors outside an active room controller: notify same-browser tabs at minimum
+  if ('BroadcastChannel' in window) {
+    try {
+      const tmpBc = new BroadcastChannel(`artpop-pos-${roomId}`);
+      tmpBc.postMessage({ type: 'sponsor', peerId: 'direct', record });
+      tmpBc.close();
+    } catch {}
+  }
+}
 
 export function createRealtimePositionSync(options: {
   roomId: string;
@@ -365,9 +425,10 @@ export function createRealtimePositionSync(options: {
   initialPos?: { x: number; y: number; z: number; angle: number; isMoving?: boolean };
   onPeerPosition: (payload: RealtimePeerPositionPayload) => void;
   onPeerChat?: (peerId: string, text: string) => void;
+  onPeerSponsor?: (record: SponsorshipRecord) => void;
   onPeerLeave?: (peerId: string, userId?: string) => void;
 }): RealtimePositionController {
-  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerLeave } = options;
+  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerLeave } = options;
 
   // Synchronously dispose any stale controller on the same roomId so channels never stack on rapid navigation/remount
   const prevControllerDispose = activeRoomControllers.get(roomId);
@@ -589,6 +650,13 @@ export function createRealtimePositionSync(options: {
             onPeerChat(payload.peerId, String(payload.text || ''));
           }
         })
+        .on('broadcast', { event: 'sponsor' }, ({ payload }) => {
+          if (disposed || !onPeerSponsor || !payload) return;
+          if (payload.peerId && payload.peerId === peerId) return;
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const rec = normalizeBroadcastSponsorRecord(payload.record || payload, fallbackAid);
+          if (rec) onPeerSponsor(rec);
+        })
         .on('broadcast', { event: 'leave' }, ({ payload }) => {
           if (disposed || !onPeerLeave) return;
           const leftPeerId = String(payload?.peerId || '');
@@ -745,6 +813,10 @@ export function createRealtimePositionSync(options: {
           }
         } else if (msg.type === 'chat' && onPeerChat) {
           onPeerChat(msg.peerId, String(msg.text || ''));
+        } else if (msg.type === 'sponsor' && onPeerSponsor) {
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const rec = normalizeBroadcastSponsorRecord(msg.record || msg.payload, fallbackAid);
+          if (rec) onPeerSponsor(rec);
         } else if (msg.type === 'leave' && onPeerLeave) {
           onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
         }
@@ -828,6 +900,34 @@ export function createRealtimePositionSync(options: {
     if (bcChannel) {
       try {
         bcChannel.postMessage({ type: 'chat', peerId, text });
+      } catch {}
+    }
+  };
+
+  const sendSponsorEvent = (record: SponsorshipRecord) => {
+    if (disposed || leaveSent || !record) return;
+    const wireRecord = {
+      id: record.id,
+      artistId: record.artistId,
+      artworkId: record.artworkId || '',
+      artworkTitle: record.artworkTitle || '',
+      senderNickname: record.senderNickname || '관람객',
+      sender: record.senderNickname || '관람객',
+      itemType: record.itemType,
+      type: record.itemType,
+      itemEmoji: record.itemEmoji || '💐',
+      message: record.message || '',
+      wall: record.wall || 'north',
+      wallPos: Number.isFinite(Number(record.wallPos)) ? Number(record.wallPos) : 0,
+      createdAtIso: record.createdAtIso || new Date().toISOString(),
+      createdAtMs: Number.isFinite(Number(record.createdAtMs)) ? Number(record.createdAtMs) : Date.now(),
+    };
+    if (sbChannel && isSubscribed) {
+      sbChannel.send({ type: 'broadcast', event: 'sponsor', payload: { peerId, record: wireRecord } }).catch(() => {});
+    }
+    if (bcChannel) {
+      try {
+        bcChannel.postMessage({ type: 'sponsor', peerId, record: wireRecord });
       } catch {}
     }
   };
@@ -961,6 +1061,9 @@ export function createRealtimePositionSync(options: {
     if (activeRoomControllers.get(roomId) === dispose) {
       activeRoomControllers.delete(roomId);
     }
+    if (activeRoomSponsorSenders.get(roomId) === sendSponsorEvent) {
+      activeRoomSponsorSenders.delete(roomId);
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('artpop-force-leave', handleForceLeave);
       window.removeEventListener('pagehide', handlePageExit);
@@ -984,10 +1087,12 @@ export function createRealtimePositionSync(options: {
   };
 
   activeRoomControllers.set(roomId, dispose);
+  activeRoomSponsorSenders.set(roomId, sendSponsorEvent);
 
   return {
     sendPositionThrottled,
     sendChatBubble,
+    sendSponsorEvent,
     updateNickname,
     isPeerPresent: (targetPeerId: string) => activePresencePeers.has(targetPeerId),
     leaveNow,
@@ -3611,6 +3716,7 @@ export function subscribeGalleryRealtime(
   callbacks: {
     onArtistOrArtworkChange: () => void;
     onSponsorshipChange: () => void;
+    onSponsorshipInserted?: (record: SponsorshipRecord) => void;
     hasArtworkId?: (artworkId: string) => boolean;
     hasSponsorshipId?: (recordId: string) => boolean;
   }
@@ -3622,7 +3728,9 @@ export function subscribeGalleryRealtime(
   let artistTimer: ReturnType<typeof setTimeout> | null = null;
   let sponsorTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let safetySyncInterval: ReturnType<typeof setInterval> | null = null;
   let lastResumeAt = 0;
+  let hasSubscribedOnce = false;
 
   const triggerArtist = () => {
     if (disposed) return;
@@ -3734,38 +3842,44 @@ export function subscribeGalleryRealtime(
             triggerArtist();
           }
         )
+        // sponsorships는 서버 필터 누락(UUID/TEXT 포맷 불일치·REPLICA IDENTITY) 방지를 위해 무필터 구독 후 클라이언트에서 정규화 ID 매칭
         .on(
           'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${resolvedArtistId}` },
-          triggerSponsor
-        )
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${resolvedArtistId}` },
-          triggerSponsor
-        )
-        // REPLICA IDENTITY DEFAULT 환경에서도 방명록/후원 DELETE 이벤트가 실시간 반영되도록 무필터 구독 후 현재 큐브 기록 ID로 판별
-        .on(
-          'postgres_changes',
-          { event: 'DELETE', schema: 'public', table: 'sponsorships' },
+          { event: '*', schema: 'public', table: 'sponsorships' },
           (payload) => {
             if (disposed) return;
+            const newRow = (payload.new || {}) as Record<string, any>;
             const oldRow = (payload.old || {}) as Record<string, any>;
-            const oldArtistId = oldRow.artist_id ? normalizeArtistUuid(String(oldRow.artist_id)) : '';
-            if (oldArtistId && oldArtistId !== resolvedArtistId) return;
-            const oldId = String(oldRow.id || '');
-            if (!oldArtistId && oldId) {
-              const belongsHere = callbacks.hasSponsorshipId
-                ? callbacks.hasSponsorshipId(oldId)
-                : getStoredSponsorships(resolvedArtistId).some((rec) => rec.id === oldId);
-              if (!belongsHere) return;
+            const rawAid = newRow.artist_id || oldRow.artist_id || '';
+            const rowArtistId = rawAid ? normalizeArtistUuid(String(rawAid)) : '';
+            if (rowArtistId && rowArtistId !== resolvedArtistId) return;
+            if (!rowArtistId && payload.eventType === 'DELETE') {
+              const oldId = String(oldRow.id || '');
+              if (oldId) {
+                const belongsHere = callbacks.hasSponsorshipId
+                  ? callbacks.hasSponsorshipId(oldId)
+                  : getStoredSponsorships(resolvedArtistId).some((rec) => rec.id === oldId);
+                if (!belongsHere) return;
+              }
+            }
+            if (payload.eventType === 'INSERT' && newRow && newRow.id && callbacks.onSponsorshipInserted) {
+              try {
+                callbacks.onSponsorshipInserted(rowToSponsorship(newRow));
+              } catch {}
             }
             triggerSponsor();
           }
         )
         .subscribe((status) => {
           if (disposed || activeChannel !== ch) return;
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (status === 'SUBSCRIBED') {
+            // 초기 핸드셰이크 구간 또는 재연결 직후 누락된 후원 기록을 즉시 캐치업
+            if (hasSubscribedOnce) {
+              triggerArtist();
+            }
+            hasSubscribedOnce = true;
+            triggerSponsor();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             if (reconnectTimer) clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
@@ -3795,6 +3909,12 @@ export function subscribeGalleryRealtime(
   };
 
   connect();
+  // 모바일/방화벽 환경에서 WebSocket이 무음 정지되더라도 후원 아이템이 자동 반영되도록 15초 가시성 기반 안전 동기화
+  safetySyncInterval = setInterval(() => {
+    if (disposed) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    callbacks.onSponsorshipChange();
+  }, 15000);
   window.addEventListener('online', handleResume);
   document.addEventListener('visibilitychange', handleResume);
 
@@ -3803,6 +3923,7 @@ export function subscribeGalleryRealtime(
     if (artistTimer) clearTimeout(artistTimer);
     if (sponsorTimer) clearTimeout(sponsorTimer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (safetySyncInterval) clearInterval(safetySyncInterval);
     window.removeEventListener('online', handleResume);
     document.removeEventListener('visibilitychange', handleResume);
     if (activeChannel) {
@@ -4284,10 +4405,17 @@ export const addSponsorshipRecord = async (
     }
   }
 
+  // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
+  broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
+
   // Persist to Supabase DB (sponsorships + artwork sponsorship_count) with in-flight barrier
   if (supabase) {
     const insertTask = (async () => {
-      await persistSponsorshipRowToSupabase(newRecord);
+      const ok = await persistSponsorshipRowToSupabase(newRecord);
+      if (ok) {
+        // Re-broadcast once DB commit succeeds so peers who joined during the write also receive it
+        broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
+      }
       if (updatedArtworkCountObj && artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
         try {
           const { error: cntErr } = await supabase

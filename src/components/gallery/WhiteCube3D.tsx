@@ -4,7 +4,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { Artist, Artwork, ArtworkFrameStyle, ArtworkPlacementDraft, CubeDecorConfig, CubeDecorPlacement, CubeDecorWall } from '@/types';
+import {
+  Artist,
+  Artwork,
+  ArtworkFrameStyle,
+  ArtworkPlacementDraft,
+  CubeDecorConfig,
+  CubeDecorPlacement,
+  CubeDecorWall,
+  SponsorshipRecord,
+} from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
@@ -12,6 +21,7 @@ import {
   getNextSponsorExpiryDelayMs,
   getSponsorshipTimestampMs,
   isSponsorItemActiveOnScene,
+  normalizeArtistUuid,
   PeerMotionState,
   pushPeerMotionSnapshot,
   RealtimePeerPositionPayload,
@@ -41,6 +51,7 @@ import {
   GUESTBOOK_PLACEMENT_V2,
   loadGalleryInteriorV2Template,
   loadGuestbookV2Template,
+  loadWhiteWainscotingWallTemplate,
   prepareGalleryAssetV2,
   prepareGuestbookAssetV2,
 } from '@/lib/galleryInteriorV2';
@@ -55,6 +66,7 @@ interface WhiteCube3DProps {
   onSelectArtwork: (artwork: Artwork) => void;
   sponsorships: any[];
   onSelectSponsorProp: (prop: any) => void;
+  onRealtimeSponsorReceived?: (record: SponsorshipRecord) => void;
   onOpenGuestbook?: () => void;
   onExitGallery?: () => void;
   onOpenStatement?: () => void;
@@ -242,6 +254,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   onSelectArtwork,
   sponsorships,
   onSelectSponsorProp,
+  onRealtimeSponsorReceived,
   onOpenGuestbook,
   onExitGallery,
   onOpenStatement,
@@ -267,6 +280,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const callbacksRef = useRef({
     onSelectArtwork,
     onSelectSponsorProp,
+    onRealtimeSponsorReceived,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -279,6 +293,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     callbacksRef.current = {
       onSelectArtwork,
       onSelectSponsorProp,
+      onRealtimeSponsorReceived,
       onOpenGuestbook,
       onExitGallery,
       onOpenStatement,
@@ -290,6 +305,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   }, [
     onSelectArtwork,
     onSelectSponsorProp,
+    onRealtimeSponsorReceived,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -327,7 +343,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const isMouseDownRef = useRef(false);
   const prevMousePosRef = useRef({ x: 0, y: 0 });
   const cameraOrbitRef = useRef(
-    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.50, distance: 3.9 }
+    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.30, distance: 3.9 }
   );
   const charPosRef = useRef(
     artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 0.90, angle: Math.PI }
@@ -485,8 +501,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           ? { yaw: 0, pitch: 0.34, distance: 6.6 }
           : { yaw: 0, pitch: 0.24, distance: 5.4 }
         : isMobileInit
-        ? { yaw: 0, pitch: 0.54, distance: 4.5 }
-        : { yaw: 0, pitch: 0.50, distance: 3.9 };
+        ? { yaw: 0, pitch: 0.34, distance: 4.4 }
+        : { yaw: 0, pitch: 0.30, distance: 3.9 };
       charPosRef.current = artist.isPlaza
         ? { x: 0.8, z: 3.6, angle: Math.PI }
         : { x: 0, z: 0.90, angle: Math.PI };
@@ -764,6 +780,20 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             floor.material = customFloorMat;
           }
         });
+
+      // 3D 화이트 웨인스코팅 몰딩 GLB 장착 (벽지 = wall_wainscoting_white 선택 시)
+      if (activeDecor?.wallpaper === 'wall_wainscoting_white') {
+        loadWhiteWainscotingWallTemplate()
+          .then((template) => {
+            if (isSceneDisposed) return;
+            const wainscoting = template.clone(true);
+            wainscoting.name = 'WALL_WAINSCOTING_WHITE';
+            scene.add(wainscoting);
+          })
+          .catch((err) => {
+            console.warn('[WhiteCube3D] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
+          });
+      }
     }
 
     // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props + Live Direct Placement Guides
@@ -2049,8 +2079,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
     };
 
+    const resolvedRoomArtistId = normalizeArtistUuid(artist.id);
     const realtimeSync = createRealtimePositionSync({
-      roomId: `gallery:${artist.id}`,
+      roomId: `gallery:${resolvedRoomArtistId}`,
       peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
       userId: user?.id,
       nickname: user?.nickname || '관람객',
@@ -2064,6 +2095,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       },
       onPeerPosition: handlePeerPosition,
       onPeerChat: handlePeerChat,
+      onPeerSponsor: (rec) => {
+        callbacksRef.current.onRealtimeSponsorReceived?.(rec);
+      },
       onPeerLeave: handlePeerLeave,
     });
     broadcastChatRef.current = realtimeSync.sendChatBubble;
@@ -4445,7 +4479,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         camOrbit.pitch < 0
           ? charFloorY + 1.0 - upRatio * 0.58
           : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
-      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 0.88);
+      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.02);
       const forwardBias =
         !isPlaza && camOrbit.pitch >= 0 ? Math.max(0, Math.min(0.65, (camOrbit.pitch - 0.12) * 1.45)) : 0;
       const lookAtX = charPos.x - Math.sin(camOrbit.yaw) * forwardBias;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
 export const GUESTBOOK_PLACEMENT_V2 = {
@@ -247,6 +248,47 @@ function markAssetTreeShared(root: THREE.Object3D): void {
 
 let cachedInteriorV2Promise: Promise<THREE.Group> | null = null;
 let cachedGuestbookV2Promise: Promise<THREE.Group> | null = null;
+let cachedWhiteWainscotingPromise: Promise<THREE.Group> | null = null;
+let sharedGalleryDracoLoader: DRACOLoader | null = null;
+
+function getSharedGalleryDracoLoader(): DRACOLoader {
+  if (!sharedGalleryDracoLoader) {
+    sharedGalleryDracoLoader = new DRACOLoader();
+    sharedGalleryDracoLoader.setDecoderPath('/draco/');
+    sharedGalleryDracoLoader.setDecoderConfig({ type: 'wasm' });
+    sharedGalleryDracoLoader.setWorkerLimit(1);
+  }
+  return sharedGalleryDracoLoader;
+}
+
+export function loadWhiteWainscotingWallTemplate(): Promise<THREE.Group> {
+  if (cachedWhiteWainscotingPromise) return cachedWhiteWainscotingPromise;
+  cachedWhiteWainscotingPromise = new Promise<THREE.Group>((resolve, reject) => {
+    THREE.ColorManagement.enabled = true;
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(getSharedGalleryDracoLoader());
+    loader.load(
+      '/models/ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb',
+      (gltf) => {
+        gltf.scene.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.isMesh) {
+            m.castShadow = false;
+            m.receiveShadow = true;
+          }
+        });
+        markAssetTreeShared(gltf.scene);
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        cachedWhiteWainscotingPromise = null;
+        reject(err);
+      }
+    );
+  });
+  return cachedWhiteWainscotingPromise;
+}
 
 export function loadGalleryInteriorV2Template(): Promise<THREE.Group> {
   if (cachedInteriorV2Promise) return cachedInteriorV2Promise;
