@@ -49,8 +49,9 @@ interface ArtistStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   targetArtistId?: string;
+  currentArtist?: Artist | null;
   initialTab?: 'artworks' | 'shop' | 'location';
-  onArtistUpdated?: (updatedArtist: Artist) => void;
+  onArtistUpdated?: (updatedArtist: Artist, options?: { preserveArtworks?: boolean }) => void;
   onPreviewCubeDecor?: (previewDecor: CubeDecorConfig | null) => void;
   onStartDecorPlacement?: (initialItemId?: string) => void;
   onStartArtworkPlacement?: (draft: ArtworkPlacementDraft) => void;
@@ -74,6 +75,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   isOpen,
   onClose,
   targetArtistId,
+  currentArtist = null,
   initialTab = 'artworks',
   onArtistUpdated,
   onPreviewCubeDecor,
@@ -83,6 +85,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 }) => {
   const router = useRouter();
   const { user, updateProfile, playSfx } = useUser();
+  const currentArtistRef = useRef<Artist | null>(currentArtist || null);
+  currentArtistRef.current = currentArtist || null;
 
   const [studioTab, setStudioTab] = useState<'artworks' | 'shop' | 'location'>('shop');
   const [shopCategory, setShopCategory] = useState<CubeDecorCategory>('wallpaper');
@@ -203,8 +207,24 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     let cancelled = false;
     const allArtists = getStoredArtists();
     const resolvedId = targetArtistId || currentUser?.artistId;
-    const found = resolvedId
+    const livePropArtist =
+      currentArtistRef.current && resolvedId && currentArtistRef.current.id === resolvedId
+        ? currentArtistRef.current
+        : null;
+    const cachedFound = resolvedId
       ? getCachedSingleArtist(resolvedId) || allArtists.find((a) => a.id === resolvedId) || null
+      : null;
+    const baseFound = livePropArtist || cachedFound;
+    const found: Artist | null = baseFound
+      ? {
+          ...baseFound,
+          artworks:
+            Array.isArray(livePropArtist?.artworks) && livePropArtist.artworks.length > 0
+              ? livePropArtist.artworks
+              : Array.isArray(cachedFound?.artworks) && cachedFound.artworks.length > 0
+              ? cachedFound.artworks
+              : baseFound.artworks || [],
+        }
       : null;
     setMyArtist(found);
 
@@ -282,22 +302,46 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const commitArtistChanges = (
     updatedArtist: Artist,
     message: string,
-    options?: { skipSupabase?: boolean }
+    options?: { skipSupabase?: boolean; preserveArtworks?: boolean }
   ) => {
-    const allArtists = getStoredArtists();
-    const exists = allArtists.some((a) => a.id === updatedArtist.id);
-    const nextArtists = exists
-      ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
-      : [...allArtists, updatedArtist];
+    const preserveArtworks = Boolean(options?.preserveArtworks);
+    const livePropArtist =
+      currentArtistRef.current && currentArtistRef.current.id === updatedArtist.id
+        ? currentArtistRef.current
+        : null;
+    const cachedSingle = getCachedSingleArtist(updatedArtist.id);
+    const safeArtworks =
+      preserveArtworks && (!Array.isArray(updatedArtist.artworks) || updatedArtist.artworks.length === 0)
+        ? livePropArtist?.artworks && livePropArtist.artworks.length > 0
+          ? livePropArtist.artworks
+          : cachedSingle?.artworks && cachedSingle.artworks.length > 0
+          ? cachedSingle.artworks
+          : updatedArtist.artworks || []
+        : updatedArtist.artworks || [];
+    const finalArtist: Artist =
+      safeArtworks === updatedArtist.artworks ? updatedArtist : { ...updatedArtist, artworks: safeArtworks };
 
-    saveArtistsToStorage(nextArtists, { exactArtworkArtistId: updatedArtist.id });
-    if (!options?.skipSupabase && !updatedArtist.isUserRoom) {
-      upsertArtistToSupabase(updatedArtist);
+    const allArtists = getStoredArtists();
+    const exists = allArtists.some((a) => a.id === finalArtist.id);
+    const nextArtists = exists
+      ? allArtists.map((a) => (a.id === finalArtist.id ? finalArtist : a))
+      : [...allArtists, finalArtist];
+
+    saveArtistsToStorage(
+      nextArtists,
+      preserveArtworks ? undefined : { exactArtworkArtistId: finalArtist.id }
+    );
+    if (!options?.skipSupabase && !finalArtist.isUserRoom) {
+      upsertArtistToSupabase(finalArtist);
     }
-    setMyArtist(updatedArtist);
-    onArtistUpdated?.(updatedArtist);
+    setMyArtist(finalArtist);
+    onArtistUpdated?.(finalArtist, { preserveArtworks });
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: updatedArtist }));
+      window.dispatchEvent(
+        new CustomEvent('oag-artists-updated', {
+          detail: preserveArtworks ? { ...finalArtist, __preserveArtworks: true } : finalArtist,
+        })
+      );
     }
     setNotice(message);
   };
@@ -973,8 +1017,22 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setIsPreviewCollapsed(false);
     onPreviewCubeDecor?.(null);
     const nextCoins = costToDeduct > 0 ? currentCoins - costToDeduct : currentCoins;
+    const livePropArtist =
+      currentArtistRef.current && currentArtistRef.current.id === myArtist.id
+        ? currentArtistRef.current
+        : null;
+    const cachedSingle = getCachedSingleArtist(myArtist.id);
+    const preservedArtworks =
+      Array.isArray(myArtist.artworks) && myArtist.artworks.length > 0
+        ? myArtist.artworks
+        : Array.isArray(livePropArtist?.artworks) && livePropArtist.artworks.length > 0
+        ? livePropArtist.artworks
+        : Array.isArray(cachedSingle?.artworks) && cachedSingle.artworks.length > 0
+        ? cachedSingle.artworks
+        : [];
     const updatedArtist: Artist = {
       ...myArtist,
+      artworks: preservedArtworks,
       characterCustom: myArtist.characterCustom || user.characterCustom,
       cubeDecor: normalized,
     };
@@ -985,8 +1043,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       cubeDecor: normalized,
     });
 
-    // Update local artists list & notify live 3D gallery view immediately
-    commitArtistChanges(updatedArtist, message, { skipSupabase: true });
+    // Update local artists list & notify live 3D gallery view immediately (preserving registered artworks!)
+    commitArtistChanges(updatedArtist, message, { skipSupabase: true, preserveArtworks: true });
     // updateProfile()이 이미 user.isArtist=true일 때 public.artists를 갱신하므로 중복 DB UPDATE 방지
     if (!updatedArtist.isUserRoom && !user.isArtist) {
       upsertArtistMetaToSupabase(updatedArtist);
@@ -1249,8 +1307,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
     return (
       <>
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900">
+        <div className="fixed inset-x-0 top-20 z-50 pointer-events-none px-4 flex justify-center">
+          <div className="pointer-events-auto max-w-2xl bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900 animate-fadeIn">
             <div className="flex items-center gap-1.5">
               <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
                 👁️ 미리보기

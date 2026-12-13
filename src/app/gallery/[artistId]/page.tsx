@@ -109,7 +109,6 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
               onClick={() => onOpenStudio('shop')}
               className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm active:scale-95"
             >
-              <span>{isRegularOwner ? '🏠' : '🎨'}</span>
               <span>내 큐브 설정</span>
             </button>
 
@@ -132,7 +131,6 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
                 onClick={() => onOpenStudio('artworks')}
                 className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-sm active:scale-95"
               >
-                <span>🖼️</span>
                 <span>작품 등록</span>
               </button>
             )}
@@ -477,9 +475,18 @@ export default function GalleryPage() {
     const onArtistsUpdated = (ev: Event) => {
       const nextList = getStoredArtists();
       setAllArtistsList(nextList);
-      const detailArtist = (ev as CustomEvent<Artist | undefined>).detail;
+      const detailArtist = (ev as CustomEvent<(Artist & { __preserveArtworks?: boolean }) | undefined>).detail;
       if (detailArtist && detailArtist.id === artistId) {
-        setArtist(detailArtist);
+        const { __preserveArtworks, ...cleanDetail } = detailArtist;
+        setArtist((prev) => {
+          if (!prev) return cleanDetail;
+          const keepPrevArtworks =
+            Boolean(__preserveArtworks) &&
+            (!Array.isArray(cleanDetail.artworks) || cleanDetail.artworks.length === 0) &&
+            Array.isArray(prev.artworks) &&
+            prev.artworks.length > 0;
+          return keepPrevArtworks ? { ...cleanDetail, artworks: prev.artworks } : cleanDetail;
+        });
         return;
       }
       const cached = getCachedSingleArtist(artistId);
@@ -874,9 +881,20 @@ export default function GalleryPage() {
     setIsStudioOpen(false);
   }, []);
 
-  const handleArtistUpdatedFromStudio = useCallback((updated: Artist) => {
-    setArtist(updated);
-  }, []);
+  const handleArtistUpdatedFromStudio = useCallback(
+    (updated: Artist, options?: { preserveArtworks?: boolean }) => {
+      setArtist((prev) => {
+        if (!prev) return updated;
+        const keepPrevArtworks =
+          Boolean(options?.preserveArtworks) &&
+          (!Array.isArray(updated.artworks) || updated.artworks.length === 0) &&
+          Array.isArray(prev.artworks) &&
+          prev.artworks.length > 0;
+        return keepPrevArtworks ? { ...updated, artworks: prev.artworks } : updated;
+      });
+    },
+    []
+  );
 
   const handleCloseInfo = useCallback(() => {
     setIsInfoOpen(false);
@@ -1574,15 +1592,17 @@ export default function GalleryPage() {
 
       {/* Placement Saved Toast */}
       {placementToast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-lg animate-fadeIn pointer-events-none">
-          ✨ {placementToast}
+        <div className="fixed inset-x-0 top-20 z-50 px-4 flex justify-center pointer-events-none">
+          <div className="px-4 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-lg animate-fadeIn">
+            ✨ {placementToast}
+          </div>
         </div>
       )}
 
       {/* Floating Bottom-Center 3D Direct Artwork On-Wall Placement Control Bar */}
       {artworkPlacementDraft && (
-        <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+        <div className="fixed inset-x-0 bottom-4 sm:bottom-6 z-50 pointer-events-none px-4 flex justify-center">
+          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-bold">
@@ -1689,10 +1709,10 @@ export default function GalleryPage() {
         </div>
       )}
 
-      {/* Floating Top-Center 3D Direct Furniture/Prop Placement Control Bar */}
+      {/* Floating Bottom-Center 3D Direct Furniture/Prop Placement Control Bar */}
       {isDecorPlacementMode && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 w-full max-w-2xl flex justify-center animate-fadeIn">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full">
+        <div className="fixed inset-x-0 bottom-4 sm:bottom-6 z-50 pointer-events-none px-4 flex justify-center">
+          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
@@ -1866,8 +1886,8 @@ export default function GalleryPage() {
         onOpenRoomGift={handleOpenRoomGiftBtn}
       />
 
-      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center artwork placement mode) */}
-      {!artworkPlacementDraft && (
+      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center placement modes) */}
+      {!artworkPlacementDraft && !isDecorPlacementMode && (
         <MemoizedGalleryChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
       )}
 
@@ -2029,6 +2049,7 @@ export default function GalleryPage() {
           isOpen={isStudioOpen}
           onClose={handleCloseStudio}
           targetArtistId={artist.id}
+          currentArtist={artist}
           initialTab={studioInitialTab}
           onArtistUpdated={handleArtistUpdatedFromStudio}
           onPreviewCubeDecor={setPreviewCubeDecor}

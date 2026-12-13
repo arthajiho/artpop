@@ -132,7 +132,7 @@ export function configureGalleryLightingV2(
   contact.shadow.camera.near = 0.05;
   contact.shadow.camera.far = 8;
   contact.shadow.bias = -0.00008;
-  contact.shadow.normalBias = 0.015;
+  contact.shadow.normalBias = 0.010;
   contact.shadow.radius = 4;
   rig.add(contact, contact.target);
 
@@ -196,7 +196,24 @@ export function prepareGalleryAssetV2(
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     const nm = mesh.name || '';
-    if (overrides?.customWallMat && /^Wall_(North|South|East|West)$/i.test(nm)) {
+    // Pull V2 skirting boards tightly flush against the ±3.000m walls (3mm crisp reveal, 11mm wall embed) with seamless corners
+    if (/^Skirting_North$/i.test(nm)) {
+      mesh.position.z = -3.004;
+    } else if (/^Skirting_South$/i.test(nm)) {
+      mesh.position.z = 3.004;
+    } else if (/^Skirting_West$/i.test(nm)) {
+      mesh.position.x = -3.004;
+      mesh.scale.z = 3.0 / 2.986;
+    } else if (/^Skirting_East_After_Door$/i.test(nm)) {
+      mesh.position.x = 3.004;
+      mesh.position.z = -2.69;
+      mesh.scale.z = 0.31 / 0.303;
+    } else if (/^Skirting_East_Before_Door$/i.test(nm)) {
+      mesh.position.x = 3.004;
+      mesh.position.z = 0.84;
+      mesh.scale.z = 2.16 / 2.153;
+    }
+    if (overrides?.customWallMat && (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm))) {
       mesh.material = overrides.customWallMat;
     } else if (overrides?.customCeilMat && /^Ceiling_Surface$/i.test(nm)) {
       mesh.material = overrides.customCeilMat;

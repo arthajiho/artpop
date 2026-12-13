@@ -2452,9 +2452,29 @@ export async function updateProfileInSupabase(
       };
     }
 
-    // 작가/일반 유저 모두 캐시 즉시 무효화 (타 화면 이동 시 15초 구 캐시 노출 방지)
+    // 작가/일반 유저 모두 목록 캐시 무효화하되, 단건 캐시에 로드된 작품(artworks) 목록은 보존하면서 변경 필드만 인플레이스 반영
     memoryArtistsCache = null;
-    memorySingleArtistCache.clear();
+    memorySingleArtistCache.forEach((cached, key) => {
+      const matchesUser =
+        (cached.userId && cached.userId === username) ||
+        (partial.artistId && normalizeArtistUuid(partial.artistId) === key);
+      if (matchesUser) {
+        const nextNick = partial.nickname || partial.name || cached.nickname || cached.name;
+        memorySingleArtistCache.set(key, {
+          ...cached,
+          ...(partial.nickname !== undefined || partial.name !== undefined
+            ? { name: nextNick, nickname: nextNick }
+            : {}),
+          ...(partial.buildingName !== undefined ? { buildingName: partial.buildingName } : {}),
+          ...(partial.bio !== undefined ? { bio: partial.bio } : {}),
+          ...(partial.statement !== undefined ? { statement: partial.statement } : {}),
+          ...(partial.artistField !== undefined ? { artistField: partial.artistField } : {}),
+          ...(partial.snsLinks !== undefined ? { snsLinks: partial.snsLinks } : {}),
+          ...(partial.characterCustom !== undefined ? { characterCustom: partial.characterCustom } : {}),
+          ...(partial.cubeDecor !== undefined ? { cubeDecor: partial.cubeDecor } : {}),
+        });
+      }
+    });
     lastArtistsFetchAt = 0;
     lastArtistsFetchResult = null;
     return { ok: true, passwordChanged };
@@ -3036,7 +3056,17 @@ export async function upsertArtistMetaToSupabase(
       }
       if (updatedRows && updatedRows.length > 0) {
         memoryArtistsCache = null;
-        memorySingleArtistCache.delete(resolvedId);
+        const prevSingle = memorySingleArtistCache.get(resolvedId);
+        if (prevSingle) {
+          setSingleArtistCache(resolvedId, {
+            ...prevSingle,
+            ...artist,
+            artworks:
+              Array.isArray(artist.artworks) && artist.artworks.length > 0
+                ? artist.artworks
+                : prevSingle.artworks,
+          });
+        }
         return { ok: true };
       }
     }
@@ -3054,7 +3084,17 @@ export async function upsertArtistMetaToSupabase(
       return { ok: false, error: artistErr.message };
     }
     memoryArtistsCache = null;
-    memorySingleArtistCache.delete(resolvedId);
+    const prevSingleUpsert = memorySingleArtistCache.get(resolvedId);
+    if (prevSingleUpsert) {
+      setSingleArtistCache(resolvedId, {
+        ...prevSingleUpsert,
+        ...artist,
+        artworks:
+          Array.isArray(artist.artworks) && artist.artworks.length > 0
+            ? artist.artworks
+            : prevSingleUpsert.artworks,
+      });
+    }
     return { ok: true };
   } catch (err) {
     console.warn('Supabase upsertArtistMeta failed', err);
@@ -3380,20 +3420,25 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
             .maybeSingle();
         }
 
-        if (!profileRes.error && profileRes.data) {
+        const fetchedArtworks = (!artworksRes.error && Array.isArray(artworksRes.data))
+          ? artworksRes.data.map(rowToArtwork)
+          : [];
+        const artistData = !artistRes.error && artistRes.data ? (artistRes.data as Record<string, any>) : null;
+        const hasRealArtistRow = Boolean(artistData);
+        const preferArtistOverProfile =
+          hasRealArtistRow &&
+          (Boolean(artistData?.user_id) || fetchedArtworks.length > 0 || profileRes.error || !profileRes.data);
+
+        if (preferArtistOverProfile && artistData) {
+          base = rowToArtist(artistData, fetchedArtworks);
+        } else if (!profileRes.error && profileRes.data) {
           base = profileRowToUserRoom(profileRes.data);
-        } else if (!artistRes.error && artistRes.data) {
-          const artworks = (!artworksRes.error && Array.isArray(artworksRes.data))
-            ? artworksRes.data.map(rowToArtwork)
-            : [];
-          base = rowToArtist(artistRes.data, artworks);
+        } else if (artistData) {
+          base = rowToArtist(artistData, fetchedArtworks);
         } else {
           const builtIn = INITIAL_ARTISTS.find((a) => a.id === resolvedId);
           if (builtIn) {
-            const artworks = (!artworksRes.error && Array.isArray(artworksRes.data))
-              ? artworksRes.data.map(rowToArtwork)
-              : [];
-            base = { ...builtIn, artworks };
+            base = { ...builtIn, artworks: fetchedArtworks };
           }
         }
       }

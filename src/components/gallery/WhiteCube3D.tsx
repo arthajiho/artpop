@@ -788,6 +788,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             if (isSceneDisposed) return;
             const wainscoting = template.clone(true);
             wainscoting.name = 'WALL_WAINSCOTING_WHITE';
+            // Pull wainscoting molding flush against ±3.000m walls and seated directly on top of the skirting
+            wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
+            wainscoting.position.set(0, -0.003, 0);
             scene.add(wainscoting);
           })
           .catch((err) => {
@@ -2494,7 +2497,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
         const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
         const cachedImg = getCachedArtworkImage(art.imageUrl);
-        if (cachedImg) {
+        if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
           const reusedTex = new THREE.Texture(cachedImg);
           if (isCustomCube) {
             reusedTex.colorSpace = THREE.SRGBColorSpace;
