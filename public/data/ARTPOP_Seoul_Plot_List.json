@@ -1,12 +1,12 @@
 {
   "version": "V3-Plots",
-  "total": 520,
+  "total": 521,
   "byZone": {
     "A": 118,
     "B": 111,
     "C": 86,
     "D": 117,
-    "E": 88
+    "E": 89
   },
   "plots": [
     {
@@ -6660,13 +6660,13 @@
       "zone": "E",
       "type": "gallery",
       "v3Id": "GALLERY_229",
-      "x": 26.5,
+      "x": 26.8,
       "y": 0,
-      "z": 10.7,
-      "yawDeg": -20,
-      "yawRad": -0.3490658504,
-      "w": 3,
-      "d": 3,
+      "z": 10.8,
+      "yawDeg": -30,
+      "yawRad": -0.5235987756,
+      "w": 1,
+      "d": 1,
       "active": true
     },
     {
@@ -6810,11 +6810,11 @@
       "zone": "E",
       "type": "landmark_tower",
       "v3Id": "LANDMARK_TOWER_001",
-      "x": 11.13333333,
+      "x": 10.2,
       "y": 0,
-      "z": 12.66666667,
-      "yawDeg": -10,
-      "yawRad": -0.1745329252,
+      "z": 12.95,
+      "yawDeg": -8,
+      "yawRad": -0.1396263402,
       "w": 3,
       "d": 3,
       "active": true
@@ -7807,6 +7807,21 @@
       "yawRad": -0.1745329252,
       "w": 1,
       "d": 1,
+      "active": true
+    },
+    {
+      "code": "E-089",
+      "uid": "SEOUL-E-089",
+      "zone": "E",
+      "type": "landmark_tower",
+      "v3Id": "LANDMARK_STADIUM_001",
+      "x": 13.35,
+      "y": 0,
+      "z": 13.65,
+      "yawDeg": -8,
+      "yawRad": -0.1396263402,
+      "w": 3,
+      "d": 3,
       "active": true
     }
   ]

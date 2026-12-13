@@ -343,7 +343,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const isMouseDownRef = useRef(false);
   const prevMousePosRef = useRef({ x: 0, y: 0 });
   const cameraOrbitRef = useRef(
-    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.30, distance: 3.9 }
+    artist.isPlaza ? { yaw: 0, pitch: 0.24, distance: 5.4 } : { yaw: 0, pitch: 0.14, distance: 3.9 }
   );
   const charPosRef = useRef(
     artist.isPlaza ? { x: 0.8, z: 3.6, angle: Math.PI } : { x: 0, z: 0.90, angle: Math.PI }
@@ -501,8 +501,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           ? { yaw: 0, pitch: 0.34, distance: 6.6 }
           : { yaw: 0, pitch: 0.24, distance: 5.4 }
         : isMobileInit
-        ? { yaw: 0, pitch: 0.34, distance: 4.4 }
-        : { yaw: 0, pitch: 0.30, distance: 3.9 };
+        ? { yaw: 0, pitch: 0.18, distance: 4.3 }
+        : { yaw: 0, pitch: 0.14, distance: 3.9 };
       charPosRef.current = artist.isPlaza
         ? { x: 0.8, z: 3.6, angle: Math.PI }
         : { x: 0, z: 0.90, angle: Math.PI };
@@ -4479,7 +4479,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         camOrbit.pitch < 0
           ? charFloorY + 1.0 - upRatio * 0.58
           : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
-      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.02);
+      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.18);
       const forwardBias =
         !isPlaza && camOrbit.pitch >= 0 ? Math.max(0, Math.min(0.65, (camOrbit.pitch - 0.12) * 1.45)) : 0;
       const lookAtX = charPos.x - Math.sin(camOrbit.yaw) * forwardBias;

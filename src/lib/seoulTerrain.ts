@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   createSeoulTerrainCollision,
   REMOVED_B109_LAMP_IDS,
+  REMOVED_LANDMARK_PLANT_IDS,
   SeoulBuildingSlot,
   SeoulCollisionData,
   SeoulPlotListData,
@@ -1198,6 +1199,7 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
 
     const plantMats: THREE.Matrix4[] = [];
     plantPositions.forEach((pos, id) => {
+      if (REMOVED_LANDMARK_PLANT_IDS.has(id)) return;
       const num = parseInt(id.slice(6), 10) || plantMats.length + 1;
       const yaw = (num * 2.3999632) % (Math.PI * 2);
       const sXZ = 0.90 + ((num * 31) % 23) * 0.01;
@@ -2324,8 +2326,8 @@ export const SEOUL_CUSTOM_PLOT_BUILDING_MODELS: Record<string, string> = {
   'A-109': '/models/ARTPop_VerbleStudio_144KB.glb',
   'B-085': '/models/NAMSAN_TOWER.glb',
   'B-111': '/models/VERDITER_BLUE_V2_194KB.glb',
-  'E-012': '/models/JAMSIL_STADIUM_V2.glb',
   'E-022': '/models/LOTTE_WORLD_TOWER.glb',
+  'E-089': '/models/JAMSIL_STADIUM_V2.glb',
 };
 
 export interface SeoulCustomBuildingPart {

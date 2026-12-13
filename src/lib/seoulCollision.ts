@@ -283,8 +283,8 @@ export const SEOUL_SPAWN_POS = {
 } as const;
 
 /**
- * Crowded trees directly surrounding B-109 (0, -6.33) thinned out so the B-109 lawn stays airy
- * (reduces 13 tightly clustered trees within 5.2u down to 4 balanced framing trees).
+ * Crowded trees around B-109, the single front tree in front of Namsan Tower (TREE_003),
+ * and trees obstructing the Lotte World Tower + Jamsil Stadium grass park (TREE_022, 023, 051, 060).
  */
 export const THINNED_B109_TREE_IDS = new Set<string>([
   'TREE_063',
@@ -296,12 +296,27 @@ export const THINNED_B109_TREE_IDS = new Set<string>([
   'TREE_002',
   'TREE_034',
   'TREE_021',
+  'TREE_003',
+  'TREE_022',
+  'TREE_023',
+  'TREE_051',
+  'TREE_060',
 ]);
 
 /**
- * The 2 streetlamps directly in front of B-109 (0, -6.33) removed for a clean front approach.
+ * Streetlamps directly in front of B-109 (LAMP_124, LAMP_037) and Gyeongbokgung A-050 (LAMP_072, LAMP_074).
  */
-export const REMOVED_B109_LAMP_IDS = new Set<string>(['LAMP_124', 'LAMP_037']);
+export const REMOVED_B109_LAMP_IDS = new Set<string>([
+  'LAMP_124',
+  'LAMP_037',
+  'LAMP_072',
+  'LAMP_074',
+]);
+
+/**
+ * Bushes obstructing the Lotte World Tower (E-022) & Jamsil Stadium (E-089) grass park.
+ */
+export const REMOVED_LANDMARK_PLANT_IDS = new Set<string>(['PLANT_032', 'PLANT_037']);
 
 /**
  * Tightens collision radii on trees, bushes, lamps, benches, and props so avatars can walk
@@ -553,6 +568,9 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
       continue;
     }
     if (rawOb.kind === 'Lamp' && REMOVED_B109_LAMP_IDS.has(rawOb.id)) {
+      continue;
+    }
+    if (rawOb.kind === 'Plant' && REMOVED_LANDMARK_PLANT_IDS.has(rawOb.id)) {
       continue;
     }
     const ob: SeoulCircleObstacle = {

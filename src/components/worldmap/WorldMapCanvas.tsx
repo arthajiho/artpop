@@ -938,13 +938,18 @@ interface MiniMapLandmarkPin {
   label: string;
   xPct: number;
   zPct: number;
+  labelPos?: 'below' | 'above-left' | 'below-right';
 }
 
-const SEOUL_MINIMAP_LANDMARK_SPECS: ReadonlyArray<{ code: string; label: string }> = [
-  { code: 'A-050', label: '경복궁' },
-  { code: 'B-085', label: '남산타워' },
-  { code: 'E-022', label: '롯데타워' },
-  { code: 'E-012', label: '잠실경기장' },
+const SEOUL_MINIMAP_LANDMARK_SPECS: ReadonlyArray<{
+  code: string;
+  label: string;
+  labelPos?: 'below' | 'above-left' | 'below-right';
+}> = [
+  { code: 'A-050', label: '경복궁', labelPos: 'below' },
+  { code: 'B-085', label: '남산타워', labelPos: 'below' },
+  { code: 'E-022', label: '롯데타워', labelPos: 'above-left' },
+  { code: 'E-089', label: '잠실경기장', labelPos: 'below-right' },
 ];
 
 interface MiniMapProps {
@@ -1031,22 +1036,34 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, m
         </div>
 
         {/* Seoul Landmarks (경복궁, 남산타워, 롯데타워, 잠실경기장) */}
-        {landmarks.map((lm) => (
-          <div
-            key={lm.code}
-            style={{
-              left: `${lm.xPct}%`,
-              top: `${lm.zPct}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-            className="absolute z-[8] flex flex-col items-center"
-          >
-            <span className="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm" />
-            <span className="mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap">
-              {lm.label}
-            </span>
-          </div>
-        ))}
+        {landmarks.map((lm) => {
+          const isAboveLeft = lm.labelPos === 'above-left';
+          const isBelowRight = lm.labelPos === 'below-right';
+          return (
+            <div
+              key={lm.code}
+              style={{
+                left: `${lm.xPct}%`,
+                top: `${lm.zPct}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="absolute z-[8] flex items-center justify-center"
+            >
+              <span className="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm block" />
+              <span
+                className={
+                  isAboveLeft
+                    ? 'absolute bottom-full right-0 mb-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
+                    : isBelowRight
+                    ? 'absolute top-full left-0 mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
+                    : 'absolute top-full left-1/2 -translate-x-1/2 mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
+                }
+              >
+                {lm.label}
+              </span>
+            </div>
+          );
+        })}
 
         {/* Logged-in Artist's Own Cube Marker (shown ONLY when their cube is actually placed on the roadmap) */}
         {myCubePos && (
@@ -1714,7 +1731,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             code &&
             targetPlot &&
             !targetPlot.type.startsWith('landmark') &&
-            code !== 'E-012' &&
             !assignedByPlotCode.has(code)
           ) {
             assignedByPlotCode.set(code, artist);
@@ -1756,7 +1772,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           const lp = plotByCode.get(spec.code);
           if (lp) {
             const pct = worldToSeoulMiniMapPct(lp.x, lp.z);
-            resolvedLandmarks.push({ code: spec.code, label: spec.label, xPct: pct.xPct, zPct: pct.zPct });
+            resolvedLandmarks.push({
+              code: spec.code,
+              label: spec.label,
+              xPct: pct.xPct,
+              zPct: pct.zPct,
+              labelPos: spec.labelPos,
+            });
           }
         }
         setLandmarkPins(resolvedLandmarks);
