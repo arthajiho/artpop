@@ -165,166 +165,74 @@ export function getCubeLightingTheme(lightingId: string): CubeLightingThemeSpec 
   }
 }
 
-export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMaterial {
-  const cv = document.createElement('canvas');
-  cv.width = 512;
-  cv.height = 512;
-  const ctx = cv.getContext('2d')!;
-  let repeatX = 1;
-  let repeatY = 1;
-  let roughness = 0.54;
-  let metalness = 0.02;
+const CUBE_FLOOR_TEXTURE_SPECS: Record<
+  string,
+  { url: string; repeat: number; roughness: number; metalness: number }
+> = {
+  floor_black: {
+    url: '/textures/floors/ARTPOP_FLOOR_BLACK.webp',
+    repeat: 3,
+    roughness: 0.34,
+    metalness: 0.04,
+  },
+  floor_brown: {
+    url: '/textures/floors/ARTPOP_FLOOR_BROWN.webp',
+    repeat: 3,
+    roughness: 0.34,
+    metalness: 0.04,
+  },
+  floor_ivory: {
+    url: '/textures/floors/ARTPOP_FLOOR_IVORY.webp',
+    repeat: 3,
+    roughness: 0.34,
+    metalness: 0.04,
+  },
+  floor_white: {
+    url: '/textures/floors/ARTPOP_FLOOR_WHITE.webp',
+    repeat: 3,
+    roughness: 0.34,
+    metalness: 0.04,
+  },
+  floor_herringbone_brick: {
+    url: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_BRICK.webp',
+    repeat: 4,
+    roughness: 0.68,
+    metalness: 0.02,
+  },
+  floor_herringbone_wood: {
+    url: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_WOOD.webp',
+    repeat: 4,
+    roughness: 0.48,
+    metalness: 0.03,
+  },
+};
 
-  if (floorId === 'oak_parquet') {
-    repeatX = 3;
-    repeatY = 3;
-    roughness = 0.46;
-    ctx.fillStyle = '#d4ae7e';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let y = 0; y < 512; y += 64) {
-      const row = y / 64;
-      for (let x = 0; x < 512; x += 256) {
-        const ox = (x + (row % 2 === 0 ? 0 : 128)) % 512;
-        ctx.fillStyle = (row + x / 256) % 2 === 0 ? '#d8b487' : '#caa274';
-        ctx.fillRect(ox, y, 254, 62);
-        // subtle wood grain
-        ctx.strokeStyle = 'rgba(120, 82, 42, 0.14)';
-        ctx.lineWidth = 1.5;
-        for (let g = 10; g < 56; g += 11) {
-          ctx.beginPath();
-          ctx.moveTo(ox, y + g);
-          ctx.lineTo(ox + 254, y + g + ((row % 2) ? 2 : -2));
-          ctx.stroke();
-        }
-        ctx.strokeStyle = 'rgba(104, 70, 35, 0.32)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(ox, y, 254, 62);
-      }
-    }
-  } else if (floorId === 'walnut_herringbone') {
-    repeatX = 4;
-    repeatY = 4;
-    roughness = 0.40;
-    metalness = 0.05;
-    ctx.fillStyle = '#6f4a30';
-    ctx.fillRect(0, 0, 512, 512);
-    const step = 64;
-    for (let y = -step; y < 512 + step; y += step) {
-      for (let x = -step; x < 512 + step; x += step) {
-        const flip = ((Math.floor(x / step) + Math.floor(y / step)) & 1) === 0;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.fillStyle = flip ? '#7c5337' : '#613e27';
-        ctx.fillRect(0, 0, step - 2, step / 2 - 2);
-        ctx.fillStyle = flip ? '#6b462d' : '#855a3d';
-        ctx.fillRect(0, step / 2, step - 2, step / 2 - 2);
-        ctx.strokeStyle = 'rgba(42, 24, 12, 0.45)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0, 0, step, step);
-        ctx.restore();
-      }
-    }
-  } else if (floorId === 'cream_marble') {
-    repeatX = 3;
-    repeatY = 3;
-    roughness = 0.24;
-    metalness = 0.08;
-    ctx.fillStyle = '#f4f0e8';
-    ctx.fillRect(0, 0, 512, 512);
-    // Subtle organic marble veins
-    for (let i = 0; i < 18; i++) {
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(176, 165, 148, 0.24)' : 'rgba(202, 188, 168, 0.18)';
-      ctx.lineWidth = 1.5 + (i % 3);
-      ctx.beginPath();
-      let vx = (i * 37) % 512;
-      let vy = 0;
-      ctx.moveTo(vx, vy);
-      for (let s = 1; s <= 8; s++) {
-        vx += Math.sin(i + s * 0.9) * 32;
-        vy = s * 64;
-        ctx.lineTo(vx, vy);
-      }
-      ctx.stroke();
-    }
-    // 2x2 large marble tiles grout
-    ctx.strokeStyle = 'rgba(170, 160, 146, 0.38)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(1.5, 1.5, 253, 253);
-    ctx.strokeRect(257.5, 1.5, 253, 253);
-    ctx.strokeRect(1.5, 257.5, 253, 253);
-    ctx.strokeRect(257.5, 257.5, 253, 253);
-  } else if (floorId === 'terrazzo_art') {
-    repeatX = 3;
-    repeatY = 3;
-    roughness = 0.36;
-    metalness = 0.04;
-    ctx.fillStyle = '#e7e1d7';
-    ctx.fillRect(0, 0, 512, 512);
-    const chips = ['#c97b5d', '#6e8c74', '#d4a857', '#6c7c8f', '#b4a595', '#f5efe6'];
-    let seed = 1337;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    for (let i = 0; i < 240; i++) {
-      ctx.fillStyle = chips[i % chips.length];
-      const cx = rand() * 512;
-      const cy = rand() * 512;
-      const r = 4 + rand() * 10;
-      ctx.beginPath();
-      ctx.moveTo(cx + r, cy);
-      for (let k = 1; k < 5; k++) {
-        const ang = (k / 5) * Math.PI * 2;
-        const rr = r * (0.65 + rand() * 0.5);
-        ctx.lineTo(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr);
-      }
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (floorId === 'retro_checker') {
-    repeatX = 4;
-    repeatY = 4;
-    roughness = 0.38;
-    metalness = 0.04;
-    const sq = 128;
-    for (let y = 0; y < 512; y += sq) {
-      for (let x = 0; x < 512; x += sq) {
-        const isLight = ((x / sq + y / sq) % 2) === 0;
-        ctx.fillStyle = isLight ? '#efe7da' : '#856045';
-        ctx.fillRect(x, y, sq, sq);
-        ctx.strokeStyle = 'rgba(72, 50, 34, 0.25)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x, y, sq, sq);
-      }
-    }
-  } else if (floorId === 'cozy_carpet') {
-    repeatX = 4;
-    repeatY = 4;
-    roughness = 0.94;
-    metalness = 0.0;
-    ctx.fillStyle = '#ddd3c2';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let y = 0; y < 512; y += 8) {
-      for (let x = 0; x < 512; x += 8) {
-        ctx.fillStyle = ((x + y) / 8) % 2 === 0 ? 'rgba(170, 154, 132, 0.24)' : 'rgba(255, 250, 240, 0.22)';
-        ctx.fillRect(x, y, 4, 4);
-      }
-    }
-  } else {
-    // classic_gray
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillRect(0, 0, 512, 512);
+export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMaterial {
+  const spec = CUBE_FLOOR_TEXTURE_SPECS[floorId];
+  if (spec) {
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load(spec.url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(spec.repeat, spec.repeat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+
+    return new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex,
+      roughness: spec.roughness,
+      metalness: spec.metalness,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
   }
 
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-
+  // classic_gray fallback (when V2 interior is mounted, native Floor_WarmGrey_Porcelain is used directly)
   return new THREE.MeshStandardMaterial({
-    map: tex,
-    roughness,
-    metalness,
+    color: 0x9ca3af,
+    roughness: 0.54,
+    metalness: 0.02,
     emissive: 0x000000,
     emissiveIntensity: 0,
   });

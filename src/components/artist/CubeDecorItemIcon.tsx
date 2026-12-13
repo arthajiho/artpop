@@ -59,70 +59,12 @@ export const CUBE_DECOR_ICON_SVG_INNER: Record<string, string> = {
     <circle cx="18" cy="7" r="1.4" fill="#fde68a"/>
   `,
 
-  // ================= 2. 바닥 (7종 · 실제 바닥재/마루/타일/카펫 아이콘) =================
+  // ================= 2. 바닥 (기본 그레이 · 신규 6종은 실제 WebP 텍스처 이미지 사용) =================
   classic_gray: `
     <rect x="5" y="5" width="26" height="26" rx="3" fill="#aeb5c0" stroke="#6e7785" stroke-width="1.5"/>
     <line x1="18" y1="5.5" x2="18" y2="30.5" stroke="#8c95a3" stroke-width="1.1"/>
     <line x1="5.5" y1="18" x2="30.5" y2="18" stroke="#8c95a3" stroke-width="1.1"/>
     <path d="M8 9l4 4M22 22l4 4" stroke="#d4dae3" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
-  `,
-  oak_parquet: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#d9b486" stroke="#997044" stroke-width="1.5"/>
-    <line x1="5.5" y1="11.5" x2="30.5" y2="11.5" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="5.5" y1="18" x2="30.5" y2="18" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="5.5" y1="24.5" x2="30.5" y2="24.5" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="16" y1="5.5" x2="16" y2="11.5" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="23" y1="11.5" x2="23" y2="18" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="13" y1="18" x2="13" y2="24.5" stroke="#b38858" stroke-width="1.2"/>
-    <line x1="21" y1="24.5" x2="21" y2="30.5" stroke="#b38858" stroke-width="1.2"/>
-  `,
-  walnut_herringbone: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#7a4f32" stroke="#4d2e1a" stroke-width="1.5"/>
-    <path d="M6 12l6-5 6 5 6-5 6 5" fill="none" stroke="#9c6b47" stroke-width="1.7" stroke-linejoin="round"/>
-    <path d="M6 18.5l6-5 6 5 6-5 6 5" fill="none" stroke="#59361f" stroke-width="1.6" stroke-linejoin="round"/>
-    <path d="M6 25l6-5 6 5 6-5 6 5" fill="none" stroke="#9c6b47" stroke-width="1.7" stroke-linejoin="round"/>
-    <line x1="12" y1="6" x2="12" y2="30" stroke="#59361f" stroke-width="1"/>
-    <line x1="24" y1="6" x2="24" y2="30" stroke="#59361f" stroke-width="1"/>
-  `,
-  cream_marble: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#f7f4ee" stroke="#c7bfb2" stroke-width="1.5"/>
-    <path d="M7 25c4-3 6-8 11-11s8-2 11-6" fill="none" stroke="#d1c8ba" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M11 29c3-4 8-5 12-9 2-2 4-2 6-3" fill="none" stroke="#dfd7c9" stroke-width="1.2" stroke-linecap="round"/>
-    <path d="M7 13c3-1 6-3 9-6" fill="none" stroke="#d8cfc0" stroke-width="1.1" stroke-linecap="round"/>
-  `,
-  terrazzo_art: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#ebe5da" stroke="#b8ae9e" stroke-width="1.5"/>
-    <polygon points="9,10 13,9 12,13" fill="#d97757"/>
-    <polygon points="21,8 26,10 23,13" fill="#5b8a72"/>
-    <polygon points="15,16 19,15 18,20 14,19" fill="#d4a24c"/>
-    <polygon points="8,22 12,21 11,26" fill="#64748b"/>
-    <polygon points="23,21 28,23 25,27 22,25" fill="#d97757"/>
-    <circle cx="17" cy="26" r="1.7" fill="#5b8a72"/>
-    <circle cx="25" cy="16" r="1.4" fill="#64748b"/>
-  `,
-  retro_checker: `
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="#f2eadc" stroke="#755238" stroke-width="1.5"/>
-    <rect x="6" y="6" width="6" height="6" fill="#8c6648"/>
-    <rect x="18" y="6" width="6" height="6" fill="#8c6648"/>
-    <rect x="12" y="12" width="6" height="6" fill="#8c6648"/>
-    <rect x="24" y="12" width="6" height="6" fill="#8c6648"/>
-    <rect x="6" y="18" width="6" height="6" fill="#8c6648"/>
-    <rect x="18" y="18" width="6" height="6" fill="#8c6648"/>
-    <rect x="12" y="24" width="6" height="6" fill="#8c6648"/>
-    <rect x="24" y="24" width="6" height="6" fill="#8c6648"/>
-    <rect x="5" y="5" width="26" height="26" rx="3" fill="none" stroke="#755238" stroke-width="1.5"/>
-  `,
-  cozy_carpet: `
-    <rect x="5" y="6" width="26" height="24" rx="4.5" fill="#e5dac8" stroke="#b3a188" stroke-width="1.5"/>
-    <rect x="8.5" y="9.5" width="19" height="17" rx="2.5" fill="none" stroke="#c7b69d" stroke-width="1.3" stroke-dasharray="2.5 2"/>
-    <circle cx="13" cy="14" r="1" fill="#b3a188"/>
-    <circle cx="18" cy="14" r="1" fill="#b3a188"/>
-    <circle cx="23" cy="14" r="1" fill="#b3a188"/>
-    <circle cx="15.5" cy="18" r="1" fill="#b3a188"/>
-    <circle cx="20.5" cy="18" r="1" fill="#b3a188"/>
-    <circle cx="13" cy="22" r="1" fill="#b3a188"/>
-    <circle cx="18" cy="22" r="1" fill="#b3a188"/>
-    <circle cx="23" cy="22" r="1" fill="#b3a188"/>
   `,
 
   // ================= 3. 조명 (7종 · 실제 조명 기구 아이콘) =================
@@ -313,8 +255,29 @@ export const CUBE_DECOR_ICON_SVG_INNER: Record<string, string> = {
   `,
 };
 
+export const CUBE_DECOR_IMAGE_ICON_URLS: Record<string, string> = {
+  floor_black: '/textures/floors/ARTPOP_FLOOR_BLACK.webp',
+  floor_brown: '/textures/floors/ARTPOP_FLOOR_BROWN.webp',
+  floor_ivory: '/textures/floors/ARTPOP_FLOOR_IVORY.webp',
+  floor_white: '/textures/floors/ARTPOP_FLOOR_WHITE.webp',
+  floor_herringbone_brick: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_BRICK.webp',
+  floor_herringbone_wood: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_WOOD.webp',
+};
+
 export const CubeDecorItemIcon: React.FC<{ id: string; fallbackEmoji?: string }> = React.memo(
   ({ id, fallbackEmoji }) => {
+    const imgUrl = CUBE_DECOR_IMAGE_ICON_URLS[id];
+    if (imgUrl) {
+      return (
+        <img
+          src={imgUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="w-7 h-7 rounded-md object-cover border border-black/20 shadow-2xs block"
+        />
+      );
+    }
     const inner = CUBE_DECOR_ICON_SVG_INNER[id];
     if (!inner) {
       return <span className="text-2xl leading-none">{fallbackEmoji || '✨'}</span>;

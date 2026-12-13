@@ -13,6 +13,7 @@
   <script defer src="./public/libs/meshopt_decoder.js"></script>
   <script defer src="./public/models/SponsorModels.data.js"></script>
   <script defer src="./public/models/ARTPOP_Door_Ivory_Slim.data.js"></script>
+  <script defer src="./public/textures/floors/FloorTextures.data.js"></script>
   <!-- Canvas Confetti CDN -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <!-- Supabase JS v2 CDN -->
@@ -2778,7 +2779,7 @@
     // ================= CUBE DECOR ITEM SHOP CATALOG (벽지 · 바닥 · 조명 · 인테리어 · 소품) =================
     const CUBE_DECOR_CATEGORIES = [
       { id: 'wallpaper', label: '벽지', emoji: '🎨', multiSelect: false, hint: '4면 벽지와 천장 톤을 변경합니다.' },
-      { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '원목·대리석·테라조 등 바닥 재질을 변경합니다.' },
+      { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '포셀린 타일·헤링본 타일·헤링본 우드 바닥으로 변경합니다.' },
       { id: 'lighting', label: '조명', emoji: '💡', multiSelect: false, hint: '조명 색감과 천장 레일·무드등을 변경합니다.' },
       { id: 'interior', label: '가구', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
       { id: 'props', label: '소품', emoji: '🪴', multiSelect: true, hint: '감성 소품과 포인트 조명을 원하는 만큼 배치해보세요.' }
@@ -2794,14 +2795,14 @@
       { id: 'wood_wainscot', category: 'wallpaper', name: '클래식 웨인스코팅', emoji: '🪵', cost: 500, description: '하단 원목 몰딩 패널과 크림 벽의 클래식 인테리어', swatch: 'linear-gradient(180deg, #f5efe3 0%, #f5efe3 62%, #c9a882 62%, #b08b64 100%)' },
       { id: 'brick_loft', category: 'wallpaper', name: '브릭 로프트 벽돌', emoji: '🧱', cost: 550, description: '뉴욕 스튜디오 감성의 따뜻한 노출 테라코타 브릭', swatch: 'repeating-linear-gradient(0deg, #b86b52 0px, #b86b52 8px, #d8c3b4 8px, #d8c3b4 10px)' },
       { id: 'midnight_velvet', category: 'wallpaper', name: '미드나잇 다크 갤러리', emoji: '⬛', cost: 600, description: '작품과 조명이 극적으로 돋보이는 딥 슬레이트 다크 벽', swatch: 'linear-gradient(135deg, #27303f 0%, #1a202c 100%)' },
-      // 2. 바닥 (7종)
+      // 2. 바닥 (7종: 기본 그레이 + 첨부 텍스처 6종)
       { id: 'classic_gray', category: 'floor', name: '그레이', emoji: '🪨', cost: 0, description: '기본 제공되는 모던 화이트큐브 그레이 바닥', swatch: 'linear-gradient(135deg, #b2b8c2 0%, #98a0ad 100%)', isDefault: true },
-      { id: 'oak_parquet', category: 'floor', name: '내추럴 오크 원목마루', emoji: '🪵', cost: 250, description: '따뜻한 나뭇결이 살아있는 밝은 내추럴 오크 마루', swatch: 'repeating-linear-gradient(90deg, #d7b285 0px, #d7b285 12px, #c49c6e 12px, #c49c6e 14px)' },
-      { id: 'walnut_herringbone', category: 'floor', name: '월넛 헤링본 마루', emoji: '🪵', cost: 400, description: '중후하고 고급스러운 짙은 월넛 헤링본 원목 마루', swatch: 'repeating-linear-gradient(135deg, #7c5236 0px, #7c5236 8px, #633f27 8px, #633f27 16px)' },
-      { id: 'cream_marble', category: 'floor', name: '비앙코 크림 대리석', emoji: '⬜', cost: 500, description: '은은한 대리석 결이 흐르는 고급 호텔풍 크림 타일', swatch: 'linear-gradient(135deg, #f8f6f2 0%, #e5dfd5 55%, #f3efe8 100%)' },
-      { id: 'terrazzo_art', category: 'floor', name: '아트 테라조 타일', emoji: '🪨', cost: 400, description: '파스텔 스톤 칩이 흩뿌려진 트렌디한 아트 테라조', swatch: 'radial-gradient(circle at 30% 35%, #d97757 3px, transparent 4px), radial-gradient(circle at 70% 65%, #5b8a72 3px, transparent 4px), #e8e2d8' },
-      { id: 'retro_checker', category: 'floor', name: '모카 체커보드', emoji: '🏁', cost: 450, description: '크림과 모카 브라운이 교차하는 감각적 레트로 타일', swatch: 'conic-gradient(#efe7da 90deg, #8c6648 90deg 180deg, #efe7da 180deg 270deg, #8c6648 270deg)' },
-      { id: 'cozy_carpet', category: 'floor', name: '오트밀 포근 카펫', emoji: '🧶', cost: 350, description: '발걸음이 편안해지는 부드러운 오트밀 패브릭 카펫', swatch: 'radial-gradient(#cfc2ae 1px, #e3d9c8 1px)' },
+      { id: 'floor_black', category: 'floor', name: '블랙', emoji: '⬛', cost: 350, description: '깊고 시크한 차콜 블랙 마블 포셀린 타일 바닥', swatch: 'linear-gradient(135deg, #2b2c2e 0%, #1c1d1f 100%)' },
+      { id: 'floor_brown', category: 'floor', name: '브라운', emoji: '🟫', cost: 350, description: '차분하고 고급스러운 웜 브라운 마블 포셀린 타일 바닥', swatch: 'linear-gradient(135deg, #6e5b4b 0%, #584739 100%)' },
+      { id: 'floor_ivory', category: 'floor', name: '아이보리', emoji: '🟨', cost: 350, description: '부드럽고 따뜻한 크림 아이보리 마블 포셀린 타일 바닥', swatch: 'linear-gradient(135deg, #f3e8d6 0%, #e7d9c2 100%)' },
+      { id: 'floor_white', category: 'floor', name: '화이트', emoji: '⬜', cost: 350, description: '깔끔하고 화사한 순백 화이트 마블 포셀린 타일 바닥', swatch: 'linear-gradient(135deg, #f5f4f0 0%, #e7e5df 100%)' },
+      { id: 'floor_herringbone_brick', category: 'floor', name: '헤링본 타일', emoji: '🧱', cost: 450, description: '빈티지 유럽 감성의 테라코타 헤링본 브릭 타일 바닥', swatch: 'linear-gradient(135deg, #be7c60 0%, #9c5b41 100%)' },
+      { id: 'floor_herringbone_wood', category: 'floor', name: '헤링본 우드', emoji: '🪵', cost: 450, description: '따뜻한 내추럴 오크 나뭇결의 헤링본 우드 마루 바닥', swatch: 'linear-gradient(135deg, #cf9d6b 0%, #b58250 100%)' },
       // 3. 조명 (7종)
       { id: 'gallery_warm', category: 'lighting', name: '화이트 레일등', emoji: '💡', cost: 0, description: '기본 제공되는 깔끔한 화이트 레일 트랙 조명', swatch: 'linear-gradient(135deg, #ffffff 0%, #ede9df 100%)', isDefault: true },
       { id: 'sunlit_morning', category: 'lighting', name: '햇살 모닝 주광등', emoji: '☀️', cost: 250, description: '아침 햇살처럼 맑고 환하게 공간을 채우는 자연광', swatch: 'linear-gradient(135deg, #ffffff 0%, #fef9c3 100%)' },
@@ -2838,12 +2839,6 @@
       brick_loft: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#dfd0c3" stroke="#8f4c36" stroke-width="1.5"/><rect x="6.5" y="7" width="10.5" height="5" rx="0.8" fill="#b8654b"/><rect x="19" y="7" width="10.5" height="5" rx="0.8" fill="#c7755a"/><rect x="6.5" y="14" width="5" height="5" rx="0.8" fill="#c7755a"/><rect x="13.5" y="14" width="10" height="5" rx="0.8" fill="#a8573f"/><rect x="25.5" y="14" width="4" height="5" rx="0.8" fill="#be6b50"/><rect x="6.5" y="21" width="10.5" height="5" rx="0.8" fill="#ad5c43"/><rect x="19" y="21" width="10.5" height="5" rx="0.8" fill="#c26e53"/><rect x="6.5" y="27.5" width="23" height="2.2" rx="0.6" fill="#9c4f38"/>`,
       midnight_velvet: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#232c3d" stroke="#111827" stroke-width="1.5"/><polygon points="18,6 10,20 26,20" fill="#fde68a" opacity="0.24"/><rect x="12.5" y="13" width="11" height="12" rx="1" fill="#374359" stroke="#d4af5a" stroke-width="1.3"/><circle cx="18" cy="7" r="1.4" fill="#fde68a"/>`,
       classic_gray: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#aeb5c0" stroke="#6e7785" stroke-width="1.5"/><line x1="18" y1="5.5" x2="18" y2="30.5" stroke="#8c95a3" stroke-width="1.1"/><line x1="5.5" y1="18" x2="30.5" y2="18" stroke="#8c95a3" stroke-width="1.1"/><path d="M8 9l4 4M22 22l4 4" stroke="#d4dae3" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>`,
-      oak_parquet: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#d9b486" stroke="#997044" stroke-width="1.5"/><line x1="5.5" y1="11.5" x2="30.5" y2="11.5" stroke="#b38858" stroke-width="1.2"/><line x1="5.5" y1="18" x2="30.5" y2="18" stroke="#b38858" stroke-width="1.2"/><line x1="5.5" y1="24.5" x2="30.5" y2="24.5" stroke="#b38858" stroke-width="1.2"/><line x1="16" y1="5.5" x2="16" y2="11.5" stroke="#b38858" stroke-width="1.2"/><line x1="23" y1="11.5" x2="23" y2="18" stroke="#b38858" stroke-width="1.2"/><line x1="13" y1="18" x2="13" y2="24.5" stroke="#b38858" stroke-width="1.2"/><line x1="21" y1="24.5" x2="21" y2="30.5" stroke="#b38858" stroke-width="1.2"/>`,
-      walnut_herringbone: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#7a4f32" stroke="#4d2e1a" stroke-width="1.5"/><path d="M6 12l6-5 6 5 6-5 6 5" fill="none" stroke="#9c6b47" stroke-width="1.7" stroke-linejoin="round"/><path d="M6 18.5l6-5 6 5 6-5 6 5" fill="none" stroke="#59361f" stroke-width="1.6" stroke-linejoin="round"/><path d="M6 25l6-5 6 5 6-5 6 5" fill="none" stroke="#9c6b47" stroke-width="1.7" stroke-linejoin="round"/><line x1="12" y1="6" x2="12" y2="30" stroke="#59361f" stroke-width="1"/><line x1="24" y1="6" x2="24" y2="30" stroke="#59361f" stroke-width="1"/>`,
-      cream_marble: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#f7f4ee" stroke="#c7bfb2" stroke-width="1.5"/><path d="M7 25c4-3 6-8 11-11s8-2 11-6" fill="none" stroke="#d1c8ba" stroke-width="1.6" stroke-linecap="round"/><path d="M11 29c3-4 8-5 12-9 2-2 4-2 6-3" fill="none" stroke="#dfd7c9" stroke-width="1.2" stroke-linecap="round"/><path d="M7 13c3-1 6-3 9-6" fill="none" stroke="#d8cfc0" stroke-width="1.1" stroke-linecap="round"/>`,
-      terrazzo_art: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#ebe5da" stroke="#b8ae9e" stroke-width="1.5"/><polygon points="9,10 13,9 12,13" fill="#d97757"/><polygon points="21,8 26,10 23,13" fill="#5b8a72"/><polygon points="15,16 19,15 18,20 14,19" fill="#d4a24c"/><polygon points="8,22 12,21 11,26" fill="#64748b"/><polygon points="23,21 28,23 25,27 22,25" fill="#d97757"/><circle cx="17" cy="26" r="1.7" fill="#5b8a72"/><circle cx="25" cy="16" r="1.4" fill="#64748b"/>`,
-      retro_checker: `<rect x="5" y="5" width="26" height="26" rx="3" fill="#f2eadc" stroke="#755238" stroke-width="1.5"/><rect x="6" y="6" width="6" height="6" fill="#8c6648"/><rect x="18" y="6" width="6" height="6" fill="#8c6648"/><rect x="12" y="12" width="6" height="6" fill="#8c6648"/><rect x="24" y="12" width="6" height="6" fill="#8c6648"/><rect x="6" y="18" width="6" height="6" fill="#8c6648"/><rect x="18" y="18" width="6" height="6" fill="#8c6648"/><rect x="12" y="24" width="6" height="6" fill="#8c6648"/><rect x="24" y="24" width="6" height="6" fill="#8c6648"/><rect x="5" y="5" width="26" height="26" rx="3" fill="none" stroke="#755238" stroke-width="1.5"/>`,
-      cozy_carpet: `<rect x="5" y="6" width="26" height="24" rx="4.5" fill="#e5dac8" stroke="#b3a188" stroke-width="1.5"/><rect x="8.5" y="9.5" width="19" height="17" rx="2.5" fill="none" stroke="#c7b69d" stroke-width="1.3" stroke-dasharray="2.5 2"/><circle cx="13" cy="14" r="1" fill="#b3a188"/><circle cx="18" cy="14" r="1" fill="#b3a188"/><circle cx="23" cy="14" r="1" fill="#b3a188"/><circle cx="15.5" cy="18" r="1" fill="#b3a188"/><circle cx="20.5" cy="18" r="1" fill="#b3a188"/><circle cx="13" cy="22" r="1" fill="#b3a188"/><circle cx="18" cy="22" r="1" fill="#b3a188"/><circle cx="23" cy="22" r="1" fill="#b3a188"/>`,
       gallery_warm: `<rect x="5" y="8" width="26" height="3" rx="1.5" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1.2"/><line x1="10" y1="11" x2="10" y2="14" stroke="#9ca3af" stroke-width="1.4"/><line x1="18" y1="11" x2="18" y2="14" stroke="#9ca3af" stroke-width="1.4"/><line x1="26" y1="11" x2="26" y2="14" stroke="#9ca3af" stroke-width="1.4"/><rect x="7.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><rect x="15.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><rect x="23.8" y="13.5" width="4.4" height="5" rx="1.2" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2"/><polygon points="8,19 12,19 14,29 6,29" fill="#fef3c7" opacity="0.85"/><polygon points="16,19 20,19 22,29 14,29" fill="#fef3c7" opacity="0.85"/><polygon points="24,19 28,19 30,29 22,29" fill="#fef3c7" opacity="0.85"/>`,
       sunlit_morning: `<rect x="10" y="6" width="16" height="3.2" rx="1.5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/><path d="M12 9.2h12a6 6 0 0 1-12 0Z" fill="#fef9c3" stroke="#eab308" stroke-width="1.3"/><line x1="18" y1="19" x2="18" y2="28" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/><line x1="12" y1="18" x2="8.5" y2="25.5" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/><line x1="24" y1="18" x2="27.5" y2="25.5" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/>`,
       sunset_amber: `<rect x="5" y="8" width="26" height="3" rx="1.5" fill="#d4af5a" stroke="#926324" stroke-width="1.2"/><rect x="8.5" y="12.5" width="4.4" height="4.8" rx="1.2" fill="#d4af5a" stroke="#926324" stroke-width="1.1"/><rect x="15.8" y="12.5" width="4.4" height="4.8" rx="1.2" fill="#d4af5a" stroke="#926324" stroke-width="1.1"/><rect x="23.1" y="12.5" width="4.4" height="4.8" rx="1.2" fill="#d4af5a" stroke="#926324" stroke-width="1.1"/><polygon points="8.5,18 13,18 15,29 6.5,29" fill="#fb923c" opacity="0.55"/><polygon points="15.8,18 20.2,18 22.5,29 13.5,29" fill="#f59e0b" opacity="0.65"/><polygon points="23.1,18 27.5,18 29.5,29 21,29" fill="#fb923c" opacity="0.55"/>`,
@@ -2867,7 +2862,42 @@
       neon_art_sign: `<rect x="4.5" y="10.5" width="27" height="15" rx="4" fill="#1f1827" stroke="#f472b6" stroke-width="2"/><text x="18" y="20.8" text-anchor="middle" font-size="8.6" font-weight="900" font-family="ui-sans-serif, system-ui, sans-serif" fill="#fde68a">ART</text><circle cx="8" cy="14" r="1" fill="#38bdf8"/><circle cx="28" cy="22" r="1" fill="#38bdf8"/>`
     };
 
+    const CUBE_FLOOR_TEXTURE_SPECS_HTML = {
+      floor_black: { file: 'ARTPOP_FLOOR_BLACK.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
+      floor_brown: { file: 'ARTPOP_FLOOR_BROWN.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
+      floor_ivory: { file: 'ARTPOP_FLOOR_IVORY.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
+      floor_white: { file: 'ARTPOP_FLOOR_WHITE.webp', repeat: 3, roughness: 0.34, metalness: 0.04 },
+      floor_herringbone_brick: { file: 'ARTPOP_FLOOR_HERRINGBONE_BRICK.webp', repeat: 4, roughness: 0.68, metalness: 0.02 },
+      floor_herringbone_wood: { file: 'ARTPOP_FLOOR_HERRINGBONE_WOOD.webp', repeat: 4, roughness: 0.48, metalness: 0.03 }
+    };
+
+    function getFloorTextureUrlHtml(floorId) {
+      const dataMap = window.__ARTPOP_FLOOR_TEX_DATA_URLS__;
+      if (dataMap && typeof dataMap[floorId] === 'string' && dataMap[floorId].length > 0) {
+        return dataMap[floorId];
+      }
+      const spec = CUBE_FLOOR_TEXTURE_SPECS_HTML[floorId];
+      if (!spec) return '';
+      return window.location.protocol === 'file:'
+        ? `./public/textures/floors/${spec.file}`
+        : `/textures/floors/${spec.file}`;
+    }
+
+    function getCubeDecorSwatchHtml(item) {
+      if (item && CUBE_FLOOR_TEXTURE_SPECS_HTML[item.id]) {
+        const url = getFloorTextureUrlHtml(item.id);
+        if (url) return `url('${url}') center / cover no-repeat`;
+      }
+      return item?.swatch || '';
+    }
+
     function renderCubeDecorIconHtml(item) {
+      if (item && CUBE_FLOOR_TEXTURE_SPECS_HTML[item.id]) {
+        const url = getFloorTextureUrlHtml(item.id);
+        if (url) {
+          return `<img src="${url}" alt="" loading="lazy" decoding="async" class="w-7 h-7 rounded-md object-cover border border-black/20 shadow-2xs block" />`;
+        }
+      }
       const inner = item && CUBE_DECOR_ICON_SVG_INNER[item.id];
       if (!inner) return `<span class="text-2xl leading-none">${item?.emoji || '✨'}</span>`;
       return `<svg viewBox="0 0 36 36" width="30" height="30" class="w-[30px] h-[30px] block" aria-hidden="true">${inner}</svg>`;
@@ -13274,100 +13304,32 @@
     }
 
     function createCubeFloorMaterialHtml(floorId) {
-      const cv = document.createElement('canvas');
-      cv.width = 512; cv.height = 512;
-      const ctx = cv.getContext('2d');
-      let repeatX = 1, repeatY = 1, roughness = 0.54, metalness = 0.02;
-
-      if (floorId === 'oak_parquet') {
-        repeatX = 3; repeatY = 3; roughness = 0.46;
-        ctx.fillStyle = '#d4ae7e'; ctx.fillRect(0, 0, 512, 512);
-        for (let y = 0; y < 512; y += 64) {
-          const row = y / 64;
-          for (let x = 0; x < 512; x += 256) {
-            const ox = (x + (row % 2 === 0 ? 0 : 128)) % 512;
-            ctx.fillStyle = (row + x / 256) % 2 === 0 ? '#d8b487' : '#caa274';
-            ctx.fillRect(ox, y, 254, 62);
-            ctx.strokeStyle = 'rgba(120, 82, 42, 0.14)'; ctx.lineWidth = 1.5;
-            for (let g = 10; g < 56; g += 11) {
-              ctx.beginPath(); ctx.moveTo(ox, y + g); ctx.lineTo(ox + 254, y + g + ((row % 2) ? 2 : -2)); ctx.stroke();
-            }
-            ctx.strokeStyle = 'rgba(104, 70, 35, 0.32)'; ctx.lineWidth = 2; ctx.strokeRect(ox, y, 254, 62);
-          }
-        }
-      } else if (floorId === 'walnut_herringbone') {
-        repeatX = 4; repeatY = 4; roughness = 0.40; metalness = 0.05;
-        ctx.fillStyle = '#6f4a30'; ctx.fillRect(0, 0, 512, 512);
-        const step = 64;
-        for (let y = -step; y < 512 + step; y += step) {
-          for (let x = -step; x < 512 + step; x += step) {
-            const flip = ((Math.floor(x / step) + Math.floor(y / step)) & 1) === 0;
-            ctx.save(); ctx.translate(x, y);
-            ctx.fillStyle = flip ? '#7c5337' : '#613e27'; ctx.fillRect(0, 0, step - 2, step / 2 - 2);
-            ctx.fillStyle = flip ? '#6b462d' : '#855a3d'; ctx.fillRect(0, step / 2, step - 2, step / 2 - 2);
-            ctx.strokeStyle = 'rgba(42, 24, 12, 0.45)'; ctx.lineWidth = 2; ctx.strokeRect(0, 0, step, step);
-            ctx.restore();
-          }
-        }
-      } else if (floorId === 'cream_marble') {
-        repeatX = 3; repeatY = 3; roughness = 0.24; metalness = 0.08;
-        ctx.fillStyle = '#f4f0e8'; ctx.fillRect(0, 0, 512, 512);
-        for (let i = 0; i < 18; i++) {
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(176, 165, 148, 0.24)' : 'rgba(202, 188, 168, 0.18)';
-          ctx.lineWidth = 1.5 + (i % 3);
-          ctx.beginPath();
-          let vx = (i * 37) % 512;
-          ctx.moveTo(vx, 0);
-          for (let s = 1; s <= 8; s++) { vx += Math.sin(i + s * 0.9) * 32; ctx.lineTo(vx, s * 64); }
-          ctx.stroke();
-        }
-        ctx.strokeStyle = 'rgba(170, 160, 146, 0.38)'; ctx.lineWidth = 3;
-        ctx.strokeRect(1.5, 1.5, 253, 253); ctx.strokeRect(257.5, 1.5, 253, 253);
-        ctx.strokeRect(1.5, 257.5, 253, 253); ctx.strokeRect(257.5, 257.5, 253, 253);
-      } else if (floorId === 'terrazzo_art') {
-        repeatX = 3; repeatY = 3; roughness = 0.36; metalness = 0.04;
-        ctx.fillStyle = '#e7e1d7'; ctx.fillRect(0, 0, 512, 512);
-        const chips = ['#c97b5d', '#6e8c74', '#d4a857', '#6c7c8f', '#b4a595', '#f5efe6'];
-        let seed = 1337;
-        const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-        for (let i = 0; i < 240; i++) {
-          ctx.fillStyle = chips[i % chips.length];
-          const cx = rand() * 512, cy = rand() * 512, r = 4 + rand() * 10;
-          ctx.beginPath(); ctx.moveTo(cx + r, cy);
-          for (let k = 1; k < 5; k++) {
-            const ang = (k / 5) * Math.PI * 2, rr = r * (0.65 + rand() * 0.5);
-            ctx.lineTo(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr);
-          }
-          ctx.closePath(); ctx.fill();
-        }
-      } else if (floorId === 'retro_checker') {
-        repeatX = 4; repeatY = 4; roughness = 0.38; metalness = 0.04;
-        const sq = 128;
-        for (let y = 0; y < 512; y += sq) {
-          for (let x = 0; x < 512; x += sq) {
-            ctx.fillStyle = ((x / sq + y / sq) % 2) === 0 ? '#efe7da' : '#856045';
-            ctx.fillRect(x, y, sq, sq);
-            ctx.strokeStyle = 'rgba(72, 50, 34, 0.25)'; ctx.lineWidth = 2; ctx.strokeRect(x, y, sq, sq);
-          }
-        }
-      } else if (floorId === 'cozy_carpet') {
-        repeatX = 4; repeatY = 4; roughness = 0.94; metalness = 0.0;
-        ctx.fillStyle = '#ddd3c2'; ctx.fillRect(0, 0, 512, 512);
-        for (let y = 0; y < 512; y += 8) {
-          for (let x = 0; x < 512; x += 8) {
-            ctx.fillStyle = ((x + y) / 8) % 2 === 0 ? 'rgba(170, 154, 132, 0.24)' : 'rgba(255, 250, 240, 0.22)';
-            ctx.fillRect(x, y, 4, 4);
-          }
-        }
-      } else {
-        ctx.fillStyle = '#9ca3af'; ctx.fillRect(0, 0, 512, 512);
+      const spec = CUBE_FLOOR_TEXTURE_SPECS_HTML[floorId];
+      if (spec) {
+        const url = getFloorTextureUrlHtml(floorId);
+        const loader = new THREE.TextureLoader();
+        const tex = loader.load(url);
+        if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(spec.repeat, spec.repeat);
+        tex.anisotropy = 4;
+        return new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: tex,
+          roughness: spec.roughness,
+          metalness: spec.metalness,
+          emissive: 0x000000,
+          emissiveIntensity: 0
+        });
       }
-
-      const tex = new THREE.CanvasTexture(cv);
-      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(repeatX, repeatY);
-      return new THREE.MeshStandardMaterial({ map: tex, roughness, metalness, emissive: 0x000000, emissiveIntensity: 0 });
+      return new THREE.MeshStandardMaterial({
+        color: 0x9ca3af,
+        roughness: 0.54,
+        metalness: 0.02,
+        emissive: 0x000000,
+        emissiveIntensity: 0
+      });
     }
 
     function createCubeWallMaterialsHtml(wallpaperId) {
@@ -20094,7 +20056,7 @@
         return `
           <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${isPreviewingThis ? 'border-amber-500 ring-2 ring-amber-400/30 shadow-sm' : equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
             <div>
-              <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${item.swatch}">
+              <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${getCubeDecorSwatchHtml(item)}">
                 <span class="drop-shadow-sm bg-white/85 w-11 h-11 rounded-full flex items-center justify-center border border-white/90">${renderCubeDecorIconHtml(item)}</span>
                 ${badgeHtml}
               </div>
@@ -20210,7 +20172,7 @@
         return `
           <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all bg-white ${equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
             <div>
-              <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${item.swatch}">
+              <div class="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner" style="background:${getCubeDecorSwatchHtml(item)}">
                 <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-white/85 text-[#5c4330] text-[9px] font-bold border border-black/5">${categoryLabelMap[item.category] || ''}</span>
                 <span class="drop-shadow-sm bg-white/85 w-11 h-11 rounded-full flex items-center justify-center border border-white/90">${renderCubeDecorIconHtml(item)}</span>
                 ${statusBadge}
