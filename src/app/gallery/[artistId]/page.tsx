@@ -1884,7 +1884,12 @@ export default function GalleryPage() {
         isUserRoom={Boolean(artist.isUserRoom)}
         isPlaza={Boolean(artist.isPlaza)}
         isCafe={Boolean(artist.isCafe)}
-        isOwner={Boolean(user && (user.artistId === artist.id || user.nickname === artist.name))}
+        isOwner={Boolean(
+          user &&
+            ((artist.userId && user.id === artist.userId) ||
+              (user.artistId && normalizeArtistUuid(user.artistId) === normalizeArtistUuid(artist.id)) ||
+              user.nickname === artist.name)
+        )}
         sponsorships={sponsorships}
         hasMore={hasMoreSponsorships}
         isLoadingMore={isLoadingMoreSponsorships}

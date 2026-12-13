@@ -424,7 +424,6 @@ export const Navbar: React.FC = React.memo(() => {
                     onClick={handleOpenMySpaceOrStudio}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#7c4f24] text-[#fff9e6] hover:bg-[#5e3a19] transition-all shadow-sm"
                   >
-                    <span>{user.isArtist ? '🎨' : '🏠'}</span>
                     <span>
                       {user.artistId
                         ? '내 큐브 이동'

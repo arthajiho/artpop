@@ -2320,8 +2320,12 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
 }
 
 export const SEOUL_CUSTOM_PLOT_BUILDING_MODELS: Record<string, string> = {
+  'A-050': '/models/GYEONGBOKGUNG.glb',
   'A-109': '/models/ARTPop_VerbleStudio_144KB.glb',
+  'B-085': '/models/NAMSAN_TOWER.glb',
   'B-111': '/models/VERDITER_BLUE_V2_194KB.glb',
+  'E-012': '/models/JAMSIL_STADIUM_V2.glb',
+  'E-022': '/models/LOTTE_WORLD_TOWER.glb',
 };
 
 export interface SeoulCustomBuildingPart {
@@ -2502,7 +2506,7 @@ export function instantiateSeoulCustomBuilding(
   for (let i = 0; i < template.parts.length; i++) {
     const part = template.parts[i];
     const mesh = new THREE.Mesh(part.geometry, part.material);
-    mesh.castShadow = false;
+    mesh.castShadow = part.receiveShadow;
     mesh.receiveShadow = part.receiveShadow;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -2773,6 +2777,8 @@ export function createSeoulBuildingLODController<T = unknown>(
     let shadowCount = 0;
 
     for (let i = 0; i < totalSlots; i++) {
+      if (excludedDetailSlotIndices && excludedDetailSlotIndices.has(i)) continue;
+
       const sx = slotX[i];
       const sz = slotZ[i];
       const dx = sx - focusX;
@@ -2784,8 +2790,6 @@ export function createSeoulBuildingLODController<T = unknown>(
         shadowProxyInst.setMatrixAt(shadowCount, mat);
         shadowCount++;
       }
-
-      if (excludedDetailSlotIndices && excludedDetailSlotIndices.has(i)) continue;
 
       tmpSphere.center.set(sx, slotY[i], sz);
       tmpSphere.radius = slotRadius[i];

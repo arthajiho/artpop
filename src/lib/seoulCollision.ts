@@ -8,6 +8,7 @@ export interface SeoulPlotEntry {
     | 'landmark_palace'
     | 'landmark_namsan'
     | 'landmark_tower'
+    | 'landmark_stadium'
     | 'central_gallery'
     | 'shop'
     | 'gallery';
@@ -215,6 +216,7 @@ export interface SeoulBuildingSlot {
     | 'landmark_palace'
     | 'landmark_namsan'
     | 'landmark_tower'
+    | 'landmark_stadium'
     | 'central_gallery'
     | 'shop'
     | 'gallery';

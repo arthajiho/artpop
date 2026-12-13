@@ -18,6 +18,7 @@ import {
   DEFAULT_CUBE_DECOR,
   normalizeCubeDecor,
 } from '@/lib/cubeDecorCatalog';
+import { CubeDecorItemIcon } from '@/components/artist/CubeDecorItemIcon';
 import {
   fetchSingleArtistFromSupabase,
   getCachedSingleArtist,
@@ -1660,8 +1661,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                 className="relative h-16 rounded-xl border border-black/10 mb-2.5 flex items-center justify-center overflow-hidden shadow-inner"
                                 style={{ background: item.swatch }}
                               >
-                                <span className="text-2xl drop-shadow-sm bg-white/75 backdrop-blur-[2px] w-10 h-10 rounded-full flex items-center justify-center border border-white/80">
-                                  {item.emoji}
+                                <span className="drop-shadow-sm bg-white/85 backdrop-blur-[2px] w-11 h-11 rounded-full flex items-center justify-center border border-white/90">
+                                  <CubeDecorItemIcon id={item.id} fallbackEmoji={item.emoji} />
                                 </span>
                                 {isPreviewingThis ? (
                                   <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">
@@ -2386,8 +2387,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                   <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-white/85 text-[#5c4330] text-[9px] font-bold border border-black/5">
                                     {categoryLabelMap[item.category]}
                                   </span>
-                                  <span className="text-2xl drop-shadow-sm bg-white/75 backdrop-blur-[2px] w-10 h-10 rounded-full flex items-center justify-center border border-white/80">
-                                    {item.emoji}
+                                  <span className="drop-shadow-sm bg-white/85 backdrop-blur-[2px] w-11 h-11 rounded-full flex items-center justify-center border border-white/90">
+                                    <CubeDecorItemIcon id={item.id} fallbackEmoji={item.emoji} />
                                   </span>
                                   {equipped ? (
                                     <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">

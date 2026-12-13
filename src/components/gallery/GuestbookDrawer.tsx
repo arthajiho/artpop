@@ -340,7 +340,8 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = React.memo(({
 
   const canDeleteRecord = (record: SponsorshipRecord): boolean => {
     if (record.itemType !== 'guestbook') return false;
-    if (isSelfSpace) return true;
+    // 주인 큐브에서는 타인이 작성한 방명록을 삭제할 수 없음
+    if (isSelfSpace) return false;
     if (!user) return false;
     const sender = String(record.senderNickname || '').trim();
     return Boolean(sender && (sender === user.nickname || sender === user.name));
