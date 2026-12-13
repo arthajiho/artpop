@@ -1274,19 +1274,28 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
   return instancedMeshes;
 }
 
+const SEOUL_FOUNTAIN_BASE_RAW_RADIUS = 1.6125;
+const SEOUL_FOUNTAIN_TARGET_RADIUS = 1.14;
+const SEOUL_FOUNTAIN_SCALE = SEOUL_FOUNTAIN_TARGET_RADIUS / SEOUL_FOUNTAIN_BASE_RAW_RADIUS;
+const SEOUL_FOUNTAIN_GROUND_Y = -0.008;
+
 /**
  * Prepares imported ARTPOP_Seoul_Terrain_V1.glb materials, shadows, water animation,
+ * replaces the central plaza fountain with ARTPOP_FOUNTAIN.glb when provided,
  * and collects clickable Central Plaza fountain meshes per ARTPOP_Lighting.json.
  */
 export function prepareSeoulTerrain(
   terrain: THREE.Object3D,
-  initialSpec: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON
+  initialSpec: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON,
+  customFountainRoot?: THREE.Group | null
 ): PreparedSeoulTerrain {
   const waterMaterials = new Set<THREE.MeshStandardMaterial>();
   const fountainJetMaterials = new Set<THREE.MeshStandardMaterial>();
+  const fountainSurfaceMaterials = new Set<THREE.MeshStandardMaterial>();
   const lampMaterials = new Set<THREE.MeshStandardMaterial>();
   const grassMaterials = new Set<THREE.MeshStandardMaterial>();
   const stoneMaterials = new Set<THREE.MeshStandardMaterial>();
+  const oldFountainMeshes: THREE.Mesh[] = [];
   const fountainMeshes: THREE.Mesh[] = [];
   const visitedMaterials = new Set<THREE.Material>();
 
@@ -1330,6 +1339,8 @@ export function prepareSeoulTerrain(
     mesh.castShadow = !skipCast;
 
     if (isFountain) {
+      oldFountainMeshes.push(mesh);
+      if (customFountainRoot) return;
       fountainMeshes.push(mesh);
     }
 
@@ -1373,6 +1384,97 @@ export function prepareSeoulTerrain(
     }
   });
 
+  if (customFountainRoot) {
+    // Remove legacy terrain fountain meshes while keeping Fountain_apron intact
+    for (let i = 0; i < oldFountainMeshes.length; i++) {
+      const oldMesh = oldFountainMeshes[i];
+      oldMesh.parent?.remove(oldMesh);
+    }
+
+    const fountainMount = new THREE.Group();
+    fountainMount.name = 'ARTPOP_Custom_Fountain';
+    fountainMount.position.set(0, SEOUL_FOUNTAIN_GROUND_Y, 0);
+    fountainMount.scale.setScalar(SEOUL_FOUNTAIN_SCALE);
+    fountainMount.add(customFountainRoot);
+    terrain.add(fountainMount);
+
+    const visitedCustomMats = new Set<THREE.Material>();
+    fountainMount.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const nm = mesh.name || mesh.parent?.name || '';
+      const isWaterSurface = /Water_Surface/i.test(nm);
+      const isWaterEffect = /^Water_/i.test(nm) && !isWaterSurface;
+      const isRadialRepeat = /^Water_(Jet_Arc|Ripple_Impact|Splash_Impact)/i.test(nm);
+
+      mesh.userData.isSmallProp = false;
+      mesh.castShadow = !isWaterSurface && !isWaterEffect && !/Joints/i.test(nm);
+      mesh.receiveShadow = !isWaterEffect;
+      if (isWaterSurface) {
+        mesh.renderOrder = 1;
+      } else if (isWaterEffect) {
+        mesh.renderOrder = 2;
+      }
+
+      // Keep unique stone & core pool meshes separate & clickable; let 40 radial repeat arcs/ripples/splashes auto-instance
+      if (!isRadialRepeat) {
+        fountainMeshes.push(mesh);
+      }
+
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i] as THREE.MeshStandardMaterial | undefined;
+        if (!mat || visitedCustomMats.has(mat)) continue;
+        visitedCustomMats.add(mat);
+
+        const mName = mat.name || '';
+        const isRippledPoolMat = /rippled surface/i.test(mName);
+        const isWaterMat = /^Water/i.test(mName) || isWaterSurface || isWaterEffect;
+
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+          mat.map.anisotropy = 4;
+          if (isRippledPoolMat) {
+            mat.map.wrapS = THREE.RepeatWrapping;
+            mat.map.wrapT = THREE.RepeatWrapping;
+          }
+          boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+        }
+        if (mat.normalMap) {
+          mat.normalMap.colorSpace = THREE.NoColorSpace;
+          if (isRippledPoolMat) {
+            mat.normalMap.wrapS = THREE.RepeatWrapping;
+            mat.normalMap.wrapT = THREE.RepeatWrapping;
+          }
+        }
+        if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
+
+        if (!mat.userData.__satBoosted) {
+          if (!mat.map && mat.color) {
+            boostLinearThreeColorSaturation(mat.color, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+          }
+          mat.userData.__satBoosted = true;
+        }
+
+        if (isRippledPoolMat) {
+          mat.transparent = true;
+          mat.depthWrite = true;
+          if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
+          fountainSurfaceMaterials.add(mat);
+        } else if (isWaterMat) {
+          mat.transparent = true;
+          mat.depthWrite = false;
+          if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
+          if (typeof mat.userData.__baseOpacity !== 'number') mat.userData.__baseOpacity = mat.opacity;
+          fountainJetMaterials.add(mat);
+        } else if (/limestone|joint|stone/i.test(mName)) {
+          stoneMaterials.add(mat);
+        }
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
   applyMaterialSpec(initialSpec);
   const detailedTreeMeshes = upgradeSeoulTerrainTrees(terrain);
 
@@ -1383,9 +1485,23 @@ export function prepareSeoulTerrain(
     waterMaterials.forEach((mat) => {
       mat.roughness = waterBaseRoughness + wave;
     });
-    const jetPulse = 0.16 + Math.sin(elapsedSeconds * 4.2) * 0.04;
+    const jetPulse = Math.sin(elapsedSeconds * 4.2);
     fountainJetMaterials.forEach((mat) => {
-      mat.roughness = jetPulse;
+      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.16;
+      mat.roughness = Math.max(0.05, Math.min(0.6, baseR + jetPulse * 0.035));
+      if (typeof mat.userData.__baseOpacity === 'number') {
+        mat.opacity = Math.max(0.18, Math.min(0.95, mat.userData.__baseOpacity + jetPulse * 0.04));
+      }
+    });
+    fountainSurfaceMaterials.forEach((mat) => {
+      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.21;
+      mat.roughness = Math.max(0.08, Math.min(0.45, baseR + wave * 0.85));
+      if (mat.normalMap) {
+        mat.normalMap.offset.set((elapsedSeconds * 0.022) % 1, (elapsedSeconds * 0.015) % 1);
+      }
+      if (mat.map) {
+        mat.map.offset.set((elapsedSeconds * 0.01) % 1, (elapsedSeconds * -0.008) % 1);
+      }
     });
   };
 
@@ -1484,6 +1600,7 @@ export function optimizeSeoulTerrainDrawCalls(
     const inst = new THREE.InstancedMesh(group.geometry, group.material, group.meshes.length);
     inst.castShadow = group.castShadow;
     inst.receiveShadow = group.receiveShadow;
+    inst.renderOrder = group.meshes[0]?.renderOrder || 0;
     for (let i = 0; i < group.meshes.length; i++) {
       const m = group.meshes[i];
       relMat.multiplyMatrices(invRoot, m.matrixWorld);
@@ -1697,11 +1814,45 @@ export interface CachedSeoulTerrainBundle {
 }
 
 let cachedTerrainBundlePromise: Promise<CachedSeoulTerrainBundle> | null = null;
+let cachedCustomFountainPromise: Promise<THREE.Group | null> | null = null;
 let cachedPlotListPromise: Promise<SeoulPlotListData> | null = null;
 let cachedCollisionEnginePromise: Promise<SeoulTerrainCollisionEngine> | null = null;
 
 /**
- * Loads, prepares, and batches ARTPOP_Seoul_Terrain_V1.glb ONCE per browser session,
+ * Loads the Draco-compressed custom central plaza fountain (ARTPOP_FOUNTAIN.glb) ONCE per session.
+ */
+export function loadSeoulCustomFountainTemplate(): Promise<THREE.Group | null> {
+  if (cachedCustomFountainPromise) return cachedCustomFountainPromise;
+  cachedCustomFountainPromise = new Promise<THREE.Group | null>((resolve) => {
+    THREE.ColorManagement.enabled = true;
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('/draco/');
+    draco.setDecoderConfig({ type: 'wasm' });
+    draco.setWorkerLimit(1);
+
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+
+    loader.load(
+      '/models/ARTPOP_FOUNTAIN.glb',
+      (gltf) => {
+        draco.dispose();
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        draco.dispose();
+        console.warn('[SeoulTerrain] Failed to load ARTPOP_FOUNTAIN.glb; keeping legacy fountain:', err);
+        cachedCustomFountainPromise = null;
+        resolve(null);
+      }
+    );
+  });
+  return cachedCustomFountainPromise;
+}
+
+/**
+ * Loads, prepares, and batches ARTPOP_Seoul_Terrain_V1.glb (with ARTPOP_FOUNTAIN.glb swapped in) ONCE per browser session,
  * yielding between heavy steps so Login UI typing never freezes, and marking resources shared
  * so re-entering /worldmap is instant (<30ms).
  */
@@ -1709,6 +1860,7 @@ export function loadCachedSeoulTerrainBundle(
   initialSpec: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON
 ): Promise<CachedSeoulTerrainBundle> {
   if (cachedTerrainBundlePromise) return cachedTerrainBundlePromise;
+  const fountainPromise = loadSeoulCustomFountainTemplate();
   cachedTerrainBundlePromise = new Promise<CachedSeoulTerrainBundle>((resolve, reject) => {
     THREE.ColorManagement.enabled = true;
     const draco = new DRACOLoader();
@@ -1724,28 +1876,32 @@ export function loadCachedSeoulTerrainBundle(
       (gltf) => {
         draco.dispose();
         const terrain = gltf.scene;
-        // Yield 1 macrotask before material/shadow prep & draw-call batching to avoid main-thread frame spikes
-        setTimeout(() => {
-          try {
-            const prepared = prepareSeoulTerrain(terrain, initialSpec);
+        fountainPromise
+          .catch(() => null)
+          .then((customFountain) => {
+            // Yield 1 macrotask before material/shadow prep & draw-call batching to avoid main-thread frame spikes
             setTimeout(() => {
               try {
-                const terrainOpt = optimizeSeoulTerrainDrawCalls(
-                  terrain,
-                  new Set<THREE.Object3D>([...prepared.fountainMeshes, ...prepared.detailedTreeMeshes])
-                );
-                markTreeShared(terrain);
-                resolve({ scene: terrain, prepared, terrainOpt });
+                const prepared = prepareSeoulTerrain(terrain, initialSpec, customFountain);
+                setTimeout(() => {
+                  try {
+                    const terrainOpt = optimizeSeoulTerrainDrawCalls(
+                      terrain,
+                      new Set<THREE.Object3D>([...prepared.fountainMeshes, ...prepared.detailedTreeMeshes])
+                    );
+                    markTreeShared(terrain);
+                    resolve({ scene: terrain, prepared, terrainOpt });
+                  } catch (err) {
+                    cachedTerrainBundlePromise = null;
+                    reject(err);
+                  }
+                }, 0);
               } catch (err) {
                 cachedTerrainBundlePromise = null;
                 reject(err);
               }
             }, 0);
-          } catch (err) {
-            cachedTerrainBundlePromise = null;
-            reject(err);
-          }
-        }, 0);
+          });
       },
       undefined,
       (err) => {
@@ -1792,6 +1948,7 @@ export function preloadSeoulWorldAssets(): void {
   loadCachedSeoulCollisionEngine().catch(() => {});
   loadSeoulGalleryV3Template().catch(() => {});
   loadSeoulCustomBuildingTemplates().catch(() => {});
+  loadSeoulCustomFountainTemplate().catch(() => {});
   loadCachedSeoulTerrainBundle().catch(() => {});
 }
 

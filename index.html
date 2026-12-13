@@ -11,7 +11,6 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
   <script defer src="./public/libs/meshopt_decoder.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lights/RectAreaLightUniformsLib.js"></script>
   <script defer src="./public/models/SponsorModels.data.js"></script>
   <script defer src="./public/models/ARTPOP_Door_Ivory_Slim.data.js"></script>
   <!-- Canvas Confetti CDN -->
@@ -8580,7 +8579,7 @@
             case 'Bench': return Math.min(ob.radius, 0.22);
             case 'stone foundation': return Math.min(ob.radius, 0.11);
             case 'arch foundation': return Math.min(ob.radius, 0.15);
-            case 'circle': return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 0.96) : ob.radius * 0.75;
+            case 'circle': return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 1.03) : ob.radius * 0.75;
             default: return ob.radius * 0.65;
           }
         };
@@ -9747,9 +9746,57 @@
           );
           terrainLoader.setDRACOLoader(terrainDraco);
         }
-        const onTerrainLoaded = (gltf) => {
+        const loadSeoulCustomFountainHtml = () => new Promise((resolve) => {
+          const fLoader = new THREE.GLTFLoader();
+          let fDraco = null;
+          if (typeof THREE.DRACOLoader === 'function') {
+            fDraco = new THREE.DRACOLoader();
+            fDraco.setDecoderPath(
+              window.location.protocol === 'file:'
+                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+                : './public/draco/'
+            );
+            fLoader.setDRACOLoader(fDraco);
+          }
+          const done = (root) => {
+            if (fDraco) { try { fDraco.dispose(); } catch (e) {} fDraco = null; }
+            resolve(root || null);
+          };
+          const parseFountainB64 = () => {
+            if (typeof window.__ARTPOP_FOUNTAIN_GLB_B64__ === 'string' && window.__ARTPOP_FOUNTAIN_GLB_B64__.length > 0) {
+              try {
+                const bin = atob(window.__ARTPOP_FOUNTAIN_GLB_B64__);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                fLoader.parse(bytes.buffer, '', (g) => done(g.scene), () => done(null));
+                return true;
+              } catch (e) {}
+            }
+            return false;
+          };
+          const fallbackToFountainDataJs = async () => {
+            if (parseFountainB64()) return;
+            await loadScriptOnceHtml('./public/models/ARTPOP_FOUNTAIN.data.js');
+            if (!parseFountainB64()) done(null);
+          };
+          if (window.location.protocol === 'file:') {
+            fallbackToFountainDataJs();
+          } else {
+            fLoader.load(
+              './public/models/ARTPOP_FOUNTAIN.glb',
+              (g) => done(g.scene),
+              undefined,
+              () => fLoader.load('/models/ARTPOP_FOUNTAIN.glb', (g) => done(g.scene), undefined, fallbackToFountainDataJs)
+            );
+          }
+        });
+        const customFountainPromiseHtml = loadSeoulCustomFountainHtml();
+
+        const onTerrainLoaded = async (gltf) => {
+          const customFountainRoot = await customFountainPromiseHtml.catch(() => null);
           if (wmScene !== scene) {
             disposeThreeObject(gltf.scene);
+            if (customFountainRoot) disposeThreeObject(customFountainRoot);
             if (terrainDraco) terrainDraco.dispose();
             return;
           }
@@ -9759,9 +9806,11 @@
           const smallPropRe = /^(PLANT_|BENCH_|LAMP_|Lamp|Bench|Bank finial|Bank iron post|Bank handrail|Bridge.*baluster|Bridge.*finial|Bridge.*lantern)/i;
           const waterMats = new Set();
           const jetMats = new Set();
+          const fountainSurfaceMats = new Set();
           const lampMats = new Set();
           const grassMats = new Set();
           const stoneMats = new Set();
+          const oldFountainMeshes = [];
           const fountainMeshes = new Set();
           const visitedMats = new Set();
 
@@ -9778,6 +9827,8 @@
             obj.receiveShadow = !isSmallProp && !isGlassMat;
             obj.castShadow = !isGround && !isGlassMat && !noShadowCastRe.test(nm);
             if (isFountain) {
+              oldFountainMeshes.push(obj);
+              if (customFountainRoot) return;
               fountainMeshes.add(obj);
               if (plazaArtist) registerWmClickable(obj, plazaArtist.id, 0, 0, 1.85);
             }
@@ -9811,6 +9862,82 @@
               mat.needsUpdate = true;
             });
           });
+
+          // Replace legacy terrain fountain with ARTPOP_FOUNTAIN.glb (flush on Fountain_apron at y = -0.008, r = 1.14m)
+          if (customFountainRoot) {
+            oldFountainMeshes.forEach(oldM => {
+              if (oldM.parent) oldM.parent.remove(oldM);
+            });
+            const fountainMount = new THREE.Group();
+            fountainMount.name = 'ARTPOP_Custom_Fountain';
+            fountainMount.position.set(0, -0.008, 0);
+            fountainMount.scale.setScalar(1.14 / 1.6125);
+            fountainMount.add(customFountainRoot);
+            terrain.add(fountainMount);
+
+            const visitedCustomMats = new Set();
+            fountainMount.traverse((obj) => {
+              if (!obj.isMesh) return;
+              const nm = obj.name || (obj.parent && obj.parent.name) || '';
+              const isWaterSurface = /Water_Surface/i.test(nm);
+              const isWaterEffect = /^Water_/i.test(nm) && !isWaterSurface;
+              const isRadialRepeat = /^Water_(Jet_Arc|Ripple_Impact|Splash_Impact)/i.test(nm);
+
+              obj.userData.isSmallProp = false;
+              obj.castShadow = !isWaterSurface && !isWaterEffect && !/Joints/i.test(nm);
+              obj.receiveShadow = !isWaterEffect;
+              if (isWaterSurface) obj.renderOrder = 1;
+              else if (isWaterEffect) obj.renderOrder = 2;
+
+              if (!isRadialRepeat) {
+                fountainMeshes.add(obj);
+                if (plazaArtist) registerWmClickable(obj, plazaArtist.id, 0, 0, 1.85);
+              }
+
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach(mat => {
+                if (!mat || visitedCustomMats.has(mat)) return;
+                visitedCustomMats.add(mat);
+                const mn = mat.name || '';
+                const isRippledPoolMat = /rippled surface/i.test(mn);
+                const isWaterMat = /^Water/i.test(mn) || isWaterSurface || isWaterEffect;
+                if (mat.map) {
+                  if (THREE.sRGBEncoding) mat.map.encoding = THREE.sRGBEncoding;
+                  mat.map.anisotropy = 4;
+                  if (isRippledPoolMat) {
+                    mat.map.wrapS = THREE.RepeatWrapping;
+                    mat.map.wrapT = THREE.RepeatWrapping;
+                  }
+                  boostSeoulTexSatOnceHtml(mat.map, SEOUL_NON_BUILDING_SAT_HTML);
+                }
+                if (mat.normalMap && isRippledPoolMat) {
+                  mat.normalMap.wrapS = THREE.RepeatWrapping;
+                  mat.normalMap.wrapT = THREE.RepeatWrapping;
+                }
+                if (!mat.userData.__satBoosted) {
+                  if (!mat.map && mat.color) {
+                    boostSeoulLinColorSatHtml(mat.color, SEOUL_NON_BUILDING_SAT_HTML);
+                  }
+                  mat.userData.__satBoosted = true;
+                }
+                if (isRippledPoolMat) {
+                  mat.transparent = true;
+                  mat.depthWrite = true;
+                  if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
+                  fountainSurfaceMats.add(mat);
+                } else if (isWaterMat) {
+                  mat.transparent = true;
+                  mat.depthWrite = false;
+                  if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
+                  if (typeof mat.userData.__baseOpacity !== 'number') mat.userData.__baseOpacity = mat.opacity;
+                  jetMats.add(mat);
+                } else if (/limestone|joint|stone/i.test(mn)) {
+                  stoneMats.add(mat);
+                }
+                mat.needsUpdate = true;
+              });
+            });
+          }
 
           applyTerrainLightingHtml = (spec) => {
             const wCfg = (spec && spec.water) || DEFAULT_SEOUL_LIGHTING_HTML.water;
@@ -10316,6 +10443,7 @@
             const inst = new THREE.InstancedMesh(grp.geo, grp.mat, grp.list.length);
             inst.castShadow = grp.cast;
             inst.receiveShadow = grp.recv;
+            inst.renderOrder = (grp.list[0] && grp.list[0].renderOrder) || 0;
             inst.frustumCulled = false;
             for (let i = 0; i < grp.list.length; i++) {
               relMat.multiplyMatrices(invRoot, grp.list[i].matrixWorld);
@@ -10365,7 +10493,17 @@
           terrain.traverse(o => {
             if (o.geometry) o.geometry.userData.shared = true;
             const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
-            mats.forEach(m => { if (m) m.userData.shared = true; });
+            mats.forEach(m => {
+              if (!m) return;
+              m.userData.shared = true;
+              for (let ti = 0; ti < THREE_TEXTURE_SLOTS.length; ti++) {
+                const tex = m[THREE_TEXTURE_SLOTS[ti]];
+                if (tex && typeof tex === 'object') {
+                  tex.userData = tex.userData || {};
+                  tex.userData.shared = true;
+                }
+              }
+            });
           });
 
           scene.add(terrain);
@@ -10375,8 +10513,20 @@
             const baseR = wCfg.roughness ?? 0.29;
             const wave = Math.sin(elapsed * 1.45) * amp * 0.65 + Math.cos(elapsed * 2.3) * amp * 0.35;
             waterMats.forEach(m => { m.roughness = baseR + wave; });
-            const jp = 0.16 + Math.sin(elapsed * 4.2) * 0.04;
-            jetMats.forEach(m => { m.roughness = jp; });
+            const jp = Math.sin(elapsed * 4.2);
+            jetMats.forEach(m => {
+              const br = typeof m.userData.__baseRoughness === 'number' ? m.userData.__baseRoughness : 0.16;
+              m.roughness = Math.max(0.05, Math.min(0.6, br + jp * 0.035));
+              if (typeof m.userData.__baseOpacity === 'number') {
+                m.opacity = Math.max(0.18, Math.min(0.95, m.userData.__baseOpacity + jp * 0.04));
+              }
+            });
+            fountainSurfaceMats.forEach(m => {
+              const br = typeof m.userData.__baseRoughness === 'number' ? m.userData.__baseRoughness : 0.21;
+              m.roughness = Math.max(0.08, Math.min(0.45, br + wave * 0.85));
+              if (m.normalMap) m.normalMap.offset.set((elapsed * 0.022) % 1, (elapsed * 0.015) % 1);
+              if (m.map) m.map.offset.set((elapsed * 0.01) % 1, (elapsed * -0.008) % 1);
+            });
           };
           window.__ARTPOP_SEOUL_TERRAIN_CACHE__ = {
             terrain,
@@ -13321,11 +13471,6 @@
       renderer.shadowMap.enabled = !mobile;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-      const hasRectUniforms = Boolean(THREE.RectAreaLightUniformsLib && typeof THREE.RectAreaLightUniformsLib.init === 'function');
-      if (hasRectUniforms) {
-        THREE.RectAreaLightUniformsLib.init();
-      }
-
       const toLinColor = (hex) => new THREE.Color(hex).convertSRGBToLinear();
       const warmColor = toLinColor(tintHex !== undefined ? tintHex : 0xfff2df);
       const rig = new THREE.Group();
@@ -13340,57 +13485,49 @@
       );
       rig.add(hemi);
 
-      // 4 horizontal 2.58m x 2.58m soft ceiling emitters wholly inside room bounds
+      // 4 soft ceiling point emitters wholly inside room bounds (r128-safe equivalent of V2 ceiling RectAreaLights,
+      // avoiding RectAreaLightUniformsLib float LTC texture / ANGLE WebGL2 black-screen bugs in Three.js r128)
       for (const x of [-1.35, 1.35]) {
         for (const z of [-1.35, 1.35]) {
-          if (hasRectUniforms) {
-            const light = new THREE.RectAreaLight(warmColor, 1.02 * intensityScale, 2.58, 2.58);
-            light.position.set(x, 2.94, z);
-            light.lookAt(x, 0, z);
-            rig.add(light);
-          } else {
-            const fallbackPt = new THREE.PointLight(warmColor, 3.2 * intensityScale, 6.5, 2);
-            fallbackPt.position.set(x, 2.86, z);
-            rig.add(fallbackPt);
-          }
+          const ceilPt = new THREE.PointLight(warmColor, 5.8 * intensityScale, 8.5, 2);
+          ceilPt.position.set(x, 2.86, z);
+          ceilPt.castShadow = false;
+          rig.add(ceilPt);
         }
       }
 
-      // 12 wall-wash spotlights on PC (4 combined on mobile) using exact physical candela intensities
+      // 4 wide wall-wash spotlights (1 combined per wall = exact 5.4 cd V2 total wall candela, lean r128 shader uniform budget)
       const sides = ['North', 'East', 'South', 'West'];
       for (const side of sides) {
-        for (const t of [-1.45, 0, 1.45]) {
-          if (mobile && t !== 0) continue;
-          let p, target;
-          if (side === 'North') {
-            p = new THREE.Vector3(t, 2.915, -2.2);
-            target = new THREE.Vector3(t, 1.55, -3);
-          } else if (side === 'South') {
-            p = new THREE.Vector3(t, 2.915, 2.2);
-            target = new THREE.Vector3(t, 1.55, 3);
-          } else if (side === 'East') {
-            p = new THREE.Vector3(2.2, 2.915, -t);
-            target = new THREE.Vector3(3, 1.55, -t);
-          } else {
-            p = new THREE.Vector3(-2.2, 2.915, -t);
-            target = new THREE.Vector3(-3, 1.55, -t);
-          }
-          const dir = target.clone().sub(p).normalize();
-          p.addScaledVector(dir, 0.14);
-          const spot = new THREE.SpotLight(
-            warmColor,
-            (mobile ? 5.4 : 1.8) * intensityScale,
-            5,
-            (Math.PI * 100) / 360,
-            1,
-            2
-          );
-          spot.position.copy(p);
-          spot.target.position.copy(target);
-          spot.castShadow = false;
-          spot.name = `V2_WallWash_${side}_${t}`;
-          rig.add(spot, spot.target);
+        let p, target;
+        if (side === 'North') {
+          p = new THREE.Vector3(0, 2.915, -2.2);
+          target = new THREE.Vector3(0, 1.55, -3);
+        } else if (side === 'South') {
+          p = new THREE.Vector3(0, 2.915, 2.2);
+          target = new THREE.Vector3(0, 1.55, 3);
+        } else if (side === 'East') {
+          p = new THREE.Vector3(2.2, 2.915, 0);
+          target = new THREE.Vector3(3, 1.55, 0);
+        } else {
+          p = new THREE.Vector3(-2.2, 2.915, 0);
+          target = new THREE.Vector3(-3, 1.55, 0);
         }
+        const dir = target.clone().sub(p).normalize();
+        p.addScaledVector(dir, 0.14);
+        const spot = new THREE.SpotLight(
+          warmColor,
+          5.4 * intensityScale,
+          5.8,
+          (Math.PI * 112) / 360,
+          1,
+          2
+        );
+        spot.position.copy(p);
+        spot.target.position.copy(target);
+        spot.castShadow = false;
+        spot.name = `V2_WallWash_${side}`;
+        rig.add(spot, spot.target);
       }
 
       // Single soft indoor contact shadow directional light (r128 divides by PI for r169 parity)
@@ -13413,43 +13550,58 @@
       contact.shadow.radius = 4;
       rig.add(contact, contact.target);
 
-      // Procedural 256x128 indoor glossy reflection probe -> PMREM (scaled by 0.65 to match r169 scene.environmentIntensity = 0.65)
+      // r128-safe procedural RoomEnvironment PMREM via fromScene (zero FloatType DataTexture / OES_texture_float_linear risk)
       let envRenderTarget = null;
+      let pmrem = null;
+      let envScene = null;
       try {
-        const w = 256;
-        const h = 128;
-        const pixels = new Float32Array(w * h * 4);
-        const envScale = 0.65;
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const theta = ((y + 0.5) / h) * Math.PI;
-            const phi = ((x + 0.5) / w) * 2 * Math.PI;
-            let radiance = 0.2;
-            for (let k = 0; k < 4; k++) {
-              const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
-              radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
-            }
-            radiance *= envScale;
-            const i = ((h - 1 - y) * w + x) * 4;
-            pixels[i] = radiance;
-            pixels[i + 1] = radiance;
-            pixels[i + 2] = radiance * 0.99;
-            pixels[i + 3] = 1;
-          }
-        }
-        const probe = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.FloatType);
-        probe.encoding = THREE.LinearEncoding;
-        probe.mapping = THREE.EquirectangularReflectionMapping;
-        probe.needsUpdate = true;
+        envScene = new THREE.Scene();
+        const boxGeo = new THREE.BoxGeometry(10, 6, 10);
+        const boxMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0.18, 0.178, 0.172),
+          side: THREE.BackSide
+        });
+        envScene.add(new THREE.Mesh(boxGeo, boxMat));
 
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        envRenderTarget = pmrem.fromEquirectangular(probe);
-        scene.environment = envRenderTarget.texture;
-        probe.dispose();
-        pmrem.dispose();
+        const panelGeo = new THREE.PlaneGeometry(3.2, 3.2);
+        const panelMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0.95, 0.94, 0.91),
+          side: THREE.DoubleSide
+        });
+        [
+          [-2.0, 2.85, -2.0],
+          [2.0, 2.85, -2.0],
+          [-2.0, 2.85, 2.0],
+          [2.0, 2.85, 2.0]
+        ].forEach(([px, py, pz]) => {
+          const pnl = new THREE.Mesh(panelGeo, panelMat);
+          pnl.position.set(px, py, pz);
+          pnl.rotation.x = Math.PI / 2;
+          envScene.add(pnl);
+        });
+
+        pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileCubemapShader();
+        envRenderTarget = pmrem.fromScene(envScene, 0.04);
+        if (envRenderTarget && envRenderTarget.texture) {
+          scene.environment = envRenderTarget.texture;
+        }
+        boxGeo.dispose();
+        boxMat.dispose();
+        panelGeo.dispose();
+        panelMat.dispose();
       } catch (e) {
         console.warn('[GalleryV2] PMREM reflection probe skipped:', e);
+      } finally {
+        if (pmrem) {
+          try { pmrem.dispose(); } catch (e) {}
+        }
+        try {
+          renderer.setRenderTarget(null);
+          renderer.outputEncoding = THREE.sRGBEncoding;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.1536 * exposureScale;
+        } catch (e) {}
       }
 
       return {
@@ -13473,6 +13625,7 @@
     function prepareGalleryAssetV2Html(root, overrides) {
       root.traverse((obj) => {
         if (!obj.isMesh) return;
+        obj.visible = true;
         obj.receiveShadow = true;
         obj.castShadow = false;
         const nm = obj.name || '';
@@ -13482,6 +13635,10 @@
           obj.material = overrides.customCeilMat;
         } else if (overrides && overrides.customFloorMat && /^Floor_Surface$/i.test(nm)) {
           obj.material = overrides.customFloorMat;
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (let i = 0; i < mats.length; i++) {
+          if (mats[i]) mats[i].needsUpdate = true;
         }
       });
     }
@@ -13949,11 +14106,21 @@
       }
       gCamera = new THREE.PerspectiveCamera(computeGalleryCameraFov(cameraOrbit.distance, initAspect), initAspect, 0.1, isPlaza ? 90 : 30);
 
-      // 3. Renderer (Reuse single WebGLRenderer across cube/gallery transitions for instant, lag-free switching)
-      if (!gRenderer) {
+      // 3. Renderer (Reuse single WebGLRenderer across cube/gallery transitions; recover cleanly if WebGL context was lost)
+      const gCtxLost = Boolean(gRenderer && gRenderer.getContext && gRenderer.getContext().isContextLost());
+      if (!gRenderer || gCtxLost) {
+        if (gRenderer) {
+          try { gRenderer.dispose(); } catch (e) {}
+          gRenderer = null;
+          clearGalleryV2TemplateCacheHtml();
+        }
         gRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         gRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        gRenderer.domElement.addEventListener('webglcontextlost', (ev) => {
+          ev.preventDefault();
+        }, false);
       }
+      gRenderer.setRenderTarget(null);
       gRenderer.setSize(cw, ch);
       if (gRenderer.domElement.parentNode !== container) {
         container.innerHTML = '';
@@ -14150,11 +14317,15 @@
               customCeilMat: customWallSpec ? customWallSpec.ceilMat : null,
               customFloorMat
             });
-            activeV2SceneRef.add(interiorV2);
-            // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement!)
-            floorMesh.visible = false;
-            ceiling.visible = false;
-            wallMat.visible = false;
+            let hasV2Mesh = false;
+            interiorV2.traverse((o) => { if (o.isMesh) hasV2Mesh = true; });
+            if (hasV2Mesh) {
+              activeV2SceneRef.add(interiorV2);
+              // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement!)
+              floorMesh.visible = false;
+              ceiling.visible = false;
+              wallMat.visible = false;
+            }
           })
           .catch((err) => {
             console.warn('[GalleryV2] Failed to load ARTPOP_Gallery_Interior_V2.glb:', err);
