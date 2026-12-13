@@ -1797,6 +1797,23 @@
         bio: '아트 빌리지 중심에 위치한 야외 도시 광장입니다. 클래식 시계탑과 고층 빌딩 스카이라인, 시원한 분수대와 가로수 벤치가 어우러진 열린 광장에서 산책과 대화를 즐겨보세요.',
         statement: '탁 트인 하늘 아래 분수대 물소리와 도시의 활기가 흐르는 중앙 광장에 오신 것을 환영합니다.',
         artworks: []
+      },
+      {
+        id: '00000000-0000-4000-8002-000000000003',
+        name: '버블갤러리',
+        nickname: '버블갤러리',
+        avatar: '🏛️',
+        buildingType: 'atelier2',
+        buildingName: '버블갤러리',
+        roofColor: '#7c5333',
+        isGrand: true,
+        plotCode: 'B-109',
+        hideFromWorldMap: false,
+        x: 50.0, y: 40.0,
+        visitors: 320,
+        bio: '로드맵 중앙 분수대 위에 자리한 아트팝의 대표 전시 공간 버블갤러리입니다.',
+        statement: '버블갤러리에 오신 것을 환영합니다. 다양한 작품과 전시를 자유롭게 감상해보세요.',
+        artworks: []
       }
     ];
 
@@ -1833,7 +1850,7 @@
     // 로그인 세션은 sessionStorage에만 유지 -> 인터넷 창/탭을 닫고 다시 열면 자동으로 로그인 화면 표시
     let currentUser = JSON.parse(sessionStorage.getItem('art_current_user_v5') || 'null');
     let artists = JSON.parse(localStorage.getItem('art_artists_v10') || JSON.stringify(INITIAL_ARTISTS));
-    if (!Array.isArray(artists) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza)) {
+    if (!Array.isArray(artists) || !artists.some(a => a.isCafe) || !artists.some(a => a.isPlaza) || !artists.some(a => a.id === '00000000-0000-4000-8002-000000000003' || a.isGrand)) {
       const base = Array.isArray(artists) ? artists : [];
       const existingIds = new Set(base.map(a => a && a.id).filter(Boolean));
       const missingDefaults = JSON.parse(JSON.stringify(INITIAL_ARTISTS)).filter(a => !existingIds.has(a.id));
@@ -2785,6 +2802,7 @@
     }
     const SB_VILLAGE_CAFE_UUID = '00000000-0000-4000-8002-000000000001';
     const SB_VILLAGE_PLAZA_UUID = '00000000-0000-4000-8002-000000000002';
+    const SB_BUBBLE_GALLERY_UUID = '00000000-0000-4000-8002-000000000003';
     const SB_USER_ROOM_UUIDS = new Set([
       '00000000-0000-4000-8001-000000000001',
       '00000000-0000-4000-8001-000000000002',
@@ -2808,6 +2826,7 @@
       if (SB_UUID_REGEX.test(trimmed)) return trimmed.toLowerCase();
       if (trimmed === 'village-cafe') return SB_VILLAGE_CAFE_UUID;
       if (trimmed === 'village-plaza') return SB_VILLAGE_PLAZA_UUID;
+      if (trimmed === 'bubble-gallery') return SB_BUBBLE_GALLERY_UUID;
       const artistMatch = /^artist-(\d{1,2})$/.exec(trimmed);
       if (artistMatch) {
         const n = Number(artistMatch[1]);
@@ -3462,30 +3481,34 @@
       });
       const isCafe = buildingType === 'cafe' || rowId === SB_VILLAGE_CAFE_UUID;
       const isPlaza = buildingType === 'plaza_city' || rowId === SB_VILLAGE_PLAZA_UUID;
-      const isGrand = buildingType === 'atelier2';
+      const isGrand = buildingType === 'atelier2' || rowId === SB_BUBBLE_GALLERY_UUID;
       const rawBldgName = String(row.building_name || '');
       const isUserRoom =
         SB_USER_ROOM_UUIDS.has(rowId) ||
         String(row.id || '').startsWith('user-room-') ||
-        (!row.user_id && !Boolean(row.hide_from_world_map) && !isCafe && !isPlaza && (rawBldgName.includes('큐브') || rawBldgName.includes('취향의 방')));
+        (!row.user_id && !Boolean(row.hide_from_world_map) && !isCafe && !isPlaza && !isGrand && (rawBldgName.includes('큐브') || rawBldgName.includes('취향의 방')));
       // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
       const isVisibleOnMap =
-        row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
+        isCafe || isPlaza || isGrand
+          ? true
+          : row.hide_from_world_map === undefined
+          ? !isUserRoom
+          : Boolean(row.hide_from_world_map);
       return {
         id: rowId,
         userId: row.user_id ? String(row.user_id) : undefined,
-        name: String(row.name || ''),
-        nickname: String(row.nickname || row.name || ''),
-        avatar: isUserRoom ? '🏠' : isCafe ? '☕' : '🎨',
+        name: String(row.name || (rowId === SB_BUBBLE_GALLERY_UUID ? '버블갤러리' : '')),
+        nickname: String(row.nickname || row.name || (rowId === SB_BUBBLE_GALLERY_UUID ? '버블갤러리' : '')),
+        avatar: isUserRoom ? '🏠' : isCafe ? '☕' : isGrand ? '🏛️' : '🎨',
         characterCustom: sbExtractCleanCharCustom(row.character_custom),
         cubeDecor: sbExtractCubeDecorFromRow(row),
         buildingType,
-        buildingName: String(row.building_name || `${row.nickname || row.name || ''}의 갤러리`),
+        buildingName: String(row.building_name || (rowId === SB_BUBBLE_GALLERY_UUID ? '버블갤러리' : `${row.nickname || row.name || ''}의 갤러리`)),
         roofColor: sbNormalizeArtistRoofColor(row.theme_color),
         isGrand,
         isUserRoom,
         hideFromWorldMap: !isVisibleOnMap,
-        plotCode: sbNormalizeSeoulPlotCode(row.plot_code),
+        plotCode: sbNormalizeSeoulPlotCode(row.plot_code) || (rowId === SB_BUBBLE_GALLERY_UUID ? 'B-109' : undefined),
         isCafe,
         isPlaza,
         x: Number(row.pos_x ?? 50),
@@ -4044,12 +4067,16 @@
                 : (Array.isArray(cachedMatch?.artworks) ? cachedMatch.artworks : []);
               return sbRowToArtist(row, preservedArtworks);
             })
-            .filter(a => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza));
+            .filter(a => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza && !a.isGrand));
           const existingIds = new Set([...mappedArtists.map(a => a.id), ...mappedProfileRooms.map(r => r.id)]);
           const hasPlaza = mappedArtists.some(a => a.isPlaza);
           const hasCafe = mappedArtists.some(a => a.isCafe);
+          const hasGrand = mappedArtists.some(a => a.id === SB_BUBBLE_GALLERY_UUID || a.isGrand);
           const missingEssentials = INITIAL_ARTISTS.filter(
-            a => (a.isPlaza && !hasPlaza && !existingIds.has(a.id)) || (a.isCafe && !hasCafe && !existingIds.has(a.id))
+            a =>
+              (a.isPlaza && !hasPlaza && !existingIds.has(a.id)) ||
+              (a.isCafe && !hasCafe && !existingIds.has(a.id)) ||
+              ((a.id === SB_BUBBLE_GALLERY_UUID || a.isGrand) && !hasGrand && !existingIds.has(a.id))
           );
           artists = [...mappedArtists, ...mappedProfileRooms, ...missingEssentials];
           saveArtistsData();
@@ -4772,6 +4799,12 @@
             } else if (!artRes.error && artRes.data) {
               const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
               updated = sbRowToArtist(artRes.data, awList);
+            } else {
+              const builtIn = INITIAL_ARTISTS.find(a => a.id === resolvedAid);
+              if (builtIn) {
+                const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
+                updated = { ...builtIn, artworks: awList };
+              }
             }
           }
           if (!updated) return null;
@@ -7846,7 +7879,8 @@
               sbIsUuid(cubeToDelete) &&
               !SB_USER_ROOM_UUIDS.has(cubeToDelete) &&
               cubeToDelete !== SB_VILLAGE_CAFE_UUID &&
-              cubeToDelete !== SB_VILLAGE_PLAZA_UUID
+              cubeToDelete !== SB_VILLAGE_PLAZA_UUID &&
+              cubeToDelete !== SB_BUBBLE_GALLERY_UUID
             ) {
               await Promise.all([
                 sbClient.from('sponsorships').delete().eq('artist_id', cubeToDelete),
@@ -7867,7 +7901,8 @@
         targetCubeId &&
         !SB_USER_ROOM_UUIDS.has(targetCubeId) &&
         targetCubeId !== SB_VILLAGE_CAFE_UUID &&
-        targetCubeId !== SB_VILLAGE_PLAZA_UUID
+        targetCubeId !== SB_VILLAGE_PLAZA_UUID &&
+        targetCubeId !== SB_BUBBLE_GALLERY_UUID
       ) {
         artists = artists.filter(a => a.id !== targetCubeId);
         saveArtistsData();
@@ -9211,7 +9246,7 @@
             case 'Bench': return Math.min(ob.radius, 0.22);
             case 'stone foundation': return Math.min(ob.radius, 0.11);
             case 'arch foundation': return Math.min(ob.radius, 0.15);
-            case 'circle': return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 1.03) : ob.radius * 0.75;
+            case 'circle': return ob.id === 'FOUNTAIN' ? 1.38 : ob.radius * 0.75;
             default: return ob.radius * 0.65;
           }
         };
@@ -10303,7 +10338,7 @@
           occupiedList.push({ id: plot.code, x: plot.x, z: plot.z, size: plot.w, yaw: plot.yawRad });
 
           const assigned = assignedByCode.get(plot.code);
-          const linkedArtist = plot.type === 'central_gallery' ? (assigned || plazaArtist) : assigned;
+          const linkedArtist = plot.type === 'central_gallery' ? (assigned || grandArtist) : assigned;
           roofHexBySlotIndex.push(
             resolveSeoulRoofColorHexHtml(linkedArtist ? linkedArtist.roofColor : 'auto', plot.x, plot.z, i * 17 + 7)
           );
@@ -10493,7 +10528,7 @@
             });
           });
 
-          // Replace legacy terrain fountain with ARTPOP_FOUNTAIN.glb (flush on Fountain_apron at y = -0.008, r = 1.14m)
+          // Replace legacy terrain fountain with ARTPOP_FOUNTAIN.glb (flush on Fountain_apron at y = -0.008, d = 3.0m / r = 1.50m)
           if (customFountainRoot) {
             oldFountainMeshes.forEach(oldM => {
               if (oldM.parent) oldM.parent.remove(oldM);
@@ -10501,7 +10536,7 @@
             const fountainMount = new THREE.Group();
             fountainMount.name = 'ARTPOP_Custom_Fountain';
             fountainMount.position.set(0, -0.008, 0);
-            fountainMount.scale.setScalar(1.14 / 1.6125);
+            fountainMount.scale.setScalar(1.5 / 1.6125);
             fountainMount.add(customFountainRoot);
             terrain.add(fountainMount);
 
@@ -11401,7 +11436,7 @@
       const isWmPositionBlocked = (nx, nz, curX, curZ, curJumpY = 0) => {
         if (seoulCollisionHtml) {
           if (seoulCollisionHtml.isPositionBlocked(nx, nz, curX, curZ, curJumpY, 0.11)) return true;
-        } else if (Math.hypot(nx, nz) < 1.24 && Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
+        } else if (Math.hypot(nx, nz) < 1.5 && Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
           return true;
         }
         const CHAR_COLLISION_RADIUS = 0.15;
@@ -11822,8 +11857,8 @@
 
     function pickRandomRoomHtml(kind) {
       const filterPool = () => (kind === 'user'
-        ? artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe)
-        : artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe));
+        ? artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe && !a.isGrand)
+        : artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== SB_BUBBLE_GALLERY_UUID));
       const matching = filterPool();
       if (matching.length === 0) return null;
 
@@ -11895,11 +11930,11 @@
     }
 
     async function enterRandomArtistRoom() {
-      let artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+      let artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== SB_BUBBLE_GALLERY_UUID);
       const isStale = Date.now() - sbLastArtistsFetchAt > 20000;
       if (sbClient && (artistRooms.length <= 1 || isStale)) {
         await sbHydrateArtists(artistRooms.length <= 1);
-        artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+        artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== SB_BUBBLE_GALLERY_UUID);
       } else if (sbClient) {
         sbHydrateArtists(false);
       }
@@ -12023,9 +12058,11 @@
                 : 'ac-nametag'
             }">
               ${art.plotCode && !art.isPlaza && !art.isUserRoom ? '<span class="mr-1.5 text-[9px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-amber-200 border border-white/25">' + art.plotCode + '</span>' : ''}
-              <span class="text-white">${art.isPlaza ? '아트팝' : art.isCafe ? art.name : (art.nickname || art.name)}</span>
-              <span class="text-[#e0b987] text-[9px] mx-1.5">|</span>
-              <span class="text-amber-100/90 text-[10px]">${art.isPlaza ? '아트팝 시티 광장' : art.buildingName}</span>
+              ${(() => {
+                const pLbl = art.isPlaza ? '아트팝' : art.isCafe ? art.name : (art.nickname || art.name);
+                const sLbl = art.isPlaza ? '아트팝 시티 광장' : art.buildingName;
+                return `<span class="text-white">${pLbl}</span>` + (sLbl && sLbl !== pLbl ? `<span class="text-[#e0b987] text-[9px] mx-1.5">|</span><span class="text-amber-100/90 text-[10px]">${sLbl}</span>` : '');
+              })()}
               <span class="ml-2 text-[9px] bg-amber-300 text-[#3e2613] px-2 py-0.5 rounded-full font-extrabold">입장 ➔</span>
             </div>
             <div class="w-2.5 h-2.5 ${
@@ -12365,16 +12402,23 @@
       const isRoom = Boolean(artist.isUserRoom);
       const isCafe = Boolean(artist.isCafe);
       const isPlaza = Boolean(artist.isPlaza);
+      const isGrand = Boolean(artist.isGrand);
       const displayName = artist.nickname || artist.name;
-      document.getElementById('locationText').innerText = isPlaza || isCafe ? artist.name : `${displayName} · ${artist.buildingName}`;
+      const headerTitle = isPlaza || isCafe || isGrand ? artist.name : displayName;
+      const showSub = Boolean(artist.buildingName && artist.buildingName !== headerTitle);
+      document.getElementById('locationText').innerText = showSub ? `${headerTitle} · ${artist.buildingName}` : headerTitle;
       const initialBox = document.getElementById('galleryArtistInitial');
       if (initialBox) {
-        initialBox.innerText = isPlaza ? '' : isCafe ? '☕' : isRoom ? '🏠' : displayName.charAt(0);
+        initialBox.innerText = isPlaza ? '' : isCafe ? '☕' : isGrand ? '🏛️' : isRoom ? '🏠' : displayName.charAt(0);
         initialBox.classList.toggle('hidden', isPlaza);
         initialBox.classList.toggle('flex', !isPlaza);
       }
-      document.getElementById('galleryArtistName').innerText = isPlaza || isCafe ? artist.name : displayName;
-      document.getElementById('galleryBuildingName').innerText = artist.buildingName;
+      document.getElementById('galleryArtistName').innerText = headerTitle;
+      const bldgNameEl = document.getElementById('galleryBuildingName');
+      if (bldgNameEl) {
+        bldgNameEl.innerText = showSub ? artist.buildingName : '';
+        bldgNameEl.classList.toggle('hidden', !showSub);
+      }
 
       const spaceBadge = document.getElementById('gallerySpaceBadge');
       if (spaceBadge) {
@@ -12395,7 +12439,7 @@
         }
       }
       const stLbl = document.getElementById('btnStatementLabel');
-      if (stLbl) stLbl.innerText = isPlaza ? '광장 소개' : isCafe ? '카페 소개' : isRoom ? '방 소개' : '전시 서문';
+      if (stLbl) stLbl.innerText = isPlaza ? '광장 소개' : isCafe ? '카페 소개' : isGrand ? '갤러리 소개' : isRoom ? '방 소개' : '전시 서문';
 
       const giftBtn = document.getElementById('btnGiftToRoomOwner');
       if (giftBtn) {
@@ -15794,25 +15838,46 @@
           pCtx.font = '600 24px sans-serif';
           pCtx.fillText(cur.buildingName || '', 58, 152);
         } else {
+          const isGrandGallery = Boolean(cur.isGrand);
           pCtx.fillStyle = 'rgba(255,255,255,0.85)';
           pCtx.font = 'bold 20px sans-serif';
           pCtx.fillText(
-            isPlaza ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내' : isCafe ? '☕ VILLAGE ROASTERY  •  마을 카페 안내' : 'EXHIBITION POSTER  •  기획 초대전',
+            isPlaza
+              ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
+              : isCafe
+              ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
+              : isGrandGallery
+              ? '🏛️ ARTPOP BUBBLE GALLERY  •  대표 전시관'
+              : 'EXHIBITION POSTER  •  기획 초대전',
             58, 72
           );
 
           pCtx.fillStyle = '#ffffff';
           pCtx.font = 'bold 46px sans-serif';
-          pCtx.fillText(isPlaza || isCafe ? `${cur.name}` : `${posterOwnerName} 작가전`, 58, 128);
+          pCtx.fillText(isPlaza || isCafe || isGrandGallery ? `${cur.name}` : `${posterOwnerName} 작가전`, 58, 128);
 
           pCtx.fillStyle = 'rgba(255,255,255,0.92)';
           pCtx.font = '600 22px sans-serif';
-          pCtx.fillText(cur.buildingName || '', 58, 166);
+          const posterSub = isGrandGallery && cur.buildingName === cur.name
+            ? `ARTPOP SEOUL  •  ${cur.plotCode || 'B-109'}`
+            : (cur.buildingName || '');
+          pCtx.fillText(posterSub, 58, 166);
         }
 
         pCtx.fillStyle = '#8c735e';
         pCtx.font = 'bold 21px sans-serif';
-        pCtx.fillText(isPlaza ? '광장 소개  (PLAZA INFO)' : isCafe ? '카페 소개  (CAFE INFO)' : isUserRoom ? '프로필' : '작가 소개  (ARTIST BIO)', 58, 244);
+        pCtx.fillText(
+          isPlaza
+            ? '광장 소개  (PLAZA INFO)'
+            : isCafe
+            ? '카페 소개  (CAFE INFO)'
+            : cur.isGrand
+            ? '갤러리 소개  (GALLERY INFO)'
+            : isUserRoom
+            ? '프로필'
+            : '작가 소개  (ARTIST BIO)',
+          58, 244
+        );
 
         pCtx.fillStyle = isUserRoom ? '#8c735e' : posterAccent;
         pCtx.fillRect(58, 258, 64, 4);
@@ -15834,7 +15899,18 @@
 
         pCtx.fillStyle = '#7c4f24';
         pCtx.font = 'bold 21px sans-serif';
-        pCtx.fillText(isPlaza ? '광장 인사말  (WELCOME NOTE)' : isCafe ? '오늘의 추천 & 안내  (CAFE NOTE)' : isUserRoom ? '인사말' : '전시 서문  (ARTIST STATEMENT)', 74, stmtBoxY + 46);
+        pCtx.fillText(
+          isPlaza
+            ? '광장 인사말  (WELCOME NOTE)'
+            : isCafe
+            ? '오늘의 추천 & 안내  (CAFE NOTE)'
+            : cur.isGrand
+            ? '전시 안내  (EXHIBITION NOTE)'
+            : isUserRoom
+            ? '인사말'
+            : '전시 서문  (ARTIST STATEMENT)',
+          74, stmtBoxY + 46
+        );
 
         pCtx.fillStyle = '#3f2e21';
         pCtx.font = isUserRoom ? '25px sans-serif' : '25px serif';
@@ -16871,7 +16947,7 @@
             } else if (hitItem.type === 'door') {
               openExitConfirmModal();
             } else if (hitItem.type === 'poster') {
-              if (currentArtist && (currentArtist.isCafe || currentArtist.isPlaza)) {
+              if (currentArtist && (currentArtist.isCafe || currentArtist.isPlaza || currentArtist.isGrand)) {
                 openStatementModal();
               } else {
                 openCharProfileModal(currentArtist);
@@ -19309,6 +19385,7 @@
       const isRoom = !!(currentArtist && currentArtist.isUserRoom);
       const isCafe = !!(currentArtist && currentArtist.isCafe);
       const isPlaza = !!(currentArtist && currentArtist.isPlaza);
+      const isGrand = !!(currentArtist && currentArtist.isGrand);
       const isRoomOwner = isRoom && currentUser && currentUser.artistId === currentArtist.id;
 
       const viewModeEl = document.getElementById('stModalViewMode');
@@ -19325,11 +19402,16 @@
       } else {
         if (editFormEl) editFormEl.classList.add('hidden');
         if (viewModeEl) viewModeEl.classList.remove('hidden');
-        document.getElementById('stName').innerText = isPlaza || isCafe ? currentArtist.name : isRoom ? `${currentArtist.name}의 방` : `${currentArtist.name} 작가`;
-        document.getElementById('stBuilding').innerText = currentArtist.buildingName;
+        document.getElementById('stName').innerText = isPlaza || isCafe || isGrand ? currentArtist.name : isRoom ? `${currentArtist.name}의 방` : `${currentArtist.name} 작가`;
+        const stBldgEl = document.getElementById('stBuilding');
+        if (stBldgEl) {
+          const showStBldg = Boolean(currentArtist.buildingName && currentArtist.buildingName !== currentArtist.name);
+          stBldgEl.innerText = showStBldg ? currentArtist.buildingName : '';
+          stBldgEl.classList.toggle('hidden', !showStBldg);
+        }
         const profileLabelEl = document.getElementById('stProfileLabel');
         if (profileLabelEl) {
-          profileLabelEl.innerText = '프로필';
+          profileLabelEl.innerText = isPlaza ? '광장 소개' : isCafe ? '카페 소개' : isGrand ? '갤러리 소개' : '프로필';
         }
         const bioEl = document.getElementById('stBio');
         if (bioEl) {
@@ -19337,7 +19419,7 @@
         }
         const stmtLabelEl = document.getElementById('stStatementLabel');
         if (stmtLabelEl) {
-          stmtLabelEl.innerText = isRoom ? '인사말' : '전시 서문 (Artist Statement)';
+          stmtLabelEl.innerText = isPlaza ? '광장 안내 및 환영 인사' : isCafe ? '카페 안내 및 환영 인사' : isGrand ? '전시 안내 및 환영 인사' : isRoom ? '인사말' : '전시 서문 (Artist Statement)';
         }
         const stTextEl = document.getElementById('stText');
         if (stTextEl) {
@@ -22299,7 +22381,7 @@
         if (cost <= 0) return;
 
         const matchedArtist = artistById.get(rec.artistId);
-        if (matchedArtist && !matchedArtist.isUserRoom && !matchedArtist.isCafe && !matchedArtist.isPlaza) {
+        if (matchedArtist && !matchedArtist.isUserRoom && !matchedArtist.isCafe && !matchedArtist.isPlaza && !matchedArtist.isGrand && matchedArtist.id !== SB_BUBBLE_GALLERY_UUID) {
           let aEntry = artistAgg.get(matchedArtist.id);
           if (!aEntry) {
             aEntry = { totalDiamonds: 0, giftCount: 0, sponsors: new Set() };
