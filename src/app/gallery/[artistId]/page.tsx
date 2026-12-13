@@ -121,7 +121,6 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
                   : 'bg-white hover:bg-[#faf6f0] text-[#4a3525] border border-[#d8c7b3]'
               }`}
             >
-              <span>📐</span>
               <span>{isDecorPlacementMode ? '배치 모드 종료' : '가구·소품 배치'}</span>
             </button>
 
@@ -495,11 +494,11 @@ export default function GalleryPage() {
       if (!latest) return;
       setArtist((prev) => {
         if (!prev) return latest;
-        const mergedArtworks = cached
-          ? cached.artworks || []
-          : Array.isArray(latest.artworks) && latest.artworks.length > 0
-          ? latest.artworks
-          : prev.artworks;
+        const cachedArtworks =
+          Array.isArray(cached?.artworks) && cached.artworks.length > 0 ? cached.artworks : null;
+        const listArtworks =
+          Array.isArray(fromList?.artworks) && fromList.artworks.length > 0 ? fromList.artworks : null;
+        const mergedArtworks = cachedArtworks || listArtworks || prev.artworks || [];
         return {
           ...prev,
           ...latest,
@@ -1063,6 +1062,32 @@ export default function GalleryPage() {
     [selectedDecorItemId, playSfx]
   );
 
+  const handleSetSelectedDecorAngleDeg = useCallback(
+    (angleDeg: number) => {
+      if (!selectedDecorItemId) return;
+      const spec = DECOR_PLACEMENT_SPECS[selectedDecorItemId];
+      if (!spec || spec.kind === 'wall') return;
+      const normDeg = ((Number(angleDeg) % 360) + 360) % 360;
+      const rotY = (normDeg * Math.PI) / 180;
+      setPlacementDraftDecor((prev) => {
+        if (!prev) return prev;
+        const cur = resolveDecorPlacement(prev, selectedDecorItemId);
+        const nextP = clampDecorPlacement(selectedDecorItemId, {
+          ...cur,
+          rotY,
+        });
+        return normalizeCubeDecor({
+          ...prev,
+          placements: {
+            ...(prev.placements || {}),
+            [selectedDecorItemId]: nextP,
+          },
+        });
+      });
+    },
+    [selectedDecorItemId]
+  );
+
   const handleMoveSelectedWallDecor = useCallback(
     (nextWall?: CubeDecorWall, deltaY = 0) => {
       if (!selectedDecorItemId) return;
@@ -1120,7 +1145,7 @@ export default function GalleryPage() {
     const nextArtists = allArtists.some((a) => a.id === updatedArtist.id)
       ? allArtists.map((a) => (a.id === updatedArtist.id ? updatedArtist : a))
       : [...allArtists, updatedArtist];
-    saveArtistsToStorage(nextArtists, { exactArtworkArtistId: updatedArtist.id });
+    saveArtistsToStorage(nextArtists);
     updateProfile({ cubeDecor: finalDecor });
     // updateProfile()이 이미 user.isArtist=true일 때 public.artists를 갱신하므로 중복 DB UPDATE 방지
     if (!updatedArtist.isUserRoom && !user.isArtist) {
@@ -1146,10 +1171,10 @@ export default function GalleryPage() {
         handleCancelDecorPlacement();
       } else if (e.code === 'KeyQ') {
         e.preventDefault();
-        handleRotateSelectedDecor(-Math.PI / 4);
+        handleRotateSelectedDecor(e.shiftKey ? -Math.PI / 36 : -Math.PI / 12);
       } else if (e.code === 'KeyE' || e.code === 'KeyR') {
         e.preventDefault();
-        handleRotateSelectedDecor(Math.PI / 4);
+        handleRotateSelectedDecor(e.shiftKey ? Math.PI / 36 : Math.PI / 12);
       }
     };
     window.addEventListener('keydown', onPlacementKeyDown);
@@ -1709,9 +1734,9 @@ export default function GalleryPage() {
         </div>
       )}
 
-      {/* Floating Bottom-Center 3D Direct Furniture/Prop Placement Control Bar */}
+      {/* Floating Top-Center 3D Direct Furniture/Prop Placement Control Bar */}
       {isDecorPlacementMode && (
-        <div className="fixed inset-x-0 bottom-4 sm:bottom-6 z-50 pointer-events-none px-4 flex justify-center">
+        <div className="fixed inset-x-0 top-20 z-50 pointer-events-none px-4 flex justify-center">
           <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -1835,22 +1860,58 @@ export default function GalleryPage() {
                           </button>
                         </>
                       ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleRotateSelectedDecor(-Math.PI / 4)}
-                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
-                          >
-                            ⟲ -45° (Q)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRotateSelectedDecor(Math.PI / 4)}
-                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
-                          >
-                            ⟳ +45° (R)
-                          </button>
-                        </>
+                        (() => {
+                          const rawDeg = Math.round((((selectedDecorPlacement?.rotY || 0) * 180) / Math.PI) % 360);
+                          const currentDeg = ((rawDeg % 360) + 360) % 360;
+                          return (
+                            <>
+                              <div className="flex items-center gap-1.5 bg-white border border-[#d8c7b3] rounded-lg px-2 py-1">
+                                <span className="text-[10.5px] font-bold text-[#6b5038] whitespace-nowrap">360°</span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={360}
+                                  step={1}
+                                  value={currentDeg}
+                                  onChange={(e) => handleSetSelectedDecorAngleDeg(Number(e.target.value))}
+                                  aria-label="360도 회전 각도"
+                                  className="w-24 sm:w-32 accent-[#7c4f24] cursor-pointer h-1.5"
+                                />
+                                <span className="text-[10.5px] font-mono font-bold text-[#4a3525] w-8 text-right">
+                                  {currentDeg}°
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRotateSelectedDecor(-Math.PI / 4)}
+                                className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                              >
+                                ⟲ -45°
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRotateSelectedDecor(-Math.PI / 12)}
+                                className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                              >
+                                -15° (Q)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRotateSelectedDecor(Math.PI / 12)}
+                                className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                              >
+                                +15° (R)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRotateSelectedDecor(Math.PI / 4)}
+                                className="px-2 py-1 rounded-lg bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
+                              >
+                                ⟳ +45°
+                              </button>
+                            </>
+                          );
+                        })()
                       )}
                       <button
                         type="button"
@@ -1886,8 +1947,8 @@ export default function GalleryPage() {
         onOpenRoomGift={handleOpenRoomGiftBtn}
       />
 
-      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center placement modes) */}
-      {!artworkPlacementDraft && !isDecorPlacementMode && (
+      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center artwork placement mode) */}
+      {!artworkPlacementDraft && (
         <MemoizedGalleryChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
       )}
 

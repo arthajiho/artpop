@@ -11,6 +11,7 @@ import {
   checkNicknameDuplicateInSupabase,
   checkPhoneDuplicateInSupabase,
   getStoredArtists,
+  getCachedSingleArtist,
   saveArtistsToStorage,
   normalizePhoneDigits,
   normalizeArtistUuid,
@@ -629,8 +630,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   String(a.name || '').trim().toLowerCase() === prevNickLower));
             if (!isMatch) return a;
             const nextDisplayNick = updatedUser.nickname || updatedUser.name || a.nickname || a.name;
+            const cachedSingle = getCachedSingleArtist(a.id);
+            const preservedArtworks =
+              Array.isArray(a.artworks) && a.artworks.length > 0
+                ? a.artworks
+                : Array.isArray(cachedSingle?.artworks) && cachedSingle.artworks.length > 0
+                ? cachedSingle.artworks
+                : a.artworks || [];
             const nextArtist = {
               ...a,
+              artworks: preservedArtworks,
               name: nextDisplayNick,
               nickname: nextDisplayNick,
               ...(updated.buildingName !== undefined ? { buildingName: updated.buildingName } : {}),

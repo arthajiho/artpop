@@ -1742,7 +1742,11 @@ export function getSponsorshipTimestampMs(rec: {
   }
   const isoCandidate = rec.createdAtIso || rec.created_at;
   if (isoCandidate) {
-    const parsed = Date.parse(String(isoCandidate).trim().replace(' ', 'T'));
+    const normalizedIso = String(isoCandidate)
+      .trim()
+      .replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')
+      .replace(/([+-]\d{2})$/, '$1:00');
+    const parsed = Date.parse(normalizedIso);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const rawId = String(rec.id || '');
@@ -1752,8 +1756,13 @@ export function getSponsorshipTimestampMs(rec: {
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const rawDate = String(rec.createdAt || rec.time || '').trim();
+  if (rawDate === '방금 전' || rawDate === '방금') {
+    return Date.now();
+  }
   if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(rawDate)) {
-    const parsed = Date.parse(rawDate.replace(' ', 'T'));
+    const parsed = Date.parse(
+      rawDate.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2').replace(/([+-]\d{2})$/, '$1:00')
+    );
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   const krDateMatch = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawDate);
@@ -1830,14 +1839,18 @@ function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
       ? row.wall
       : 'north';
   const rawIso = typeof row.created_at === 'string' && row.created_at ? row.created_at : undefined;
-  const parsedMs = rawIso ? Date.parse(rawIso) : Number.NaN;
+  const normalizedIso = rawIso
+    ? rawIso.trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2').replace(/([+-]\d{2})$/, '$1:00')
+    : undefined;
+  const parsedMs = normalizedIso ? Date.parse(normalizedIso) : Number.NaN;
+  const normItemType = String(row.item_type || 'bouquet').trim().toLowerCase() as SponsorItemType;
   return {
     id: String(row.id),
     artistId: normalizeArtistUuid(String(row.artist_id || '')),
     artworkId: String(row.artwork_id || ''),
     artworkTitle: String(row.artwork_title || ''),
     senderNickname: String(row.sender_nickname || '관람객'),
-    itemType: (row.item_type || 'bouquet') as SponsorItemType,
+    itemType: normItemType,
     itemEmoji: String(row.item_emoji || '💐'),
     message: String(row.message || ''),
     wall: validWall,
@@ -4270,12 +4283,34 @@ export async function fetchSponsorshipsPageFromSupabase(
         .order('created_at', { ascending: false })
         .range(safeOffset, safeOffset + safeLimit); // limit + 1개 조회로 다음 페이지 존재 여부 정확히 판별
 
-    let res = await queryPage(
-      sponsorshipsHasWallColumns ? SPONSORSHIP_SELECT_COLUMNS : SPONSORSHIP_SELECT_COLUMNS_MINIMAL
-    );
-    if (res.error && sponsorshipsHasWallColumns && isMissingSponsorshipWallColumnError(res.error)) {
+    // 페이지 0 로드 시 최근 48시간 이내의 모든 3D 후원 아이템(비-방명록)을 함께 조회해 방명록이 25건 이상 쌓여도 3D 후원 아이템이 누락되지 않도록 보장
+    const cutoff48hIso = new Date(Date.now() - SPONSOR_ITEM_LIFETIME_MS).toISOString();
+    const queryActiveProps = async (cols: string) =>
+      supabase!
+        .from('sponsorships')
+        .select(cols)
+        .eq('artist_id', resolvedArtistId)
+        .neq('item_type', 'guestbook')
+        .gte('created_at', cutoff48hIso)
+        .order('created_at', { ascending: false })
+        .limit(200);
+
+    const activeCols = sponsorshipsHasWallColumns ? SPONSORSHIP_SELECT_COLUMNS : SPONSORSHIP_SELECT_COLUMNS_MINIMAL;
+    let [res, activePropsRes] = await Promise.all([
+      queryPage(activeCols),
+      safeOffset === 0 ? queryActiveProps(activeCols) : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (
+      sponsorshipsHasWallColumns &&
+      (isMissingSponsorshipWallColumnError(res.error) || isMissingSponsorshipWallColumnError(activePropsRes.error))
+    ) {
       sponsorshipsHasWallColumns = false;
-      res = await queryPage(SPONSORSHIP_SELECT_COLUMNS_MINIMAL);
+      [res, activePropsRes] = await Promise.all([
+        queryPage(SPONSORSHIP_SELECT_COLUMNS_MINIMAL),
+        safeOffset === 0
+          ? queryActiveProps(SPONSORSHIP_SELECT_COLUMNS_MINIMAL)
+          : Promise.resolve({ data: null, error: null }),
+      ]);
     }
     if (res.error) {
       console.warn('Supabase fetch sponsorships error:', res.error.message);
@@ -4286,9 +4321,19 @@ export async function fetchSponsorshipsPageFromSupabase(
     const hasMore = rawRows.length > safeLimit;
     const pageRows = hasMore ? rawRows.slice(0, safeLimit) : rawRows;
     const dbRecords = pageRows.map(rowToSponsorship);
+    const activePropRecords =
+      safeOffset === 0 && !activePropsRes.error && Array.isArray(activePropsRes.data)
+        ? activePropsRes.data.map(rowToSponsorship)
+        : [];
 
     if (safeOffset === 0) {
-      const dbIds = new Set(dbRecords.map((r) => r.id));
+      const dbById = new Map<string, SponsorshipRecord>();
+      dbRecords.forEach((r) => dbById.set(r.id, r));
+      activePropRecords.forEach((r) => {
+        if (!dbById.has(r.id)) dbById.set(r.id, r);
+      });
+      const mergedDbRecords = Array.from(dbById.values());
+      const dbIds = new Set(mergedDbRecords.map((r) => r.id));
       // 아직 서버에 전송되지 않은 로컬 미동기화 큐만 병합 (삭제된 방명록이 로컬 캐시에서 부활하지 않도록 방지)
       const remainingUnsynced = (readUnsyncedSponsorshipsMap()[resolvedArtistId] || []).filter((r) => {
         if (dbIds.has(r.id)) {
@@ -4297,7 +4342,7 @@ export async function fetchSponsorshipsPageFromSupabase(
         }
         return true;
       });
-      const records = [...remainingUnsynced, ...dbRecords].sort((a, b) => {
+      const records = [...remainingUnsynced, ...mergedDbRecords].sort((a, b) => {
         const tA = getSponsorshipTimestampMs(a) ?? 0;
         const tB = getSponsorshipTimestampMs(b) ?? 0;
         return tB - tA;

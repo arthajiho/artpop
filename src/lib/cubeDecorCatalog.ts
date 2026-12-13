@@ -268,8 +268,10 @@ export function clampDecorPlacement(
     return { x: u, y, z: round3(-GD * 0.5 + offset), rotY: 0, wall };
   }
 
-  const rotY =
+  const rawRotY =
     typeof raw.rotY === 'number' && Number.isFinite(raw.rotY) ? raw.rotY : def.rotY;
+  const TWO_PI = Math.PI * 2;
+  const rotY = ((rawRotY % TWO_PI) + TWO_PI) % TWO_PI;
   const c = Math.abs(Math.cos(rotY));
   const s = Math.abs(Math.sin(rotY));
   const extX = spec.halfW * c + spec.halfD * s;

@@ -366,13 +366,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const latestSponsorshipsRef = useRef(sponsorships);
   latestSponsorshipsRef.current = sponsorships;
   const rebuildDynamicContentRef = useRef<((curArtist: Artist, curSponsorships: any[], contentKey: string) => void) | null>(null);
+  const applyWallAndFloorRef = useRef<((wallpaperId: string, floorId: string) => void) | null>(null);
 
   const normalizedDecorForKeys = useMemo(
     () => (artist.cubeDecor ? normalizeCubeDecor(artist.cubeDecor) : null),
     [artist.cubeDecor]
   );
 
-  // Split base room key from artworks/sponsorships, poster/profile text, AND decor placements so profile edits & furniture dragging NEVER tear down WebGL or Realtime!
+  // Split wallpaper & floor into their own in-place updater so changing wallpaper/floor NEVER tears down WebGL or unmounts artworks!
+  const activeWallpaperIdForKey = normalizedDecorForKeys?.wallpaper || DEFAULT_CUBE_DECOR.wallpaper;
+  const activeFloorIdForKey = normalizedDecorForKeys?.floor || DEFAULT_CUBE_DECOR.floor;
+  const wallFloorVisualKey = `${activeWallpaperIdForKey}|${activeFloorIdForKey}`;
+  const latestWallFloorRef = useRef({ wallpaper: activeWallpaperIdForKey, floor: activeFloorIdForKey });
+  latestWallFloorRef.current = { wallpaper: activeWallpaperIdForKey, floor: activeFloorIdForKey };
+
+  // Split base room key from wallpaper/floor, artworks/sponsorships, poster/profile text, AND decor placements
   const roomBaseVisualKey = useMemo(
     () =>
       JSON.stringify({
@@ -383,8 +391,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         isPlaza: Boolean(artist.isPlaza),
         cubeDecorBase: normalizedDecorForKeys
           ? {
-              wallpaper: normalizedDecorForKeys.wallpaper,
-              floor: normalizedDecorForKeys.floor,
               lighting: normalizedDecorForKeys.lighting,
               interior: normalizedDecorForKeys.interior,
               props: normalizedDecorForKeys.props,
@@ -397,8 +403,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       artist.isUserRoom,
       artist.isCafe,
       artist.isPlaza,
-      normalizedDecorForKeys?.wallpaper,
-      normalizedDecorForKeys?.floor,
       normalizedDecorForKeys?.lighting,
       normalizedDecorForKeys?.interior?.join(','),
       normalizedDecorForKeys?.props?.join(','),
@@ -443,7 +447,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const nowMs = Date.now();
     return (sponsorships || [])
       .filter((sp: any) => isSponsorItemActiveOnScene(sp, nowMs))
-      .map((sp: any) => `${sp.id}:${sp.itemType || sp.type}:${sp.wall || ''}:${sp.wallPos ?? 0}`)
+      .map(
+        (sp: any) =>
+          `${sp.id}:${String(sp.itemType || sp.type || 'bouquet').trim().toLowerCase()}:${sp.senderNickname || sp.sender || ''}:${sp.wall || ''}:${sp.wallPos ?? 0}`
+      )
       .join('|');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sponsorships, sponsorExpiryTick]);
@@ -516,38 +523,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     THREE.ColorManagement.enabled = isCustomCube;
 
     const activeDecor = isCustomCube ? normalizeCubeDecor(artist.cubeDecor) : null;
-    const hasCustomWallpaper = Boolean(
-      isCustomCube && activeDecor && activeDecor.wallpaper !== DEFAULT_CUBE_DECOR.wallpaper
-    );
-    const hasCustomFloor = Boolean(
-      isCustomCube && activeDecor && activeDecor.floor !== DEFAULT_CUBE_DECOR.floor
-    );
-    const customWallSpec = hasCustomWallpaper && activeDecor ? createCubeWallMaterials(activeDecor.wallpaper) : null;
-    if (customWallSpec) {
-      customWallSpec.wallMat.emissiveIntensity = 0;
-      customWallSpec.ceilMat.emissiveIntensity = 0;
-      if (customWallSpec.wallMat.map) {
-        customWallSpec.wallMat.map.colorSpace = THREE.SRGBColorSpace;
-        customWallSpec.wallMat.map.needsUpdate = true;
-      }
-      if (customWallSpec.ceilMat.map) {
-        customWallSpec.ceilMat.map.colorSpace = THREE.SRGBColorSpace;
-        customWallSpec.ceilMat.map.needsUpdate = true;
-      }
-    }
-    const customFloorMat = hasCustomFloor && activeDecor ? createCubeFloorMaterial(activeDecor.floor) : null;
-    if (customFloorMat && customFloorMat.map) {
-      customFloorMat.map.colorSpace = THREE.SRGBColorSpace;
-      customFloorMat.map.needsUpdate = true;
-    }
     const decorObstacles: DecorCollisionRect[] = [];
 
     // 1. Scene
     const scene = new THREE.Scene();
     let isSceneDisposed = false;
-    scene.background = new THREE.Color(
-      isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : customWallSpec ? customWallSpec.bgColor : 0xf2eee8
-    );
+    scene.background = new THREE.Color(isPlaza ? 0xcbd5e1 : isCafe ? 0xf5ead8 : 0xf2eee8);
 
     // 2. Camera (Cube entry: wider zoomed-out FOV & elevated back-wall overview + portrait mobile zoom-out compensation)
     const computeCameraFov = (dist: number, curAspect: number) => {
@@ -751,52 +732,134 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     ceiling.position.y = GH;
     scene.add(ceiling);
 
-    let interiorV2Mounted = false;
+    let interiorV2Group: THREE.Group | null = null;
+    const defaultV2Materials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    let activeCustomWallSpec: ReturnType<typeof createCubeWallMaterials> | null = null;
+    let activeCustomFloorMat: THREE.MeshStandardMaterial | null = null;
+    let activeWainscotingGroup: THREE.Group | null = null;
+    let wainscotingLoadGen = 0;
+
+    const disposeCustomWallAndFloorMaterials = () => {
+      if (activeCustomWallSpec) {
+        if (activeCustomWallSpec.wallMat.map) activeCustomWallSpec.wallMat.map.dispose();
+        activeCustomWallSpec.wallMat.dispose();
+        if (activeCustomWallSpec.ceilMat.map) activeCustomWallSpec.ceilMat.map.dispose();
+        activeCustomWallSpec.ceilMat.dispose();
+        activeCustomWallSpec = null;
+      }
+      if (activeCustomFloorMat) {
+        if (activeCustomFloorMat.map) activeCustomFloorMat.map.dispose();
+        activeCustomFloorMat.dispose();
+        activeCustomFloorMat = null;
+      }
+    };
+
+    const applyWallAndFloorInPlace = (nextWallpaperId: string, nextFloorId: string) => {
+      if (isSceneDisposed || !isCustomCube) return;
+      const useCustomWall = Boolean(nextWallpaperId && nextWallpaperId !== DEFAULT_CUBE_DECOR.wallpaper);
+      const useCustomFloor = Boolean(nextFloorId && nextFloorId !== DEFAULT_CUBE_DECOR.floor);
+
+      const nextWallSpec = useCustomWall ? createCubeWallMaterials(nextWallpaperId) : null;
+      if (nextWallSpec) {
+        nextWallSpec.wallMat.emissiveIntensity = 0;
+        nextWallSpec.ceilMat.emissiveIntensity = 0;
+        if (nextWallSpec.wallMat.map) {
+          nextWallSpec.wallMat.map.colorSpace = THREE.SRGBColorSpace;
+          nextWallSpec.wallMat.map.needsUpdate = true;
+        }
+        if (nextWallSpec.ceilMat.map) {
+          nextWallSpec.ceilMat.map.colorSpace = THREE.SRGBColorSpace;
+          nextWallSpec.ceilMat.map.needsUpdate = true;
+        }
+      }
+      const nextFloorMat = useCustomFloor ? createCubeFloorMaterial(nextFloorId) : null;
+      if (nextFloorMat && nextFloorMat.map) {
+        nextFloorMat.map.colorSpace = THREE.SRGBColorSpace;
+        nextFloorMat.map.needsUpdate = true;
+      }
+
+      scene.background = new THREE.Color(nextWallSpec ? nextWallSpec.bgColor : 0xf2eee8);
+
+      if (interiorV2Group) {
+        // Restore native V2 materials first so returning to default ivory/gray restores original GLB materials cleanly
+        defaultV2Materials.forEach((origMat, mesh) => {
+          mesh.material = origMat;
+        });
+        prepareGalleryAssetV2(interiorV2Group, {
+          customWallMat: nextWallSpec ? nextWallSpec.wallMat : null,
+          customCeilMat: nextWallSpec ? nextWallSpec.ceilMat : null,
+          customFloorMat: nextFloorMat,
+        });
+      } else {
+        roomWallMeshes.forEach((w) => {
+          w.material = nextWallSpec ? nextWallSpec.wallMat : wallMat;
+        });
+        ceiling.material = nextWallSpec ? nextWallSpec.ceilMat : ceilMat;
+        floor.material = nextFloorMat || floorMat;
+      }
+
+      disposeCustomWallAndFloorMaterials();
+      activeCustomWallSpec = nextWallSpec;
+      activeCustomFloorMat = nextFloorMat;
+
+      // Sync 3D 화이트 웨인스코팅 몰딩 GLB in-place without disturbing walls or artworks
+      const myWainGen = ++wainscotingLoadGen;
+      if (nextWallpaperId === 'wall_wainscoting_white') {
+        if (!activeWainscotingGroup) {
+          loadWhiteWainscotingWallTemplate()
+            .then((template) => {
+              if (isSceneDisposed || myWainGen !== wainscotingLoadGen) return;
+              if (activeWainscotingGroup) {
+                scene.remove(activeWainscotingGroup);
+                disposeObject3D(activeWainscotingGroup);
+                activeWainscotingGroup = null;
+              }
+              const wainscoting = template.clone(true);
+              wainscoting.name = 'WALL_WAINSCOTING_WHITE';
+              wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
+              wainscoting.position.set(0, -0.003, 0);
+              scene.add(wainscoting);
+              activeWainscotingGroup = wainscoting;
+            })
+            .catch((err) => {
+              console.warn('[WhiteCube3D] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
+            });
+        }
+      } else if (activeWainscotingGroup) {
+        scene.remove(activeWainscotingGroup);
+        disposeObject3D(activeWainscotingGroup);
+        activeWainscotingGroup = null;
+      }
+    };
+
     if (isCustomCube) {
+      applyWallAndFloorRef.current = applyWallAndFloorInPlace;
+      applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
+
       loadGalleryInteriorV2Template()
         .then((template) => {
           if (isSceneDisposed) return;
           const interiorV2 = template.clone(true);
-          prepareGalleryAssetV2(interiorV2, {
-            customWallMat: customWallSpec ? customWallSpec.wallMat : null,
-            customCeilMat: customWallSpec ? customWallSpec.ceilMat : null,
-            customFloorMat,
+          interiorV2.traverse((obj) => {
+            const m = obj as THREE.Mesh;
+            if (m.isMesh && m.material) {
+              defaultV2Materials.set(m, m.material);
+            }
           });
+          interiorV2Group = interiorV2;
           scene.add(interiorV2);
-          interiorV2Mounted = true;
           // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement mode!)
           floor.visible = false;
           ceiling.visible = false;
           wallMat.visible = false;
+          // Apply the latest selected wallpaper & floor immediately onto the mounted V2 interior
+          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
         })
         .catch((err) => {
           console.warn('[WhiteCube3D] Failed to load ARTPOP_Gallery_Interior_V2.glb:', err);
           if (isSceneDisposed) return;
-          if (customWallSpec) {
-            roomWallMeshes.forEach((w) => { w.material = customWallSpec.wallMat; });
-            ceiling.material = customWallSpec.ceilMat;
-          }
-          if (customFloorMat) {
-            floor.material = customFloorMat;
-          }
+          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
         });
-
-      // 3D 화이트 웨인스코팅 몰딩 GLB 장착 (벽지 = wall_wainscoting_white 선택 시)
-      if (activeDecor?.wallpaper === 'wall_wainscoting_white') {
-        loadWhiteWainscotingWallTemplate()
-          .then((template) => {
-            if (isSceneDisposed) return;
-            const wainscoting = template.clone(true);
-            wainscoting.name = 'WALL_WAINSCOTING_WHITE';
-            // Pull wainscoting molding flush against ±3.000m walls and seated directly on top of the skirting
-            wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
-            wainscoting.position.set(0, -0.003, 0);
-            scene.add(wainscoting);
-          })
-          .catch((err) => {
-            console.warn('[WhiteCube3D] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
-          });
-      }
     }
 
     // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props + Live Direct Placement Guides
@@ -2422,17 +2485,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         let pos = new THREE.Vector3(0, artY, 0);
         let rotY = 0;
 
+        // 1.2cm wall clearance keeps artworks & labels crisply proud of every custom wallpaper texture & wainscoting trim
         if (effectiveWall === 'north') {
-          pos.set(uCoord, artY, -GD / 2 + 0.004);
+          pos.set(uCoord, artY, -GD / 2 + 0.012);
           rotY = 0;
         } else if (effectiveWall === 'east') {
-          pos.set(GW / 2 - 0.004, artY, uCoord);
+          pos.set(GW / 2 - 0.012, artY, uCoord);
           rotY = -Math.PI / 2;
         } else if (effectiveWall === 'south') {
-          pos.set(-uCoord, artY, GD / 2 - 0.004);
+          pos.set(-uCoord, artY, GD / 2 - 0.012);
           rotY = Math.PI;
         } else {
-          pos.set(-GW / 2 + 0.004, artY, uCoord);
+          pos.set(-GW / 2 + 0.012, artY, uCoord);
           rotY = Math.PI / 2;
         }
 
@@ -2813,6 +2877,86 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         tubeCap.position.y = 0.044;
         tubePivot.add(tubeCap);
         model.add(tubePivot);
+      } else if (propType === 'teddy') {
+        // Fallback 3D plush teddy bear if GLB fails to decode
+        const plushMat = new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.85 });
+        const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf3d4b0, roughness: 0.82 });
+        const cocoaMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.6 });
+        const ribbonMat = new THREE.MeshStandardMaterial({ color: 0x9f1239, roughness: 0.45 });
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 16), plushMat);
+        body.scale.set(1.0, 1.12, 0.92);
+        body.position.set(0, 0.145, 0);
+        model.add(body);
+        const belly = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 14), snoutMat);
+        belly.scale.set(1.0, 1.05, 0.6);
+        belly.position.set(0, 0.14, 0.076);
+        model.add(belly);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 18, 16), plushMat);
+        head.position.set(0, 0.32, 0.005);
+        model.add(head);
+        [-1, 1].forEach((side) => {
+          const ear = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 12), plushMat);
+          ear.position.set(side * 0.072, 0.395, -0.005);
+          model.add(ear);
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 10), cocoaMat);
+          eye.position.set(side * 0.032, 0.335, 0.086);
+          model.add(eye);
+          const arm = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 12), plushMat);
+          arm.scale.set(0.85, 1.35, 0.85);
+          arm.position.set(side * 0.115, 0.185, 0.028);
+          arm.rotation.z = side * 0.38;
+          model.add(arm);
+          const leg = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 12), plushMat);
+          leg.scale.set(0.95, 0.85, 1.35);
+          leg.position.set(side * 0.074, 0.052, 0.072);
+          model.add(leg);
+        });
+        const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 12), snoutMat);
+        muzzle.scale.set(1.15, 0.85, 0.9);
+        muzzle.position.set(0, 0.305, 0.085);
+        model.add(muzzle);
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 10), cocoaMat);
+        nose.position.set(0, 0.314, 0.118);
+        model.add(nose);
+        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.012, 8, 20), ribbonMat);
+        bow.rotation.x = Math.PI / 2;
+        bow.position.set(0, 0.238, 0.008);
+        model.add(bow);
+      } else if (propType === 'monstera') {
+        // Fallback 3D monstera plant pot if GLB fails to decode
+        const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.45 });
+        const soilMat = new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.95 });
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.65 });
+        const leafMatA = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42 });
+        const leafMatB = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.42 });
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.092, 0.21, 24), ceramicMat);
+        pot.position.y = 0.105;
+        model.add(pot);
+        const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.110, 0.110, 0.01, 20), soilMat);
+        soil.position.y = 0.21;
+        model.add(soil);
+        [
+          { a: 0.1, h: 0.34, tilt: 0.46, s: 1.15, m: leafMatA },
+          { a: 1.15, h: 0.30, tilt: 0.56, s: 1.0, m: leafMatB },
+          { a: 2.2, h: 0.36, tilt: 0.42, s: 1.18, m: leafMatA },
+          { a: 3.3, h: 0.29, tilt: 0.58, s: 0.96, m: leafMatB },
+          { a: 4.4, h: 0.33, tilt: 0.48, s: 1.1, m: leafMatA },
+          { a: 5.35, h: 0.27, tilt: 0.62, s: 0.92, m: leafMatB },
+        ].forEach((lf) => {
+          const piv = new THREE.Group();
+          piv.position.set(0, 0.21, 0);
+          piv.rotation.y = lf.a;
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, lf.h, 8), stemMat);
+          st.position.set(0, lf.h * 0.46, lf.h * 0.22);
+          st.rotation.x = 0.38;
+          piv.add(st);
+          const blade = new THREE.Mesh(new THREE.SphereGeometry(0.088 * lf.s, 14, 14), lf.m);
+          blade.scale.set(1.08, 0.10, 1.32);
+          blade.position.set(0, lf.h * 0.90, lf.h * 0.54);
+          blade.rotation.x = lf.tilt;
+          piv.add(blade);
+          model.add(piv);
+        });
       } else if (propType !== 'wreath') {
         // 'bouquet' (3D 축하의 꽃다발)
         const stemMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
@@ -3287,7 +3431,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         slotIdx: number,
         preferredU: number
       ): { wall: 'north' | 'east' | 'south' | 'west'; u: number; y: number } => {
-        const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.82, 2.26, 2.44];
+        const candidateY = [1.54, 1.36, 1.72, 1.18, 1.90, 1.00, 2.08, 0.94, 2.26, 2.44];
 
         const getWallCandidates = (wall: 'north' | 'east' | 'south' | 'west', prefU: number) => {
           const obstacles = wallObstacleRects[wall];
@@ -3342,7 +3486,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       };
 
       orderedSponsorships.forEach((prop: any, idx: number) => {
-        const propType = prop.itemType || prop.type || 'bouquet';
+        const propType = String(prop.itemType || prop.type || 'bouquet').trim().toLowerCase();
         if (propType === 'guestbook') return;
         const senderNick = prop.senderNickname || prop.sender || '관람객';
         const matchedArt = !isUserRoom && !isCafe && !isPlaza && prop.artworkId && Array.isArray(curArtist.artworks)
@@ -3440,8 +3584,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
 
           getSponsorGlbTemplate(propType).then((template) => {
-            if (isSceneDisposed || myGen !== dynamicContentGen || !template) return;
-            const instance = template.clone(true);
+            if (isSceneDisposed || myGen !== dynamicContentGen) return;
+            const instance = template ? template.clone(true) : createDetailed3DSponsorProp(propType);
+            if (!template && isCustomCube) {
+              applySrgbToCubeTextures(instance);
+            }
             propGroup.add(instance);
             propGroup.updateMatrixWorld(true);
             instance.traverse((child) => {
@@ -4579,6 +4726,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     return () => {
       isSceneDisposed = true;
       rebuildDynamicContentRef.current = null;
+      applyWallAndFloorRef.current = null;
       cancelAnimationFrame(animationFrameId);
       latteArtTex.userData.shared = false;
       latteArtTex.dispose();
@@ -4642,18 +4790,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('resize', handleResize);
-      if (!interiorV2Mounted) {
-        if (customWallSpec) {
-          if (customWallSpec.wallMat.map) customWallSpec.wallMat.map.dispose();
-          customWallSpec.wallMat.dispose();
-          if (customWallSpec.ceilMat.map) customWallSpec.ceilMat.map.dispose();
-          customWallSpec.ceilMat.dispose();
-        }
-        if (customFloorMat) {
-          if (customFloorMat.map) customFloorMat.map.dispose();
-          customFloorMat.dispose();
-        }
+      disposeCustomWallAndFloorMaterials();
+      if (activeWainscotingGroup) {
+        scene.remove(activeWainscotingGroup);
+        disposeObject3D(activeWainscotingGroup);
+        activeWainscotingGroup = null;
       }
+      defaultV2Materials.clear();
+      interiorV2Group = null;
       lightingV2Handle?.dispose();
       lightingV2Handle = null;
       disposeObject3D(scene);
@@ -4664,6 +4808,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       container.innerHTML = '';
     };
   }, [roomBaseVisualKey, userVisualKey]);
+
+  // Swap wallpaper (including skirting + 3D wainscoting) & floor in-place with ZERO WebGL teardown or artwork flicker!
+  useEffect(() => {
+    applyWallAndFloorRef.current?.(activeWallpaperIdForKey, activeFloorIdForKey);
+  }, [wallFloorVisualKey, activeWallpaperIdForKey, activeFloorIdForKey]);
 
   // Incrementally update artworks & sponsored props in-place without tearing down WebGL or Realtime!
   useEffect(() => {
