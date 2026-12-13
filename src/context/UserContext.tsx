@@ -15,6 +15,7 @@ import {
   normalizePhoneDigits,
   normalizeArtistUuid,
   USER_ROOM_UUIDS,
+  BUBBLE_GALLERY_UUID,
   VILLAGE_CAFE_UUID,
   VILLAGE_PLAZA_UUID,
   upsertProfileInSupabase,
@@ -622,6 +623,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
               (Boolean(a.userId) && a.userId === prevUser.id) ||
               (!a.isPlaza &&
                 !a.isCafe &&
+                !a.isGrand &&
                 Boolean(prevNickLower) &&
                 (String(a.nickname || '').trim().toLowerCase() === prevNickLower ||
                   String(a.name || '').trim().toLowerCase() === prevNickLower));
@@ -771,7 +773,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       targetCubeId &&
       !USER_ROOM_UUIDS.has(targetCubeId) &&
       targetCubeId !== VILLAGE_CAFE_UUID &&
-      targetCubeId !== VILLAGE_PLAZA_UUID
+      targetCubeId !== VILLAGE_PLAZA_UUID &&
+      targetCubeId !== BUBBLE_GALLERY_UUID
     ) {
       try {
         const currentArtists = getStoredArtists();

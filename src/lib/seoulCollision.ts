@@ -343,7 +343,7 @@ export function resolveSeoulObstacleRadius(ob: SeoulCircleObstacle): number {
     case 'arch foundation':
       return Math.min(ob.radius, 0.15);
     case 'circle':
-      return ob.id === 'FOUNTAIN' ? Math.min(ob.radius, 1.03) : ob.radius * 0.75;
+      return ob.id === 'FOUNTAIN' ? 1.38 : ob.radius * 0.75;
     default:
       return ob.radius * 0.65;
   }

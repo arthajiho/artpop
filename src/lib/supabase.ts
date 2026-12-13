@@ -1175,6 +1175,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export const VILLAGE_CAFE_UUID = '00000000-0000-4000-8002-000000000001';
 export const VILLAGE_PLAZA_UUID = '00000000-0000-4000-8002-000000000002';
+export const BUBBLE_GALLERY_UUID = '00000000-0000-4000-8002-000000000003';
 export const USER_ROOM_UUIDS = new Set([
   '00000000-0000-4000-8001-000000000001',
   '00000000-0000-4000-8001-000000000002',
@@ -1202,6 +1203,7 @@ export function normalizeArtistUuid(rawId?: string | null): string {
   if (UUID_REGEX.test(trimmed)) return trimmed.toLowerCase();
   if (trimmed === 'village-cafe') return VILLAGE_CAFE_UUID;
   if (trimmed === 'village-plaza') return VILLAGE_PLAZA_UUID;
+  if (trimmed === 'bubble-gallery') return BUBBLE_GALLERY_UUID;
   const artistMatch = /^artist-(\d{1,2})$/.exec(trimmed);
   if (artistMatch) {
     const n = Number(artistMatch[1]);
@@ -1597,7 +1599,7 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
   });
   const isCafe = buildingType === 'cafe' || rowId === VILLAGE_CAFE_UUID;
   const isPlaza = buildingType === 'plaza_city' || rowId === VILLAGE_PLAZA_UUID;
-  const isGrand = buildingType === 'atelier2';
+  const isGrand = buildingType === 'atelier2' || rowId === BUBBLE_GALLERY_UUID;
   const rawBuildingName = String(row.building_name || '');
   const isUserRoom =
     USER_ROOM_UUIDS.has(rowId) ||
@@ -1606,16 +1608,21 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
       !Boolean(row.hide_from_world_map) &&
       !isCafe &&
       !isPlaza &&
+      !isGrand &&
       (rawBuildingName.includes('큐브') || rawBuildingName.includes('취향의 방')));
   // DB hide_from_world_map: true = 로드맵 노출, false = 로드맵 비노출
   const isVisibleOnMap =
-    row.hide_from_world_map === undefined ? !isUserRoom : Boolean(row.hide_from_world_map);
+    rowId === BUBBLE_GALLERY_UUID
+      ? true
+      : row.hide_from_world_map === undefined
+      ? !isUserRoom
+      : Boolean(row.hide_from_world_map);
   return {
     id: rowId,
     userId: row.user_id ? String(row.user_id) : undefined,
-    name: String(row.name || ''),
-    nickname: String(row.nickname || row.name || ''),
-    avatar: isUserRoom ? '🏠' : isCafe ? '☕' : '🎨',
+    name: String(row.name || (rowId === BUBBLE_GALLERY_UUID ? '버블갤러리' : '')),
+    nickname: String(row.nickname || row.name || (rowId === BUBBLE_GALLERY_UUID ? '버블갤러리' : '')),
+    avatar: isUserRoom ? '🏠' : isCafe ? '☕' : isGrand ? '🏛️' : '🎨',
     bio: String(row.bio ?? ''),
     statement: String(row.statement ?? ''),
     artistField: row.artist_field ? String(row.artist_field) : undefined,
@@ -1628,13 +1635,16 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
     cubeDecor: extractCubeDecorFromRow(row),
     themeColor: normalizeArtistRoofColor(row.theme_color),
     buildingType,
-    buildingName: String(row.building_name || `${row.nickname || row.name || ''}의 갤러리`),
+    buildingName: String(
+      row.building_name ||
+        (rowId === BUBBLE_GALLERY_UUID ? '버블갤러리' : `${row.nickname || row.name || ''}의 갤러리`)
+    ),
     isGrand,
     isUserRoom,
     hideFromWorldMap: !isVisibleOnMap,
     isCafe,
     isPlaza,
-    plotCode: normalizeSeoulPlotCode(row.plot_code),
+    plotCode: normalizeSeoulPlotCode(row.plot_code) || (rowId === BUBBLE_GALLERY_UUID ? 'B-109' : undefined),
     coordinates: {
       x: typeof row.pos_x === 'number' ? row.pos_x : Number(row.pos_x || 50),
       y: typeof row.pos_y === 'number' ? row.pos_y : Number(row.pos_y || 50),
@@ -2490,7 +2500,8 @@ export async function deleteProfileFromSupabase(
         isUuid(targetCubeId) &&
         !USER_ROOM_UUIDS.has(targetCubeId) &&
         targetCubeId !== VILLAGE_CAFE_UUID &&
-        targetCubeId !== VILLAGE_PLAZA_UUID
+        targetCubeId !== VILLAGE_PLAZA_UUID &&
+        targetCubeId !== BUBBLE_GALLERY_UUID
       ) {
         await Promise.all([
           supabase.from('sponsorships').delete().eq('artist_id', targetCubeId),
@@ -2678,7 +2689,8 @@ export const getStoredArtists = (): Artist[] => {
         const normalized = Array.from(dedupMap.values());
         if (
           normalized.some((a: Artist) => a.isCafe) &&
-          normalized.some((a: Artist) => a.isPlaza)
+          normalized.some((a: Artist) => a.isPlaza) &&
+          normalized.some((a: Artist) => a.id === BUBBLE_GALLERY_UUID || a.isGrand)
         ) {
           memoryArtistsCache = normalized;
           if (migrated) {
@@ -2836,7 +2848,7 @@ export async function fetchArtistsFromSupabase(
             : (localMatch?.artworks || []);
           const base = rowToArtist(row, preservedArtworks);
           if (localMatch) {
-            if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
+            if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) base.isUserRoom = true;
             if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
             if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
               base.snsLinks = localMatch.snsLinks;
@@ -2848,16 +2860,18 @@ export async function fetchArtistsFromSupabase(
           return base;
         })
         // profiles 시트에 존재하는 일반 유저 큐브는 profiles 데이터(캐릭터 커스텀 포함)를 단일 진실 공급원으로 사용
-        .filter((a) => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza));
+        .filter((a) => !(profileRoomIds.has(a.id) && !a.isCafe && !a.isPlaza && !a.isGrand));
 
-      // Ensure essential plaza/cafe are present + merge general-user cubes strictly from profiles
+      // Ensure essential plaza/cafe/grand gallery are present + merge general-user cubes strictly from profiles
       const existingIds = new Set([...mappedArtists.map((a) => a.id), ...mappedProfileRooms.map((r) => r.id)]);
       const hasPlaza = mappedArtists.some((a) => a.isPlaza);
       const hasCafe = mappedArtists.some((a) => a.isCafe);
+      const hasGrand = mappedArtists.some((a) => a.id === BUBBLE_GALLERY_UUID || a.isGrand);
       const missingEssentials = INITIAL_ARTISTS.filter(
         (a) =>
           (a.isPlaza && !hasPlaza && !existingIds.has(a.id)) ||
-          (a.isCafe && !hasCafe && !existingIds.has(a.id))
+          (a.isCafe && !hasCafe && !existingIds.has(a.id)) ||
+          ((a.id === BUBBLE_GALLERY_UUID || a.isGrand) && !hasGrand && !existingIds.has(a.id))
       );
       const merged = [...mappedArtists, ...mappedProfileRooms, ...missingEssentials];
       saveArtistsToStorage(merged);
@@ -2900,8 +2914,8 @@ export async function pickRandomRoomTarget(options: {
   const { kind, currentList, currentRoomId, ownRoomId } = options;
   const filterPool = (list: Artist[]) =>
     kind === 'user'
-      ? list.filter((a) => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe)
-      : list.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe);
+      ? list.filter((a) => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe && !a.isGrand)
+      : list.filter((a) => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== BUBBLE_GALLERY_UUID);
 
   let all = Array.isArray(currentList) && currentList.length > 0 ? currentList : getStoredArtists();
   let matching = filterPool(all);
@@ -3373,12 +3387,20 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
             ? artworksRes.data.map(rowToArtwork)
             : [];
           base = rowToArtist(artistRes.data, artworks);
+        } else {
+          const builtIn = INITIAL_ARTISTS.find((a) => a.id === resolvedId);
+          if (builtIn) {
+            const artworks = (!artworksRes.error && Array.isArray(artworksRes.data))
+              ? artworksRes.data.map(rowToArtwork)
+              : [];
+            base = { ...builtIn, artworks };
+          }
         }
       }
       if (!base) return null;
 
       if (localMatch && !base.isUserRoom) {
-        if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza) base.isUserRoom = true;
+        if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) base.isUserRoom = true;
         if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
         if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
           base.snsLinks = localMatch.snsLinks;
@@ -5395,7 +5417,12 @@ export async function fetchMonthlyRankingsFromSupabase(
 
     const matchedArtist = artistById.get(rec.artistId);
     const isRealArtistGallery = Boolean(
-      matchedArtist && !matchedArtist.isUserRoom && !matchedArtist.isCafe && !matchedArtist.isPlaza
+      matchedArtist &&
+        !matchedArtist.isUserRoom &&
+        !matchedArtist.isCafe &&
+        !matchedArtist.isPlaza &&
+        !matchedArtist.isGrand &&
+        matchedArtist.id !== BUBBLE_GALLERY_UUID
     );
 
     if (isRealArtistGallery && matchedArtist) {

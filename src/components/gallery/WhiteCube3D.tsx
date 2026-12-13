@@ -1703,6 +1703,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         pCtx.font = '600 24px sans-serif';
         pCtx.fillText(curArt.buildingName || '', 58, 152);
       } else {
+        const isGrandGallery = Boolean(curArt.isGrand);
         pCtx.fillStyle = 'rgba(255,255,255,0.85)';
         pCtx.font = 'bold 20px sans-serif';
         pCtx.fillText(
@@ -1710,6 +1711,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             ? '⛲ CENTRAL CITY PLAZA  •  중앙 광장 안내'
             : isCafe
             ? '☕ VILLAGE ROASTERY  •  마을 카페 안내'
+            : isGrandGallery
+            ? '🏛️ ARTPOP BUBBLE GALLERY  •  대표 전시관'
             : 'EXHIBITION POSTER  •  기획 초대전',
           58,
           72
@@ -1718,14 +1721,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         pCtx.fillStyle = '#ffffff';
         pCtx.font = 'bold 46px sans-serif';
         pCtx.fillText(
-          isPlaza || isCafe ? `${curArt.name}` : `${posterOwnerName} 작가전`,
+          isPlaza || isCafe || isGrandGallery ? `${curArt.name}` : `${posterOwnerName} 작가전`,
           58,
           128
         );
 
         pCtx.fillStyle = 'rgba(255,255,255,0.92)';
         pCtx.font = '600 22px sans-serif';
-        pCtx.fillText(curArt.buildingName || '', 58, 166);
+        const posterSub =
+          isGrandGallery && curArt.buildingName === curArt.name
+            ? `ARTPOP SEOUL  •  ${curArt.plotCode || 'B-109'}`
+            : curArt.buildingName || '';
+        pCtx.fillText(posterSub, 58, 166);
       }
 
       pCtx.fillStyle = '#8c735e';
@@ -1735,6 +1742,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           ? '광장 소개  (PLAZA INFO)'
           : isCafe
           ? '카페 소개  (CAFE INFO)'
+          : curArt.isGrand
+          ? '갤러리 소개  (GALLERY INFO)'
           : isUserRoom
           ? '프로필'
           : '작가 소개  (ARTIST BIO)',
@@ -1767,6 +1776,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           ? '광장 인사말  (WELCOME NOTE)'
           : isCafe
           ? '오늘의 추천 & 안내  (CAFE NOTE)'
+          : curArt.isGrand
+          ? '전시 안내  (EXHIBITION NOTE)'
           : isUserRoom
           ? '인사말'
           : '전시 서문  (ARTIST STATEMENT)',

@@ -89,13 +89,17 @@ const MemoizedGalleryHeaderBadge = React.memo<GalleryHeaderBadgeProps>(
   ({ artist, isOwner, isArtistUser, isDecorPlacementMode, onOpenStudio, onToggleDecorPlacement }) => {
     const isRegularOwner = artist.isUserRoom || !isArtistUser;
     const displayName = artist.nickname || artist.name;
+    const headerTitle = artist.isPlaza || artist.isCafe ? artist.name : displayName;
+    const showBuildingSubtitle = Boolean(artist.buildingName && artist.buildingName !== headerTitle);
     return (
       <div className="absolute top-20 left-6 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-[#e3d7c5]">
           <h1 className="font-bold text-[#4a3525] text-base">
-            {artist.isPlaza || artist.isCafe ? artist.name : displayName}
+            {headerTitle}
           </h1>
-          <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
+          {showBuildingSubtitle && (
+            <p className="text-xs text-[#8c735e] font-medium mt-0.5">{artist.buildingName}</p>
+          )}
         </div>
 
         {isOwner && !artist.isCafe && !artist.isPlaza && (
@@ -345,13 +349,15 @@ const MemoizedCubePosterModal = React.memo<CubePosterModalProps>(
               <div className="flex items-start justify-between mb-4 border-b border-[#e8dfd3] pb-3">
                 <div>
                   <h3 className="text-lg font-bold text-[#292524]">
-                    {artist.isPlaza || artist.isCafe
+                    {artist.isPlaza || artist.isCafe || artist.isGrand
                       ? artist.name
                       : artist.isUserRoom
                       ? `${artist.name}의 방`
                       : `${artist.name} 작가`}
                   </h3>
-                  <p className="text-xs text-[#8c735e] mt-0.5">{artist.buildingName}</p>
+                  {artist.buildingName && artist.buildingName !== artist.name && (
+                    <p className="text-xs text-[#8c735e] mt-0.5">{artist.buildingName}</p>
+                  )}
                 </div>
                 <button
                   onClick={onClose}
@@ -366,6 +372,8 @@ const MemoizedCubePosterModal = React.memo<CubePosterModalProps>(
                     ? '광장 소개'
                     : artist.isCafe
                     ? '카페 소개'
+                    : artist.isGrand
+                    ? '갤러리 소개'
                     : '프로필'}
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
@@ -378,6 +386,8 @@ const MemoizedCubePosterModal = React.memo<CubePosterModalProps>(
                     ? '광장 안내 및 환영 인사'
                     : artist.isCafe
                     ? '카페 안내 및 환영 인사'
+                    : artist.isGrand
+                    ? '전시 안내 및 환영 인사'
                     : artist.isUserRoom
                     ? '인사말'
                     : '전시 서문 (Artist Statement)'}
@@ -878,7 +888,7 @@ export default function GalleryPage() {
 
   const handleOpenStatement = useCallback(() => {
     if (!artist) return;
-    if (artist.isCafe || artist.isPlaza) {
+    if (artist.isCafe || artist.isPlaza || artist.isGrand) {
       setIsInfoOpen(true);
       return;
     }

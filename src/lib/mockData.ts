@@ -99,6 +99,23 @@ export const INITIAL_ARTISTS: Artist[] = [
     visitorCount: 845,
     artworks: [],
   },
+  {
+    id: '00000000-0000-4000-8002-000000000003',
+    name: '버블갤러리',
+    nickname: '버블갤러리',
+    avatar: '🏛️',
+    bio: '로드맵 중앙 분수대 위에 자리한 아트팝의 대표 전시 공간 버블갤러리입니다.',
+    statement: '버블갤러리에 오신 것을 환영합니다. 다양한 작품과 전시를 자유롭게 감상해보세요.',
+    themeColor: '#6b421d',
+    buildingType: 'atelier2',
+    buildingName: '버블갤러리',
+    isGrand: true,
+    plotCode: 'B-109',
+    hideFromWorldMap: false,
+    coordinates: { x: 50.0, y: 40.0 },
+    visitorCount: 0,
+    artworks: [],
+  },
 ];
 
 export const INITIAL_SPONSORSHIPS: Record<string, import('@/types').SponsorshipRecord[]> = {};

@@ -221,13 +221,26 @@ const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
                         {artist.plotCode}
                       </span>
                     )}
-                    <span className="text-white">
-                      {artist.isPlaza ? '아트팝' : artist.isCafe ? artist.name : artist.nickname || artist.name}
-                    </span>
-                    <span className="text-[#e0b987] text-[9px] mx-1.5">|</span>
-                    <span className="text-amber-100/90 text-[10px]">
-                      {artist.isPlaza ? '아트팝 시티 광장' : artist.buildingName}
-                    </span>
+                    {(() => {
+                      const primaryLabel = artist.isPlaza
+                        ? '아트팝'
+                        : artist.isCafe
+                        ? artist.name
+                        : artist.nickname || artist.name;
+                      const secondaryLabel = artist.isPlaza ? '아트팝 시티 광장' : artist.buildingName;
+                      const showSecondary = Boolean(secondaryLabel && secondaryLabel !== primaryLabel);
+                      return (
+                        <>
+                          <span className="text-white">{primaryLabel}</span>
+                          {showSecondary && (
+                            <>
+                              <span className="text-[#e0b987] text-[9px] mx-1.5">|</span>
+                              <span className="text-amber-100/90 text-[10px]">{secondaryLabel}</span>
+                            </>
+                          )}
+                        </>
+                      );
+                    })()}
                     <span className="ml-2 text-[9px] bg-amber-300 text-[#3e2613] px-2 py-0.5 rounded-full font-extrabold">
                       입장 ➔
                     </span>
@@ -1777,7 +1790,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           });
 
           const assigned = assignedByPlotCode.get(plot.code);
-          const linkedArtist = plot.type === 'central_gallery' ? assigned || plazaArtist : assigned;
+          const linkedArtist = plot.type === 'central_gallery' ? assigned || grandArtist : assigned;
           roofHexBySlotIndex.push(
             resolveSeoulRoofColorHex(linkedArtist?.themeColor, plot.x, plot.z, i * 17 + 7)
           );
@@ -2099,7 +2112,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
       } else {
         // Fallback fountain guard before JSON resolves (~20ms)
-        if (Math.hypot(nx, nz) < 1.24 && Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
+        if (Math.hypot(nx, nz) < 1.5 && Math.hypot(nx, nz) < Math.hypot(curX, curZ)) {
           return true;
         }
       }
