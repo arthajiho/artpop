@@ -935,22 +935,11 @@ MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
 // 6. Memoized Non-Clickable Roadmap Silhouette Mini-Map HUD (No zones, no zoom/click; shows self, plaza, landmarks, and artist's own cube if on map)
 interface MiniMapLandmarkPin {
   code: string;
-  label: string;
   xPct: number;
   zPct: number;
-  labelPos?: 'below' | 'above-left' | 'below-right';
 }
 
-const SEOUL_MINIMAP_LANDMARK_SPECS: ReadonlyArray<{
-  code: string;
-  label: string;
-  labelPos?: 'below' | 'above-left' | 'below-right';
-}> = [
-  { code: 'A-050', label: '경복궁', labelPos: 'below' },
-  { code: 'B-085', label: '남산타워', labelPos: 'below' },
-  { code: 'E-022', label: '롯데타워', labelPos: 'above-left' },
-  { code: 'E-089', label: '잠실경기장', labelPos: 'below-right' },
-];
+const SEOUL_MINIMAP_LANDMARK_CODES: ReadonlyArray<string> = ['A-050', 'B-085', 'E-022', 'E-089'];
 
 interface MiniMapProps {
   miniMapPinRef: React.MutableRefObject<HTMLDivElement | null>;
@@ -967,18 +956,12 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, m
     <div className="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
       <div className="flex items-center justify-between mb-1 px-0.5 gap-1">
         <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-blue-700">
-            <span className="w-1.5 h-1.5 rounded-[2px] bg-blue-600 inline-block" />
-            랜드마크
+        {myCubePos && (
+          <span className="inline-flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-bold text-amber-700 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block" />
+            내 큐브
           </span>
-          {myCubePos && (
-            <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] font-bold text-amber-700">
-              <span className="w-1.5 h-1.5 rounded-[2px] bg-amber-500 inline-block" />
-              내 큐브
-            </span>
-          )}
-        </div>
+        )}
       </div>
 
       <div className="relative w-full aspect-[100/72] rounded-xl overflow-hidden bg-[#f4efe6] border border-[#c8b8a2]">
@@ -1035,35 +1018,20 @@ const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, m
           </span>
         </div>
 
-        {/* Seoul Landmarks (경복궁, 남산타워, 롯데타워, 잠실경기장) */}
-        {landmarks.map((lm) => {
-          const isAboveLeft = lm.labelPos === 'above-left';
-          const isBelowRight = lm.labelPos === 'below-right';
-          return (
-            <div
-              key={lm.code}
-              style={{
-                left: `${lm.xPct}%`,
-                top: `${lm.zPct}%`,
-                transform: 'translate(-50%, -50%)',
-              }}
-              className="absolute z-[8] flex items-center justify-center"
-            >
-              <span className="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm block" />
-              <span
-                className={
-                  isAboveLeft
-                    ? 'absolute bottom-full right-0 mb-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
-                    : isBelowRight
-                    ? 'absolute top-full left-0 mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
-                    : 'absolute top-full left-1/2 -translate-x-1/2 mt-0.5 text-[6.5px] sm:text-[7.5px] font-bold text-[#1e3a8a] bg-white/92 border border-blue-200/90 px-1 py-px rounded shadow-2xs leading-none whitespace-nowrap'
-                }
-              >
-                {lm.label}
-              </span>
-            </div>
-          );
-        })}
+        {/* Seoul Landmarks (Blue square markers only, no text labels) */}
+        {landmarks.map((lm) => (
+          <div
+            key={lm.code}
+            style={{
+              left: `${lm.xPct}%`,
+              top: `${lm.zPct}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-[8] flex items-center justify-center"
+          >
+            <span className="w-2 h-2 rounded-[2px] bg-blue-600 border-[1.5px] border-white shadow-sm block" />
+          </div>
+        ))}
 
         {/* Logged-in Artist's Own Cube Marker (shown ONLY when their cube is actually placed on the roadmap) */}
         {myCubePos && (
@@ -1765,19 +1733,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         }
         setMyCubePos(resolvedMyCubePos);
 
-        // Compute the 4 Seoul landmark pins dynamically on the roadmap minimap
+        // Compute the 4 Seoul landmark pins dynamically on the roadmap minimap (blue markers only)
         const resolvedLandmarks: MiniMapLandmarkPin[] = [];
-        for (let i = 0; i < SEOUL_MINIMAP_LANDMARK_SPECS.length; i++) {
-          const spec = SEOUL_MINIMAP_LANDMARK_SPECS[i];
-          const lp = plotByCode.get(spec.code);
+        for (let i = 0; i < SEOUL_MINIMAP_LANDMARK_CODES.length; i++) {
+          const code = SEOUL_MINIMAP_LANDMARK_CODES[i];
+          const lp = plotByCode.get(code);
           if (lp) {
             const pct = worldToSeoulMiniMapPct(lp.x, lp.z);
             resolvedLandmarks.push({
-              code: spec.code,
-              label: spec.label,
+              code,
               xPct: pct.xPct,
               zPct: pct.zPct,
-              labelPos: spec.labelPos,
             });
           }
         }

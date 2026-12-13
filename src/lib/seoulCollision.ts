@@ -300,6 +300,7 @@ export const THINNED_B109_TREE_IDS = new Set<string>([
   'TREE_022',
   'TREE_023',
   'TREE_051',
+  'TREE_054',
   'TREE_060',
 ]);
 
@@ -317,6 +318,11 @@ export const REMOVED_B109_LAMP_IDS = new Set<string>([
  * Bushes obstructing the Lotte World Tower (E-022) & Jamsil Stadium (E-089) grass park.
  */
 export const REMOVED_LANDMARK_PLANT_IDS = new Set<string>(['PLANT_032', 'PLANT_037']);
+
+/**
+ * Bench buried inside the enlarged 4x4 Gyeongbokgung (A-050) left wing.
+ */
+export const REMOVED_LANDMARK_BENCH_IDS = new Set<string>(['BENCH_026']);
 
 /**
  * Tightens collision radii on trees, bushes, lamps, benches, and props so avatars can walk
@@ -573,6 +579,9 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
     if (rawOb.kind === 'Plant' && REMOVED_LANDMARK_PLANT_IDS.has(rawOb.id)) {
       continue;
     }
+    if (rawOb.kind === 'Bench' && REMOVED_LANDMARK_BENCH_IDS.has(rawOb.id)) {
+      continue;
+    }
     const ob: SeoulCircleObstacle = {
       ...rawOb,
       radius: resolveSeoulObstacleRadius(rawOb),
@@ -593,7 +602,9 @@ export function createSeoulTerrainCollision(data: SeoulCollisionData): SeoulTerr
     }
   }
 
-  const benchSeats = data.bench_seats || [];
+  const benchSeats = (data.bench_seats || []).filter(
+    (bs) => !REMOVED_LANDMARK_BENCH_IDS.has(bs.bench)
+  );
 
   const setOccupiedBuildings = (
     slots: Array<{ id: string; x: number; z: number; size: number; yaw: number }>

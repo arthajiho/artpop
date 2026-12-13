@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   createSeoulTerrainCollision,
   REMOVED_B109_LAMP_IDS,
+  REMOVED_LANDMARK_BENCH_IDS,
   REMOVED_LANDMARK_PLANT_IDS,
   SeoulBuildingSlot,
   SeoulCollisionData,
@@ -1246,7 +1247,11 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
     const bGeos = buildBacklessSeoulBenchGeometries();
     const benchGroup = new THREE.Group();
     benchGroup.name = 'SEOUL_BACKLESS_BENCHES';
-    const bList = Array.from(benchMatrices.values());
+    const bList: THREE.Matrix4[] = [];
+    benchMatrices.forEach((mat, id) => {
+      if (REMOVED_LANDMARK_BENCH_IDS.has(id)) return;
+      bList.push(mat);
+    });
 
     const benchSpecs: Array<{ name: string; geo: THREE.BufferGeometry; mat: THREE.Material }> = [
       { name: 'SEOUL_BENCHES_WOOD', geo: bGeos.woodGeo, mat: oakMat },

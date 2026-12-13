@@ -755,8 +755,8 @@
       "z": -12.13333333,
       "yawDeg": 0,
       "yawRad": 0,
-      "w": 3,
-      "d": 3,
+      "w": 4,
+      "d": 4,
       "active": true
     },
     {
@@ -3050,8 +3050,8 @@
       "z": -14.6,
       "yawDeg": 0,
       "yawRad": 0,
-      "w": 3,
-      "d": 3,
+      "w": 3.5,
+      "d": 3.5,
       "active": true
     },
     {
@@ -6810,11 +6810,11 @@
       "zone": "E",
       "type": "landmark_tower",
       "v3Id": "LANDMARK_TOWER_001",
-      "x": 10.2,
+      "x": 9.75,
       "y": 0,
-      "z": 12.95,
-      "yawDeg": -8,
-      "yawRad": -0.1396263402,
+      "z": 12.15,
+      "yawDeg": -28,
+      "yawRad": -0.4886921906,
       "w": 3,
       "d": 3,
       "active": true
@@ -7815,11 +7815,11 @@
       "zone": "E",
       "type": "landmark_tower",
       "v3Id": "LANDMARK_STADIUM_001",
-      "x": 13.35,
+      "x": 12.62,
       "y": 0,
-      "z": 13.65,
-      "yawDeg": -8,
-      "yawRad": -0.1396263402,
+      "z": 13.68,
+      "yawDeg": -28,
+      "yawRad": -0.4886921906,
       "w": 3,
       "d": 3,
       "active": true
