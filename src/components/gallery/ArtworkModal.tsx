@@ -11,7 +11,7 @@ interface ArtworkModalProps {
   artwork?: Artwork | null;
   artist: Artist;
   onClose: () => void;
-  onSponsorshipSuccess: (updatedArtwork?: Artwork) => void;
+  onSponsorshipSuccess: (updatedArtwork?: Artwork, createdRecord?: import('@/types').SponsorshipRecord) => void;
 }
 
 export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
@@ -158,8 +158,8 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
       playSfx('gift');
       triggerConfetti();
 
-      // Save record to Supabase & LocalStorage
-      await addSponsorshipRecord(
+      // Save record optimistically to LocalStorage + Realtime Broadcast (<5ms) with background Supabase persist
+      const createdRecord = await addSponsorshipRecord(
         artist.id,
         artwork?.id || '',
         artwork?.title || artist.buildingName,
@@ -187,7 +187,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
           : `${currentSponsorItem.emoji} '${artist.buildingName}'에 '${currentSponsorItem.name}'이(가) 배치되었습니다! (48시간 전시 · 방명록 영구 보관)`
       );
       setMessage('');
-      onSponsorshipSuccess(updatedArtwork);
+      onSponsorshipSuccess(updatedArtwork, createdRecord);
 
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       noticeTimerRef.current = setTimeout(() => {

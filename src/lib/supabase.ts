@@ -3,6 +3,7 @@ import { Artist, Artwork, CharacterCustom, CubeDecorConfig, SponsorshipRecord, S
 import { INITIAL_ARTISTS, INITIAL_SPONSORSHIPS } from './mockData';
 import { normalizeCubeDecor } from './cubeDecorCatalog';
 import { normalizeSeoulPlotCode } from './seoulCollision';
+import { preloadArtworkImages } from './artworkImageCache';
 
 const rawSupabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '')
   .trim()
@@ -3456,6 +3457,10 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
         }
       }
       if (!base) return null;
+      // Start warming artwork images in browser/WebGL cache immediately while React/Three.js mounts
+      if (base.artworks && base.artworks.length > 0) {
+        preloadArtworkImages(base.artworks);
+      }
 
       if (localMatch && !base.isUserRoom) {
         if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) base.isUserRoom = true;
@@ -4175,19 +4180,27 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
   };
 
   try {
-    const { error } = await supabase.from('sponsorships').insert([fullRow]);
-    if (!error || error.code === '23505') {
-      markSponsorshipSynced(resolvedArtistId, record.id);
-      return true;
-    }
-    console.warn('Supabase sponsorship insert error (retrying compatible payload):', error.code, error.message);
-
-    // Fallback 1: If artwork_id triggers FK/UUID mismatch, retry with artwork_id = null while keeping wall/wall_pos
-    if (realArtworkId !== null) {
-      const { error: nullArtErr } = await supabase.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
-      if (!nullArtErr || nullArtErr.code === '23505') {
+    if (sponsorshipsHasWallColumns) {
+      const { error } = await supabase.from('sponsorships').insert([fullRow]);
+      if (!error || error.code === '23505') {
         markSponsorshipSynced(resolvedArtistId, record.id);
         return true;
+      }
+      if (isMissingSponsorshipWallColumnError(error)) {
+        sponsorshipsHasWallColumns = false;
+      } else {
+        console.warn('Supabase sponsorship insert error (retrying compatible payload):', error.code, error.message);
+        // Fallback 1: If artwork_id triggers FK/UUID mismatch, retry with artwork_id = null while keeping wall/wall_pos
+        if (realArtworkId !== null) {
+          const { error: nullArtErr } = await supabase.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
+          if (!nullArtErr || nullArtErr.code === '23505') {
+            markSponsorshipSynced(resolvedArtistId, record.id);
+            return true;
+          }
+          if (isMissingSponsorshipWallColumnError(nullArtErr)) {
+            sponsorshipsHasWallColumns = false;
+          }
+        }
       }
     }
 
@@ -4520,23 +4533,34 @@ export const addSponsorshipRecord = async (
   // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
   broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
 
-  // Persist to Supabase DB (sponsorships + artwork sponsorship_count) with in-flight barrier
+  // Persist to Supabase DB (sponsorships + artwork sponsorship_count) in parallel in the background
+  // with an in-flight barrier so UI/3D placement is instantaneous (<16ms) while room switches remain 100% consistent!
   if (supabase) {
+    const dbClient = supabase;
     const insertTask = (async () => {
-      const ok = await persistSponsorshipRowToSupabase(newRecord);
-      if (ok) {
-        // Re-broadcast once DB commit succeeds so peers who joined during the write also receive it
-        broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
-      }
+      const tasks: Promise<unknown>[] = [
+        persistSponsorshipRowToSupabase(newRecord).then((ok) => {
+          if (ok) {
+            // Re-broadcast once DB commit succeeds so peers who joined during the write also receive it
+            broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
+          }
+        }),
+      ];
       if (updatedArtworkCountObj && artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
-        try {
-          const { error: cntErr } = await supabase
-            .from('artworks')
-            .update({ sponsorship_count: updatedArtworkCountObj })
-            .eq('id', artworkId);
-          if (cntErr) console.warn('Supabase artwork sponsorship_count update error:', cntErr.message);
-        } catch {}
+        tasks.push(
+          Promise.resolve(
+            dbClient
+              .from('artworks')
+              .update({ sponsorship_count: updatedArtworkCountObj })
+              .eq('id', artworkId)
+          )
+            .then(({ error: cntErr }) => {
+              if (cntErr) console.warn('Supabase artwork sponsorship_count update error:', cntErr.message);
+            })
+            .catch(() => {})
+        );
       }
+      await Promise.allSettled(tasks);
     })();
 
     let roomSet = inFlightSponsorshipInserts.get(resolvedArtistId);
@@ -4545,14 +4569,12 @@ export const addSponsorshipRecord = async (
       inFlightSponsorshipInserts.set(resolvedArtistId, roomSet);
     }
     roomSet.add(insertTask);
-    try {
-      await insertTask;
-    } finally {
-      roomSet.delete(insertTask);
-      if (roomSet.size === 0) {
+    insertTask.finally(() => {
+      roomSet?.delete(insertTask);
+      if (roomSet && roomSet.size === 0) {
         inFlightSponsorshipInserts.delete(resolvedArtistId);
       }
-    }
+    });
   }
 
   return newRecord;

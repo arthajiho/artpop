@@ -55,6 +55,7 @@ import {
   SeoulCustomBuildingTemplate,
   SeoulLightingJson,
 } from '@/lib/seoulTerrain';
+import { loadGalleryInteriorV2Template } from '@/lib/galleryInteriorV2';
 import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
 import type { CharacterProfileTarget } from './CharacterProfileModal';
@@ -1109,14 +1110,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
   const collisionEngineRef = useRef<SeoulTerrainCollisionEngine | null>(null);
-  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v3_seoul';
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v4_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: SEOUL_SPAWN_POS.x, z: SEOUL_SPAWN_POS.z, angle: SEOUL_SPAWN_POS.angle },
       orbit: mobileInit
-        ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.28, distance: 5.6 },
+        ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.24, distance: 5.6 },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -1266,11 +1267,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       if (clamped <= 0.52) {
         wmOrbitRef.current.distance = maxDist;
-        wmOrbitRef.current.pitch = 0.68;
+        wmOrbitRef.current.pitch = 0.66;
         wmOrbitRef.current.yaw = 0;
       } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
         wmOrbitRef.current.distance = baseDist;
-        wmOrbitRef.current.pitch = mobile ? 0.34 : 0.28;
+        wmOrbitRef.current.pitch = mobile ? 0.28 : 0.24;
       } else {
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
       }
@@ -1314,8 +1315,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       const curEl = cottageDomRefs.current[artist.id];
       if (curEl) curEl.style.display = 'none';
-      // Start fetching room data in parallel with Next.js route transition
+      // Start fetching room data, artwork images & V2 cube shell in parallel with Next.js route transition
       fetchSingleArtistFromSupabase(artist.id).catch(() => {});
+      loadGalleryInteriorV2Template().catch(() => {});
       playSfx('enter');
       router.push(`/gallery/${artist.id}`);
     },
@@ -1467,6 +1469,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
               y: bestTarget.roofH,
               z: bestTarget.worldZ,
             };
+            // Prefetch artworks + images + route + V2 interior on first click so clicking "입장하기" renders artworks instantly!
+            fetchSingleArtistFromSupabase(bestTarget.artist.id).catch(() => {});
+            router.prefetch(`/gallery/${bestTarget.artist.id}`);
+            loadGalleryInteriorV2Template().catch(() => {});
             playSfx('click');
           }
           return;
@@ -1480,7 +1486,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       playSfx('click');
     },
-    [handleEnterGallery, playSfx]
+    [handleEnterGallery, playSfx, router]
   );
 
   // Build & Sync 3D Autumn Cottage Village Roadmap Diorama (Optimized for Instant Load & 60fps)
@@ -2536,14 +2542,16 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
 
       // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks so peer tags use current-frame camera!
+      // Elevate lookAtY upward so the character rests naturally in the lower third of the viewport while buildings, mountains & sky open up above.
       const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
       const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camYNow =
         orbit.pitch < 0
-          ? Math.max(0.28, 0.95 - upRatio * 0.52)
-          : Math.min(38.0, 0.95 + Math.sin(orbit.pitch) * orbit.distance);
-      const lookAtY = orbit.pitch < 0 ? 0.92 + upRatio * 2.4 : 0.92;
+          ? Math.max(0.28, 0.92 - upRatio * 0.50)
+          : Math.min(38.0, 0.92 + Math.sin(orbit.pitch) * orbit.distance);
+      const baseLookAtY = Math.max(1.45, Math.min(2.35, 1.50 + (orbit.distance - 5.2) * 0.14));
+      const lookAtY = orbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(cPos.x, lookAtY, cPos.z);
       const isOverview = orbit.distance >= 12.5;

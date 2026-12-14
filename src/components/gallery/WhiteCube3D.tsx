@@ -55,6 +55,11 @@ import {
   prepareGalleryAssetV2,
   prepareGuestbookAssetV2,
 } from '@/lib/galleryInteriorV2';
+import {
+  getCachedArtworkImage,
+  loadArtworkImageDeduped,
+  preloadArtworkImages,
+} from '@/lib/artworkImageCache';
 import { clampArtworkWallY, resolveGalleryArtworkLayout } from '@/lib/artworkWallLayout';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
@@ -81,28 +86,7 @@ interface WhiteCube3DProps {
   artworkCameraFocusSeq?: number;
 }
 
-// 큐브 재방문 및 동적 갱신 시 작품 이미지 재다운로드/재디코딩 방지용 LRU 디코딩 캐시 (최대 48점)
-const ARTWORK_IMAGE_LRU_LIMIT = 48;
-const artworkDecodedImageCache = new Map<string, HTMLImageElement>();
-
-function getCachedArtworkImage(url: string): HTMLImageElement | undefined {
-  const hit = artworkDecodedImageCache.get(url);
-  if (!hit) return undefined;
-  artworkDecodedImageCache.delete(url);
-  artworkDecodedImageCache.set(url, hit);
-  return hit;
-}
-
-function setCachedArtworkImage(url: string, img: HTMLImageElement): void {
-  if (!url || !img || url.startsWith('blob:')) return;
-  if (artworkDecodedImageCache.has(url)) {
-    artworkDecodedImageCache.delete(url);
-  } else if (artworkDecodedImageCache.size >= ARTWORK_IMAGE_LRU_LIMIT) {
-    const oldestKey = artworkDecodedImageCache.keys().next().value;
-    if (oldestKey) artworkDecodedImageCache.delete(oldestKey);
-  }
-  artworkDecodedImageCache.set(url, img);
-}
+// Shared artwork image cache imported from @/lib/artworkImageCache (preloaded from WorldMap & Supabase fetch!)
 
 // 세션 동안 Door / TeddyBear / Monstera GLB 템플릿을 1회만 로드·디코딩하여 큐브 이동 시 재다운로드 및 Draco 워커 누수 방지
 const GLB_SHARED_TEX_SLOTS = [
@@ -365,7 +349,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   latestArtistRef.current = artist;
   const latestSponsorshipsRef = useRef(sponsorships);
   latestSponsorshipsRef.current = sponsorships;
-  const rebuildDynamicContentRef = useRef<((curArtist: Artist, curSponsorships: any[], contentKey: string) => void) | null>(null);
+  const rebuildDynamicContentRef = useRef<
+    ((curArtist: Artist, curSponsorships: any[], artKey: string, sponsorKey: string) => void) | null
+  >(null);
   const applyWallAndFloorRef = useRef<((wallpaperId: string, floorId: string) => void) | null>(null);
 
   const normalizedDecorForKeys = useMemo(
@@ -455,8 +441,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sponsorships, sponsorExpiryTick]);
   const dynamicContentKey = `${artworksVisualKey}::${sponsorshipsVisualKey}`;
-  const latestDynamicKeyRef = useRef(dynamicContentKey);
-  latestDynamicKeyRef.current = dynamicContentKey;
+  const latestArtworksKeyRef = useRef(artworksVisualKey);
+  latestArtworksKeyRef.current = artworksVisualKey;
+  const latestSponsorsKeyRef = useRef(sponsorshipsVisualKey);
+  latestSponsorsKeyRef.current = sponsorshipsVisualKey;
   const userVisualKey = useMemo(
     () =>
       user
@@ -2234,6 +2222,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     // 7. Hang Frameless Protruding Artworks on Walls (증분 업데이트 가능: 작품/후원 데이터 도착 시 씬·WebGL·Realtime 파괴 없이 갱신)
     const dynamicContentGroup = new THREE.Group();
+    const artworkContentGroup = new THREE.Group();
+    const sponsorPropsGroup = new THREE.Group();
+    dynamicContentGroup.add(artworkContentGroup);
+    dynamicContentGroup.add(sponsorPropsGroup);
     scene.add(dynamicContentGroup);
     const artworkGroupById = new Map<string, THREE.Group>();
 
@@ -2462,8 +2454,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       artworkPreviewGroup.visible = true;
     };
     syncArtworkPlacementPreviewRef.current = syncArtworkPlacementPreview;
-    let dynamicContentGen = 0;
-    let lastAppliedDynamicKey = '';
+    let artworkBuildGen = 0;
+    let propsBuildGen = 0;
+    let lastAppliedArtworksKey = '';
+    let lastAppliedSponsorsKey = '';
     const propGroups: THREE.Group[] = [];
     const propTagMeshes: THREE.Mesh[] = [];
 
@@ -2474,7 +2468,23 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       yMax: number;
     }
 
-    const buildWallArtworks = (curArtist: Artist, myGen: number) => {
+    let cachedWallObstacleRects: Record<'north' | 'east' | 'south' | 'west', WallObstacleRect[]> = {
+      north: [],
+      east: [
+        { uMin: doorZ - 0.70, uMax: doorZ + 0.70, yMin: 0.0, yMax: 2.52 },
+        {
+          uMin: posterCenterZ - posterW * 0.5 - 0.11,
+          uMax: posterCenterZ + posterW * 0.5 + 0.11,
+          yMin: posterY - posterH * 0.5 - 0.11,
+          yMax: posterY + posterH * 0.5 + 0.11,
+        },
+      ],
+      south: [],
+      west: [],
+    };
+    let cachedArtworkResolvedCoords = new Map<string, { wall: 'north' | 'east' | 'south' | 'west'; u: number }>();
+
+    const buildWallArtworks = (curArtist: Artist, myArtGen: number) => {
       const wallObstacleRects: Record<'north' | 'east' | 'south' | 'west', WallObstacleRect[]> = {
         north: [],
         east: [
@@ -2495,8 +2505,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       artworkGroupById.clear();
 
       if (!isUserRoom && !isCafe && !isPlaza && Array.isArray(curArtist.artworks) && curArtist.artworks.length > 0) {
-        const textureLoader = new THREE.TextureLoader();
-        textureLoader.setCrossOrigin('anonymous');
+        preloadArtworkImages(curArtist.artworks);
         const canvasEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
         const canvasBackShadowMat = new THREE.MeshBasicMaterial({ color: 0xbcb6aa });
         const canvasDepth = 0.044; // 4.4cm frameless protruding canvas depth
@@ -2612,29 +2621,22 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
         const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+        const applyImgToCanvas = (imgEl: HTMLImageElement) => {
+          const tex = new THREE.Texture(imgEl);
+          if (isCustomCube) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+          }
+          tex.needsUpdate = true;
+          canvasMat.map = tex;
+          canvasMat.needsUpdate = true;
+        };
         const cachedImg = getCachedArtworkImage(art.imageUrl);
         if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
-          const reusedTex = new THREE.Texture(cachedImg);
-          if (isCustomCube) {
-            reusedTex.colorSpace = THREE.SRGBColorSpace;
-          }
-          reusedTex.needsUpdate = true;
-          canvasMat.map = reusedTex;
-          canvasMat.needsUpdate = true;
+          applyImgToCanvas(cachedImg);
         } else {
-          textureLoader.load(art.imageUrl, (loadedTex) => {
-            if (loadedTex.image instanceof HTMLImageElement) {
-              setCachedArtworkImage(art.imageUrl, loadedTex.image);
-            }
-            if (isSceneDisposed || myGen !== dynamicContentGen) {
-              loadedTex.dispose();
-              return;
-            }
-            if (isCustomCube) {
-              loadedTex.colorSpace = THREE.SRGBColorSpace;
-            }
-            canvasMat.map = loadedTex;
-            canvasMat.needsUpdate = true;
+          loadArtworkImageDeduped(art.imageUrl).then((loadedImg) => {
+            if (!loadedImg || isSceneDisposed || myArtGen !== artworkBuildGen) return;
+            applyImgToCanvas(loadedImg);
           });
         }
 
@@ -2661,7 +2663,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         }
         artworkGroupById.set(art.id, artGroup);
 
-        dynamicContentGroup.add(artGroup);
+        artworkContentGroup.add(artGroup);
 
         clickableObjectsRef.current.push({
           mesh: canvasMesh,
@@ -3297,25 +3299,52 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       });
     };
 
-    const rebuildDynamicContent = (curArtist: Artist, curSponsorships: any[], contentKey: string) => {
-      if (isSceneDisposed || contentKey === lastAppliedDynamicKey) return;
-      lastAppliedDynamicKey = contentKey;
-      const myGen = ++dynamicContentGen;
+    const rebuildDynamicContent = (
+      curArtist: Artist,
+      curSponsorships: any[],
+      artKey: string,
+      sponsorKey: string
+    ) => {
+      if (isSceneDisposed) return;
+      const artworksChanged = artKey !== lastAppliedArtworksKey;
+      const sponsorsChanged = sponsorKey !== lastAppliedSponsorsKey || artworksChanged;
+      if (!artworksChanged && !sponsorsChanged) return;
 
-      // Clear previous artworks & sponsored props cleanly without touching the base room, character, or Realtime channel
-      clickableObjectsRef.current = clickableObjectsRef.current.filter(
-        (o) => o.type !== 'artwork' && o.type !== 'prop'
-      );
+      // 1) Rebuild wall artworks ONLY when artworks actually change — arriving sponsorships NEVER cancel or restart artwork image downloads!
+      if (artworksChanged) {
+        lastAppliedArtworksKey = artKey;
+        const myArtGen = ++artworkBuildGen;
+        clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => o.type !== 'artwork');
+        while (artworkContentGroup.children.length > 0) {
+          const child = artworkContentGroup.children[0];
+          artworkContentGroup.remove(child);
+          disposeObject3D(child);
+        }
+        updatePosterArtworkCount((curArtist.artworks || []).length);
+        const built = buildWallArtworks(curArtist, myArtGen);
+        cachedWallObstacleRects = built.wallObstacleRects;
+        cachedArtworkResolvedCoords = built.artworkResolvedCoords;
+        if (isCustomCube) {
+          applySrgbToCubeTextures(artworkContentGroup);
+        }
+      }
+
+      if (!sponsorsChanged) return;
+      lastAppliedSponsorsKey = sponsorKey;
+      const myPropGen = ++propsBuildGen;
+
+      // 2) Rebuild ONLY sponsored props without ever disturbing mounted wall artworks!
+      clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => o.type !== 'prop');
       propGroups.length = 0;
       propTagMeshes.length = 0;
-      while (dynamicContentGroup.children.length > 0) {
-        const child = dynamicContentGroup.children[0];
-        dynamicContentGroup.remove(child);
+      while (sponsorPropsGroup.children.length > 0) {
+        const child = sponsorPropsGroup.children[0];
+        sponsorPropsGroup.remove(child);
         disposeObject3D(child);
       }
 
-      updatePosterArtworkCount((curArtist.artworks || []).length);
-      const { wallObstacleRects, artworkResolvedCoords } = buildWallArtworks(curArtist, myGen);
+      const wallObstacleRects = cachedWallObstacleRects;
+      const artworkResolvedCoords = cachedArtworkResolvedCoords;
 
       // Filter to active (<48h) 3D props and sort chronologically (oldest first) so new gifts never shift earlier gifts
       const nowMs = Date.now();
@@ -3584,7 +3613,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             postitGroup.rotation.y = Math.PI / 2;
           }
 
-          dynamicContentGroup.add(postitGroup);
+          sponsorPropsGroup.add(postitGroup);
           postitGroup.traverse((child) => {
             if ((child as THREE.Mesh).isMesh) {
               clickableObjectsRef.current.push({
@@ -3636,7 +3665,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
 
           getSponsorGlbTemplate(propType).then((template) => {
-            if (isSceneDisposed || myGen !== dynamicContentGen) return;
+            if (isSceneDisposed || myPropGen !== propsBuildGen) return;
             const instance = template ? template.clone(true) : createDetailed3DSponsorProp(propType);
             if (!template && isCustomCube) {
               applySrgbToCubeTextures(instance);
@@ -3722,7 +3751,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             ? Math.PI
             : 0;
 
-        dynamicContentGroup.add(propGroup);
+        sponsorPropsGroup.add(propGroup);
         propGroups.push(propGroup);
 
         propGroup.traverse((child) => {
@@ -3736,13 +3765,27 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         });
       });
       if (isCustomCube) {
-        applySrgbToCubeTextures(dynamicContentGroup);
+        applySrgbToCubeTextures(sponsorPropsGroup);
       }
     };
 
     rebuildDynamicContentRef.current = rebuildDynamicContent;
-    rebuildDynamicContent(latestArtistRef.current, latestSponsorshipsRef.current, latestDynamicKeyRef.current);
+    rebuildDynamicContent(
+      latestArtistRef.current,
+      latestSponsorshipsRef.current,
+      latestArtworksKeyRef.current,
+      latestSponsorsKeyRef.current
+    );
     syncArtworkPlacementPreview();
+
+    // Quietly pre-warm sponsor GLB templates (TeddyBear, Monstera) after initial mount so sponsoring renders in 0ms!
+    const sponsorPrewarmTimer = !isPlaza
+      ? window.setTimeout(() => {
+          if (isSceneDisposed) return;
+          loadCachedSponsorGlbTemplate('teddy');
+          loadCachedSponsorGlbTemplate('monstera');
+        }, 250)
+      : null;
 
     // 9. Controls Handlers (including 3D Direct Furniture/Prop & Artwork Wall Drag/Click-to-Place Mode)
     const raycaster = new THREE.Raycaster();
@@ -4842,6 +4885,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('resize', handleResize);
+      if (sponsorPrewarmTimer !== null) {
+        window.clearTimeout(sponsorPrewarmTimer);
+      }
       disposeCustomWallAndFloorMaterials();
       if (activeWainscotingGroup) {
         scene.remove(activeWainscotingGroup);
@@ -4866,10 +4912,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     applyWallAndFloorRef.current?.(activeWallpaperIdForKey, activeFloorIdForKey);
   }, [wallFloorVisualKey, activeWallpaperIdForKey, activeFloorIdForKey]);
 
-  // Incrementally update artworks & sponsored props in-place without tearing down WebGL or Realtime!
+  // Incrementally update artworks & sponsored props independently without tearing down WebGL, Realtime, or each other!
   useEffect(() => {
-    rebuildDynamicContentRef.current?.(latestArtistRef.current, latestSponsorshipsRef.current, dynamicContentKey);
-  }, [dynamicContentKey]);
+    rebuildDynamicContentRef.current?.(
+      latestArtistRef.current,
+      latestSponsorshipsRef.current,
+      artworksVisualKey,
+      sponsorshipsVisualKey
+    );
+  }, [dynamicContentKey, artworksVisualKey, sponsorshipsVisualKey]);
 
   // Incrementally update custom furniture/prop placements in-place at 60fps without tearing down WebGL!
   useEffect(() => {

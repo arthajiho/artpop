@@ -32,6 +32,7 @@ import {
   subscribeGalleryRealtime,
   normalizeArtistUuid,
 } from '@/lib/supabase';
+import { preloadArtworkImages } from '@/lib/artworkImageCache';
 import {
   ARTWORK_GAP_M,
   ARTWORK_MIN_FOOTPRINT_W,
@@ -576,6 +577,9 @@ export default function GalleryPage() {
     const found = getCachedSingleArtist(artistId) || allArtists.find((a) => a.id === artistId) || null;
 
     if (found) {
+      if (Array.isArray(found.artworks) && found.artworks.length > 0) {
+        preloadArtworkImages(found.artworks);
+      }
       setArtist(found);
       incrementVisitorCount(artistId);
       const records = getStoredSponsorships(artistId);
@@ -613,29 +617,52 @@ export default function GalleryPage() {
         ? found.id
         : '';
 
-    // Hydrate ONLY this single room + latest 25 sponsorships immediately (페이지네이션으로 초기 전송량 경량화)
+    // Hydrate single room, sponsorships, and global directory INDEPENDENTLY in parallel
+    // so artworks appear the instant single-room query resolves (never blocked by directory or sponsorships!)
     sponsorshipsNextOffsetRef.current = 0;
     setHasMoreSponsorships(false);
     setIsLoadingMoreSponsorships(false);
-    const hydrateGalleryFromSupabase = async () => {
-      const [liveFound, liveSponsorPage, liveDirectory] = await Promise.all([
-        fetchSingleArtistFromSupabase(artistId),
-        fetchSponsorshipsPageFromSupabase(artistId, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }),
-        fetchArtistsFromSupabase(),
-      ]);
-      if (!active) return;
-      setAllArtistsList(liveDirectory);
-      const resolvedArtist = liveFound || liveDirectory.find((a) => a.id === artistId) || null;
-      if (resolvedArtist) {
-        setArtist(resolvedArtist);
+    let singleArtistResolved: Artist | null = null;
+    const singleArtistPromise = fetchSingleArtistFromSupabase(artistId)
+      .then((liveFound) => {
+        singleArtistResolved = liveFound;
+        if (!active || !liveFound) return liveFound;
+        if (Array.isArray(liveFound.artworks) && liveFound.artworks.length > 0) {
+          preloadArtworkImages(liveFound.artworks);
+        }
+        setArtist(liveFound);
+        return liveFound;
+      })
+      .catch(() => null);
+
+    fetchSponsorshipsPageFromSupabase(artistId, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT })
+      .then((liveSponsorPage) => {
+        if (!active) return;
         setSponsorships(liveSponsorPage.records);
         setHasMoreSponsorships(liveSponsorPage.hasMore);
         sponsorshipsNextOffsetRef.current = liveSponsorPage.nextOffset;
-      } else if (!found) {
-        router.push('/worldmap');
-      }
-    };
-    hydrateGalleryFromSupabase();
+      })
+      .catch(() => {});
+
+    fetchArtistsFromSupabase()
+      .then(async (liveDirectory) => {
+        if (!active) return;
+        setAllArtistsList(liveDirectory);
+        const waitedSingle = singleArtistResolved || (await singleArtistPromise);
+        if (!active) return;
+        if (!waitedSingle) {
+          const fromDir = liveDirectory.find((a) => a.id === artistId) || null;
+          if (fromDir) {
+            if (Array.isArray(fromDir.artworks) && fromDir.artworks.length > 0) {
+              preloadArtworkImages(fromDir.artworks);
+            }
+            setArtist(fromDir);
+          } else if (!found) {
+            router.push('/worldmap');
+          }
+        }
+      })
+      .catch(() => {});
 
     const mergeIncomingSponsorshipRecord = (incoming: SponsorshipRecord) => {
       if (!active || !incoming || !incoming.id) return;
@@ -714,7 +741,7 @@ export default function GalleryPage() {
   }, [artistId, router]);
 
   const handleSponsorshipSuccess = useCallback(
-    (updatedArtwork?: Artwork) => {
+    (updatedArtwork?: Artwork, createdRecord?: SponsorshipRecord) => {
       if (!artist) return;
 
       if (updatedArtwork) {
@@ -725,8 +752,15 @@ export default function GalleryPage() {
         setSelectedArtwork(updatedArtwork);
       }
 
-      const updatedRecords = getStoredSponsorships(artist.id);
-      setSponsorships(updatedRecords);
+      if (createdRecord && createdRecord.id) {
+        setSponsorships((prev) => {
+          if (prev.some((r) => r.id === createdRecord.id)) return prev;
+          return [createdRecord, ...prev];
+        });
+      } else {
+        const updatedRecords = getStoredSponsorships(artist.id);
+        setSponsorships(updatedRecords);
+      }
     },
     [artist]
   );

@@ -4336,18 +4336,26 @@
       };
 
       try {
-        const { error } = await sbClient.from('sponsorships').insert([fullRow]);
-        if (!error || error.code === '23505') {
-          sbMarkSponsorshipSynced(resolvedAid, prop.id);
-          return true;
-        }
-        console.warn('[ArtPop] sponsorships insert error (retrying compatible payload):', error.code, error.message);
-
-        if (realArtworkId !== null) {
-          const { error: nullArtErr } = await sbClient.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
-          if (!nullArtErr || nullArtErr.code === '23505') {
+        if (sbSponsorshipsHasWallColumns) {
+          const { error } = await sbClient.from('sponsorships').insert([fullRow]);
+          if (!error || error.code === '23505') {
             sbMarkSponsorshipSynced(resolvedAid, prop.id);
             return true;
+          }
+          if (sbIsMissingSponsorshipWallColumnError(error)) {
+            sbSponsorshipsHasWallColumns = false;
+          } else {
+            console.warn('[ArtPop] sponsorships insert error (retrying compatible payload):', error.code, error.message);
+            if (realArtworkId !== null) {
+              const { error: nullArtErr } = await sbClient.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
+              if (!nullArtErr || nullArtErr.code === '23505') {
+                sbMarkSponsorshipSynced(resolvedAid, prop.id);
+                return true;
+              }
+              if (sbIsMissingSponsorshipWallColumnError(nullArtErr)) {
+                sbSponsorshipsHasWallColumns = false;
+              }
+            }
           }
         }
 
@@ -4780,20 +4788,24 @@
       if (!sbClient) return;
 
       const insertTask = (async () => {
-        const ok = await sbPersistSponsorshipRow(resolvedAid, prop);
-        if (ok) {
-          sbBroadcastSponsorshipToRoom(resolvedAid, prop);
-        }
+        const tasks = [
+          sbPersistSponsorshipRow(resolvedAid, prop).then((ok) => {
+            if (ok) sbBroadcastSponsorshipToRoom(resolvedAid, prop);
+          })
+        ];
         if (updatedArtwork && updatedArtwork.id) {
-          try {
-            const payloadCounts = {
-              ...(updatedArtwork.sponsorships || {}),
-              _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
-              ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
-            };
-            await sbClient.from('artworks').update({ sponsorship_count: payloadCounts }).eq('id', updatedArtwork.id);
-          } catch (e) {}
+          const payloadCounts = {
+            ...(updatedArtwork.sponsorships || {}),
+            _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
+            ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
+          };
+          tasks.push(
+            Promise.resolve(
+              sbClient.from('artworks').update({ sponsorship_count: payloadCounts }).eq('id', updatedArtwork.id)
+            ).catch(() => {})
+          );
         }
+        await Promise.allSettled(tasks);
       })();
 
       let roomSet = sbInFlightSponsorshipInserts.get(resolvedAid);
@@ -4802,11 +4814,57 @@
         sbInFlightSponsorshipInserts.set(resolvedAid, roomSet);
       }
       roomSet.add(insertTask);
-      try {
-        await insertTask;
-      } finally {
+      insertTask.finally(() => {
         roomSet.delete(insertTask);
         if (roomSet.size === 0) sbInFlightSponsorshipInserts.delete(resolvedAid);
+      });
+    }
+
+    function loadArtworkImageDedupedHtml(url) {
+      if (!url || typeof url !== 'string') return Promise.resolve(null);
+      if (!window.__artpopArtworkImageCache) window.__artpopArtworkImageCache = new Map();
+      if (!window.__artpopArtworkImagePending) window.__artpopArtworkImagePending = new Map();
+      const cache = window.__artpopArtworkImageCache;
+      const pending = window.__artpopArtworkImagePending;
+      const hit = cache.get(url);
+      if (hit && hit.complete && hit.naturalWidth > 0) {
+        cache.delete(url);
+        cache.set(url, hit);
+        return Promise.resolve(hit);
+      }
+      if (pending.has(url)) return pending.get(url);
+      const p = new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.decoding = 'async';
+        try { img.fetchPriority = 'high'; } catch (e) {}
+        img.onload = () => {
+          pending.delete(url);
+          if (img.naturalWidth > 0 && !url.startsWith('blob:')) {
+            if (cache.has(url)) cache.delete(url);
+            else if (cache.size >= 64) {
+              const oldest = cache.keys().next().value;
+              if (oldest) cache.delete(oldest);
+            }
+            cache.set(url, img);
+          }
+          resolve(img.naturalWidth > 0 ? img : null);
+        };
+        img.onerror = () => {
+          pending.delete(url);
+          resolve(null);
+        };
+        img.src = url;
+      });
+      pending.set(url, p);
+      return p;
+    }
+
+    function preloadArtworkImagesHtml(artworksList) {
+      if (!Array.isArray(artworksList) || artworksList.length === 0) return;
+      for (let i = 0; i < artworksList.length; i++) {
+        const url = artworksList[i] && artworksList[i].imageUrl;
+        if (typeof url === 'string' && url.length > 0) loadArtworkImageDedupedHtml(url);
       }
     }
 
@@ -4883,6 +4941,9 @@
             }
           }
           if (!updated) return null;
+          if (Array.isArray(updated.artworks) && updated.artworks.length > 0) {
+            preloadArtworkImagesHtml(updated.artworks);
+          }
 
           const prevArtworksKey =
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
@@ -8559,13 +8620,13 @@
       return best;
     }
     let wmOrbit = isCompactMobileViewportHtml()
-      ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
-      : { yaw: 0.0, pitch: 0.28, distance: 5.6 };
+      ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
+      : { yaw: 0.0, pitch: 0.24, distance: 5.6 };
     let wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
 
     function saveWorldMapReturnState() {
       try {
-        sessionStorage.setItem('oag_worldmap_return_state_v3_seoul', JSON.stringify({
+        sessionStorage.setItem('oag_worldmap_return_state_v4_seoul', JSON.stringify({
           x: wmCharPos.x,
           z: wmCharPos.z,
           angle: wmCharPos.angle,
@@ -8578,7 +8639,7 @@
 
     function restoreWorldMapReturnState() {
       try {
-        const raw = sessionStorage.getItem('oag_worldmap_return_state_v3_seoul');
+        const raw = sessionStorage.getItem('oag_worldmap_return_state_v4_seoul');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const x = Number(parsed?.x);
@@ -8599,9 +8660,9 @@
     function resetWorldMapReturnState() {
       wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
       wmOrbit = isCompactMobileViewportHtml()
-        ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.28, distance: 5.6 };
-      try { sessionStorage.removeItem('oag_worldmap_return_state_v3_seoul'); } catch (e) {}
+        ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.24, distance: 5.6 };
+      try { sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul'); } catch (e) {}
     }
     restoreWorldMapReturnState();
     initMobileJoysticksHtml();
@@ -8742,11 +8803,11 @@
       const maxDist = mobile ? 18.0 : 16.0;
       if (nextZoom <= 0.52) {
         wmOrbit.distance = maxDist;
-        wmOrbit.pitch = 0.68;
+        wmOrbit.pitch = 0.66;
         wmOrbit.yaw = 0;
       } else if (Math.abs(nextZoom - 0.88) < 0.02) {
         wmOrbit.distance = baseDist;
-        wmOrbit.pitch = mobile ? 0.34 : 0.28;
+        wmOrbit.pitch = mobile ? 0.28 : 0.24;
       } else {
         wmZoom = Math.max(0.32, Math.min(1.60, Number(nextZoom) || 0.88));
         wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
@@ -11987,13 +12048,15 @@
           }
 
           // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks
+          // Elevate lookAtY upward so the character rests naturally in the lower third while buildings, mountains & sky open up above.
           const upRatio = wmOrbit.pitch < 0 ? Math.min(1, -wmOrbit.pitch / 0.65) : 0;
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camZNow = wmCharPos.z + Math.cos(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camYNow = wmOrbit.pitch < 0
-            ? Math.max(0.28, 0.95 - upRatio * 0.52)
-            : Math.min(38.0, 0.95 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
-          const lookAtY = wmOrbit.pitch < 0 ? 0.92 + upRatio * 2.4 : 0.92;
+            ? Math.max(0.28, 0.92 - upRatio * 0.50)
+            : Math.min(38.0, 0.92 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
+          const baseLookAtY = Math.max(1.45, Math.min(2.35, 1.50 + (wmOrbit.distance - 5.2) * 0.14));
+          const lookAtY = wmOrbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
           camera.position.set(camX, camYNow, camZNow);
           camera.lookAt(wmCharPos.x, lookAtY, wmCharPos.z);
           const wmIsOverview = wmOrbit.distance >= 12.5;
@@ -12527,6 +12590,12 @@
             }
             selectedMapBuildingId = bestHitB.artId;
             selectedMapBuildingPos = { x: bestHitB.worldX, y: bestHitB.roofH || 1.55, z: bestHitB.worldZ };
+            if (sbClient && bestHitB.artId) {
+              sbHydrateSingleArtist(bestHitB.artId).catch(() => {});
+            }
+            if (typeof loadGalleryInteriorV2TemplateHtml === 'function') {
+              loadGalleryInteriorV2TemplateHtml().catch(() => {});
+            }
             playTone('click');
           }
           return;
@@ -12895,6 +12964,12 @@
       }
       document.getElementById('galleryChatBarForm')?.classList.remove('hidden');
       currentArtist = targetArtist;
+      if (Array.isArray(currentArtist.artworks) && currentArtist.artworks.length > 0) {
+        preloadArtworkImagesHtml(currentArtist.artworks);
+      }
+      if (!currentArtist.isPlaza && typeof loadScriptOnceHtml === 'function' && window.location.protocol === 'file:') {
+        setTimeout(() => { loadScriptOnceHtml('./public/models/SponsorModels.data.js').catch(() => {}); }, 250);
+      }
       if (!sbVisitedGalleriesInSession.has(currentArtist.id)) {
         sbVisitedGalleriesInSession.add(currentArtist.id);
         currentArtist.visitors++;
@@ -16977,36 +17052,23 @@
 
             // Frameless 3D Protruding Canvas Block (테두리가 없는 액자처럼 살짝 튀어나온 입체 캔버스)
             const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
-            if (!window.__artpopArtworkImageCache) {
-              window.__artpopArtworkImageCache = new Map();
-            }
+            const applyLoadedAwImgHtml = (imgEl) => {
+              const tex = new THREE.Texture(imgEl);
+              if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
+              tex.needsUpdate = true;
+              canvasMat.map = tex;
+              canvasMat.needsUpdate = true;
+            };
             const imgCache = window.__artpopArtworkImageCache;
-            const cachedAwImg = aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
+            const cachedAwImg = imgCache && aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
             if (cachedAwImg && cachedAwImg.complete && cachedAwImg.naturalWidth > 0) {
               imgCache.delete(aw.imageUrl);
               imgCache.set(aw.imageUrl, cachedAwImg);
-              const reusedTex = new THREE.Texture(cachedAwImg);
-              if (isCustomCube) reusedTex.encoding = THREE.sRGBEncoding;
-              reusedTex.needsUpdate = true;
-              canvasMat.map = reusedTex;
-              canvasMat.needsUpdate = true;
+              applyLoadedAwImgHtml(cachedAwImg);
             } else {
-              texLoader.load(aw.imageUrl, (tex) => {
-                if (tex.image instanceof HTMLImageElement && aw.imageUrl && !String(aw.imageUrl).startsWith('blob:')) {
-                  if (imgCache.has(aw.imageUrl)) imgCache.delete(aw.imageUrl);
-                  else if (imgCache.size >= 48) {
-                    const oldestKey = imgCache.keys().next().value;
-                    if (oldestKey) imgCache.delete(oldestKey);
-                  }
-                  imgCache.set(aw.imageUrl, tex.image);
-                }
-                if (gScene !== activeGallerySceneRef || myGen !== gArtworkGen) {
-                  try { tex.dispose(); } catch (e) {}
-                  return;
-                }
-                if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
-                canvasMat.map = tex;
-                canvasMat.needsUpdate = true;
+              loadArtworkImageDedupedHtml(aw.imageUrl).then((loadedImg) => {
+                if (!loadedImg || gScene !== activeGallerySceneRef || myGen !== gArtworkGen) return;
+                applyLoadedAwImgHtml(loadedImg);
               });
             }
             const canvasMaterials = [
