@@ -630,7 +630,11 @@ export const Navbar: React.FC = React.memo(() => {
                         setIsWithdrawing(true);
                         try {
                           playSfx('click');
-                          await deleteAccount();
+                          const res = await deleteAccount();
+                          if (!res.ok) {
+                            alert(res.error || '회원탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.');
+                            return;
+                          }
                           setIsWithdrawConfirmOpen(false);
                           setIsMyPageOpen(false);
                           alert('회원탈퇴가 완료되었습니다.');

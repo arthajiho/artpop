@@ -468,8 +468,9 @@ export default function LoginPage() {
       // 1. 기본정보 + 3. 작가 등록 정보를 Supabase artist_applications 저장 및 네이버 SMTP 메일 발송
       const selectedFile = artApplyFileRef.current;
       const attachmentBase64 = selectedFile ? await readSmallFileAsBase64(selectedFile) : undefined;
+      let applySavedOk = true;
       try {
-        await fetch('/api/artist-apply', {
+        const applyRes = await fetch('/api/artist-apply', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -489,13 +490,20 @@ export default function LoginPage() {
             character_custom: charCustom,
           }),
         });
+        if (!applyRes.ok) {
+          applySavedOk = false;
+          console.warn('작가 입점 신청 서버 응답 오류:', applyRes.status);
+        }
       } catch (mailErr) {
+        applySavedOk = false;
         console.warn('작가 입점 신청 메일 전송 오류:', mailErr);
       }
 
       playSfx('gift');
       alert(
-        '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
+        applySavedOk
+          ? '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
+          : '작가 회원가입은 완료되었으나(2,000P 지급) 입점 신청서 전송 중 일시 오류가 발생했습니다.\n운영팀에 문의하거나 잠시 후 다시 접수해주세요.'
       );
       navigateOnce('/worldmap');
     } finally {

@@ -8,9 +8,11 @@ import {
   getStoredUserSocialLists,
   isMemberOnlineNow,
   isTargetInFollowingList,
+  normalizeArtistUuid,
   subscribeGlobalOnlineMembers,
   toggleFollowInSupabase,
 } from '@/lib/supabase';
+import { normalizeSeoulPlotCode } from '@/lib/seoulCollision';
 import {
   CharacterProfileModal,
   CharacterProfileTarget,
@@ -142,13 +144,30 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     };
 
     const handleVisitFriend = async (friendId: string) => {
-      const target = artists.find((a) => a.id === friendId);
       setIsFriendsOpen(false);
+      const isSelfVisit =
+        friendId === '__SELF__' ||
+        Boolean(user && (friendId === user.id || (user.artistId && normalizeArtistUuid(friendId) === normalizeArtistUuid(user.artistId))));
+      const resolvedId = isSelfVisit && user?.artistId ? normalizeArtistUuid(user.artistId) : friendId;
+      if (!resolvedId || resolvedId === '__SELF__') {
+        const selfMatch = user
+          ? artists.find(
+              (a) =>
+                (a.userId && a.userId === user.id) ||
+                (!a.isPlaza && !a.isCafe && !a.isGrand && (a.nickname === user.nickname || a.name === user.nickname))
+            )
+          : undefined;
+        if (selfMatch) {
+          onEnterGallery(selfMatch);
+        }
+        return;
+      }
+      const target = artists.find((a) => a.id === resolvedId || normalizeArtistUuid(a.id) === normalizeArtistUuid(resolvedId));
       if (target) {
         onEnterGallery(target);
         return;
       }
-      const hydrated = await fetchSingleArtistFromSupabase(friendId);
+      const hydrated = await fetchSingleArtistFromSupabase(resolvedId);
       if (hydrated) {
         onEnterGallery(hydrated);
       }
@@ -157,12 +176,14 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
     const searchResults = useMemo(() => {
       const q = searchTerm.trim().toLowerCase();
       if (!q) return [];
+      const normCode = normalizeSeoulPlotCode(q);
       return artists.filter(
         (a) =>
           a.name.toLowerCase().includes(q) ||
           a.nickname.toLowerCase().includes(q) ||
           a.buildingName.toLowerCase().includes(q) ||
           (a.plotCode || '').toLowerCase().includes(q) ||
+          (Boolean(normCode) && normalizeSeoulPlotCode(a.plotCode) === normCode) ||
           a.bio.toLowerCase().includes(q)
       );
     }, [artists, searchTerm]);
@@ -414,7 +435,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         {selectedCharProfile && (
         <CharacterProfileModal
           target={selectedCharProfile}
-          isSelf={Boolean(selectedCharProfile?.isSelf)}
+          isSelf={selectedCharProfile?.isSelf}
           isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile) : false}
           onToggleFollow={(target) =>
             handleToggleFollow({

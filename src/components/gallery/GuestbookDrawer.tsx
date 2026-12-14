@@ -18,7 +18,7 @@ interface GuestbookDrawerProps {
   hasMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => Promise<void> | void;
-  onRecordAdded?: () => void;
+  onRecordAdded?: (record?: SponsorshipRecord) => void;
   onRecordDeleted?: (recordId: string) => void;
   onSelectRecord?: (record: SponsorshipRecord) => void;
 }
@@ -151,7 +151,7 @@ interface GuestbookWriteFormProps {
   isCafe: boolean;
   isSelfSpace: boolean;
   resetSignal: number;
-  onWritten: () => void;
+  onWritten: (record?: SponsorshipRecord) => void;
 }
 
 // 방명록 입력 폼 상태를 독립 컴포넌트로 분리하여 타이핑 시 방명록 목록 및 3D 큐브 배경 리렌더링 차단
@@ -198,7 +198,7 @@ const GuestbookWriteForm: React.FC<GuestbookWriteFormProps> = React.memo(
       setIsSubmitting(true);
       try {
         const senderNickname = user?.nickname || user?.name || '관람객';
-        await addSponsorshipRecord(
+        const createdRecord = await addSponsorshipRecord(
           artistId,
           '',
           '방명록',
@@ -221,7 +221,7 @@ const GuestbookWriteForm: React.FC<GuestbookWriteFormProps> = React.memo(
         playSfx('gift');
         setNoteInput('');
         setDailyNotice(noticeText);
-        onWritten();
+        onWritten(createdRecord);
       } finally {
         setIsSubmitting(false);
       }
@@ -310,9 +310,9 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = React.memo(({
     }
   }, [isOpen, artistName]);
 
-  const handleFormWritten = useCallback(() => {
+  const handleFormWritten = useCallback((createdRecord?: SponsorshipRecord) => {
     setCurrentPage(1);
-    onRecordAdded?.();
+    onRecordAdded?.(createdRecord);
   }, [onRecordAdded]);
 
   if (!isOpen) return null;

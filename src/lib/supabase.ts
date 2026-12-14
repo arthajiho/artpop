@@ -792,8 +792,10 @@ export function createRealtimePositionSync(options: {
         const msg = ev.data;
         if (!msg || msg.peerId === peerId) return;
         if (msg.type === 'pos') {
+          if (msg.peerId) activePresencePeers.add(String(msg.peerId));
           onPeerPosition(msg.payload as RealtimePeerPositionPayload);
         } else if (msg.type === 'hello') {
+          if (msg.peerId) activePresencePeers.add(String(msg.peerId));
           // One-shot local multi-tab discovery without idle periodic heartbeats
           if (!leaveSent && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
             const payload = buildPayloadFromCoords(
@@ -819,6 +821,7 @@ export function createRealtimePositionSync(options: {
           const rec = normalizeBroadcastSponsorRecord(msg.record || msg.payload, fallbackAid);
           if (rec) onPeerSponsor(rec);
         } else if (msg.type === 'leave' && onPeerLeave) {
+          if (msg.peerId) activePresencePeers.delete(String(msg.peerId));
           onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
         }
       };
@@ -1600,7 +1603,8 @@ function rowToArtist(row: Record<string, any>, artworks: Artwork[]): Artist {
   });
   const isCafe = buildingType === 'cafe' || rowId === VILLAGE_CAFE_UUID;
   const isPlaza = buildingType === 'plaza_city' || rowId === VILLAGE_PLAZA_UUID;
-  const isGrand = buildingType === 'atelier2' || rowId === BUBBLE_GALLERY_UUID;
+  // Only the dedicated Bubble Gallery (B-109) row is isGrand — regular 'atelier2' artist galleries must NOT be misclassified!
+  const isGrand = rowId === BUBBLE_GALLERY_UUID;
   const rawBuildingName = String(row.building_name || '');
   const isUserRoom =
     USER_ROOM_UUIDS.has(rowId) ||
@@ -2509,12 +2513,35 @@ export async function deleteProfileFromSupabase(
   isArtist = false,
   currentPw?: string,
   cubeId?: string
-): Promise<void> {
-  if (!supabase || !username) return;
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase || !username) return { ok: true };
   try {
     if (isArtist) {
+      // Delete uploaded artwork files from Supabase Storage before cascading artworks deletion
+      const { data: artistRows } = await supabase
+        .from('artists')
+        .select('id')
+        .eq('user_id', username);
+      const ownedArtistIds = Array.isArray(artistRows) ? artistRows.map((r: any) => String(r.id)) : [];
+      if (ownedArtistIds.length > 0) {
+        const { data: awRows } = await supabase
+          .from('artworks')
+          .select('image_url')
+          .in('artist_id', ownedArtistIds);
+        if (Array.isArray(awRows)) {
+          await Promise.all(
+            awRows
+              .map((r: any) => String(r?.image_url || ''))
+              .filter(Boolean)
+              .map((url) => deleteArtworkImageFromSupabaseStorage(url).catch(() => {}))
+          );
+        }
+      }
       const { error } = await supabase.from('artists').delete().eq('user_id', username);
-      if (error) console.warn('Supabase artist member delete error:', error.message);
+      if (error) {
+        console.warn('Supabase artist member delete error:', error.message);
+        return { ok: false, error: `회원탈퇴 처리에 실패했습니다: ${error.message}` };
+      }
     } else {
       // 일반 유저가 생성한 개인 큐브가 있으면 고아 행이 남지 않도록 함께 정리 (기본 공용 큐브/카페/광장은 제외)
       let targetCubeId = cubeId ? normalizeArtistUuid(cubeId) : '';
@@ -2528,7 +2555,10 @@ export async function deleteProfileFromSupabase(
         if (profRow?.cube_id) targetCubeId = normalizeArtistUuid(String(profRow.cube_id));
       }
       const { error } = await supabase.from('profiles').delete().eq('user_id', username);
-      if (error) console.warn('Supabase profile delete error:', error.message);
+      if (error) {
+        console.warn('Supabase profile delete error:', error.message);
+        return { ok: false, error: `회원탈퇴 처리에 실패했습니다: ${error.message}` };
+      }
       if (
         targetCubeId &&
         isUuid(targetCubeId) &&
@@ -2550,7 +2580,10 @@ export async function deleteProfileFromSupabase(
         p_password_hash: curHash,
       });
     }
-  } catch {}
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || '회원탈퇴 처리 중 오류가 발생했습니다.' };
+  }
 }
 
 export function subscribeProfileRealtime(
@@ -3319,10 +3352,10 @@ export async function upsertArtworkToSupabase(
 export async function deleteArtworkFromSupabase(
   artworkId: string,
   existingImageUrl?: string
-): Promise<void> {
-  if (!artworkId) return;
+): Promise<{ ok: boolean; error?: string }> {
+  if (!artworkId) return { ok: false, error: '삭제할 작품 ID가 없습니다.' };
   // 작가가 게시한 작품을 삭제해도 후원 시 남긴 방명록/후원 기록(sponsorships)은 삭제하지 않고 영구 보존
-  if (!supabase) return;
+  if (!supabase) return { ok: true };
   try {
     let targetImageUrl = existingImageUrl || '';
     if (!targetImageUrl) {
@@ -3338,7 +3371,7 @@ export async function deleteArtworkFromSupabase(
     const { error: awErr } = await supabase.from('artworks').delete().eq('id', artworkId);
     if (awErr) {
       console.warn('Supabase artwork delete error:', awErr.message);
-      return;
+      return { ok: false, error: `작품 삭제에 실패했습니다: ${awErr.message}` };
     }
     // 메모리 단건 캐시 및 전체 캐시에서도 즉시 제거 (마지막 작품 삭제 시 유령 잔존 방지)
     memorySingleArtistCache.forEach((cachedArtist, key) => {
@@ -3359,7 +3392,10 @@ export async function deleteArtworkFromSupabase(
     if (targetImageUrl) {
       await deleteArtworkImageFromSupabaseStorage(targetImageUrl);
     }
-  } catch {}
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || '작품 삭제 중 오류가 발생했습니다.' };
+  }
 }
 
 const inFlightSingleArtistFetch = new Map<string, Promise<Artist | null>>();
@@ -4403,14 +4439,6 @@ export async function fetchSponsorshipsPageFromSupabase(
   }
 }
 
-export async function fetchSponsorshipsFromSupabase(
-  artistId: string,
-  limit: number = SPONSORSHIP_PAGE_LIMIT
-): Promise<SponsorshipRecord[]> {
-  const page = await fetchSponsorshipsPageFromSupabase(artistId, { offset: 0, limit });
-  return page.records;
-}
-
 export async function deleteSponsorshipRecord(
   artistId: string,
   recordId: string
@@ -4755,11 +4783,13 @@ export function stopGlobalOnlinePresence(): void {
   if (prevUserId) {
     const lowerPrev = prevUserId.toLowerCase();
     globalOnlineMembers = globalOnlineMembers.filter((m) => m.userId.toLowerCase() !== lowerPrev);
+    lastGlobalOnlineSig = '';
     notifyGlobalOnlineListeners();
   }
 }
 
 let globalOnlineChannelSubscribed = false;
+let globalOnlineConnectInFlight = false;
 let globalOnlineConnectFn: (() => void) | null = null;
 
 function handleGlobalOnlineResume() {
@@ -4778,7 +4808,7 @@ function handleGlobalOnlineResume() {
       })
       .catch(() => {});
     rebuildGlobalOnlineMembersFromChannel(globalOnlineChannel);
-  } else if (globalOnlineConnectFn) {
+  } else if (!globalOnlineChannel && !globalOnlineConnectInFlight && globalOnlineConnectFn) {
     globalOnlineConnectFn();
   }
 }
@@ -4818,6 +4848,7 @@ export function startGlobalOnlinePresence(member: {
         if (ev.data?.type === 'logout' && ev.data?.userId) {
           const outId = String(ev.data.userId).toLowerCase();
           globalOnlineMembers = globalOnlineMembers.filter((m) => m.userId.toLowerCase() !== outId);
+          lastGlobalOnlineSig = '';
           notifyGlobalOnlineListeners();
         }
       };
@@ -4853,60 +4884,65 @@ export function startGlobalOnlinePresence(member: {
   globalOnlineSessionKey = `${cleanUserId}:${Math.random().toString(36).slice(2, 8)}`;
 
   const connect = async () => {
-    if (!supabase || !globalOnlineCurrentMember) return;
-    if (prevCh) {
-      try {
-        await prevCh.untrack().catch(() => {});
-        await supabase.removeChannel(prevCh).catch(() => {});
-      } catch {}
-    }
-    await removeStaleChannelsByNameAsync(GLOBAL_ONLINE_CHANNEL_NAME);
-    if (!supabase || !globalOnlineCurrentMember) return;
-    const ch = supabase.channel(GLOBAL_ONLINE_CHANNEL_NAME, {
-      config: {
-        presence: { key: globalOnlineSessionKey },
-      },
-    });
-    globalOnlineChannel = ch;
-    globalOnlineChannelSubscribed = false;
-    ch.on('presence', { event: 'sync' }, () => {
-      if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
-    })
-      .on('presence', { event: 'join' }, () => {
-        if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
-      })
-      .on('presence', { event: 'leave' }, () => {
-        if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
-      })
-      .subscribe((status) => {
-        if (globalOnlineChannel !== ch || !globalOnlineCurrentMember) return;
-        if (status === 'SUBSCRIBED') {
-          globalOnlineChannelSubscribed = true;
-          // 연결 도중 닉네임·artistId가 바뀌었을 수 있으므로 항상 최신 globalOnlineCurrentMember를 트랙
-          const latest = globalOnlineCurrentMember;
-          ch.track({
-            userId: latest.userId,
-            artistId: latest.artistId || '',
-            nickname: latest.nickname,
-            isArtist: latest.isArtist,
-            onlineAt: Date.now(),
-          }).catch(() => {});
-          rebuildGlobalOnlineMembersFromChannel(ch);
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          globalOnlineChannelSubscribed = false;
-          if (globalOnlineReconnectTimer) clearTimeout(globalOnlineReconnectTimer);
-          globalOnlineReconnectTimer = setTimeout(() => {
-            globalOnlineReconnectTimer = null;
-            if (!globalOnlineCurrentMember || globalOnlineChannel !== ch) return;
-            globalOnlineChannel = null;
-            supabase?.removeChannel(ch).catch(() => {}).finally(() => {
-              if (globalOnlineCurrentMember && !globalOnlineChannel) {
-                void connect();
-              }
-            });
-          }, 2500);
-        }
+    if (!supabase || !globalOnlineCurrentMember || globalOnlineConnectInFlight) return;
+    globalOnlineConnectInFlight = true;
+    try {
+      if (prevCh) {
+        try {
+          await prevCh.untrack().catch(() => {});
+          await supabase.removeChannel(prevCh).catch(() => {});
+        } catch {}
+      }
+      await removeStaleChannelsByNameAsync(GLOBAL_ONLINE_CHANNEL_NAME);
+      if (!supabase || !globalOnlineCurrentMember) return;
+      const ch = supabase.channel(GLOBAL_ONLINE_CHANNEL_NAME, {
+        config: {
+          presence: { key: globalOnlineSessionKey },
+        },
       });
+      globalOnlineChannel = ch;
+      globalOnlineChannelSubscribed = false;
+      ch.on('presence', { event: 'sync' }, () => {
+        if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+      })
+        .on('presence', { event: 'join' }, () => {
+          if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+        })
+        .on('presence', { event: 'leave' }, () => {
+          if (globalOnlineChannel === ch) rebuildGlobalOnlineMembersFromChannel(ch);
+        })
+        .subscribe((status) => {
+          if (globalOnlineChannel !== ch || !globalOnlineCurrentMember) return;
+          if (status === 'SUBSCRIBED') {
+            globalOnlineChannelSubscribed = true;
+            // 연결 도중 닉네임·artistId가 바뀌었을 수 있으므로 항상 최신 globalOnlineCurrentMember를 트랙
+            const latest = globalOnlineCurrentMember;
+            ch.track({
+              userId: latest.userId,
+              artistId: latest.artistId || '',
+              nickname: latest.nickname,
+              isArtist: latest.isArtist,
+              onlineAt: Date.now(),
+            }).catch(() => {});
+            rebuildGlobalOnlineMembersFromChannel(ch);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            globalOnlineChannelSubscribed = false;
+            if (globalOnlineReconnectTimer) clearTimeout(globalOnlineReconnectTimer);
+            globalOnlineReconnectTimer = setTimeout(() => {
+              globalOnlineReconnectTimer = null;
+              if (!globalOnlineCurrentMember || globalOnlineChannel !== ch) return;
+              globalOnlineChannel = null;
+              supabase?.removeChannel(ch).catch(() => {}).finally(() => {
+                if (globalOnlineCurrentMember && !globalOnlineChannel) {
+                  void connect();
+                }
+              });
+            }, 2500);
+          }
+        });
+    } finally {
+      globalOnlineConnectInFlight = false;
+    }
   };
 
   globalOnlineConnectFn = () => {
@@ -4914,10 +4950,6 @@ export function startGlobalOnlinePresence(member: {
   };
   void connect();
   return () => {};
-}
-
-export function getGlobalOnlineMembers(): OnlineMemberPresence[] {
-  return [...globalOnlineMembers];
 }
 
 export function subscribeGlobalOnlineMembers(

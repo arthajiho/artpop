@@ -108,9 +108,8 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
   const currentSponsorItem = SPONSOR_ITEMS.find((item) => item.id === selectedItem)!;
   const isOwnArtist = Boolean(
     user &&
-      (user.artistId === artist.id ||
-        user.nickname === artist.name ||
-        user.name === artist.name)
+      ((artist.userId && user.id === artist.userId) ||
+        (user.artistId && user.artistId === artist.id))
   );
 
   // Trigger confetti particle explosion

@@ -11,9 +11,7 @@ import {
 } from '@/types';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { disposeObject3D } from '@/lib/threeCleanup';
-import { CHAR_SKIN_PRESETS } from '@/lib/defaultCharCustom';
-
-export { CHAR_SKIN_PRESETS };
+import { CHAR_SKIN_PRESETS, DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 
 export const CHAR_EYE_PRESETS: Array<{ id: CharacterEyeShape; label: string }> = [
   { id: 'lucid', label: '스타일1' },
@@ -22,7 +20,6 @@ export const CHAR_EYE_PRESETS: Array<{ id: CharacterEyeShape; label: string }> =
   { id: 'smile', label: '스타일4' },
 ];
 
-import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 export { DEFAULT_CHAR_CUSTOM };
 
 export interface DrawCharacterOptions {

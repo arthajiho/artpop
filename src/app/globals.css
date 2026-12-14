@@ -5,11 +5,6 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-  }
-
   * {
     box-sizing: border-box;
     font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
@@ -61,20 +56,6 @@
   to {
     transform: translateX(0);
   }
-}
-
-@keyframes floatAnim {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
-}
-
-.animate-float {
-  animation: floatAnim 2.6s ease-in-out infinite;
 }
 
 .animate-fadeIn {

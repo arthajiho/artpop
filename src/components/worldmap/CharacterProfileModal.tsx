@@ -139,8 +139,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const userCharCustomKey = user?.characterCustom
     ? `${user.characterCustom.gender}|${user.characterCustom.hairStyle}|${user.characterCustom.skinColor}|${user.characterCustom.eyeShape}`
     : '';
-  const userLatestRef = useRef(user);
-  userLatestRef.current = user;
 
   useEffect(() => {
     setSocialTab(null);
@@ -151,16 +149,16 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       return;
     }
 
-    const initialIsSelf = Boolean(
-      isSelfProp ??
-        target.isSelf ??
-        (target.id === '__SELF__' ||
-          (user &&
-            (target.id === user.artistId ||
-              target.id === user.id ||
-              (target.userId && target.userId === user.id) ||
-              target.name === user.nickname)))
-    );
+    const computedInitialIsSelf =
+      target.id === '__SELF__' ||
+      Boolean(
+        user &&
+          (target.id === user.artistId ||
+            target.id === user.id ||
+            (target.userId && target.userId === user.id) ||
+            target.name === user.nickname)
+      );
+    const initialIsSelf = Boolean(isSelfProp || target.isSelf || computedInitialIsSelf);
 
     if (initialIsSelf && user) {
       const syncedSelf: CharacterProfileTarget = {
@@ -253,14 +251,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const displayTarget = resolvedTarget || target;
   const isSelf = Boolean(
     displayTarget &&
-      (isSelfProp ??
-        displayTarget.isSelf ??
-        (displayTarget.id === '__SELF__' ||
-          (user &&
-            (displayTarget.id === user.artistId ||
-              displayTarget.id === user.id ||
-              (displayTarget.userId && displayTarget.userId === user.id) ||
-              displayTarget.name === user.nickname))))
+      (isSelfProp ||
+        displayTarget.isSelf ||
+        displayTarget.id === '__SELF__' ||
+        (user &&
+          (displayTarget.id === user.artistId ||
+            displayTarget.id === user.id ||
+            (displayTarget.userId && displayTarget.userId === user.id) ||
+            displayTarget.name === user.nickname)))
   );
 
   const shouldRender3DPreview = Boolean(displayTarget && !(isHydratingProfile && !displayTarget.characterCustom));

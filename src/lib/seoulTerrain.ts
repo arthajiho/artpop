@@ -2271,151 +2271,6 @@ export interface SeoulGalleryV3Template {
 let cachedGalleryV3Promise: Promise<SeoulGalleryV3Template> | null = null;
 
 /**
- * Splits Gallery_v3's unified opaque palette geometry into:
- * - bodyGeo (walls, plinth, trim, plants)
- * - roofGeo (roof shingles with grayscale shade preserved for per-instance setColorAt tinting)
- * Emits INDEXED BufferGeometries (vertex deduplication via remap tables) to cut GPU vertex transform work ~45-50%.
- */
-function splitNormalizedGalleryRoofGeometry(
-  geo: THREE.BufferGeometry,
-  unitHeight: number
-): { bodyGeo: THREE.BufferGeometry; roofGeo: THREE.BufferGeometry | null } {
-  const posAttr = geo.getAttribute('position');
-  const normAttr = geo.getAttribute('normal');
-  const colAttr = geo.getAttribute('color');
-  if (!posAttr || !colAttr) {
-    return { bodyGeo: geo, roofGeo: null };
-  }
-
-  const vertCount = posAttr.count;
-  const colMax = colAttr.normalized
-    ? colAttr.array instanceof Uint16Array
-      ? 65535
-      : colAttr.array instanceof Uint8Array
-      ? 255
-      : 1
-    : 1;
-  const invColMax = 1 / colMax;
-
-  const indexAttr = geo.getIndex();
-  const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(vertCount / 3);
-  const roofMinY = unitHeight * 0.61;
-
-  const bodyRemap = new Int32Array(vertCount).fill(-1);
-  const roofRemap = new Int32Array(vertCount).fill(-1);
-
-  const bodyPos: number[] = [];
-  const bodyNorm: number[] = [];
-  const bodyCol: number[] = [];
-  const bodyIndices: number[] = [];
-  let bodyVertCount = 0;
-
-  const roofPos: number[] = [];
-  const roofNorm: number[] = [];
-  const roofCol: number[] = [];
-  const roofIndices: number[] = [];
-  let roofVertCount = 0;
-
-  const triVerts = [0, 0, 0];
-
-  for (let t = 0; t < triCount; t++) {
-    const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
-    const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
-    const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
-
-    const cy = (posAttr.getY(i0) + posAttr.getY(i1) + posAttr.getY(i2)) / 3;
-    const r0 = colAttr.getX(i0) * invColMax;
-    const g0 = colAttr.getY(i0) * invColMax;
-    const b0 = colAttr.getZ(i0) * invColMax;
-    const r1 = colAttr.getX(i1) * invColMax;
-    const g1 = colAttr.getY(i1) * invColMax;
-    const b1 = colAttr.getZ(i1) * invColMax;
-    const r2 = colAttr.getX(i2) * invColMax;
-    const g2 = colAttr.getY(i2) * invColMax;
-    const b2 = colAttr.getZ(i2) * invColMax;
-
-    const ar = (r0 + r1 + r2) / 3;
-    const ag = (g0 + g1 + g2) / 3;
-    const ab = (b0 + b1 + b2) / 3;
-
-    const isRoof = cy >= roofMinY && ar < 0.14 && ag < 0.14 && ab < 0.22 && ab > ar * 1.25;
-    triVerts[0] = i0;
-    triVerts[1] = i1;
-    triVerts[2] = i2;
-
-    if (isRoof) {
-      for (let k = 0; k < 3; k++) {
-        const vi = triVerts[k];
-        let mapped = roofRemap[vi];
-        if (mapped === -1) {
-          mapped = roofVertCount++;
-          roofRemap[vi] = mapped;
-          roofPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
-          if (normAttr) {
-            roofNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
-          } else {
-            roofNorm.push(0, 1, 0);
-          }
-          const cr = colAttr.getX(vi) * invColMax;
-          const cg = colAttr.getY(vi) * invColMax;
-          const cb = colAttr.getZ(vi) * invColMax;
-          const luma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
-          const shade = Math.max(0.68, Math.min(1.14, 0.72 + ((luma - 0.035) / 0.045) * 0.40));
-          roofCol.push(shade, shade, shade);
-        }
-        roofIndices.push(mapped);
-      }
-    } else {
-      for (let k = 0; k < 3; k++) {
-        const vi = triVerts[k];
-        let mapped = bodyRemap[vi];
-        if (mapped === -1) {
-          mapped = bodyVertCount++;
-          bodyRemap[vi] = mapped;
-          bodyPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
-          if (normAttr) {
-            bodyNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
-          } else {
-            bodyNorm.push(0, 1, 0);
-          }
-          bodyCol.push(
-            colAttr.getX(vi) * invColMax,
-            colAttr.getY(vi) * invColMax,
-            colAttr.getZ(vi) * invColMax
-          );
-        }
-        bodyIndices.push(mapped);
-      }
-    }
-  }
-
-  if (roofIndices.length === 0) {
-    return { bodyGeo: geo, roofGeo: null };
-  }
-
-  const buildIndexedGeo = (p: number[], n: number[], c: number[], idx: number[], vCount: number) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    g.setIndex(
-      vCount > 65535
-        ? new THREE.Uint32BufferAttribute(idx, 1)
-        : new THREE.Uint16BufferAttribute(idx, 1)
-    );
-    g.computeBoundingBox();
-    g.computeBoundingSphere();
-    return g;
-  };
-
-  geo.dispose();
-  return {
-    bodyGeo: buildIndexedGeo(bodyPos, bodyNorm, bodyCol, bodyIndices, bodyVertCount),
-    roofGeo: buildIndexedGeo(roofPos, roofNorm, roofCol, roofIndices, roofVertCount),
-  };
-}
-
-/**
  * Splits UV-atlas gallery geometry (ARTPOP_GALLERY_BASE_V2.glb) into:
  * - bodyGeo (walls, glowing windows, purple gallery banner, skylight, plants, door, trim)
  * - roofGeo (sloped slate roof planes & 3D shingles above 60% height so each building gets Supabase multi-color roofs!)
@@ -2709,34 +2564,6 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
                   isRoof: true,
                 });
               }
-            } else if (/unified opaque palette/i.test(matName) && geo.getAttribute('color')) {
-              const { bodyGeo, roofGeo } = splitNormalizedGalleryRoofGeometry(geo, unitHeight);
-              bodyGeo.userData.shared = true;
-              mat.userData.shared = true;
-              parts.push({
-                geometry: bodyGeo,
-                material: mat,
-                castShadow: false,
-                receiveShadow: true,
-                isRoof: false,
-              });
-              if (roofGeo) {
-                const roofMat = new THREE.MeshStandardMaterial({
-                  color: 0xffffff,
-                  vertexColors: true,
-                  roughness: 0.66,
-                  metalness: 0.0,
-                });
-                roofGeo.userData.shared = true;
-                roofMat.userData.shared = true;
-                parts.push({
-                  geometry: roofGeo,
-                  material: roofMat,
-                  castShadow: false,
-                  receiveShadow: true,
-                  isRoof: true,
-                });
-              }
             } else {
               geo.userData.shared = true;
               mat.userData.shared = true;
@@ -2768,6 +2595,7 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
 
 export const SEOUL_CUSTOM_PLOT_BUILDING_MODELS: Record<string, string> = {
   'A-050': '/models/GYEONGBOKGUNG.glb',
+  'A-098': '/models/ARTPOP_MUSIC_STUDIO_V2.glb',
   'A-109': '/models/ARTPop_VerbleStudio_144KB.glb',
   'B-085': '/models/NAMSAN_TOWER.glb',
   'B-111': '/models/VERDITER_BLUE_V2_194KB.glb',

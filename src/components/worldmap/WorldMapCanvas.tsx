@@ -8,7 +8,6 @@ import { useUser } from '@/context/UserContext';
 import {
   createPeerMotionState,
   createRealtimePositionSync,
-  fetchArtistsFromSupabase,
   fetchSingleArtistFromSupabase,
   getStoredArtists,
   getStoredUserSocialLists,
@@ -140,10 +139,6 @@ function getActiveOwnCubeIdsSet(): Set<string> {
     } catch {}
   }
   return out;
-}
-
-export function isArtistActiveInOwnCube(artistId: string): boolean {
-  return getActiveOwnCubeIdsSet().has(artistId);
 }
 
 interface BuildingTagsProps {
@@ -727,7 +722,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
         {selectedCharProfile && (
           <CharacterProfileModal
             target={selectedCharProfile}
-            isSelf={Boolean(selectedCharProfile?.isSelf)}
+            isSelf={selectedCharProfile?.isSelf}
             isFollowing={selectedCharProfile ? isFollowingFriend(selectedCharProfile) : false}
             onToggleFollow={(target) =>
               handleToggleFollow({
@@ -1109,7 +1104,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [minimapRoadsD, setMinimapRoadsD] = useState('');
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
-  const collisionEngineRef = useRef<SeoulTerrainCollisionEngine | null>(null);
   const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v4_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
@@ -1699,7 +1693,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         if (isSceneDisposed) return;
 
         collisionEngine = cachedCollisionEngine;
-        collisionEngineRef.current = collisionEngine;
         setMinimapRoadsD(cachedCollisionEngine.minimapRoadsD || '');
 
         const allPlots = (plotListData.plots || []).filter((p) => p.active !== false);
@@ -1938,6 +1931,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     interface RemotePeerRigEntry {
       userId?: string;
       nickname: string;
+      charCustomSig: string;
       profileTarget: CharacterProfileTarget;
       hitBox: THREE.Mesh;
       rig: ReturnType<typeof build3DCharacterRig>;
@@ -1957,6 +1951,40 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       remotePeers.delete(peerKey);
     };
 
+    const maybeUpgradePeerRig = (peer: RemotePeerRigEntry, payload: RealtimePeerPositionPayload) => {
+      if (!payload.characterCustom) return;
+      const nextSig = JSON.stringify(payload.characterCustom);
+      if (!nextSig || nextSig === peer.charCustomSig) return;
+      const oldGroup = peer.rig.characterGroup;
+      const posX = oldGroup.position.x;
+      const posY = oldGroup.position.y;
+      const posZ = oldGroup.position.z;
+      const rotY = oldGroup.rotation.y;
+      peer.rig.disposeSpeechTimer();
+      clickableCharMeshesRef.current = clickableCharMeshesRef.current.filter((m) => m !== peer.hitBox);
+      scene.remove(oldGroup);
+      disposeObject3D(oldGroup);
+      const fakeProfile = {
+        id: payload.userId || peer.userId || payload.peerId,
+        name: peer.nickname,
+        nickname: peer.nickname,
+        email: '',
+        phone: '',
+        coins: 0,
+        characterCustom: payload.characterCustom,
+        createdAt: '',
+      };
+      const nextRig = build3DCharacterRig(fakeProfile, 1.0);
+      applySrgbToObjectTextures(nextRig.characterGroup);
+      nextRig.characterGroup.position.set(posX, posY, posZ);
+      nextRig.characterGroup.rotation.y = rotY;
+      scene.add(nextRig.characterGroup);
+      peer.profileTarget.characterCustom = payload.characterCustom;
+      peer.hitBox = registerCharacterRigForClick(nextRig.characterGroup, peer.profileTarget);
+      peer.rig = nextRig;
+      peer.charCustomSig = nextSig;
+    };
+
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
       if (!payload?.peerId) return;
       if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
@@ -1965,13 +1993,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const nowPerf = performance.now();
       let peer = remotePeers.get(payload.peerId);
       // Presence sync snapshots ONLY spawn missing peers; never rewind an active live-moving peer!
-      // Still apply live nickname edits immediately so remote avatars reflect new names right away.
+      // Still apply live nickname & delayed characterCustom updates immediately so remote avatars stay accurate.
       if (payload.fromPresence && peer) {
         if (payload.nickname && payload.nickname !== peer.nickname) {
           peer.nickname = payload.nickname;
           peer.rig.updateNameTag(payload.nickname);
           peer.profileTarget.name = payload.nickname;
         }
+        maybeUpgradePeerRig(peer, payload);
         peer.lastSeen = nowPerf;
         return;
       }
@@ -2034,6 +2063,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         peer = {
           userId: payload.userId,
           nickname: payload.nickname || '관람객',
+          charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
           profileTarget: peerProfileTarget,
           hitBox: peerHitBox,
           rig,
@@ -2051,6 +2081,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           peer.rig.updateNameTag(payload.nickname);
           peer.profileTarget.name = payload.nickname;
         }
+        maybeUpgradePeerRig(peer, payload);
         pushPeerMotionSnapshot(peer.motion, payload, 0.112, nowPerf);
         peer.lastSeen = nowPerf;
       }
@@ -2413,6 +2444,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     let walkAnimTime = 0;
     const clock = new THREE.Clock();
     const projVec = new THREE.Vector3();
+    const reusablePosPayload = {
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vz: 0,
+      angle: 0,
+      isMoving: false,
+    };
 
     const animateMap = () => {
       animId = requestAnimationFrame(animateMap);
@@ -2560,15 +2600,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const safeDt = Math.max(dt, 0.001);
       const charVx = isMovingNow ? Math.max(-4.0, Math.min(4.0, (cPos.x - prevCharX) / safeDt)) : 0;
       const charVz = isMovingNow ? Math.max(-4.0, Math.min(4.0, (cPos.z - prevCharZ) / safeDt)) : 0;
-      realtimeSync.sendPositionThrottled({
-        x: cPos.x,
-        y: terrainY + jumpY,
-        z: cPos.z,
-        vx: charVx,
-        vz: charVz,
-        angle: cPos.angle,
-        isMoving: isMovingNow,
-      });
+      reusablePosPayload.x = cPos.x;
+      reusablePosPayload.y = terrainY + jumpY;
+      reusablePosPayload.z = cPos.z;
+      reusablePosPayload.vx = charVx;
+      reusablePosPayload.vz = charVz;
+      reusablePosPayload.angle = cPos.angle;
+      reusablePosPayload.isMoving = isMovingNow;
+      realtimeSync.sendPositionThrottled(reusablePosPayload);
 
       const nowPerf = performance.now();
       const PEER_TAG_CULL_R2 = 26.0 * 26.0;
@@ -2758,7 +2797,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     return () => {
       isSceneDisposed = true;
-      collisionEngineRef.current = null;
       cancelAnimationFrame(animId);
       // Detach session-cached terrain BEFORE disposing scene so re-entry stays instant!
       if (attachedTerrainScene) {

@@ -55,7 +55,7 @@ interface UserContextType {
     options?: { currentPw?: string; requireRemoteSuccess?: boolean }
   ) => Promise<ProfileUpdateResult>;
   logout: () => void;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: () => Promise<{ ok: boolean; error?: string }>;
   addCoins: (amount: number) => void;
   deductDiamonds: (amount: number) => boolean;
   addDiamonds: (amount: number) => void;
@@ -100,6 +100,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.removeItem('art_guest_mode_v1');
         sessionStorage.removeItem('oag_worldmap_return_state_v1');
         sessionStorage.removeItem('oag_worldmap_return_state_v2_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
         const defaultArtistIds = new Set(INITIAL_ARTISTS.map((a) => a.id));
         const savedArtistsRaw = localStorage.getItem(ARTISTS_STORAGE_KEY);
         if (savedArtistsRaw) {
@@ -253,47 +254,64 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribe = subscribeProfileRealtime(
         user.id,
         (remoteProfile) => {
-          setUser((prev) => {
-            if (!prev || prev.id !== remoteProfile.id) return prev;
-            const next: UserProfile = {
-              ...prev,
-              ...remoteProfile,
-              artistField: remoteProfile.artistField ?? prev.artistField,
-              snsLinks: remoteProfile.snsLinks ?? prev.snsLinks,
-            };
-            userRef.current = next;
-            try {
-              sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
-            } catch {}
-            // 타 기기에서 본인 프로필/닉네임/큐브 인테리어가 변경된 경우 로컬 디렉토리 캐시 및 3D 화면 즉시 동기화
-            const targetCubeId = next.artistId ? normalizeArtistUuid(next.artistId) : '';
-            if (targetCubeId) {
-              const storedArtists = getStoredArtists();
-              const nextDisplayNick = next.nickname || next.name || next.id;
-              let changed = false;
-              const nextArtists = storedArtists.map((a) => {
-                if (normalizeArtistUuid(a.id) !== targetCubeId) return a;
-                changed = true;
-                return {
-                  ...a,
-                  name: nextDisplayNick,
-                  nickname: nextDisplayNick,
-                  buildingName: next.buildingName || a.buildingName,
-                  bio: next.bio ?? a.bio,
-                  statement: next.statement ?? a.statement,
-                  artistField: next.artistField ?? a.artistField,
-                  snsLinks: next.snsLinks ?? a.snsLinks,
-                  characterCustom: next.characterCustom ?? a.characterCustom,
-                  cubeDecor: next.cubeDecor ?? a.cubeDecor,
-                };
-              });
-              if (changed) {
-                saveArtistsToStorage(nextArtists);
-                window.dispatchEvent(new CustomEvent('oag-artists-updated'));
-              }
+          const prev = userRef.current;
+          if (!prev || prev.id !== remoteProfile.id) return;
+          const next: UserProfile = {
+            ...prev,
+            ...remoteProfile,
+            artistField: remoteProfile.artistField ?? prev.artistField,
+            snsLinks: remoteProfile.snsLinks ?? prev.snsLinks,
+          };
+          userRef.current = next;
+          setUser(next);
+          try {
+            sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(next));
+          } catch {}
+          // 타 기기에서 본인 프로필/닉네임/큐브 인테리어가 실제로 변경된 경우에만 로컬 디렉토리 캐시 및 3D 화면 동기화
+          const targetCubeId = next.artistId ? normalizeArtistUuid(next.artistId) : '';
+          if (targetCubeId) {
+            const storedArtists = getStoredArtists();
+            const nextDisplayNick = next.nickname || next.name || next.id;
+            let changed = false;
+            const nextArtists = storedArtists.map((a) => {
+              if (normalizeArtistUuid(a.id) !== targetCubeId) return a;
+              const nextBuilding = next.buildingName || a.buildingName;
+              const nextBio = next.bio ?? a.bio;
+              const nextStmt = next.statement ?? a.statement;
+              const nextField = next.artistField ?? a.artistField;
+              const nextSns = next.snsLinks ?? a.snsLinks;
+              const nextChar = next.characterCustom ?? a.characterCustom;
+              const nextDecor = next.cubeDecor ?? a.cubeDecor;
+              const diff =
+                a.name !== nextDisplayNick ||
+                a.nickname !== nextDisplayNick ||
+                a.buildingName !== nextBuilding ||
+                a.bio !== nextBio ||
+                a.statement !== nextStmt ||
+                a.artistField !== nextField ||
+                JSON.stringify(a.snsLinks || null) !== JSON.stringify(nextSns || null) ||
+                JSON.stringify(a.characterCustom || null) !== JSON.stringify(nextChar || null) ||
+                JSON.stringify(a.cubeDecor || null) !== JSON.stringify(nextDecor || null);
+              if (!diff) return a;
+              changed = true;
+              return {
+                ...a,
+                name: nextDisplayNick,
+                nickname: nextDisplayNick,
+                buildingName: nextBuilding,
+                bio: nextBio,
+                statement: nextStmt,
+                artistField: nextField,
+                snsLinks: nextSns,
+                characterCustom: nextChar,
+                cubeDecor: nextDecor,
+              };
+            });
+            if (changed) {
+              saveArtistsToStorage(nextArtists);
+              window.dispatchEvent(new CustomEvent('oag-artists-updated'));
             }
-            return next;
-          });
+          }
           setUsers((prevUsers) => {
             const nextUsers = prevUsers.some((u) => u.id === remoteProfile.id)
               ? prevUsers.map((u) =>
@@ -369,6 +387,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return true;
       }
 
+      // Supabase가 연결된 상태에서 서버 인증 실패('invalid')이면 구 비밀번호/삭제된 계정이 부활하지 않도록 로컬 폴백 차단
+      if (isSupabaseConfigured && remoteRes.status === 'invalid') {
+        return false;
+      }
+
       const foundLocal = users.find((u) => u.id === id && u.pw === pw);
       if (foundLocal) {
         setUser(foundLocal);
@@ -376,10 +399,6 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.removeItem('art_guest_mode_v1');
         sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(foundLocal));
         localStorage.removeItem(CURRENT_USER_KEY);
-        // Migrate local account into Supabase DB so it syncs across devices
-        if (remoteRes.status === 'invalid') {
-          upsertProfileInSupabase(foundLocal);
-        }
         return true;
       }
       return false;
@@ -587,13 +606,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const effectiveCurrentPw = options?.currentPw ?? prevUser.pw;
 
       const commitLocalState = () => {
-        userRef.current = updatedUser;
-        setUser(updatedUser);
+        // Re-merge against latest userRef.current so concurrent realtime updates (coins/diamonds/decor) during await are never clobbered
+        const latestBase = userRef.current && userRef.current.id === prevUser.id ? userRef.current : prevUser;
+        const mergedUser: UserProfile = { ...latestBase, ...updated };
+        userRef.current = mergedUser;
+        setUser(mergedUser);
         try {
-          sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
+          sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(mergedUser));
         } catch {}
         setUsers((prevUsers) => {
-          const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? updatedUser : u));
+          const updatedUsers = prevUsers.map((u) => (u.id === prevUser.id ? mergedUser : u));
           try {
             localStorage.setItem(USERS_DB_KEY, JSON.stringify(updatedUsers));
           } catch {}
@@ -615,7 +637,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (hasPublicMetaUpdate && typeof window !== 'undefined') {
           const storedArtists = getStoredArtists();
-          const targetArtistId = updatedUser.artistId ? normalizeArtistUuid(updatedUser.artistId) : '';
+          const targetArtistId = mergedUser.artistId ? normalizeArtistUuid(mergedUser.artistId) : '';
           const prevNickLower = String(prevUser.nickname || '').trim().toLowerCase();
           let matchedArtist: (typeof storedArtists)[number] | null = null;
           const nextArtists = storedArtists.map((a) => {
@@ -629,7 +651,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 (String(a.nickname || '').trim().toLowerCase() === prevNickLower ||
                   String(a.name || '').trim().toLowerCase() === prevNickLower));
             if (!isMatch) return a;
-            const nextDisplayNick = updatedUser.nickname || updatedUser.name || a.nickname || a.name;
+            const nextDisplayNick = mergedUser.nickname || mergedUser.name || a.nickname || a.name;
             const cachedSingle = getCachedSingleArtist(a.id);
             const preservedArtworks =
               Array.isArray(a.artworks) && a.artworks.length > 0
@@ -647,8 +669,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...(updated.statement !== undefined ? { statement: updated.statement } : {}),
               ...(updated.artistField !== undefined ? { artistField: updated.artistField } : {}),
               ...(updated.snsLinks !== undefined ? { snsLinks: updated.snsLinks } : {}),
-              ...(updated.characterCustom !== undefined ? { characterCustom: updatedUser.characterCustom } : {}),
-              ...(updated.cubeDecor !== undefined ? { cubeDecor: updatedUser.cubeDecor } : {}),
+              ...(updated.characterCustom !== undefined ? { characterCustom: mergedUser.characterCustom } : {}),
+              ...(updated.cubeDecor !== undefined ? { cubeDecor: mergedUser.cubeDecor } : {}),
             };
             matchedArtist = nextArtist;
             return nextArtist;
@@ -669,9 +691,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (nicknameChanged || buildingChanged) {
           syncFollowNicknameInSupabase({
             userId: prevUser.id,
-            spaceId: updatedUser.artistId,
-            nickname: nicknameChanged ? updatedUser.nickname : undefined,
-            buildingName: buildingChanged ? updatedUser.buildingName : undefined,
+            spaceId: mergedUser.artistId,
+            nickname: nicknameChanged ? mergedUser.nickname : undefined,
+            buildingName: buildingChanged ? mergedUser.buildingName : undefined,
           });
         }
       };
@@ -763,21 +785,25 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v2_seoul');
+      sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
     } catch {}
   }, [broadcastCharacterLogout]);
 
-  const deleteAccount = useCallback(async () => {
+  const deleteAccount = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const cur = userRef.current;
     const targetId = cur?.id;
     const targetIsArtist = Boolean(cur?.isArtist);
     const targetPw = cur?.pw;
     const targetCubeId = cur?.artistId ? normalizeArtistUuid(cur.artistId) : undefined;
-    if (!targetId) return;
+    if (!targetId) return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
+    const remoteRes = await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
+    if (!remoteRes.ok) {
+      return remoteRes;
+    }
     stopGlobalOnlinePresence();
     clearSessionVisitedGalleries();
     clearStoredUserSocialLists(targetId);
     broadcastCharacterLogout(cur);
-    await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
     if (
       targetCubeId &&
       !USER_ROOM_UUIDS.has(targetCubeId) &&
@@ -810,7 +836,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('art_guest_mode_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v1');
       sessionStorage.removeItem('oag_worldmap_return_state_v2_seoul');
+      sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
     } catch {}
+    return { ok: true };
   }, [broadcastCharacterLogout]);
 
   const addCoins = useCallback(

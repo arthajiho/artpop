@@ -155,6 +155,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       setPreviewDecor(null);
       setIsPreviewCollapsed(false);
       setPurchaseConfirm(null);
+      setPendingArtworkFile(null);
+      revokePendingBlobUrl();
       onPreviewCubeDecor?.(null);
       return;
     }
@@ -409,11 +411,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const computeArtworkCenterY = (heightMeter: number) =>
     Math.max(heightMeter * 0.5 + 0.14, Math.min(CUBE_H - heightMeter * 0.5 - 0.08, 1.50));
 
-  const clampSafeWallPos = (
-    _wall: 'north' | 'east' | 'south' | 'west',
-    pos: number,
-    widthMeter = 1.2
-  ) => {
+  const clampSafeWallPos = (pos: number, widthMeter = 1.2) => {
     const maxU = Math.max(0.02, CUBE_W * 0.5 - widthMeter * 0.5 - 0.08);
     const maxNorm = maxU / WALL_SCALE;
     return Math.max(-maxNorm, Math.min(maxNorm, pos));
@@ -677,7 +675,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
     const tryWall = (w: 'north' | 'west' | 'south', desiredNorm: number) => {
       if (getWallCountExcludingEdit(myArtist, w, editingArtworkId) >= MAX_ARTWORKS_PER_WALL) return null;
-      const desiredU = clampSafeWallPos(w, desiredNorm, widthMeter) * WALL_SCALE;
+      const desiredU = clampSafeWallPos(desiredNorm, widthMeter) * WALL_SCALE;
       const res = resolveNonOverlappingU(myArtist, w, desiredU, widthMeter, editingArtworkId);
       if (!res.ok) return null;
       return Number((res.u / WALL_SCALE).toFixed(3));
@@ -769,7 +767,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       return;
     }
 
-    const desiredU = clampSafeWallPos(safeWall, artWallPos, widthMeter) * WALL_SCALE;
+    const desiredU = clampSafeWallPos(artWallPos, widthMeter) * WALL_SCALE;
     const resolvedSpot = resolveNonOverlappingU(myArtist, safeWall, desiredU, widthMeter, editingArtworkId);
     if (!resolvedSpot.ok) {
       setNotice(null);
@@ -825,6 +823,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                   imageUrl: finalImageUrl,
                   wall: safeWall,
                   wallPosition: safePos,
+                  ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
                   widthMeter,
                   heightMeter,
                   frameStyle: artFrameStyle,
@@ -978,9 +977,18 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     playSfx('click');
   };
 
-  const handleDeleteArtwork = (artworkId: string) => {
+  const handleDeleteArtwork = async (artworkId: string) => {
     if (!myArtist) return;
     const deletedArtwork = myArtist.artworks.find((aw) => aw.id === artworkId);
+    if (isSupabaseConfigured) {
+      const delRes = await deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl);
+      if (!delRes.ok) {
+        setDeleteConfirmArtId(null);
+        setNotice(null);
+        setErrorNotice(delRes.error || '작품 삭제에 실패했습니다. 잠시 후 다시 시도해주세요.');
+        return;
+      }
+    }
     const updated: Artist = {
       ...myArtist,
       artworks: myArtist.artworks.filter((aw) => aw.id !== artworkId),
@@ -989,7 +997,6 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       resetArtworkForm(updated);
     }
     setDeleteConfirmArtId(null);
-    void deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl);
     // deleteArtworkFromSupabase가 DB 삭제 및 Storage 정리를 처리하므로 중복 upsert 생략
     commitArtistChanges(updated, '작품이 전시 목록에서 삭제되었습니다.', { skipSupabase: true });
     playSfx('click');
@@ -1819,7 +1826,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
               {/* TAB 1: ARTWORKS & 4-WALL ELEVATION (Artist Only) */}
               {!isRegularCubeOwner && studioTab === 'artworks' && (() => {
                 const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
-                const rawSelectedUMeters = clampSafeWallPos(artWall, artWallPos, widthMeter) * WALL_SCALE;
+                const rawSelectedUMeters = clampSafeWallPos(artWallPos, widthMeter) * WALL_SCALE;
                 const resolvedPreview = resolveNonOverlappingU(myArtist, artWall, rawSelectedUMeters, widthMeter, editingArtworkId);
                 const selectedUMeters = resolvedPreview.u;
                 const isPreviewBlockedByOverlap = !resolvedPreview.ok;

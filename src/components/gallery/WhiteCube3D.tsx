@@ -34,7 +34,6 @@ import {
   DECOR_PLACEMENT_SPECS,
   DEFAULT_CUBE_DECOR,
   normalizeCubeDecor,
-  resolveDecorPlacement,
 } from '@/lib/cubeDecorCatalog';
 import {
   applyCubeDecorPlacements,
@@ -125,7 +124,7 @@ function loadCachedDoorSlimTemplate(): Promise<THREE.Group | null> {
       (gltf) => {
         const model = gltf.scene;
         model.scale.set(0.90, 0.90, 1.0);
-        model.position.set(0, 0, -0.006);
+        model.position.set(0, 0, -0.0095);
         markGlbTemplateShared(model);
         resolve(model);
       },
@@ -661,7 +660,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       };
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, -GD / 2 + edgeT / 2);
       addBoundaryLine(GW, edgeT, edgeT, 0, edgeT / 2, GD / 2 - edgeT / 2);
-      addBoundaryLine(edgeT, edgeT, GD, GW / 2 - edgeT / 2, edgeT / 2, 0);
+      // Split East floor edge line around the exit doorway (doorZ = -1.85, opening [-2.41, -1.29]) so zero skirting/trim crosses the door
+      const doorOpenMinZ = -2.41;
+      const doorOpenMaxZ = -1.29;
+      const eastSeg1Len = doorOpenMinZ - -GD / 2;
+      if (eastSeg1Len > 0.02) {
+        addBoundaryLine(edgeT, edgeT, eastSeg1Len, GW / 2 - edgeT / 2, edgeT / 2, -GD / 2 + eastSeg1Len / 2);
+      }
+      const eastSeg2Len = GD / 2 - doorOpenMaxZ;
+      if (eastSeg2Len > 0.02) {
+        addBoundaryLine(edgeT, edgeT, eastSeg2Len, GW / 2 - edgeT / 2, edgeT / 2, doorOpenMaxZ + eastSeg2Len / 2);
+      }
       addBoundaryLine(edgeT, edgeT, GD, -GW / 2 + edgeT / 2, edgeT / 2, 0);
       addBoundaryLine(GW, edgeT, edgeT, 0, GH - edgeT / 2, -GD / 2 + edgeT / 2);
       addBoundaryLine(GW, edgeT, edgeT, 0, GH - edgeT / 2, GD / 2 - edgeT / 2);
@@ -724,6 +733,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     let v2LoadFailed = false;
     const invisibleWallProxyMat = new THREE.MeshBasicMaterial({ visible: false });
     const defaultV2Materials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    let defaultV2WallMat: THREE.Material | THREE.Material[] | null = null;
     let activeCustomWallSpec: ReturnType<typeof createCubeWallMaterials> | null = null;
     let activeCustomFloorMat: THREE.MeshStandardMaterial | null = null;
     let appliedWallpaperId: string | null = null;
@@ -759,6 +769,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // touches, resets, reloads, or flickers Skirting_* or Wall_* meshes!
     const applyWallAndFloorInPlace = (nextWallpaperId: string, nextFloorId: string, forceApply = false) => {
       if (isSceneDisposed || !isCustomCube) return;
+      // Wait until V2 interior finishes mounting (or fails to fallback shell) to avoid duplicate throwaway textures
+      if (!interiorV2Group && !v2LoadFailed) return;
       const wallpaperChanged = forceApply || nextWallpaperId !== appliedWallpaperId;
       const floorChanged = forceApply || nextFloorId !== appliedFloorId;
 
@@ -785,9 +797,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
             const nm = mesh.name || '';
-            // Wall + Skirting always change together strictly on wallpaper change
+            // Wall + Skirting always share the exact same wall material on every wallpaper (including default ivory!)
             if (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm)) {
-              mesh.material = nextWallSpec ? nextWallSpec.wallMat : (defaultV2Materials.get(mesh) || mesh.material);
+              mesh.material = nextWallSpec
+                ? nextWallSpec.wallMat
+                : (defaultV2WallMat || defaultV2Materials.get(mesh) || mesh.material);
               const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
               for (let i = 0; i < mats.length; i++) mats[i].needsUpdate = true;
             } else if (/^Ceiling_Surface$/i.test(nm)) {
@@ -878,6 +892,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const m = obj as THREE.Mesh;
             if (m.isMesh && m.material) {
               defaultV2Materials.set(m, m.material);
+              if (!defaultV2WallMat && /^Wall_(North|South|East|West)$/i.test(m.name || '')) {
+                defaultV2WallMat = m.material;
+              }
             }
           });
           // Apply skirting alignment & shadow flags once on mount
@@ -1122,11 +1139,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const cafeGlassMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.32, roughness: 0.1 });
       const cafeGlowMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfbbf24, emissiveIntensity: 0.65, roughness: 0.3 });
 
-      // Dark Walnut Wainscoting + Brass Molding Rail (inward PlaneGeometry so 360 orbit never clips)
+      // Dark Walnut Wainscoting + Brass Molding Rail (inward PlaneGeometry so 360 orbit never clips; split around East exit door)
       const wainscotPanels: [number, number, number, number, number][] = [
         [GW, 0, 0.475, -GD / 2 + 0.008, 0],
         [GW, 0, 0.475, GD / 2 - 0.008, Math.PI],
-        [GD, GW / 2 - 0.008, 0.475, 0, -Math.PI / 2],
+        [0.59, GW / 2 - 0.008, 0.475, -2.705, -Math.PI / 2],
+        [4.29, GW / 2 - 0.008, 0.475, 0.855, -Math.PI / 2],
         [GD, -GW / 2 + 0.008, 0.475, 0, Math.PI / 2],
       ];
       wainscotPanels.forEach(([pw, px, py, pz, ry]) => {
@@ -1649,17 +1667,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const doorSolidMat = new THREE.MeshStandardMaterial({ color: 0x8c613b, roughness: 0.48, metalness: 0.02 });
       const doorFrameCasingMat = new THREE.MeshStandardMaterial({ color: 0x684527, roughness: 0.54, metalness: 0.03 });
       const doorSeamLineMat = new THREE.MeshBasicMaterial({ color: 0x241205 });
-      const doorGrooveLineMat = new THREE.MeshStandardMaterial({ color: 0x3b2110, roughness: 0.58 });
       const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.2 });
       const handleGripMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
       const hingeMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.55, roughness: 0.35 });
       const closerMat = new THREE.MeshStandardMaterial({ color: 0x3b2311, metalness: 0.5, roughness: 0.4 });
 
-      // Clean Outer Door Frame Casing
+      // Clean Outer Door Frame Casing (no bottom skirting/threshold bar across exit doorway)
       addDoorPart(0.082, 2.11, 0.048, -0.495, 1.055, 0.014, doorFrameCasingMat);
       addDoorPart(0.082, 2.11, 0.048, 0.495, 1.055, 0.014, doorFrameCasingMat);
       addDoorPart(1.072, 0.085, 0.052, 0, 2.092, 0.014, doorFrameCasingMat);
-      addDoorPart(0.98, 0.018, 0.046, 0, 0.009, 0.012, doorGrooveLineMat);
 
       // Smooth Plain Flush #8c613b Door Slab
       addDoorPart(0.894, 2.024, 0.030, 0, 1.012, 0.006, doorSolidMat);
@@ -2052,6 +2068,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     interface RemotePeerRigEntry {
       userId?: string;
       nickname: string;
+      charCustomSig: string;
       profileTarget: CharacterProfileTarget;
       hitBox: THREE.Mesh;
       rig: ReturnType<typeof build3DCharacterRig>;
@@ -2071,6 +2088,42 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       remotePeers.delete(peerKey);
     };
 
+    const maybeUpgradePeerRig = (peer: RemotePeerRigEntry, payload: RealtimePeerPositionPayload) => {
+      if (!payload.characterCustom) return;
+      const nextSig = JSON.stringify(payload.characterCustom);
+      if (!nextSig || nextSig === peer.charCustomSig) return;
+      const oldGroup = peer.rig.characterGroup;
+      const posX = oldGroup.position.x;
+      const posY = oldGroup.position.y;
+      const posZ = oldGroup.position.z;
+      const rotY = oldGroup.rotation.y;
+      peer.rig.disposeSpeechTimer();
+      clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => o.mesh !== peer.hitBox);
+      scene.remove(oldGroup);
+      disposeObject3D(oldGroup);
+      const fakeProfile = {
+        id: payload.userId || peer.userId || payload.peerId,
+        name: peer.nickname,
+        nickname: peer.nickname,
+        email: '',
+        phone: '',
+        coins: 0,
+        characterCustom: payload.characterCustom,
+        createdAt: '',
+      };
+      const nextRig = build3DCharacterRig(fakeProfile, 1.0);
+      if (isCustomCube) {
+        applySrgbToCubeTextures(nextRig.characterGroup);
+      }
+      nextRig.characterGroup.position.set(posX, posY, posZ);
+      nextRig.characterGroup.rotation.y = rotY;
+      scene.add(nextRig.characterGroup);
+      peer.profileTarget.characterCustom = payload.characterCustom;
+      peer.hitBox = registerGalleryCharacterClick(nextRig.characterGroup, peer.profileTarget);
+      peer.rig = nextRig;
+      peer.charCustomSig = nextSig;
+    };
+
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
       if (!payload?.peerId) return;
       if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
@@ -2079,13 +2132,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const nowPerf = performance.now();
       let peer = remotePeers.get(payload.peerId);
       // Presence sync snapshots ONLY spawn missing peers; never rewind an active live-moving peer!
-      // Still apply live nickname edits immediately so remote avatars reflect new names right away.
+      // Still apply live nickname & delayed characterCustom updates immediately so remote avatars stay accurate.
       if (payload.fromPresence && peer) {
         if (payload.nickname && payload.nickname !== peer.nickname) {
           peer.nickname = payload.nickname;
           peer.rig.updateNameTag(payload.nickname);
           peer.profileTarget.name = payload.nickname;
         }
+        maybeUpgradePeerRig(peer, payload);
         peer.lastSeen = nowPerf;
         return;
       }
@@ -2151,6 +2205,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         peer = {
           userId: payload.userId,
           nickname: payload.nickname || '관람객',
+          charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
           profileTarget: peerProfileTarget,
           hitBox: peerHitBox,
           rig,
@@ -2168,6 +2223,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           peer.rig.updateNameTag(payload.nickname);
           peer.profileTarget.name = payload.nickname;
         }
+        maybeUpgradePeerRig(peer, payload);
         pushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
         peer.lastSeen = nowPerf;
       }
@@ -2367,7 +2423,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const frameStyle: ArtworkFrameStyle = aw.frameStyle || 'none';
       const sig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${frameStyle}|${aw.imageUrl || ''}`;
 
-      if (sig !== artworkPreviewSignature) {
+      if (sig === artworkPreviewSignature && artworkPreviewGroup.userData.pickMesh) {
+        // Restore pick mesh on re-entry for the same artwork so 2nd+ drags always work
+        artworkPreviewPickMesh = artworkPreviewGroup.userData.pickMesh as THREE.Mesh;
+      } else if (sig !== artworkPreviewSignature) {
         artworkPreviewSignature = sig;
         while (artworkPreviewGroup.children.length > 0) {
           const ch = artworkPreviewGroup.children[0];
@@ -2423,6 +2482,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         cMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
         artworkPreviewGroup.add(cMesh);
         artworkPreviewPickMesh = cMesh;
+        artworkPreviewGroup.userData.pickMesh = cMesh;
 
         appendArtworkFrameToGroup(artworkPreviewGroup, artW, artH, canvasDepth, frameStyle);
 
@@ -4889,6 +4949,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         window.clearTimeout(sponsorPrewarmTimer);
       }
       disposeCustomWallAndFloorMaterials();
+      wallMat.dispose();
+      floorMat.dispose();
+      ceilMat.dispose();
       if (activeWainscotingGroup) {
         scene.remove(activeWainscotingGroup);
         disposeObject3D(activeWainscotingGroup);

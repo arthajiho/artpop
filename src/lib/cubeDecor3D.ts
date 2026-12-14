@@ -12,157 +12,11 @@ export interface CubeWallStyleSpec {
   bgColor: number;
 }
 
-export interface CubeLightingThemeSpec {
-  ambientColor: number;
-  ambientIntensity: number;
-  hemiSky: number;
-  hemiGround: number;
-  hemiIntensity: number;
-  dirColor: number;
-  dirIntensity: number;
-  spotColor: number;
-  spotWallIntensity: number;
-  spotCenterIntensity: number;
-  railColor: number;
-  canColor: number;
-  bezelEmissive: number;
-  lensColor: number;
-  hasPendantGlobes?: boolean;
-  hasFairyLights?: boolean;
-}
-
 export interface DecorCollisionRect {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-}
-
-export function getCubeLightingTheme(lightingId: string): CubeLightingThemeSpec {
-  switch (lightingId) {
-    case 'sunlit_morning':
-      return {
-        ambientColor: 0xffffff,
-        ambientIntensity: 0.72,
-        hemiSky: 0xf8fbff,
-        hemiGround: 0xd6d3cb,
-        hemiIntensity: 0.34,
-        dirColor: 0xfffdf5,
-        dirIntensity: 0.44,
-        spotColor: 0xfffef8,
-        spotWallIntensity: 0.25,
-        spotCenterIntensity: 0.40,
-        railColor: 0xf1efe9,
-        canColor: 0xf5f3ed,
-        bezelEmissive: 0xfff6dd,
-        lensColor: 0xffffff,
-      };
-    case 'sunset_amber':
-      return {
-        ambientColor: 0xffd7a8,
-        ambientIntensity: 0.58,
-        hemiSky: 0xffe0b2,
-        hemiGround: 0x8d6346,
-        hemiIntensity: 0.30,
-        dirColor: 0xffc88a,
-        dirIntensity: 0.40,
-        spotColor: 0xffca80,
-        spotWallIntensity: 0.30,
-        spotCenterIntensity: 0.44,
-        railColor: 0xc29a5b,
-        canColor: 0xb68b4c,
-        bezelEmissive: 0xffb347,
-        lensColor: 0xffe8bd,
-      };
-    case 'cozy_cafe':
-      return {
-        ambientColor: 0xffe8c7,
-        ambientIntensity: 0.56,
-        hemiSky: 0xffedd5,
-        hemiGround: 0x9b7a5e,
-        hemiIntensity: 0.32,
-        dirColor: 0xffe0b5,
-        dirIntensity: 0.34,
-        spotColor: 0xffd79b,
-        spotWallIntensity: 0.26,
-        spotCenterIntensity: 0.42,
-        railColor: 0x8c6443,
-        canColor: 0x6f4d32,
-        bezelEmissive: 0xffcc70,
-        lensColor: 0xfff2cc,
-        hasPendantGlobes: true,
-      };
-    case 'moonlight_studio':
-      return {
-        ambientColor: 0xc8ddff,
-        ambientIntensity: 0.50,
-        hemiSky: 0xdbeafe,
-        hemiGround: 0x475569,
-        hemiIntensity: 0.28,
-        dirColor: 0xdbeafe,
-        dirIntensity: 0.34,
-        spotColor: 0xe0f2fe,
-        spotWallIntensity: 0.30,
-        spotCenterIntensity: 0.45,
-        railColor: 0x64748b,
-        canColor: 0x475569,
-        bezelEmissive: 0x93c5fd,
-        lensColor: 0xe0f2fe,
-      };
-    case 'spotlight_drama':
-      return {
-        ambientColor: 0xede7dc,
-        ambientIntensity: 0.42,
-        hemiSky: 0xf5efe6,
-        hemiGround: 0x52525b,
-        hemiIntensity: 0.18,
-        dirColor: 0xfff4df,
-        dirIntensity: 0.28,
-        spotColor: 0xfff1d6,
-        spotWallIntensity: 0.46,
-        spotCenterIntensity: 0.65,
-        railColor: 0x27272a,
-        canColor: 0x18181b,
-        bezelEmissive: 0xfde68a,
-        lensColor: 0xfff8dc,
-      };
-    case 'fairy_twinkle':
-      return {
-        ambientColor: 0xfff0d6,
-        ambientIntensity: 0.56,
-        hemiSky: 0xfff4db,
-        hemiGround: 0x9c8873,
-        hemiIntensity: 0.28,
-        dirColor: 0xffe6bd,
-        dirIntensity: 0.33,
-        spotColor: 0xffe2b0,
-        spotWallIntensity: 0.26,
-        spotCenterIntensity: 0.42,
-        railColor: 0xd6c7b2,
-        canColor: 0xe5dac8,
-        bezelEmissive: 0xffd166,
-        lensColor: 0xfff4c2,
-        hasFairyLights: true,
-      };
-    case 'gallery_warm':
-    default:
-      return {
-        ambientColor: 0xfff5e3,
-        ambientIntensity: 0.61,
-        hemiSky: 0xfff5e3,
-        hemiGround: 0x9ca3af,
-        hemiIntensity: 0.275,
-        dirColor: 0xfff5e3,
-        dirIntensity: 0.36,
-        spotColor: 0xfff5e3,
-        spotWallIntensity: 0.23,
-        spotCenterIntensity: 0.38,
-        railColor: 0xe3dfd7,
-        canColor: 0xe8e4dc,
-        bezelEmissive: 0xffe4b8,
-        lensColor: 0xfff5e3,
-      };
-  }
 }
 
 const CUBE_FLOOR_TEXTURE_SPECS: Record<
@@ -373,6 +227,14 @@ export function buildCubeDecor3DGroup(
     group.add(root);
   };
 
+  const hasPendantGlobes = decor.lighting === 'cozy_cafe';
+  const hasFairyLights = decor.lighting === 'fairy_twinkle';
+  const hasAnyDecorMesh =
+    hasPendantGlobes || hasFairyLights || decor.interior.length > 0 || decor.props.length > 0;
+  if (!hasAnyDecorMesh) {
+    return { group, obstacles: [], itemRoots };
+  }
+
   const oakMat = new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.58 });
   const walnutMat = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.52 });
   const creamFabricMat = new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.88 });
@@ -381,8 +243,7 @@ export function buildCubeDecor3DGroup(
   const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf4f1eb, roughness: 0.34, metalness: 0.05 });
 
   // ================= LIGHTING DECOR EXTRAS =================
-  const lightTheme = getCubeLightingTheme(decor.lighting);
-  if (lightTheme.hasPendantGlobes) {
+  if (hasPendantGlobes) {
     const cordMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.7 });
     const globeMat = new THREE.MeshStandardMaterial({
       color: 0xfff8e1,
@@ -411,7 +272,7 @@ export function buildCubeDecor3DGroup(
     group.add(pendantPoint);
   }
 
-  if (lightTheme.hasFairyLights) {
+  if (hasFairyLights) {
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe8a3 });
     const wireMat = new THREE.MeshBasicMaterial({ color: 0x6b5845 });
     const bulbGeo = new THREE.SphereGeometry(0.022, 8, 8);
