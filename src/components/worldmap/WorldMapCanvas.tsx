@@ -1109,14 +1109,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
   const collisionEngineRef = useRef<SeoulTerrainCollisionEngine | null>(null);
-  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v2_seoul';
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v3_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: SEOUL_SPAWN_POS.x, z: SEOUL_SPAWN_POS.z, angle: SEOUL_SPAWN_POS.angle },
       orbit: mobileInit
-        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.48, distance: 5.4 },
+        ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.28, distance: 5.6 },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -1257,7 +1257,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const applyZoomToCamera = useCallback(
     (nextZoom: number) => {
       const mobile = isCompactMobileViewport();
-      const baseDist = mobile ? 7.6 : 5.4;
+      const baseDist = mobile ? 7.6 : 5.6;
       const maxDist = mobile ? 18.0 : 16.0;
       const clamped = clampZoom(nextZoom);
       zoomRef.current = clamped;
@@ -1266,11 +1266,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       if (clamped <= 0.52) {
         wmOrbitRef.current.distance = maxDist;
-        wmOrbitRef.current.pitch = 0.82;
+        wmOrbitRef.current.pitch = 0.68;
         wmOrbitRef.current.yaw = 0;
       } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
         wmOrbitRef.current.distance = baseDist;
-        wmOrbitRef.current.pitch = mobile ? 0.56 : 0.48;
+        wmOrbitRef.current.pitch = mobile ? 0.34 : 0.28;
       } else {
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
       }
@@ -1360,7 +1360,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const maxDist = isCompactMobileViewport() ? 18.0 : 16.0;
-      const baseDist = isCompactMobileViewport() ? 7.6 : 5.4;
+      const baseDist = isCompactMobileViewport() ? 7.6 : 5.6;
       wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, wmOrbitRef.current.distance + e.deltaY * 0.0085));
       const pct = clampZoom(baseDist / wmOrbitRef.current.distance);
       zoomRef.current = pct;
@@ -1529,11 +1529,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       computeWorldMapFov(wmOrbitRef.current.distance, aspect),
       aspect,
       0.1,
-      360
+      460
     );
     cameraRef.current = camera;
     if (zoomLabelRef.current) {
-      const baseDist = isCompactMobileViewport() ? 7.6 : 5.4;
+      const baseDist = isCompactMobileViewport() ? 7.6 : 5.6;
       const initPct = Math.max(0.32, Math.min(1.8, baseDist / Math.max(1.2, wmOrbitRef.current.distance)));
       zoomRef.current = Number(initPct.toFixed(3));
       zoomLabelRef.current.textContent = `${Math.round(initPct * 100)}%`;
@@ -1561,13 +1561,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyTerrainLightingFn?.(loadedSpec);
     });
 
-    // Subtle calm 5 PM horizon basin well below Seoul's sculpted -0.47 soil-cut skirt (+3% non-building saturation)
+    // Distant misty valley & foothill floor well below Seoul's sculpted -0.47 soil-cut skirt, blending into the surrounding mountains
     const outerBackdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(520, 520),
-      new THREE.MeshStandardMaterial({ color: boostSrgbHexSaturation(0x8fb5cf), roughness: 0.78, metalness: 0.05 })
+      new THREE.PlaneGeometry(680, 680),
+      new THREE.MeshStandardMaterial({ color: boostSrgbHexSaturation(0x88a894), roughness: 0.88, metalness: 0.02 })
     );
     outerBackdrop.rotation.x = -Math.PI / 2;
-    outerBackdrop.position.y = -0.56;
+    outerBackdrop.position.y = -0.58;
     outerBackdrop.receiveShadow = false;
     outerBackdrop.matrixAutoUpdate = false;
     outerBackdrop.updateMatrix();
@@ -1676,12 +1676,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       yaw_y_rad_for_model_front_plus_z: p.yawRad,
     });
 
-    // Session-cached parallel load: Seoul 520 Plot List + Collision Engine + Gallery_v3_33KB.glb + Custom Plot GLBs (A-109, B-111)
+    // Session-cached parallel load: Seoul 520 Plot List + Collision Engine + ARTPOP_GALLERY_BASE_V2.glb + Custom Plot GLBs
     Promise.all([
       loadCachedSeoulPlotList(),
       loadCachedSeoulCollisionEngine(),
       loadSeoulGalleryV3Template().catch((err) => {
-        console.warn('[WorldMap] Failed to load Gallery_v3_33KB.glb, falling back to LOD:', err);
+        console.warn('[WorldMap] Failed to load ARTPOP_GALLERY_BASE_V2.glb, falling back to LOD:', err);
         return null;
       }),
       loadSeoulCustomBuildingTemplates().catch((err) => {
@@ -2254,7 +2254,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         );
         const scale = pinchStartDist / Math.max(10, curDist);
         const maxDist = isCompactMobileViewport() ? 18.0 : 16.0;
-        const baseDist = isCompactMobileViewport() ? 7.6 : 5.4;
+        const baseDist = isCompactMobileViewport() ? 7.6 : 5.6;
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, pinchStartOrbitDist * scale));
         const pct = Math.max(0.32, Math.min(1.8, baseDist / wmOrbitRef.current.distance));
         zoomRef.current = Number(pct.toFixed(3));
@@ -2541,9 +2541,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camYNow =
         orbit.pitch < 0
-          ? Math.max(0.28, 1.08 - upRatio * 0.55)
-          : Math.min(38.0, 1.08 + Math.sin(orbit.pitch) * orbit.distance);
-      const lookAtY = orbit.pitch < 0 ? 0.7 + upRatio * 2.2 : 0.7;
+          ? Math.max(0.28, 0.95 - upRatio * 0.52)
+          : Math.min(38.0, 0.95 + Math.sin(orbit.pitch) * orbit.distance);
+      const lookAtY = orbit.pitch < 0 ? 0.92 + upRatio * 2.4 : 0.92;
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(cPos.x, lookAtY, cPos.z);
       const isOverview = orbit.distance >= 12.5;

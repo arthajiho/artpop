@@ -8559,13 +8559,13 @@
       return best;
     }
     let wmOrbit = isCompactMobileViewportHtml()
-      ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-      : { yaw: 0.0, pitch: 0.48, distance: 5.4 };
+      ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
+      : { yaw: 0.0, pitch: 0.28, distance: 5.6 };
     let wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
 
     function saveWorldMapReturnState() {
       try {
-        sessionStorage.setItem('oag_worldmap_return_state_v2_seoul', JSON.stringify({
+        sessionStorage.setItem('oag_worldmap_return_state_v3_seoul', JSON.stringify({
           x: wmCharPos.x,
           z: wmCharPos.z,
           angle: wmCharPos.angle,
@@ -8578,7 +8578,7 @@
 
     function restoreWorldMapReturnState() {
       try {
-        const raw = sessionStorage.getItem('oag_worldmap_return_state_v2_seoul');
+        const raw = sessionStorage.getItem('oag_worldmap_return_state_v3_seoul');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const x = Number(parsed?.x);
@@ -8599,9 +8599,9 @@
     function resetWorldMapReturnState() {
       wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
       wmOrbit = isCompactMobileViewportHtml()
-        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.48, distance: 5.4 };
-      try { sessionStorage.removeItem('oag_worldmap_return_state_v2_seoul'); } catch (e) {}
+        ? { yaw: 0.0, pitch: 0.34, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.28, distance: 5.6 };
+      try { sessionStorage.removeItem('oag_worldmap_return_state_v3_seoul'); } catch (e) {}
     }
     restoreWorldMapReturnState();
     initMobileJoysticksHtml();
@@ -8727,7 +8727,7 @@
 
     function applyWorldMapZoom() {
       const label = document.getElementById('mapZoomLabel');
-      const baseDist = isCompactMobileViewportHtml() ? 7.6 : 5.4;
+      const baseDist = isCompactMobileViewportHtml() ? 7.6 : 5.6;
       const pct = Math.round(Math.max(32, Math.min(180, (baseDist / Math.max(1.2, wmOrbit.distance)) * 100)));
       if (label) label.textContent = pct + '%';
       if (wmCamera && wmCamera.isPerspectiveCamera) {
@@ -8738,15 +8738,15 @@
 
     function setWorldMapZoom(nextZoom) {
       const mobile = isCompactMobileViewportHtml();
-      const baseDist = mobile ? 7.6 : 5.4;
+      const baseDist = mobile ? 7.6 : 5.6;
       const maxDist = mobile ? 18.0 : 16.0;
       if (nextZoom <= 0.52) {
         wmOrbit.distance = maxDist;
-        wmOrbit.pitch = 0.82;
+        wmOrbit.pitch = 0.68;
         wmOrbit.yaw = 0;
       } else if (Math.abs(nextZoom - 0.88) < 0.02) {
         wmOrbit.distance = baseDist;
-        wmOrbit.pitch = mobile ? 0.56 : 0.48;
+        wmOrbit.pitch = mobile ? 0.34 : 0.28;
       } else {
         wmZoom = Math.max(0.32, Math.min(1.60, Number(nextZoom) || 0.88));
         wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
@@ -9007,26 +9007,76 @@
 
       const scene = new THREE.Scene();
       wmScene = scene;
-      scene.background = new THREE.Color(boostSeoulSrgbHexSatHtml(0xcad8e5));
-      scene.fog = new THREE.FogExp2(boostSeoulSrgbHexSatHtml(0xeae0c8), 0.0032);
+      scene.background = new THREE.Color(boostSeoulSrgbHexSatHtml(0xbdd7ec)).convertSRGBToLinear();
+      scene.fog = new THREE.FogExp2(new THREE.Color(boostSeoulSrgbHexSatHtml(0xe5e3d6)).convertSRGBToLinear(), 0.0022);
       try {
         const skyCv = document.createElement('canvas');
-        skyCv.width = 4; skyCv.height = 256;
+        skyCv.width = 1024; skyCv.height = 512;
         const sCtx = skyCv.getContext('2d');
         if (sCtx) {
-          const grad = sCtx.createLinearGradient(0, 0, 0, 256);
-          grad.addColorStop(0.0, boostSeoulSrgbHexSatHtml('#72a0cc'));
-          grad.addColorStop(0.24, boostSeoulSrgbHexSatHtml('#a2c3dc'));
-          grad.addColorStop(0.42, boostSeoulSrgbHexSatHtml('#ddd6c9'));
-          grad.addColorStop(0.50, boostSeoulSrgbHexSatHtml('#f7ddbb'));
-          grad.addColorStop(0.58, boostSeoulSrgbHexSatHtml('#cfd5d4'));
-          grad.addColorStop(1.0, boostSeoulSrgbHexSatHtml('#8cafc4'));
+          const grad = sCtx.createLinearGradient(0, 0, 0, 512);
+          grad.addColorStop(0.0, boostSeoulSrgbHexSatHtml('#4f8fd1'));
+          grad.addColorStop(0.18, boostSeoulSrgbHexSatHtml('#73b0e4'));
+          grad.addColorStop(0.35, boostSeoulSrgbHexSatHtml('#a9d2f2'));
+          grad.addColorStop(0.46, boostSeoulSrgbHexSatHtml('#dce8ef'));
+          grad.addColorStop(0.515, boostSeoulSrgbHexSatHtml('#f7e6c8'));
+          grad.addColorStop(0.57, boostSeoulSrgbHexSatHtml('#d4e0dc'));
+          grad.addColorStop(1.0, boostSeoulSrgbHexSatHtml('#8eafaa'));
           sCtx.fillStyle = grad;
-          sCtx.fillRect(0, 0, 4, 256);
+          sCtx.fillRect(0, 0, 1024, 512);
+
+          const sunGrad = sCtx.createRadialGradient(210, 232, 8, 210, 232, 165);
+          sunGrad.addColorStop(0.0, 'rgba(255, 249, 224, 0.72)');
+          sunGrad.addColorStop(0.35, 'rgba(255, 236, 194, 0.32)');
+          sunGrad.addColorStop(1.0, 'rgba(255, 236, 194, 0.0)');
+          sCtx.fillStyle = sunGrad;
+          sCtx.fillRect(0, 40, 420, 360);
+
+          const cloudClusters = [
+            { x: 110, y: 158, rx: 86, ry: 22 },
+            { x: 280, y: 122, rx: 98, ry: 25 },
+            { x: 430, y: 172, rx: 78, ry: 20 },
+            { x: 565, y: 138, rx: 112, ry: 27 },
+            { x: 725, y: 164, rx: 90, ry: 22 },
+            { x: 875, y: 130, rx: 104, ry: 24 },
+            { x: 980, y: 175, rx: 74, ry: 18 },
+            { x: 195, y: 195, rx: 68, ry: 15 },
+            { x: 645, y: 198, rx: 76, ry: 16 },
+            { x: 355, y: 204, rx: 64, ry: 14 },
+            { x: 810, y: 196, rx: 72, ry: 15 }
+          ];
+          for (let ci = 0; ci < cloudClusters.length; ci++) {
+            const cl = cloudClusters[ci];
+            for (let puff = 0; puff < 5; puff++) {
+              const ox = (puff - 2) * (cl.rx * 0.28);
+              const oy = Math.sin(puff * 1.4 + ci) * (cl.ry * 0.32);
+              const pr = cl.ry * (0.95 + (puff === 2 ? 0.55 : (puff === 1 || puff === 3) ? 0.25 : 0));
+              const px = (cl.x + ox + 1024) % 1024;
+              const py = cl.y + oy;
+              const drawPuff = (dx) => {
+                sCtx.save();
+                sCtx.translate(dx, py);
+                sCtx.scale(1.85, 0.72);
+                const cg = sCtx.createRadialGradient(0, -pr * 0.22, pr * 0.1, 0, 0, pr);
+                cg.addColorStop(0.0, 'rgba(255, 253, 248, 0.62)');
+                cg.addColorStop(0.55, 'rgba(248, 251, 255, 0.32)');
+                cg.addColorStop(1.0, 'rgba(232, 240, 248, 0.0)');
+                sCtx.fillStyle = cg;
+                sCtx.beginPath();
+                sCtx.arc(0, 0, pr, 0, Math.PI * 2);
+                sCtx.fill();
+                sCtx.restore();
+              };
+              drawPuff(px);
+              if (px < 140) drawPuff(px + 1024);
+              if (px > 884) drawPuff(px - 1024);
+            }
+          }
+
           const skyTex = new THREE.CanvasTexture(skyCv);
           if (THREE.sRGBEncoding) skyTex.encoding = THREE.sRGBEncoding;
           const skyDome = new THREE.Mesh(
-            new THREE.SphereGeometry(280, 24, 16),
+            new THREE.SphereGeometry(340, 32, 20),
             new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
           );
           skyDome.matrixAutoUpdate = false;
@@ -9035,10 +9085,87 @@
         }
       } catch (e) {}
 
+      // 3-layer 360° panoramic distant Seoul mountain ranges surrounding the island
+      const createSeoulMountainRingHtml = (opts) => {
+        const { innerR, outerR, baseY, minPeakH, maxPeakH, segments, seedOffset, northBias, baseHex, midHex, peakHex, unlit } = opts;
+        const baseCol = new THREE.Color(boostSeoulSrgbHexSatHtml(baseHex)).convertSRGBToLinear();
+        const midCol = new THREE.Color(boostSeoulSrgbHexSatHtml(midHex)).convertSRGBToLinear();
+        const peakCol = new THREE.Color(boostSeoulSrgbHexSatHtml(peakHex)).convertSRGBToLinear();
+        const tmpCol = new THREE.Color();
+        const ringCount = 4;
+        const cols = segments + 1;
+        const positions = new Float32Array(ringCount * cols * 3);
+        const colors = new Float32Array(ringCount * cols * 3);
+        const indices = [];
+        for (let i = 0; i <= segments; i++) {
+          const ang = (i / segments) * Math.PI * 2;
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+          const w1 = Math.sin(ang * 3 + seedOffset * 1.1) * 0.5 + 0.5;
+          const w2 = Math.sin(ang * 7 - seedOffset * 2.3 + 0.8) * 0.5 + 0.5;
+          const w3 = Math.sin(ang * 13 + seedOffset * 3.7 + 1.9) * 0.5 + 0.5;
+          const w4 = Math.sin(ang * 21 - seedOffset * 5.1 + 0.4) * 0.5 + 0.5;
+          const northBoost = Math.max(0, -sinA) * northBias;
+          const rawShape = Math.pow(w1 * 0.42 + w2 * 0.30 + w3 * 0.18 + w4 * 0.10, 1.15);
+          const peakH = minPeakH + (maxPeakH - minPeakH) * Math.min(1.18, rawShape + northBoost);
+          const ridgeR = innerR + (outerR - innerR) * (0.48 + (w2 - 0.5) * 0.18);
+          const r0 = innerR * (0.97 + w3 * 0.06);
+          const r1 = r0 + (ridgeR - r0) * 0.55;
+          const profileR = [r0, r1, ridgeR, outerR];
+          const profileY = [baseY - 1.8, baseY + peakH * 0.46, baseY + peakH, baseY - 2.6];
+          for (let r = 0; r < ringCount; r++) {
+            const idx = r * cols + i;
+            positions[idx * 3] = cosA * profileR[r];
+            positions[idx * 3 + 1] = profileY[r];
+            positions[idx * 3 + 2] = sinA * profileR[r];
+            if (r === 0 || r === 3) tmpCol.copy(baseCol);
+            else if (r === 1) tmpCol.copy(midCol);
+            else {
+              const crestMix = Math.max(0, Math.min(1, (peakH - minPeakH) / Math.max(1, maxPeakH - minPeakH)));
+              tmpCol.copy(midCol).lerp(peakCol, 0.55 + crestMix * 0.45);
+            }
+            colors[idx * 3] = tmpCol.r;
+            colors[idx * 3 + 1] = tmpCol.g;
+            colors[idx * 3 + 2] = tmpCol.b;
+          }
+        }
+        for (let r = 0; r < ringCount - 1; r++) {
+          for (let i = 0; i < segments; i++) {
+            const a = r * cols + i, b = r * cols + (i + 1), c = (r + 1) * cols + i, d = (r + 1) * cols + (i + 1);
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        const mat = unlit
+          ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })
+          : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide });
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = false;
+        m.receiveShadow = false;
+        m.frustumCulled = false;
+        m.matrixAutoUpdate = false;
+        m.updateMatrix();
+        return m;
+      };
+      const mountainHorizonGroupHtml = new THREE.Group();
+      mountainHorizonGroupHtml.position.set(-4.0, 0, -2.0);
+      mountainHorizonGroupHtml.add(
+        createSeoulMountainRingHtml({ innerR: 84, outerR: 112, baseY: -0.65, minPeakH: 7.5, maxPeakH: 19.5, segments: 160, seedOffset: 0.7, northBias: 0.24, baseHex: 0x4f7650, midHex: 0x6b9365, peakHex: 0x8bb07c, unlit: false }),
+        createSeoulMountainRingHtml({ innerR: 126, outerR: 164, baseY: -0.8, minPeakH: 15.0, maxPeakH: 34.0, segments: 160, seedOffset: 2.6, northBias: 0.28, baseHex: 0x678d91, midHex: 0x81a5b2, peakHex: 0xa4c1d2, unlit: false }),
+        createSeoulMountainRingHtml({ innerR: 186, outerR: 238, baseY: -1.0, minPeakH: 24.0, maxPeakH: 52.0, segments: 160, seedOffset: 4.9, northBias: 0.30, baseHex: 0x9ab7ce, midHex: 0xb1cae0, peakHex: 0xd0dfec, unlit: true })
+      );
+      mountainHorizonGroupHtml.matrixAutoUpdate = false;
+      mountainHorizonGroupHtml.updateMatrix();
+      scene.add(mountainHorizonGroupHtml);
+
       const w = container.clientWidth || window.innerWidth || 1200;
       const h = container.clientHeight || (window.innerHeight - 64) || 800;
 
-      const camera = new THREE.PerspectiveCamera(54, w / h, 0.1, 360);
+      const camera = new THREE.PerspectiveCamera(54, w / h, 0.1, 460);
       wmCamera = camera;
       applyWorldMapZoom();
 
@@ -9201,13 +9328,13 @@
       configureWmLightingParamsHtml(activeSeoulLightingHtml, false);
       followWmSun(wmCharPos.x, wmCharPos.z, true, false);
 
-      // Calm distant 5 PM horizon plane well below Seoul's sculpted -0.47 soil-cut skirt
+      // Distant misty valley & foothill floor well below Seoul's sculpted -0.47 soil-cut skirt, blending into the surrounding mountains
       const outerBackdrop = new THREE.Mesh(
-        new THREE.PlaneGeometry(520, 520),
-        new THREE.MeshStandardMaterial({ color: boostSeoulSrgbHexSatHtml(0x8fb5cf), roughness: 0.78, metalness: 0.05 })
+        new THREE.PlaneGeometry(680, 680),
+        new THREE.MeshStandardMaterial({ color: new THREE.Color(boostSeoulSrgbHexSatHtml(0x88a894)).convertSRGBToLinear(), roughness: 0.88, metalness: 0.02 })
       );
       outerBackdrop.rotation.x = -Math.PI / 2;
-      outerBackdrop.position.y = -0.56;
+      outerBackdrop.position.y = -0.58;
       outerBackdrop.receiveShadow = false;
       outerBackdrop.matrixAutoUpdate = false;
       outerBackdrop.updateMatrix();
@@ -9692,8 +9819,118 @@
         };
       };
 
+      const splitNormalizedUvGalleryRoofGeometryHtml = (geo, unitHeight) => {
+        const posAttr = geo.getAttribute('position');
+        const normAttr = geo.getAttribute('normal');
+        const uvAttr = geo.getAttribute('uv');
+        if (!posAttr || !uvAttr) return { bodyGeo: geo, roofGeo: null };
+        const vertCount = posAttr.count;
+        const indexAttr = geo.getIndex();
+        const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(vertCount / 3);
+        const roofMinY = unitHeight * 0.60;
+
+        const bodyRemap = new Int32Array(vertCount).fill(-1);
+        const roofRemap = new Int32Array(vertCount).fill(-1);
+        const bodyPos = [], bodyNorm = [], bodyUv = [], bodyIndices = [];
+        const roofPos = [], roofNorm = [], roofUv = [], roofIndices = [];
+        let bodyVertCount = 0, roofVertCount = 0;
+        const idxs = [0, 0, 0];
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+          const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+          const cy = (posAttr.getY(i0) + posAttr.getY(i1) + posAttr.getY(i2)) / 3;
+          const u = (uvAttr.getX(i0) + uvAttr.getX(i1) + uvAttr.getX(i2)) / 3;
+          const v = (uvAttr.getY(i0) + uvAttr.getY(i1) + uvAttr.getY(i2)) / 3;
+          const isRoofUv =
+            (u >= 0.495 && u <= 0.755 && v >= 0.0 && v <= 0.255) ||
+            (u >= 0.495 && u <= 1.0 && v >= 0.872 && v <= 0.942);
+          const isRoof = cy >= roofMinY && isRoofUv;
+          idxs[0] = i0; idxs[1] = i1; idxs[2] = i2;
+
+          if (isRoof) {
+            for (let k = 0; k < 3; k++) {
+              const vi = idxs[k];
+              let mapped = roofRemap[vi];
+              if (mapped === -1) {
+                mapped = roofVertCount++;
+                roofRemap[vi] = mapped;
+                roofPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
+                roofNorm.push(normAttr ? normAttr.getX(vi) : 0, normAttr ? normAttr.getY(vi) : 1, normAttr ? normAttr.getZ(vi) : 0);
+                roofUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
+              }
+              roofIndices.push(mapped);
+            }
+          } else {
+            for (let k = 0; k < 3; k++) {
+              const vi = idxs[k];
+              let mapped = bodyRemap[vi];
+              if (mapped === -1) {
+                mapped = bodyVertCount++;
+                bodyRemap[vi] = mapped;
+                bodyPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
+                bodyNorm.push(normAttr ? normAttr.getX(vi) : 0, normAttr ? normAttr.getY(vi) : 1, normAttr ? normAttr.getZ(vi) : 0);
+                bodyUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
+              }
+              bodyIndices.push(mapped);
+            }
+          }
+        }
+        if (roofIndices.length === 0) return { bodyGeo: geo, roofGeo: null };
+        const makeIndexedUvGeo = (p, n, uv, idx, vCount) => {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          g.setIndex(vCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+          g.computeBoundingBox();
+          g.computeBoundingSphere();
+          return g;
+        };
+        geo.dispose();
+        return {
+          bodyGeo: makeIndexedUvGeo(bodyPos, bodyNorm, bodyUv, bodyIndices, bodyVertCount),
+          roofGeo: makeIndexedUvGeo(roofPos, roofNorm, roofUv, roofIndices, roofVertCount)
+        };
+      };
+
+      const buildGalleryRoofShadeTextureHtml = (baseMap) => {
+        if (!baseMap || !baseMap.image) return null;
+        try {
+          const img = baseMap.image;
+          const w = Math.max(16, Math.min(256, Number(img.width) || 256));
+          const h = Math.max(16, Math.min(256, Number(img.height) || 256));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(img, 0, 0, w, h);
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const luma = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+            const shade = Math.max(0.72, Math.min(1.06, 0.78 + (luma - 0.24) * 1.15));
+            const v = Math.min(255, Math.max(170, Math.round(shade * 255)));
+            d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+          }
+          ctx.putImageData(imgData, 0, 0);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.flipY = baseMap.flipY;
+          tex.wrapS = baseMap.wrapS;
+          tex.wrapT = baseMap.wrapT;
+          if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+          tex.needsUpdate = true;
+          tex.userData = tex.userData || {};
+          tex.userData.shared = true;
+          return tex;
+        } catch (e) {
+          return null;
+        }
+      };
+
       const loadSeoulGalleryV3TemplateHtml = () => {
-        if (window.__ARTPOP_GALLERY_V3_TEMPLATE__ && window.__ARTPOP_GALLERY_V3_TEMPLATE__.hasV3_33KB) {
+        if (window.__ARTPOP_GALLERY_V3_TEMPLATE__ && window.__ARTPOP_GALLERY_V3_TEMPLATE__.hasBaseV2) {
           return Promise.resolve(window.__ARTPOP_GALLERY_V3_TEMPLATE__);
         }
         if (window.__ARTPOP_GALLERY_V3_PROMISE__) {
@@ -9747,6 +9984,18 @@
                 const isLamp = /warm lamp/i.test(mName);
                 if (isGlass) mat.depthWrite = false;
                 if (isLamp) mat.emissiveIntensity = Math.max(2.2, mat.emissiveIntensity || 2.2);
+                if (mat.map) {
+                  if (THREE.sRGBEncoding) mat.map.encoding = THREE.sRGBEncoding;
+                  mat.map.userData = mat.map.userData || {};
+                  mat.map.userData.shared = true;
+                  mat.map.needsUpdate = true;
+                }
+                if (mat.emissiveMap) {
+                  if (THREE.sRGBEncoding) mat.emissiveMap.encoding = THREE.sRGBEncoding;
+                  mat.emissiveMap.userData = mat.emissiveMap.userData || {};
+                  mat.emissiveMap.userData.shared = true;
+                  mat.emissiveMap.needsUpdate = true;
+                }
                 mat.needsUpdate = true;
 
                 rawParts.push({ geo: bakedGeo, mat, matName: mName, isGlass, isLamp });
@@ -9773,7 +10022,36 @@
                 geo.computeBoundingSphere();
 
                 // Building shadows come from the dedicated 12-tri Shadow Proxy InstancedMesh
-                if (/unified opaque palette/i.test(matName) && geo.getAttribute('color')) {
+                if (geo.getAttribute('uv') && mat.map) {
+                  const split = splitNormalizedUvGalleryRoofGeometryHtml(geo, unitHeight);
+                  split.bodyGeo.userData.shared = true;
+                  mat.userData.shared = true;
+                  parts.push({
+                    geometry: split.bodyGeo,
+                    material: mat,
+                    castShadow: false,
+                    receiveShadow: true,
+                    isRoof: false
+                  });
+                  if (split.roofGeo) {
+                    const roofShadeTex = buildGalleryRoofShadeTextureHtml(mat.map);
+                    const roofMat = new THREE.MeshStandardMaterial({
+                      color: 0xffffff,
+                      map: roofShadeTex || undefined,
+                      roughness: 0.76,
+                      metalness: 0.0
+                    });
+                    split.roofGeo.userData.shared = true;
+                    roofMat.userData.shared = true;
+                    parts.push({
+                      geometry: split.roofGeo,
+                      material: roofMat,
+                      castShadow: false,
+                      receiveShadow: true,
+                      isRoof: true
+                    });
+                  }
+                } else if (/unified opaque palette/i.test(matName) && geo.getAttribute('color')) {
                   const split = splitNormalizedGalleryRoofGeometryHtml(geo, unitHeight);
                   split.bodyGeo.userData.shared = true;
                   mat.userData.shared = true;
@@ -9814,7 +10092,7 @@
                 }
               }
 
-              const tpl = { parts, unitWidth, unitDepth, unitHeight, hasRoofSplit: true, hasIndexedLOD: true, hasV3_33KB: true };
+              const tpl = { parts, unitWidth, unitDepth, unitHeight, hasRoofSplit: true, hasIndexedLOD: true, hasBaseV2: true };
               window.__ARTPOP_GALLERY_V3_TEMPLATE__ = tpl;
               finishDispose(tpl);
             } catch (e) {
@@ -9823,9 +10101,9 @@
           };
 
           const parseB64 = () => {
-            if (typeof window.__ARTPOP_GALLERY_V3_GLB_B64__ === 'string' && window.__ARTPOP_GALLERY_V3_GLB_B64__.length > 0) {
+            if (typeof window.__ARTPOP_GALLERY_BASE_V2_GLB_B64__ === 'string' && window.__ARTPOP_GALLERY_BASE_V2_GLB_B64__.length > 0) {
               try {
-                const bin = atob(window.__ARTPOP_GALLERY_V3_GLB_B64__);
+                const bin = atob(window.__ARTPOP_GALLERY_BASE_V2_GLB_B64__);
                 const bytes = new Uint8Array(bin.length);
                 for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
                 gltfLoader.parse(bytes.buffer, '', onLoaded, () => finishDispose(null));
@@ -9837,7 +10115,7 @@
 
           const fallbackToB64 = async () => {
             if (parseB64()) return;
-            await loadScriptOnceHtml('./public/models/Gallery_v3_33KB.data.js');
+            await loadScriptOnceHtml('./public/models/ARTPOP_GALLERY_BASE_V2.data.js');
             if (!parseB64()) finishDispose(null);
           };
 
@@ -9845,10 +10123,10 @@
             fallbackToB64();
           } else {
             gltfLoader.load(
-              './public/models/Gallery_v3_33KB.glb',
+              './public/models/ARTPOP_GALLERY_BASE_V2.glb',
               onLoaded,
               undefined,
-              () => gltfLoader.load('/models/Gallery_v3_33KB.glb', onLoaded, undefined, fallbackToB64)
+              () => gltfLoader.load('/models/ARTPOP_GALLERY_BASE_V2.glb', onLoaded, undefined, fallbackToB64)
             );
           }
         });
@@ -11713,9 +11991,9 @@
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camZNow = wmCharPos.z + Math.cos(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camYNow = wmOrbit.pitch < 0
-            ? Math.max(0.28, 1.08 - upRatio * 0.55)
-            : Math.min(38.0, 1.08 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
-          const lookAtY = wmOrbit.pitch < 0 ? 0.70 + upRatio * 2.2 : 0.70;
+            ? Math.max(0.28, 0.95 - upRatio * 0.52)
+            : Math.min(38.0, 0.95 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
+          const lookAtY = wmOrbit.pitch < 0 ? 0.92 + upRatio * 2.4 : 0.92;
           camera.position.set(camX, camYNow, camZNow);
           camera.lookAt(wmCharPos.x, lookAtY, wmCharPos.z);
           const wmIsOverview = wmOrbit.distance >= 12.5;
@@ -14290,23 +14568,29 @@
         obj.receiveShadow = true;
         obj.castShadow = false;
         const nm = obj.name || '';
-        // Pull V2 skirting boards tightly flush against the ±3.000m walls (3mm crisp reveal, 11mm wall embed) with seamless corners
+        // Pull V2 skirting boards tightly flush against the ±3.000m walls (5mm crisp reveal, 9mm wall embed, 0.5mm lift above Y=0 floor seam)
         if (/^Skirting_North$/i.test(nm)) {
-          obj.position.z = -3.004;
+          obj.position.y = 0.033;
+          obj.position.z = -3.002;
         } else if (/^Skirting_South$/i.test(nm)) {
-          obj.position.z = 3.004;
+          obj.position.y = 0.033;
+          obj.position.z = 3.002;
         } else if (/^Skirting_West$/i.test(nm)) {
-          obj.position.x = -3.004;
+          obj.position.y = 0.033;
+          obj.position.x = -3.002;
           obj.scale.z = 3.0 / 2.986;
         } else if (/^Skirting_East_After_Door$/i.test(nm)) {
-          obj.position.x = 3.004;
+          obj.position.y = 0.033;
+          obj.position.x = 3.002;
           obj.position.z = -2.69;
           obj.scale.z = 0.31 / 0.303;
         } else if (/^Skirting_East_Before_Door$/i.test(nm)) {
-          obj.position.x = 3.004;
+          obj.position.y = 0.033;
+          obj.position.x = 3.002;
           obj.position.z = 0.84;
           obj.scale.z = 2.16 / 2.153;
         }
+        // Skirting ALWAYS follows wall material changes ONLY — never floor material changes!
         if (overrides && overrides.customWallMat && (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm))) {
           obj.material = overrides.customWallMat;
         } else if (overrides && overrides.customCeilMat && /^Ceiling_Surface$/i.test(nm)) {
@@ -15040,7 +15324,10 @@
       const activeV2SceneRef = gScene;
       let interiorV2GroupHtml = null;
       let v2LoadFailedHtml = false;
+      const invisibleWallProxyMatHtml = new THREE.MeshBasicMaterial({ visible: false });
       const defaultV2MaterialsHtml = new Map();
+      let appliedWallpaperIdHtml = activeDecor ? activeDecor.wallpaper : DEFAULT_CUBE_DECOR.wallpaper;
+      let appliedFloorIdHtml = activeDecor ? activeDecor.floor : DEFAULT_CUBE_DECOR.floor;
       let activeWainscotingGroupHtml = null;
       let wainscotingLoadGenHtml = 0;
 
@@ -15066,7 +15353,7 @@
           });
       };
 
-      const applyCurrentWallFloorToMeshesHtml = () => {
+      const applyWallPartToMeshesHtml = () => {
         const nextBg = new THREE.Color(
           activeCustomWallSpecHtml ? activeCustomWallSpecHtml.bgColor : 0xf2eee8
         ).convertSRGBToLinear();
@@ -15076,22 +15363,19 @@
           interiorV2GroupHtml.traverse((obj) => {
             if (!obj.isMesh) return;
             const nm = obj.name || '';
+            // Wall + Skirting always change together strictly on wallpaper change
             if (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm)) {
               obj.material = activeCustomWallSpecHtml
                 ? activeCustomWallSpecHtml.wallMat
                 : (defaultV2MaterialsHtml.get(obj) || obj.material);
+              const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+              for (let i = 0; i < mats.length; i++) if (mats[i]) mats[i].needsUpdate = true;
             } else if (/^Ceiling_Surface$/i.test(nm)) {
               obj.material = activeCustomWallSpecHtml
                 ? activeCustomWallSpecHtml.ceilMat
                 : (defaultV2MaterialsHtml.get(obj) || obj.material);
-            } else if (/^Floor_Surface$/i.test(nm)) {
-              obj.material = activeCustomFloorMatHtml
-                ? activeCustomFloorMatHtml
-                : (defaultV2MaterialsHtml.get(obj) || obj.material);
-            }
-            const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-            for (let i = 0; i < mats.length; i++) {
-              if (mats[i]) mats[i].needsUpdate = true;
+              const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+              for (let i = 0; i < mats.length; i++) if (mats[i]) mats[i].needsUpdate = true;
             }
           });
         } else if (v2LoadFailedHtml) {
@@ -15099,25 +15383,53 @@
             w.material = activeCustomWallSpecHtml ? activeCustomWallSpecHtml.wallMat : wallMat;
           });
           ceiling.material = activeCustomWallSpecHtml ? activeCustomWallSpecHtml.ceilMat : ceilMat;
+        }
+      };
+
+      const applyFloorPartToMeshesHtml = () => {
+        if (interiorV2GroupHtml) {
+          interiorV2GroupHtml.traverse((obj) => {
+            if (!obj.isMesh) return;
+            const nm = obj.name || '';
+            // Floor change ONLY updates Floor_Surface — NEVER Skirting_* or Wall_*!
+            if (/^Floor_Surface$/i.test(nm)) {
+              obj.material = activeCustomFloorMatHtml
+                ? activeCustomFloorMatHtml
+                : (defaultV2MaterialsHtml.get(obj) || obj.material);
+              const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+              for (let i = 0; i < mats.length; i++) if (mats[i]) mats[i].needsUpdate = true;
+            }
+          });
+        } else if (v2LoadFailedHtml) {
           floorMesh.material = activeCustomFloorMatHtml ? activeCustomFloorMatHtml : floorMat;
         }
       };
 
+      // Completely decouple Wall+Skirting updates from Floor updates so changing floor NEVER affects Skirting_*!
       const applyWallAndFloorInPlaceHtml = (nextDecorRaw) => {
         if (!isCustomCube || gScene !== activeV2SceneRef) return;
         const norm = sbNormalizeCubeDecor(nextDecorRaw);
-        const prevWallSpec = activeCustomWallSpecHtml;
-        const prevFloorMat = activeCustomFloorMatHtml;
-        activeCustomWallSpecHtml = buildPreparedCustomWallSpecHtml(norm.wallpaper);
-        activeCustomFloorMatHtml = buildPreparedCustomFloorMatHtml(norm.floor);
-        applyCurrentWallFloorToMeshesHtml();
-        syncWainscotingInPlaceHtml(norm.wallpaper);
-        if (prevWallSpec) {
-          disposeCustomMatHtml(prevWallSpec.wallMat);
-          disposeCustomMatHtml(prevWallSpec.ceilMat);
+        const wallpaperChanged = norm.wallpaper !== appliedWallpaperIdHtml;
+        const floorChanged = norm.floor !== appliedFloorIdHtml;
+        if (wallpaperChanged) {
+          const prevWallSpec = activeCustomWallSpecHtml;
+          activeCustomWallSpecHtml = buildPreparedCustomWallSpecHtml(norm.wallpaper);
+          applyWallPartToMeshesHtml();
+          syncWainscotingInPlaceHtml(norm.wallpaper);
+          if (prevWallSpec) {
+            disposeCustomMatHtml(prevWallSpec.wallMat);
+            disposeCustomMatHtml(prevWallSpec.ceilMat);
+          }
+          appliedWallpaperIdHtml = norm.wallpaper;
         }
-        if (prevFloorMat) {
-          disposeCustomMatHtml(prevFloorMat);
+        if (floorChanged) {
+          const prevFloorMat = activeCustomFloorMatHtml;
+          activeCustomFloorMatHtml = buildPreparedCustomFloorMatHtml(norm.floor);
+          applyFloorPartToMeshesHtml();
+          if (prevFloorMat) {
+            disposeCustomMatHtml(prevFloorMat);
+          }
+          appliedFloorIdHtml = norm.floor;
         }
         gLastAppliedRoomDecor = norm;
       };
@@ -15133,28 +15445,29 @@
                 defaultV2MaterialsHtml.set(o, o.material);
               }
             });
-            prepareGalleryAssetV2Html(interiorV2, {
-              customWallMat: activeCustomWallSpecHtml ? activeCustomWallSpecHtml.wallMat : null,
-              customCeilMat: activeCustomWallSpecHtml ? activeCustomWallSpecHtml.ceilMat : null,
-              customFloorMat: activeCustomFloorMatHtml
-            });
+            prepareGalleryAssetV2Html(interiorV2);
             let hasV2Mesh = false;
             interiorV2.traverse((o) => { if (o.isMesh) hasV2Mesh = true; });
             if (hasV2Mesh) {
               interiorV2GroupHtml = interiorV2;
               activeV2SceneRef.add(interiorV2);
-              // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement!)
+              // Hide placeholder shell using dedicated invisible raycast proxy (keeps roomWallMeshes raycastable without EVER rendering over V2 walls!)
               floorMesh.visible = false;
               ceiling.visible = false;
               wallMat.visible = false;
-              applyCurrentWallFloorToMeshesHtml();
+              roomWallMeshes.forEach((w) => {
+                w.material = invisibleWallProxyMatHtml;
+              });
+              applyWallPartToMeshesHtml();
+              applyFloorPartToMeshesHtml();
             }
           })
           .catch((err) => {
             console.warn('[GalleryV2] Failed to load ARTPOP_Gallery_Interior_V2.glb:', err);
             if (gScene !== activeV2SceneRef) return;
             v2LoadFailedHtml = true;
-            applyCurrentWallFloorToMeshesHtml();
+            applyWallPartToMeshesHtml();
+            applyFloorPartToMeshesHtml();
           });
 
         // 3D 화이트 웨인스코팅 몰딩 GLB 장착 (벽지 = wall_wainscoting_white 선택 시)

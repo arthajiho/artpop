@@ -196,23 +196,29 @@ export function prepareGalleryAssetV2(
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     const nm = mesh.name || '';
-    // Pull V2 skirting boards tightly flush against the ±3.000m walls (3mm crisp reveal, 11mm wall embed) with seamless corners
+    // Pull V2 skirting boards tightly flush against the ±3.000m walls (5mm crisp reveal, 9mm wall embed, 0.5mm lift above Y=0 floor seam)
     if (/^Skirting_North$/i.test(nm)) {
-      mesh.position.z = -3.004;
+      mesh.position.y = 0.033;
+      mesh.position.z = -3.002;
     } else if (/^Skirting_South$/i.test(nm)) {
-      mesh.position.z = 3.004;
+      mesh.position.y = 0.033;
+      mesh.position.z = 3.002;
     } else if (/^Skirting_West$/i.test(nm)) {
-      mesh.position.x = -3.004;
+      mesh.position.y = 0.033;
+      mesh.position.x = -3.002;
       mesh.scale.z = 3.0 / 2.986;
     } else if (/^Skirting_East_After_Door$/i.test(nm)) {
-      mesh.position.x = 3.004;
+      mesh.position.y = 0.033;
+      mesh.position.x = 3.002;
       mesh.position.z = -2.69;
       mesh.scale.z = 0.31 / 0.303;
     } else if (/^Skirting_East_Before_Door$/i.test(nm)) {
-      mesh.position.x = 3.004;
+      mesh.position.y = 0.033;
+      mesh.position.x = 3.002;
       mesh.position.z = 0.84;
       mesh.scale.z = 2.16 / 2.153;
     }
+    // Skirting ALWAYS follows wall material changes ONLY — never floor material changes!
     if (overrides?.customWallMat && (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm))) {
       mesh.material = overrides.customWallMat;
     } else if (overrides?.customCeilMat && /^Ceiling_Surface$/i.test(nm)) {

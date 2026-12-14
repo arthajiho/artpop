@@ -265,6 +265,135 @@ function boostTextureSaturationOnce(
   }
 }
 
+/**
+ * Builds a single ultra-lightweight 360-degree layered mountain ridge ring centered around Seoul.
+ * Uses vertex-colored vertical gradient (foothill -> mid-slope -> misty peak) with zero texture overhead.
+ */
+function createSeoulMountainRingMesh(opts: {
+  innerR: number;
+  outerR: number;
+  baseY: number;
+  minPeakH: number;
+  maxPeakH: number;
+  segments: number;
+  seedOffset: number;
+  northBias: number;
+  baseHex: number;
+  midHex: number;
+  peakHex: number;
+  unlit?: boolean;
+}): THREE.Mesh {
+  const {
+    innerR,
+    outerR,
+    baseY,
+    minPeakH,
+    maxPeakH,
+    segments,
+    seedOffset,
+    northBias,
+    baseHex,
+    midHex,
+    peakHex,
+    unlit = false,
+  } = opts;
+
+  const baseCol = new THREE.Color(boostSrgbHexSaturation(baseHex));
+  const midCol = new THREE.Color(boostSrgbHexSaturation(midHex));
+  const peakCol = new THREE.Color(boostSrgbHexSaturation(peakHex));
+  const tmpCol = new THREE.Color();
+
+  // 4 rings along cross-section: inner base -> inner mid slope -> ridge crest -> outer back drop
+  const ringCount = 4;
+  const cols = segments + 1;
+  const positions = new Float32Array(ringCount * cols * 3);
+  const colors = new Float32Array(ringCount * cols * 3);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const ang = t * Math.PI * 2;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+
+    // Multi-harmonic natural ridge silhouette (deterministic, smooth, higher Bukhansan peaks toward -Z North)
+    const w1 = Math.sin(ang * 3 + seedOffset * 1.1) * 0.5 + 0.5;
+    const w2 = Math.sin(ang * 7 - seedOffset * 2.3 + 0.8) * 0.5 + 0.5;
+    const w3 = Math.sin(ang * 13 + seedOffset * 3.7 + 1.9) * 0.5 + 0.5;
+    const w4 = Math.sin(ang * 21 - seedOffset * 5.1 + 0.4) * 0.5 + 0.5;
+    const northBoost = Math.max(0, -sinA) * northBias;
+    const rawShape = Math.pow(w1 * 0.42 + w2 * 0.30 + w3 * 0.18 + w4 * 0.10, 1.15);
+    const peakH = minPeakH + (maxPeakH - minPeakH) * Math.min(1.18, rawShape + northBoost);
+    const ridgeR = innerR + (outerR - innerR) * (0.48 + (w2 - 0.5) * 0.18);
+    const r0 = innerR * (0.97 + w3 * 0.06);
+    const r1 = r0 + (ridgeR - r0) * 0.55;
+    const r2 = ridgeR;
+    const r3 = outerR;
+
+    const profileR = [r0, r1, r2, r3];
+    const profileY = [baseY - 1.8, baseY + peakH * 0.46, baseY + peakH, baseY - 2.6];
+
+    for (let r = 0; r < ringCount; r++) {
+      const idx = r * cols + i;
+      positions[idx * 3] = cosA * profileR[r];
+      positions[idx * 3 + 1] = profileY[r];
+      positions[idx * 3 + 2] = sinA * profileR[r];
+
+      if (r === 0 || r === 3) {
+        tmpCol.copy(baseCol);
+      } else if (r === 1) {
+        tmpCol.copy(midCol);
+      } else {
+        // Subtle warm sunlit variation on higher peaks
+        const crestMix = Math.max(0, Math.min(1, (peakH - minPeakH) / Math.max(1, maxPeakH - minPeakH)));
+        tmpCol.copy(midCol).lerp(peakCol, 0.55 + crestMix * 0.45);
+      }
+      colors[idx * 3] = tmpCol.r;
+      colors[idx * 3 + 1] = tmpCol.g;
+      colors[idx * 3 + 2] = tmpCol.b;
+    }
+  }
+
+  for (let r = 0; r < ringCount - 1; r++) {
+    for (let i = 0; i < segments; i++) {
+      const a = r * cols + i;
+      const b = r * cols + (i + 1);
+      const c = (r + 1) * cols + i;
+      const d = (r + 1) * cols + (i + 1);
+      // Faces point inward toward Seoul center (camera inside ring)
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = unlit
+    ? new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        fog: false,
+      })
+    : new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.96,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  return mesh;
+}
+
 export function configureSeoulLighting(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -276,28 +405,81 @@ export function configureSeoulLighting(
 
   let activeSpec: SeoulLightingJson = initialSpec;
 
-  // 5:00 PM late-afternoon clear blue-to-warm-cream sky dome & gentle golden mist (+3% non-building saturation, +2% warmer color temp)
-  scene.background = new THREE.Color(boostSrgbHexSaturation(0xcad8e5));
-  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xeae0c8), 0.0032);
+  // Clear blue-to-warm-horizon sky dome with soft painterly clouds & gentle atmospheric mountain mist
+  scene.background = new THREE.Color(boostSrgbHexSaturation(0xbdd7ec));
+  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xe5e3d6), 0.0022);
   if (typeof document !== 'undefined') {
     const skyCv = document.createElement('canvas');
-    skyCv.width = 4;
-    skyCv.height = 256;
+    skyCv.width = 1024;
+    skyCv.height = 512;
     const sCtx = skyCv.getContext('2d');
     if (sCtx) {
-      const grad = sCtx.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0.0, boostSrgbHexSaturation('#72a0cc'));
-      grad.addColorStop(0.24, boostSrgbHexSaturation('#a2c3dc'));
-      grad.addColorStop(0.42, boostSrgbHexSaturation('#ddd6c9'));
-      grad.addColorStop(0.50, boostSrgbHexSaturation('#f7ddbb'));
-      grad.addColorStop(0.58, boostSrgbHexSaturation('#cfd5d4'));
-      grad.addColorStop(1.0, boostSrgbHexSaturation('#8cafc4'));
+      const grad = sCtx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0.0, boostSrgbHexSaturation('#4f8fd1'));
+      grad.addColorStop(0.18, boostSrgbHexSaturation('#73b0e4'));
+      grad.addColorStop(0.35, boostSrgbHexSaturation('#a9d2f2'));
+      grad.addColorStop(0.46, boostSrgbHexSaturation('#dce8ef'));
+      grad.addColorStop(0.515, boostSrgbHexSaturation('#f7e6c8'));
+      grad.addColorStop(0.57, boostSrgbHexSaturation('#d4e0dc'));
+      grad.addColorStop(1.0, boostSrgbHexSaturation('#8eafaa'));
       sCtx.fillStyle = grad;
-      sCtx.fillRect(0, 0, 4, 256);
+      sCtx.fillRect(0, 0, 1024, 512);
+
+      // Soft late-afternoon sun glow on the western horizon
+      const sunGrad = sCtx.createRadialGradient(210, 232, 8, 210, 232, 165);
+      sunGrad.addColorStop(0.0, 'rgba(255, 249, 224, 0.72)');
+      sunGrad.addColorStop(0.35, 'rgba(255, 236, 194, 0.32)');
+      sunGrad.addColorStop(1.0, 'rgba(255, 236, 194, 0.0)');
+      sCtx.fillStyle = sunGrad;
+      sCtx.fillRect(0, 40, 420, 360);
+
+      // Soft painterly cumulus clouds scattered across the 360° upper-mid sky
+      const cloudClusters = [
+        { x: 110, y: 158, rx: 86, ry: 22 },
+        { x: 280, y: 122, rx: 98, ry: 25 },
+        { x: 430, y: 172, rx: 78, ry: 20 },
+        { x: 565, y: 138, rx: 112, ry: 27 },
+        { x: 725, y: 164, rx: 90, ry: 22 },
+        { x: 875, y: 130, rx: 104, ry: 24 },
+        { x: 980, y: 175, rx: 74, ry: 18 },
+        { x: 195, y: 195, rx: 68, ry: 15 },
+        { x: 645, y: 198, rx: 76, ry: 16 },
+        { x: 355, y: 204, rx: 64, ry: 14 },
+        { x: 810, y: 196, rx: 72, ry: 15 },
+      ];
+      for (let ci = 0; ci < cloudClusters.length; ci++) {
+        const cl = cloudClusters[ci];
+        for (let puff = 0; puff < 5; puff++) {
+          const ox = (puff - 2) * (cl.rx * 0.28);
+          const oy = Math.sin(puff * 1.4 + ci) * (cl.ry * 0.32);
+          const pr = cl.ry * (0.95 + (puff === 2 ? 0.55 : puff === 1 || puff === 3 ? 0.25 : 0));
+          const px = (cl.x + ox + 1024) % 1024;
+          const py = cl.y + oy;
+          // Draw wrapped across seam when close to 0 or 1024
+          const drawPuff = (dx: number) => {
+            sCtx.save();
+            sCtx.translate(dx, py);
+            sCtx.scale(1.85, 0.72);
+            const cg = sCtx.createRadialGradient(0, -pr * 0.22, pr * 0.1, 0, 0, pr);
+            cg.addColorStop(0.0, 'rgba(255, 253, 248, 0.62)');
+            cg.addColorStop(0.55, 'rgba(248, 251, 255, 0.32)');
+            cg.addColorStop(1.0, 'rgba(232, 240, 248, 0.0)');
+            sCtx.fillStyle = cg;
+            sCtx.beginPath();
+            sCtx.arc(0, 0, pr, 0, Math.PI * 2);
+            sCtx.fill();
+            sCtx.restore();
+          };
+          drawPuff(px);
+          if (px < 140) drawPuff(px + 1024);
+          if (px > 884) drawPuff(px - 1024);
+        }
+      }
+
       const skyTex = new THREE.CanvasTexture(skyCv);
       skyTex.colorSpace = THREE.SRGBColorSpace;
       const skyDome = new THREE.Mesh(
-        new THREE.SphereGeometry(280, 24, 16),
+        new THREE.SphereGeometry(340, 32, 20),
         new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
       );
       skyDome.matrixAutoUpdate = false;
@@ -305,6 +487,60 @@ export function configureSeoulLighting(
       scene.add(skyDome);
     }
   }
+
+  // 3-layer 360° panoramic distant Seoul mountain ranges surrounding the island (3 static draw calls, 0 CPU cost)
+  const mountainHorizonGroup = new THREE.Group();
+  mountainHorizonGroup.position.set(-4.0, 0, -2.0);
+  mountainHorizonGroup.add(
+    // Layer 1: Near lush sunlit foothills (Bukhansan / Namsan / Gwanaksan green ridges)
+    createSeoulMountainRingMesh({
+      innerR: 84,
+      outerR: 112,
+      baseY: -0.65,
+      minPeakH: 7.5,
+      maxPeakH: 19.5,
+      segments: 160,
+      seedOffset: 0.7,
+      northBias: 0.24,
+      baseHex: 0x4f7650,
+      midHex: 0x6b9365,
+      peakHex: 0x8bb07c,
+      unlit: false,
+    }),
+    // Layer 2: Mid atmospheric teal-blue-green mountain range
+    createSeoulMountainRingMesh({
+      innerR: 126,
+      outerR: 164,
+      baseY: -0.8,
+      minPeakH: 15.0,
+      maxPeakH: 34.0,
+      segments: 160,
+      seedOffset: 2.6,
+      northBias: 0.28,
+      baseHex: 0x678d91,
+      midHex: 0x81a5b2,
+      peakHex: 0xa4c1d2,
+      unlit: false,
+    }),
+    // Layer 3: Far dreamy alpine silhouette blending into the afternoon horizon sky
+    createSeoulMountainRingMesh({
+      innerR: 186,
+      outerR: 238,
+      baseY: -1.0,
+      minPeakH: 24.0,
+      maxPeakH: 52.0,
+      segments: 160,
+      seedOffset: 4.9,
+      northBias: 0.30,
+      baseHex: 0x9ab7ce,
+      midHex: 0xb1cae0,
+      peakHex: 0xd0dfec,
+      unlit: true,
+    })
+  );
+  mountainHorizonGroup.matrixAutoUpdate = false;
+  mountainHorizonGroup.updateMatrix();
+  scene.add(mountainHorizonGroup);
 
   const hemiLight = new THREE.HemisphereLight(
     new THREE.Color(activeSpec.hemisphere.sky),
@@ -2180,10 +2416,174 @@ function splitNormalizedGalleryRoofGeometry(
 }
 
 /**
- * Loads & normalizes /models/Gallery_v3_33KB.glb once (Draco WASM, 32KB, ~3.6k tris),
- * strips the 200m 'Studio background' backdrop primitive, bakes node transforms,
- * seats base flush at Y = 0, centers XZ at (0, 0), scales max footprint to 0.96 units (1x1 slot),
- * and splits the slate roof shingles into an instance-colorable indexed mesh preserving 3D shingle detail.
+ * Splits UV-atlas gallery geometry (ARTPOP_GALLERY_BASE_V2.glb) into:
+ * - bodyGeo (walls, glowing windows, purple gallery banner, skylight, plants, door, trim)
+ * - roofGeo (sloped slate roof planes & 3D shingles above 60% height so each building gets Supabase multi-color roofs!)
+ */
+function splitNormalizedUvGalleryRoofGeometry(
+  geo: THREE.BufferGeometry,
+  unitHeight: number
+): { bodyGeo: THREE.BufferGeometry; roofGeo: THREE.BufferGeometry | null } {
+  const posAttr = geo.getAttribute('position');
+  const normAttr = geo.getAttribute('normal');
+  const uvAttr = geo.getAttribute('uv');
+  if (!posAttr || !uvAttr) {
+    return { bodyGeo: geo, roofGeo: null };
+  }
+
+  const vertCount = posAttr.count;
+  const indexAttr = geo.getIndex();
+  const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(vertCount / 3);
+  const roofMinY = unitHeight * 0.60;
+
+  const bodyRemap = new Int32Array(vertCount).fill(-1);
+  const roofRemap = new Int32Array(vertCount).fill(-1);
+
+  const bodyPos: number[] = [];
+  const bodyNorm: number[] = [];
+  const bodyUv: number[] = [];
+  const bodyIndices: number[] = [];
+  let bodyVertCount = 0;
+
+  const roofPos: number[] = [];
+  const roofNorm: number[] = [];
+  const roofUv: number[] = [];
+  const roofIndices: number[] = [];
+  let roofVertCount = 0;
+
+  const triVerts = [0, 0, 0];
+
+  for (let t = 0; t < triCount; t++) {
+    const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+    const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+    const cy = (posAttr.getY(i0) + posAttr.getY(i1) + posAttr.getY(i2)) / 3;
+    const u = (uvAttr.getX(i0) + uvAttr.getX(i1) + uvAttr.getX(i2)) / 3;
+    const v = (uvAttr.getY(i0) + uvAttr.getY(i1) + uvAttr.getY(i2)) / 3;
+
+    // ARTPOP_GALLERY_BASE_V2 atlas roof UV regions (glTF flipY=false: v=0 top of PNG):
+    // 1) Main sloped roof deck: u in [0.495, 0.755], v in [0.0, 0.255]
+    // 2) 3D slate shingles & ridge trim: u in [0.495, 1.0], v in [0.872, 0.942]
+    const isRoofUv =
+      (u >= 0.495 && u <= 0.755 && v >= 0.0 && v <= 0.255) ||
+      (u >= 0.495 && u <= 1.0 && v >= 0.872 && v <= 0.942);
+    const isRoof = cy >= roofMinY && isRoofUv;
+
+    triVerts[0] = i0;
+    triVerts[1] = i1;
+    triVerts[2] = i2;
+
+    if (isRoof) {
+      for (let k = 0; k < 3; k++) {
+        const vi = triVerts[k];
+        let mapped = roofRemap[vi];
+        if (mapped === -1) {
+          mapped = roofVertCount++;
+          roofRemap[vi] = mapped;
+          roofPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
+          if (normAttr) {
+            roofNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
+          } else {
+            roofNorm.push(0, 1, 0);
+          }
+          roofUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
+        }
+        roofIndices.push(mapped);
+      }
+    } else {
+      for (let k = 0; k < 3; k++) {
+        const vi = triVerts[k];
+        let mapped = bodyRemap[vi];
+        if (mapped === -1) {
+          mapped = bodyVertCount++;
+          bodyRemap[vi] = mapped;
+          bodyPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
+          if (normAttr) {
+            bodyNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
+          } else {
+            bodyNorm.push(0, 1, 0);
+          }
+          bodyUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
+        }
+        bodyIndices.push(mapped);
+      }
+    }
+  }
+
+  if (roofIndices.length === 0) {
+    return { bodyGeo: geo, roofGeo: null };
+  }
+
+  const buildIndexedUvGeo = (p: number[], n: number[], uv: number[], idx: number[], vCount: number) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(
+      vCount > 65535
+        ? new THREE.Uint32BufferAttribute(idx, 1)
+        : new THREE.Uint16BufferAttribute(idx, 1)
+    );
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return g;
+  };
+
+  geo.dispose();
+  return {
+    bodyGeo: buildIndexedUvGeo(bodyPos, bodyNorm, bodyUv, bodyIndices, bodyVertCount),
+    roofGeo: buildIndexedUvGeo(roofPos, roofNorm, roofUv, roofIndices, roofVertCount),
+  };
+}
+
+/**
+ * Generates a white-balanced grayscale shade texture from the base atlas so per-instance
+ * Supabase roof colors tint vibrantly while preserving the 3D shingle shading variation.
+ */
+function buildGalleryRoofShadeTexture(baseMap: THREE.Texture | null | undefined): THREE.Texture | null {
+  if (typeof document === 'undefined' || !baseMap || !baseMap.image) return null;
+  try {
+    const img = baseMap.image as HTMLImageElement | ImageBitmap | HTMLCanvasElement;
+    const w = Math.max(16, Math.min(256, Number((img as { width?: number }).width) || 256));
+    const h = Math.max(16, Math.min(256, Number((img as { height?: number }).height) || 256));
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const luma = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      // Map dark slate shingle luma (~0.15..0.45) to clean bright grayscale (~0.74..1.08)
+      const shade = Math.max(0.72, Math.min(1.06, 0.78 + (luma - 0.24) * 1.15));
+      const v = Math.min(255, Math.max(170, Math.round(shade * 255)));
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.flipY = baseMap.flipY;
+    tex.wrapS = baseMap.wrapS;
+    tex.wrapT = baseMap.wrapT;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    tex.userData.shared = true;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads & normalizes /models/ARTPOP_GALLERY_BASE_V2.glb once (Draco WASM, 23KB, ~4.6k tris),
+ * bakes node transforms, seats base flush at Y = 0, centers XZ at (0, 0), scales max footprint
+ * to 0.96 units (1x1 slot), and splits the roof tiles into an instance-colorable indexed mesh
+ * preserving shingle detail & warm emissive gallery windows (only 2 draw calls for all 500+ plots!).
  */
 export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
   if (cachedGalleryV3Promise) return cachedGalleryV3Promise;
@@ -2193,7 +2593,7 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
     loader.setDRACOLoader(getSharedSeoulDracoLoader());
 
     loader.load(
-      '/models/Gallery_v3_33KB.glb',
+      '/models/ARTPOP_GALLERY_BASE_V2.glb',
       (gltf) => {
         try {
           const root = gltf.scene;
@@ -2217,7 +2617,7 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
             const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
             if (!mat) return;
             const mName = String(mat.name || '');
-            // Strip giant 200x200 studio backdrop embedded inside the GLB
+            // Strip any giant studio backdrop if present
             if (/studio background/i.test(mName)) {
               mat.dispose();
               return;
@@ -2239,6 +2639,16 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
             }
             if (isLamp) {
               stdMat.emissiveIntensity = Math.max(1.6, stdMat.emissiveIntensity || 1.6);
+            }
+            if (stdMat.map) {
+              stdMat.map.colorSpace = THREE.SRGBColorSpace;
+              stdMat.map.userData.shared = true;
+              stdMat.map.needsUpdate = true;
+            }
+            if (stdMat.emissiveMap) {
+              stdMat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+              stdMat.emissiveMap.userData.shared = true;
+              stdMat.emissiveMap.needsUpdate = true;
             }
             stdMat.needsUpdate = true;
 
@@ -2267,9 +2677,39 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
             geo.computeBoundingBox();
             geo.computeBoundingSphere();
 
+            const stdMat = mat as THREE.MeshStandardMaterial;
             // Building shadows are handled by a dedicated 12-tri shadow proxy InstancedMesh
-            // so high-poly Gallery_v3 geometry never renders into the shadow pass!
-            if (/unified opaque palette/i.test(matName) && geo.getAttribute('color')) {
+            // so detailed gallery geometry never renders into the shadow pass!
+            if (geo.getAttribute('uv') && stdMat.map) {
+              const { bodyGeo, roofGeo } = splitNormalizedUvGalleryRoofGeometry(geo, unitHeight);
+              bodyGeo.userData.shared = true;
+              mat.userData.shared = true;
+              parts.push({
+                geometry: bodyGeo,
+                material: mat,
+                castShadow: false,
+                receiveShadow: true,
+                isRoof: false,
+              });
+              if (roofGeo) {
+                const roofShadeTex = buildGalleryRoofShadeTexture(stdMat.map);
+                const roofMat = new THREE.MeshStandardMaterial({
+                  color: 0xffffff,
+                  map: roofShadeTex || undefined,
+                  roughness: 0.76,
+                  metalness: 0.0,
+                });
+                roofGeo.userData.shared = true;
+                roofMat.userData.shared = true;
+                parts.push({
+                  geometry: roofGeo,
+                  material: roofMat,
+                  castShadow: false,
+                  receiveShadow: true,
+                  isRoof: true,
+                });
+              }
+            } else if (/unified opaque palette/i.test(matName) && geo.getAttribute('color')) {
               const { bodyGeo, roofGeo } = splitNormalizedGalleryRoofGeometry(geo, unitHeight);
               bodyGeo.userData.shared = true;
               mat.userData.shared = true;

@@ -733,13 +733,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     scene.add(ceiling);
 
     let interiorV2Group: THREE.Group | null = null;
+    let v2LoadFailed = false;
+    const invisibleWallProxyMat = new THREE.MeshBasicMaterial({ visible: false });
     const defaultV2Materials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     let activeCustomWallSpec: ReturnType<typeof createCubeWallMaterials> | null = null;
     let activeCustomFloorMat: THREE.MeshStandardMaterial | null = null;
+    let appliedWallpaperId: string | null = null;
+    let appliedFloorId: string | null = null;
     let activeWainscotingGroup: THREE.Group | null = null;
     let wainscotingLoadGen = 0;
 
-    const disposeCustomWallAndFloorMaterials = () => {
+    const disposeCustomWallMaterials = () => {
       if (activeCustomWallSpec) {
         if (activeCustomWallSpec.wallMat.map) activeCustomWallSpec.wallMat.map.dispose();
         activeCustomWallSpec.wallMat.dispose();
@@ -747,6 +751,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         activeCustomWallSpec.ceilMat.dispose();
         activeCustomWallSpec = null;
       }
+    };
+
+    const disposeCustomFloorMaterial = () => {
       if (activeCustomFloorMat) {
         if (activeCustomFloorMat.map) activeCustomFloorMat.map.dispose();
         activeCustomFloorMat.dispose();
@@ -754,87 +761,126 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
     };
 
-    const applyWallAndFloorInPlace = (nextWallpaperId: string, nextFloorId: string) => {
+    const disposeCustomWallAndFloorMaterials = () => {
+      disposeCustomWallMaterials();
+      disposeCustomFloorMaterial();
+      invisibleWallProxyMat.dispose();
+    };
+
+    // Completely decouple Wall+Skirting+Ceiling updates from Floor updates so changing floor NEVER
+    // touches, resets, reloads, or flickers Skirting_* or Wall_* meshes!
+    const applyWallAndFloorInPlace = (nextWallpaperId: string, nextFloorId: string, forceApply = false) => {
       if (isSceneDisposed || !isCustomCube) return;
-      const useCustomWall = Boolean(nextWallpaperId && nextWallpaperId !== DEFAULT_CUBE_DECOR.wallpaper);
-      const useCustomFloor = Boolean(nextFloorId && nextFloorId !== DEFAULT_CUBE_DECOR.floor);
+      const wallpaperChanged = forceApply || nextWallpaperId !== appliedWallpaperId;
+      const floorChanged = forceApply || nextFloorId !== appliedFloorId;
 
-      const nextWallSpec = useCustomWall ? createCubeWallMaterials(nextWallpaperId) : null;
-      if (nextWallSpec) {
-        nextWallSpec.wallMat.emissiveIntensity = 0;
-        nextWallSpec.ceilMat.emissiveIntensity = 0;
-        if (nextWallSpec.wallMat.map) {
-          nextWallSpec.wallMat.map.colorSpace = THREE.SRGBColorSpace;
-          nextWallSpec.wallMat.map.needsUpdate = true;
+      if (wallpaperChanged) {
+        const useCustomWall = Boolean(nextWallpaperId && nextWallpaperId !== DEFAULT_CUBE_DECOR.wallpaper);
+        const nextWallSpec = useCustomWall ? createCubeWallMaterials(nextWallpaperId) : null;
+        if (nextWallSpec) {
+          nextWallSpec.wallMat.emissiveIntensity = 0;
+          nextWallSpec.ceilMat.emissiveIntensity = 0;
+          if (nextWallSpec.wallMat.map) {
+            nextWallSpec.wallMat.map.colorSpace = THREE.SRGBColorSpace;
+            nextWallSpec.wallMat.map.needsUpdate = true;
+          }
+          if (nextWallSpec.ceilMat.map) {
+            nextWallSpec.ceilMat.map.colorSpace = THREE.SRGBColorSpace;
+            nextWallSpec.ceilMat.map.needsUpdate = true;
+          }
         }
-        if (nextWallSpec.ceilMat.map) {
-          nextWallSpec.ceilMat.map.colorSpace = THREE.SRGBColorSpace;
-          nextWallSpec.ceilMat.map.needsUpdate = true;
+
+        scene.background = new THREE.Color(nextWallSpec ? nextWallSpec.bgColor : 0xf2eee8);
+
+        if (interiorV2Group) {
+          interiorV2Group.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const nm = mesh.name || '';
+            // Wall + Skirting always change together strictly on wallpaper change
+            if (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm)) {
+              mesh.material = nextWallSpec ? nextWallSpec.wallMat : (defaultV2Materials.get(mesh) || mesh.material);
+              const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+              for (let i = 0; i < mats.length; i++) mats[i].needsUpdate = true;
+            } else if (/^Ceiling_Surface$/i.test(nm)) {
+              mesh.material = nextWallSpec ? nextWallSpec.ceilMat : (defaultV2Materials.get(mesh) || mesh.material);
+              const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+              for (let i = 0; i < mats.length; i++) mats[i].needsUpdate = true;
+            }
+          });
+        } else if (v2LoadFailed) {
+          roomWallMeshes.forEach((w) => {
+            w.material = nextWallSpec ? nextWallSpec.wallMat : wallMat;
+          });
+          ceiling.material = nextWallSpec ? nextWallSpec.ceilMat : ceilMat;
+        }
+
+        disposeCustomWallMaterials();
+        activeCustomWallSpec = nextWallSpec;
+        appliedWallpaperId = nextWallpaperId;
+
+        // Sync 3D 화이트 웨인스코팅 몰딩 GLB in-place without disturbing walls or artworks
+        const myWainGen = ++wainscotingLoadGen;
+        if (nextWallpaperId === 'wall_wainscoting_white') {
+          if (!activeWainscotingGroup) {
+            loadWhiteWainscotingWallTemplate()
+              .then((template) => {
+                if (isSceneDisposed || myWainGen !== wainscotingLoadGen) return;
+                if (activeWainscotingGroup) {
+                  scene.remove(activeWainscotingGroup);
+                  disposeObject3D(activeWainscotingGroup);
+                  activeWainscotingGroup = null;
+                }
+                const wainscoting = template.clone(true);
+                wainscoting.name = 'WALL_WAINSCOTING_WHITE';
+                wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
+                wainscoting.position.set(0, -0.003, 0);
+                scene.add(wainscoting);
+                activeWainscotingGroup = wainscoting;
+              })
+              .catch((err) => {
+                console.warn('[WhiteCube3D] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
+              });
+          }
+        } else if (activeWainscotingGroup) {
+          scene.remove(activeWainscotingGroup);
+          disposeObject3D(activeWainscotingGroup);
+          activeWainscotingGroup = null;
         }
       }
-      const nextFloorMat = useCustomFloor ? createCubeFloorMaterial(nextFloorId) : null;
-      if (nextFloorMat && nextFloorMat.map) {
-        nextFloorMat.map.colorSpace = THREE.SRGBColorSpace;
-        nextFloorMat.map.needsUpdate = true;
-      }
 
-      scene.background = new THREE.Color(nextWallSpec ? nextWallSpec.bgColor : 0xf2eee8);
-
-      if (interiorV2Group) {
-        // Restore native V2 materials first so returning to default ivory/gray restores original GLB materials cleanly
-        defaultV2Materials.forEach((origMat, mesh) => {
-          mesh.material = origMat;
-        });
-        prepareGalleryAssetV2(interiorV2Group, {
-          customWallMat: nextWallSpec ? nextWallSpec.wallMat : null,
-          customCeilMat: nextWallSpec ? nextWallSpec.ceilMat : null,
-          customFloorMat: nextFloorMat,
-        });
-      } else {
-        roomWallMeshes.forEach((w) => {
-          w.material = nextWallSpec ? nextWallSpec.wallMat : wallMat;
-        });
-        ceiling.material = nextWallSpec ? nextWallSpec.ceilMat : ceilMat;
-        floor.material = nextFloorMat || floorMat;
-      }
-
-      disposeCustomWallAndFloorMaterials();
-      activeCustomWallSpec = nextWallSpec;
-      activeCustomFloorMat = nextFloorMat;
-
-      // Sync 3D 화이트 웨인스코팅 몰딩 GLB in-place without disturbing walls or artworks
-      const myWainGen = ++wainscotingLoadGen;
-      if (nextWallpaperId === 'wall_wainscoting_white') {
-        if (!activeWainscotingGroup) {
-          loadWhiteWainscotingWallTemplate()
-            .then((template) => {
-              if (isSceneDisposed || myWainGen !== wainscotingLoadGen) return;
-              if (activeWainscotingGroup) {
-                scene.remove(activeWainscotingGroup);
-                disposeObject3D(activeWainscotingGroup);
-                activeWainscotingGroup = null;
-              }
-              const wainscoting = template.clone(true);
-              wainscoting.name = 'WALL_WAINSCOTING_WHITE';
-              wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
-              wainscoting.position.set(0, -0.003, 0);
-              scene.add(wainscoting);
-              activeWainscotingGroup = wainscoting;
-            })
-            .catch((err) => {
-              console.warn('[WhiteCube3D] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
-            });
+      if (floorChanged) {
+        const useCustomFloor = Boolean(nextFloorId && nextFloorId !== DEFAULT_CUBE_DECOR.floor);
+        const nextFloorMat = useCustomFloor ? createCubeFloorMaterial(nextFloorId) : null;
+        if (nextFloorMat && nextFloorMat.map) {
+          nextFloorMat.map.colorSpace = THREE.SRGBColorSpace;
+          nextFloorMat.map.needsUpdate = true;
         }
-      } else if (activeWainscotingGroup) {
-        scene.remove(activeWainscotingGroup);
-        disposeObject3D(activeWainscotingGroup);
-        activeWainscotingGroup = null;
+
+        if (interiorV2Group) {
+          interiorV2Group.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const nm = mesh.name || '';
+            // Floor change ONLY updates Floor_Surface — NEVER Skirting_* or Wall_*!
+            if (/^Floor_Surface$/i.test(nm)) {
+              mesh.material = nextFloorMat || defaultV2Materials.get(mesh) || mesh.material;
+              const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+              for (let i = 0; i < mats.length; i++) mats[i].needsUpdate = true;
+            }
+          });
+        } else if (v2LoadFailed) {
+          floor.material = nextFloorMat || floorMat;
+        }
+
+        disposeCustomFloorMaterial();
+        activeCustomFloorMat = nextFloorMat;
+        appliedFloorId = nextFloorId;
       }
     };
 
     if (isCustomCube) {
       applyWallAndFloorRef.current = applyWallAndFloorInPlace;
-      applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
 
       loadGalleryInteriorV2Template()
         .then((template) => {
@@ -846,19 +892,25 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               defaultV2Materials.set(m, m.material);
             }
           });
+          // Apply skirting alignment & shadow flags once on mount
+          prepareGalleryAssetV2(interiorV2);
           interiorV2Group = interiorV2;
           scene.add(interiorV2);
-          // Hide placeholder shell (keep roomWallMeshes raycastable for Cube Shop furniture placement mode!)
+          // Hide placeholder shell using dedicated invisible raycast proxy (so roomWallMeshes stay raycastable without EVER rendering over V2 walls!)
           floor.visible = false;
           ceiling.visible = false;
           wallMat.visible = false;
-          // Apply the latest selected wallpaper & floor immediately onto the mounted V2 interior
-          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
+          roomWallMeshes.forEach((w) => {
+            w.material = invisibleWallProxyMat;
+          });
+          // Apply the latest selected wallpaper (wall+skirting) & floor independently onto the mounted V2 interior
+          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor, true);
         })
         .catch((err) => {
           console.warn('[WhiteCube3D] Failed to load ARTPOP_Gallery_Interior_V2.glb:', err);
           if (isSceneDisposed) return;
-          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor);
+          v2LoadFailed = true;
+          applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor, true);
         });
     }
 
