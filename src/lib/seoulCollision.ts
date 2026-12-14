@@ -29,6 +29,95 @@ export interface SeoulPlotListData {
   plots: SeoulPlotEntry[];
 }
 
+export const SEOUL_ZONE_META: Record<
+  SeoulZoneId,
+  {
+    id: SeoulZoneId;
+    label: string;
+    shortLabel: string;
+    fill: string;
+    stroke: string;
+    badgeBg: string;
+    badgeText: string;
+    count: number;
+    range: string;
+    svgD: string;
+    zoomViewBox: string;
+    labelPos: [number, number];
+  }
+> = {
+  A: {
+    id: 'A',
+    label: 'A구역 · 북서',
+    shortLabel: 'A · 북서',
+    fill: '#d2b184',
+    stroke: '#8a6b42',
+    badgeBg: '#f6ebd9',
+    badgeText: '#6f4e25',
+    count: 118,
+    range: 'A-001 ~ A-118',
+    svgD: 'M0,0L44,0L45,11L48.4,16L47.2,22L48.6,28L49.8,35L50.2,41L49.5,47.6L45,47.5L30,42.5L15,37L0,31.5Z',
+    zoomViewBox: '1 9 51 37',
+    labelPos: [28, 25],
+  },
+  B: {
+    id: 'B',
+    label: 'B구역 · 북부·중앙',
+    shortLabel: 'B · 북부·중앙',
+    fill: '#98c672',
+    stroke: '#517a34',
+    badgeBg: '#e7f4dc',
+    badgeText: '#35581e',
+    count: 111,
+    range: 'B-001 ~ B-111',
+    svgD: 'M44,0L45,11L48.4,16L47.2,22L48.6,28L49.8,35L50.2,41L49.5,47.6L55,47.8L60.8,47.2L61.2,41L63.2,37L61.5,32L75.8,28L73.2,22.5L81,18.5L82.2,14L84.5,10L84.5,0Z',
+    zoomViewBox: '42 0 43 43',
+    labelPos: [62, 16],
+  },
+  C: {
+    id: 'C',
+    label: 'C구역 · 북동·동부',
+    shortLabel: 'C · 북동·동부',
+    fill: '#b9b6ca',
+    stroke: '#676280',
+    badgeBg: '#eeedf6',
+    badgeText: '#47435e',
+    count: 86,
+    range: 'C-001 ~ C-086',
+    svgD: 'M84.5,0L84.5,10L82.2,14L81,18.5L73.2,22.5L75.8,28L61.5,32L63.2,37L61.2,41L60.8,47.2L70,46.5L85,46L100,48.5L100,0Z',
+    zoomViewBox: '58 10 42 39',
+    labelPos: [82, 29],
+  },
+  D: {
+    id: 'D',
+    label: 'D구역 · 남서',
+    shortLabel: 'D · 남서',
+    fill: '#dcd37a',
+    stroke: '#8a8235',
+    badgeBg: '#f9f6d7',
+    badgeText: '#625b19',
+    count: 117,
+    range: 'D-001 ~ D-117',
+    svgD: 'M0,31.5L15,37L30,42.5L45,47.5L50.2,47.6L50.2,72L0,72Z',
+    zoomViewBox: '0 32 54 40',
+    labelPos: [26, 56],
+  },
+  E: {
+    id: 'E',
+    label: 'E구역 · 남동',
+    shortLabel: 'E · 남동',
+    fill: '#95cbbd',
+    stroke: '#467d70',
+    badgeBg: '#e1f4ef',
+    badgeText: '#23594d',
+    count: 89,
+    range: 'E-001 ~ E-089',
+    svgD: 'M50.2,47.6L55,47.8L70,46.5L85,46L100,48.5L100,72L50.2,72Z',
+    zoomViewBox: '48 42 48 30',
+    labelPos: [74, 59],
+  },
+};
+
 /**
  * Normalizes any admin-entered plot code such as "A-001", "a-1", "A001", "a 12", or "SEOUL-A-001"
  * into canonical format "A-001". Returns undefined if empty or invalid.
@@ -44,6 +133,49 @@ export function normalizeSeoulPlotCode(raw?: string | null): string | undefined 
   const num = Number(match[2]);
   if (!Number.isFinite(num) || num < 1 || num > 999) return undefined;
   return `${match[1]}-${String(num).padStart(3, '0')}`;
+}
+
+export function findNearestSeoulPlot(
+  wx: number,
+  wz: number,
+  plots: SeoulPlotEntry[]
+): SeoulPlotEntry | null {
+  let best: SeoulPlotEntry | null = null;
+  let bestD2 = Infinity;
+  for (let i = 0; i < plots.length; i++) {
+    const p = plots[i];
+    const dx = p.x - wx;
+    const dz = p.z - wz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = p;
+    }
+  }
+  return best;
+}
+
+export function resolvePlotWalkableApproach(
+  plot: SeoulPlotEntry,
+  collision: SeoulTerrainCollisionEngine | null
+): { x: number; z: number; angle: number } {
+  const fx = Math.sin(plot.yawRad);
+  const fz = Math.cos(plot.yawRad);
+  const baseDist = Math.max(plot.w, plot.d) * 0.5 + 0.72;
+  const candidates: Array<[number, number]> = [
+    [plot.x + fx * baseDist, plot.z + fz * baseDist],
+    [plot.x + fx * (baseDist + 0.45), plot.z + fz * (baseDist + 0.45)],
+    [plot.x - fx * baseDist, plot.z - fz * baseDist],
+    [plot.x + fz * baseDist, plot.z - fx * baseDist],
+    [plot.x - fz * baseDist, plot.z + fx * baseDist],
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    const [cx, cz] = candidates[i];
+    if (!collision || collision.query(cx, cz, 0.16, 0).walkable) {
+      return { x: cx, z: cz, angle: Math.atan2(plot.x - cx, plot.z - cz) };
+    }
+  }
+  return { x: plot.x + fx * baseDist, z: plot.z + fz * baseDist, angle: Math.atan2(-fx, -fz) };
 }
 
 export interface SeoulPolygon2D {
