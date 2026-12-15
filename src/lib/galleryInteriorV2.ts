@@ -26,18 +26,6 @@ export function getGalleryLightingV2Overrides(lightingId?: string): Pick<
   'tintHex' | 'exposureScale' | 'intensityScale'
 > {
   switch (lightingId) {
-    case 'sunlit_morning':
-      return { tintHex: 0xfffef8, exposureScale: 1.06, intensityScale: 1.06 };
-    case 'sunset_amber':
-      return { tintHex: 0xffd29d, exposureScale: 0.96, intensityScale: 0.96 };
-    case 'cozy_cafe':
-      return { tintHex: 0xffe0b5, exposureScale: 0.95, intensityScale: 0.94 };
-    case 'moonlight_studio':
-      return { tintHex: 0xdbeafe, exposureScale: 0.90, intensityScale: 0.90 };
-    case 'spotlight_drama':
-      return { tintHex: 0xfff1d6, exposureScale: 0.84, intensityScale: 0.85 };
-    case 'fairy_twinkle':
-      return { tintHex: 0xffe6bd, exposureScale: 0.96, intensityScale: 0.94 };
     case 'light_track_black':
       return { tintHex: 0xfff5e8, exposureScale: 1.0, intensityScale: 1.0 };
     case 'gallery_warm':
