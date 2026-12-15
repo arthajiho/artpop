@@ -2104,8 +2104,6 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                   style={{ bottom: '50%' }}
                                   className="absolute left-0 right-0 border-t border-dotted border-[#c9b79f]/70 pointer-events-none"
                                 />
-                                {/* Floor baseboard strip */}
-                                <div className="absolute bottom-0 left-0 right-0 h-[7%] bg-[#dfd4c4] border-t border-[#c9bba6] pointer-events-none" />
 
                                 {/* East wall architectural features: Exit Door & Artist Poster (6.0m x 3.0m scale) */}
                                 {isEastBlocked && (

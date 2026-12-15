@@ -1104,14 +1104,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [minimapRoadsD, setMinimapRoadsD] = useState('');
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
-  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v4_seoul';
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v5_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: SEOUL_SPAWN_POS.x, z: SEOUL_SPAWN_POS.z, angle: SEOUL_SPAWN_POS.angle },
       orbit: mobileInit
-        ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.24, distance: 5.6 },
+        ? { yaw: 0.0, pitch: 0.39, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.35, distance: 5.6 },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -1265,7 +1265,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         wmOrbitRef.current.yaw = 0;
       } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
         wmOrbitRef.current.distance = baseDist;
-        wmOrbitRef.current.pitch = mobile ? 0.28 : 0.24;
+        wmOrbitRef.current.pitch = mobile ? 0.39 : 0.35;
       } else {
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
       }
@@ -2582,18 +2582,26 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
 
       // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks so peer tags use current-frame camera!
-      // Elevate lookAtY upward so the character rests naturally in the lower third of the viewport while buildings, mountains & sky open up above.
+      // Gently elevated downward gaze (~11.6° desktop / ~12° mobile) with subtle forward lookAt lead so the character
+      // sits cleanly in the lower viewport while plaza, buildings, mountains & sky remain open above.
       const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
       const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camYNow =
         orbit.pitch < 0
-          ? Math.max(0.28, 0.92 - upRatio * 0.50)
-          : Math.min(38.0, 0.92 + Math.sin(orbit.pitch) * orbit.distance);
-      const baseLookAtY = Math.max(1.45, Math.min(2.35, 1.50 + (orbit.distance - 5.2) * 0.14));
+          ? Math.max(0.28, 0.98 - upRatio * 0.54)
+          : Math.min(38.0, 0.98 + Math.sin(orbit.pitch) * orbit.distance);
+      const leadFade =
+        orbit.pitch < 0
+          ? Math.max(0, 1 - upRatio)
+          : Math.max(0, Math.min(1, 1 - Math.max(0, orbit.pitch - 0.45) / 0.30));
+      const lookLead = orbit.distance * 0.23 * leadFade;
+      const baseLookAtY = Math.max(0.92, Math.min(2.40, 1.56 + (orbit.distance - 5.6) * 0.22));
       const lookAtY = orbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
+      const lookAtX = cPos.x - Math.sin(orbit.yaw) * lookLead;
+      const lookAtZ = cPos.z - Math.cos(orbit.yaw) * lookLead;
       camera.position.set(camX, camYNow, camZNow);
-      camera.lookAt(cPos.x, lookAtY, cPos.z);
+      camera.lookAt(lookAtX, lookAtY, lookAtZ);
       const isOverview = orbit.distance >= 12.5;
 
       // 65~95ms volatile Broadcast (0 DB writes, 0 idle packets) + 60fps smooth Lerp of remote peers

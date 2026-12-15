@@ -182,69 +182,25 @@ export function configureGalleryLightingV2(
   };
 }
 
-function remapSkirtingWallUvs(mesh: THREE.Mesh, axis: 'x' | 'z'): void {
-  const srcGeo = mesh.geometry;
-  if (!srcGeo) return;
-  const posAttr = srcGeo.getAttribute('position');
-  if (!posAttr) return;
-  // Clone tiny 24-vertex skirting box geometry so template cache remains immutable and UVs match Wall_* world scale
-  const geo = srcGeo.clone();
-  geo.userData = { ...(geo.userData || {}), shared: false };
-  const uvArr = new Float32Array(posAttr.count * 2);
-  mesh.updateMatrix();
-  const mat = mesh.matrix.elements;
-  for (let i = 0; i < posAttr.count; i++) {
-    const lx = posAttr.getX(i);
-    const ly = posAttr.getY(i);
-    const lz = posAttr.getZ(i);
-    const wx = mat[0] * lx + mat[4] * ly + mat[8] * lz + mat[12];
-    const wy = mat[1] * lx + mat[5] * ly + mat[9] * lz + mat[13];
-    const wz = mat[2] * lx + mat[6] * ly + mat[10] * lz + mat[14];
-    const along = axis === 'x' ? (wx + 3.0) / 6.0 : (wz + 3.0) / 6.0;
-    const v = Math.max(0, Math.min(1, wy / 3.0));
-    uvArr[i * 2] = along;
-    uvArr[i * 2 + 1] = v;
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-  mesh.geometry = geo;
-}
-
 export function prepareGalleryAssetV2(root: THREE.Object3D): void {
+  const skirtingNodesToRemove: THREE.Object3D[] = [];
   root.traverse((obj) => {
+    const nm = obj.name || '';
+    // Remove all V2 skirting boards from user & artist cubes completely
+    if (/^Skirting/i.test(nm)) {
+      obj.visible = false;
+      skirtingNodesToRemove.push(obj);
+      return;
+    }
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.receiveShadow = true;
     mesh.castShadow = false;
-    const nm = mesh.name || '';
-    // Press V2 skirting boards ultra-flush against the ±3.000m walls & Y=0 floor (1.58mm reveal, embedded into wall,
-    // zero floating shadow gap, zero skirting inside the East exit doorway [-2.38, -1.32], world-aligned wall UVs)
-    if (/^Skirting_North$/i.test(nm)) {
-      mesh.position.set(0, 0.0325, -2.9994);
-      mesh.scale.set(1, 1, 0.14);
-      mesh.receiveShadow = false;
-      remapSkirtingWallUvs(mesh, 'x');
-    } else if (/^Skirting_South$/i.test(nm)) {
-      mesh.position.set(0, 0.0325, 2.9994);
-      mesh.scale.set(1, 1, 0.14);
-      mesh.receiveShadow = false;
-      remapSkirtingWallUvs(mesh, 'x');
-    } else if (/^Skirting_West$/i.test(nm)) {
-      mesh.position.set(-2.9994, 0.0325, 0);
-      mesh.scale.set(0.14, 1, 3.0 / 2.986);
-      mesh.receiveShadow = false;
-      remapSkirtingWallUvs(mesh, 'z');
-    } else if (/^Skirting_East_After_Door$/i.test(nm)) {
-      mesh.position.set(2.9994, 0.0325, -2.69);
-      mesh.scale.set(0.14, 1, 0.31 / 0.303);
-      mesh.receiveShadow = false;
-      remapSkirtingWallUvs(mesh, 'z');
-    } else if (/^Skirting_East_Before_Door$/i.test(nm)) {
-      mesh.position.set(2.9994, 0.0325, 0.84);
-      mesh.scale.set(0.14, 1, 2.16 / 2.153);
-      mesh.receiveShadow = false;
-      remapSkirtingWallUvs(mesh, 'z');
-    }
   });
+  for (let i = 0; i < skirtingNodesToRemove.length; i++) {
+    const node = skirtingNodesToRemove[i];
+    if (node.parent) node.parent.remove(node);
+  }
 }
 
 export function prepareGuestbookAssetV2(root: THREE.Object3D): void {

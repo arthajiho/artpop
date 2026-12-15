@@ -765,8 +765,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       invisibleWallProxyMat.dispose();
     };
 
-    // Completely decouple Wall+Skirting+Ceiling updates from Floor updates so changing floor NEVER
-    // touches, resets, reloads, or flickers Skirting_* or Wall_* meshes!
+    // Completely decouple Wall+Ceiling updates from Floor updates so changing floor NEVER
+    // touches, resets, reloads, or flickers Wall_* meshes!
     const applyWallAndFloorInPlace = (nextWallpaperId: string, nextFloorId: string, forceApply = false) => {
       if (isSceneDisposed || !isCustomCube) return;
       // Wait until V2 interior finishes mounting (or fails to fallback shell) to avoid duplicate throwaway textures
@@ -797,8 +797,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
             const nm = mesh.name || '';
-            // Wall + Skirting always share the exact same wall material on every wallpaper (including default ivory!)
-            if (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm)) {
+            if (/^Wall_(North|South|East|West)$/i.test(nm)) {
               mesh.material = nextWallSpec
                 ? nextWallSpec.wallMat
                 : (defaultV2WallMat || defaultV2Materials.get(mesh) || mesh.material);
@@ -864,7 +863,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
             const nm = mesh.name || '';
-            // Floor change ONLY updates Floor_Surface — NEVER Skirting_* or Wall_*!
+            // Floor change ONLY updates Floor_Surface — NEVER Wall_*!
             if (/^Floor_Surface$/i.test(nm)) {
               mesh.material = nextFloorMat || defaultV2Materials.get(mesh) || mesh.material;
               const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
@@ -897,7 +896,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
               }
             }
           });
-          // Apply skirting alignment & shadow flags once on mount
+          // Remove V2 skirting boards & apply shadow flags once on mount
           prepareGalleryAssetV2(interiorV2);
           interiorV2Group = interiorV2;
           scene.add(interiorV2);
@@ -908,7 +907,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           roomWallMeshes.forEach((w) => {
             w.material = invisibleWallProxyMat;
           });
-          // Apply the latest selected wallpaper (wall+skirting) & floor independently onto the mounted V2 interior
+          // Apply the latest selected wallpaper & floor independently onto the mounted V2 interior
           applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor, true);
         })
         .catch((err) => {

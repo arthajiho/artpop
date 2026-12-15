@@ -7361,6 +7361,7 @@
         '작가 입점 신청이 접수되었습니다. (회원가입 2,000P 지급)\n운영팀 확인 후 갤러리 위치는 로드맵에\n랜덤으로 지정되어 나타납니다. (1~2일 소요)'
       );
       updateUserUI();
+      resetWorldMapReturnState();
       goToWorldMap();
     }
 
@@ -7419,6 +7420,7 @@
         playTone('enter');
         errBox.classList.add('hidden');
         updateUserUI();
+        resetWorldMapReturnState();
         goToWorldMap();
       } else {
         errBox.innerText = '아이디 또는 비밀번호가 일치하지 않습니다.';
@@ -7487,6 +7489,7 @@
       playTone('gift');
       alert('회원가입이 완료되었습니다.!\n문화공간을 산책하세요. (회원가입 2,000P 지급)');
       updateUserUI();
+      resetWorldMapReturnState();
       goToWorldMap();
     }
 
@@ -7657,7 +7660,10 @@
         try { window.__ARTPOP_SHARED_DRACO_HTML__.dispose(); } catch (e) {}
         window.__ARTPOP_SHARED_DRACO_HTML__ = null;
       }
-      try { sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul'); } catch (e) {}
+      try {
+        sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
+      } catch (e) {}
       sbSingleArtistCache.clear();
       sbVisitedGalleriesInSession.clear();
       if (wmSpeechTimeout) {
@@ -8667,13 +8673,13 @@
     const SEOUL_SPAWN_HTML = { x: 0, z: 3.0, angle: Math.PI };
     let wmLoadedSeoulPlots = [];
     let wmOrbit = isCompactMobileViewportHtml()
-      ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
-      : { yaw: 0.0, pitch: 0.24, distance: 5.6 };
+      ? { yaw: 0.0, pitch: 0.39, distance: 7.6 }
+      : { yaw: 0.0, pitch: 0.35, distance: 5.6 };
     let wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
 
     function saveWorldMapReturnState() {
       try {
-        sessionStorage.setItem('oag_worldmap_return_state_v4_seoul', JSON.stringify({
+        sessionStorage.setItem('oag_worldmap_return_state_v5_seoul', JSON.stringify({
           x: wmCharPos.x,
           z: wmCharPos.z,
           angle: wmCharPos.angle,
@@ -8686,7 +8692,7 @@
 
     function restoreWorldMapReturnState() {
       try {
-        const raw = sessionStorage.getItem('oag_worldmap_return_state_v4_seoul');
+        const raw = sessionStorage.getItem('oag_worldmap_return_state_v5_seoul');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const x = Number(parsed?.x);
@@ -8707,9 +8713,12 @@
     function resetWorldMapReturnState() {
       wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
       wmOrbit = isCompactMobileViewportHtml()
-        ? { yaw: 0.0, pitch: 0.28, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.24, distance: 5.6 };
-      try { sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul'); } catch (e) {}
+        ? { yaw: 0.0, pitch: 0.39, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.35, distance: 5.6 };
+      try {
+        sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
+      } catch (e) {}
     }
     restoreWorldMapReturnState();
     initMobileJoysticksHtml();
@@ -8855,7 +8864,7 @@
         wmOrbit.yaw = 0;
       } else if (Math.abs(nextZoom - 0.88) < 0.02) {
         wmOrbit.distance = baseDist;
-        wmOrbit.pitch = mobile ? 0.28 : 0.24;
+        wmOrbit.pitch = mobile ? 0.39 : 0.35;
       } else {
         wmZoom = Math.max(0.32, Math.min(1.60, Number(nextZoom) || 0.88));
         wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
@@ -12003,17 +12012,24 @@
           }
 
           // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks
-          // Elevate lookAtY upward so the character rests naturally in the lower third while buildings, mountains & sky open up above.
+          // Gently elevated downward gaze (~11.6° desktop / ~12° mobile) with subtle forward lookAt lead so the character
+          // sits cleanly in the lower viewport while plaza, buildings, mountains & sky remain open above.
           const upRatio = wmOrbit.pitch < 0 ? Math.min(1, -wmOrbit.pitch / 0.65) : 0;
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camZNow = wmCharPos.z + Math.cos(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camYNow = wmOrbit.pitch < 0
-            ? Math.max(0.28, 0.92 - upRatio * 0.50)
-            : Math.min(38.0, 0.92 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
-          const baseLookAtY = Math.max(1.45, Math.min(2.35, 1.50 + (wmOrbit.distance - 5.2) * 0.14));
+            ? Math.max(0.28, 0.98 - upRatio * 0.54)
+            : Math.min(38.0, 0.98 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
+          const leadFade = wmOrbit.pitch < 0
+            ? Math.max(0, 1 - upRatio)
+            : Math.max(0, Math.min(1, 1 - Math.max(0, wmOrbit.pitch - 0.45) / 0.30));
+          const lookLead = wmOrbit.distance * 0.23 * leadFade;
+          const baseLookAtY = Math.max(0.92, Math.min(2.40, 1.56 + (wmOrbit.distance - 5.6) * 0.22));
           const lookAtY = wmOrbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
+          const lookAtX = wmCharPos.x - Math.sin(wmOrbit.yaw) * lookLead;
+          const lookAtZ = wmCharPos.z - Math.cos(wmOrbit.yaw) * lookLead;
           camera.position.set(camX, camYNow, camZNow);
-          camera.lookAt(wmCharPos.x, lookAtY, wmCharPos.z);
+          camera.lookAt(lookAtX, lookAtY, lookAtZ);
           const wmIsOverview = wmOrbit.distance >= 12.5;
 
           const wmIsMovingNow = Boolean(wmMoveLen > 0);
@@ -14592,72 +14608,29 @@
       };
     }
 
-    function remapSkirtingWallUvsHtml(mesh, axis) {
-      const srcGeo = mesh.geometry;
-      if (!srcGeo) return;
-      const posAttr = srcGeo.getAttribute('position');
-      if (!posAttr) return;
-      const geo = srcGeo.clone();
-      geo.userData = { ...(geo.userData || {}), shared: false };
-      const uvArr = new Float32Array(posAttr.count * 2);
-      mesh.updateMatrix();
-      const mat = mesh.matrix.elements;
-      for (let i = 0; i < posAttr.count; i++) {
-        const lx = posAttr.getX(i);
-        const ly = posAttr.getY(i);
-        const lz = posAttr.getZ(i);
-        const wx = mat[0] * lx + mat[4] * ly + mat[8] * lz + mat[12];
-        const wy = mat[1] * lx + mat[5] * ly + mat[9] * lz + mat[13];
-        const wz = mat[2] * lx + mat[6] * ly + mat[10] * lz + mat[14];
-        const along = axis === 'x' ? (wx + 3.0) / 6.0 : (wz + 3.0) / 6.0;
-        const v = Math.max(0, Math.min(1, wy / 3.0));
-        uvArr[i * 2] = along;
-        uvArr[i * 2 + 1] = v;
-      }
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-      mesh.geometry = geo;
-    }
-
     function prepareGalleryAssetV2Html(root) {
+      const skirtingNodesToRemove = [];
       root.traverse((obj) => {
+        const nm = obj.name || '';
+        // Remove all V2 skirting boards from user & artist cubes completely
+        if (/^Skirting/i.test(nm)) {
+          obj.visible = false;
+          skirtingNodesToRemove.push(obj);
+          return;
+        }
         if (!obj.isMesh) return;
         obj.visible = true;
         obj.receiveShadow = true;
         obj.castShadow = false;
-        const nm = obj.name || '';
-        // Press V2 skirting boards ultra-flush against the ±3.000m walls & Y=0 floor (1.58mm reveal, embedded into wall,
-        // zero floating shadow gap, zero skirting inside the East exit doorway [-2.38, -1.32], world-aligned wall UVs)
-        if (/^Skirting_North$/i.test(nm)) {
-          obj.position.set(0, 0.0325, -2.9994);
-          obj.scale.set(1, 1, 0.14);
-          obj.receiveShadow = false;
-          remapSkirtingWallUvsHtml(obj, 'x');
-        } else if (/^Skirting_South$/i.test(nm)) {
-          obj.position.set(0, 0.0325, 2.9994);
-          obj.scale.set(1, 1, 0.14);
-          obj.receiveShadow = false;
-          remapSkirtingWallUvsHtml(obj, 'x');
-        } else if (/^Skirting_West$/i.test(nm)) {
-          obj.position.set(-2.9994, 0.0325, 0);
-          obj.scale.set(0.14, 1, 3.0 / 2.986);
-          obj.receiveShadow = false;
-          remapSkirtingWallUvsHtml(obj, 'z');
-        } else if (/^Skirting_East_After_Door$/i.test(nm)) {
-          obj.position.set(2.9994, 0.0325, -2.69);
-          obj.scale.set(0.14, 1, 0.31 / 0.303);
-          obj.receiveShadow = false;
-          remapSkirtingWallUvsHtml(obj, 'z');
-        } else if (/^Skirting_East_Before_Door$/i.test(nm)) {
-          obj.position.set(2.9994, 0.0325, 0.84);
-          obj.scale.set(0.14, 1, 2.16 / 2.153);
-          obj.receiveShadow = false;
-          remapSkirtingWallUvsHtml(obj, 'z');
-        }
         const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
         for (let i = 0; i < mats.length; i++) {
           if (mats[i]) mats[i].needsUpdate = true;
         }
       });
+      for (let i = 0; i < skirtingNodesToRemove.length; i++) {
+        const node = skirtingNodesToRemove[i];
+        if (node.parent) node.parent.remove(node);
+      }
     }
 
     function prepareGuestbookAssetV2Html(root) {
@@ -15432,8 +15405,7 @@
           interiorV2GroupHtml.traverse((obj) => {
             if (!obj.isMesh) return;
             const nm = obj.name || '';
-            // Wall + Skirting always share the exact same wall material on every wallpaper (including default ivory!)
-            if (/^Wall_(North|South|East|West)$/i.test(nm) || /^Skirting_/i.test(nm)) {
+            if (/^Wall_(North|South|East|West)$/i.test(nm)) {
               obj.material = activeCustomWallSpecHtml
                 ? activeCustomWallSpecHtml.wallMat
                 : (defaultV2WallMatHtml || defaultV2MaterialsHtml.get(obj) || obj.material);
@@ -15460,7 +15432,7 @@
           interiorV2GroupHtml.traverse((obj) => {
             if (!obj.isMesh) return;
             const nm = obj.name || '';
-            // Floor change ONLY updates Floor_Surface — NEVER Skirting_* or Wall_*!
+            // Floor change ONLY updates Floor_Surface — NEVER Wall_*!
             if (/^Floor_Surface$/i.test(nm)) {
               obj.material = activeCustomFloorMatHtml
                 ? activeCustomFloorMatHtml
@@ -15474,7 +15446,7 @@
         }
       };
 
-      // Completely decouple Wall+Skirting updates from Floor updates so changing floor NEVER affects Skirting_*!
+      // Completely decouple Wall updates from Floor updates so changing floor NEVER affects Wall_*!
       const applyWallAndFloorInPlaceHtml = (nextDecorRaw) => {
         if (!isCustomCube || gScene !== activeV2SceneRef) return;
         const norm = sbNormalizeCubeDecor(nextDecorRaw);
@@ -22224,7 +22196,6 @@
             <div onclick="handleStudioElevationClick('${wDef.id}', event)" title="${wallTitle}" style="aspect-ratio:2/1;" class="relative w-full rounded-lg border border-[#d6c7b2] bg-gradient-to-b from-[#f3efe8] via-[#fbf9f5] to-[#f2ece2] overflow-hidden select-none ${isWallDisabled ? 'cursor-not-allowed opacity-80' : 'cursor-crosshair'}">
               ${guideLinesHtml}
               <div style="bottom:50%;" class="absolute left-0 right-0 border-t border-dotted border-[#c9b79f]/70 pointer-events-none"></div>
-              <div class="absolute bottom-0 left-0 right-0 h-[7%] bg-[#dfd4c4] border-t border-[#c9bba6] pointer-events-none"></div>
               ${eastFixedHtml}
               ${existingHtml}
               ${previewHtml}
