@@ -90,8 +90,8 @@ export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMate
 
   // classic_gray fallback (when V2 interior is mounted, native Floor_WarmGrey_Porcelain is used directly)
   return new THREE.MeshStandardMaterial({
-    color: 0x9ca3af,
-    roughness: 0.54,
+    color: 0xa8a49e,
+    roughness: 0.42,
     metalness: 0.02,
     emissive: 0x000000,
     emissiveIntensity: 0,

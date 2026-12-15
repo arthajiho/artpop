@@ -183,11 +183,13 @@ export function configureGalleryLightingV2(
 }
 
 /**
- * ARTPOP_Gallery_Interior_V2.glb exports its architectural boxes (Floor_Surface, Wall_*, Ceiling_Surface,
- * Track_Continuous_Square, Rail_Diffuser_*) with negative signed volume (inside-out winding & inverted normals),
- * causing the floor to render 8cm sunken at Y=-0.08 with an 8cm perimeter step/ledge against ±3.08 back-wall faces.
- * Running this once on the cached template flips inverted solid boxes outward so Floor_Surface sits flush at Y=0.000,
- * Wall_* inner faces sit flush at ±3.000, and Ceiling_Surface sits flush at Y=3.000 with zero corner step.
+ * ARTPOP_Gallery_Interior_V2.glb exports 15 architectural boxes (Floor_Surface, Wall_*, Ceiling_Surface,
+ * Rail_Diffuser_*, Track_Continuous_Square) with inside-out winding & inverted normals, AND shares a single
+ * index BufferAttribute (accessor 4) across those boxes while giving each mesh its own normal attribute.
+ * Pass 1 clones & flips any negative-volume index buffer per mesh (never mutating shared attributes).
+ * Pass 2 independently aligns every mesh's vertex normals with its outward geometric face normals.
+ * Result: Floor_Surface sits flush at Y=0.000 with normal (0,+1,0), Wall_* inner faces sit flush at ±3.000
+ * with inward normals, Ceiling_Surface sits at Y=3.000 with normal (0,-1,0) — zero 8cm step AND full lighting.
  */
 function fixInvertedGalleryGeometryWinding(root: THREE.Object3D): void {
   const visited = new Set<THREE.BufferGeometry>();
@@ -198,8 +200,10 @@ function fixInvertedGalleryGeometryWinding(root: THREE.Object3D): void {
     if (visited.has(geo)) return;
     visited.add(geo);
     const pos = geo.getAttribute('position');
-    const idx = geo.getIndex();
+    let idx = geo.getIndex();
     if (!pos || !idx || idx.count < 3) return;
+
+    // Pass 1: ensure positive signed volume (outward triangle winding) using a cloned index buffer
     let vol6 = 0;
     for (let i = 0; i < idx.count; i += 3) {
       const a = idx.getX(i);
@@ -211,22 +215,44 @@ function fixInvertedGalleryGeometryWinding(root: THREE.Object3D): void {
       vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     }
     if (vol6 < -1e-7) {
+      const clonedIdx = idx.clone();
+      for (let i = 0; i < clonedIdx.count; i += 3) {
+        const b = clonedIdx.getX(i + 1);
+        const c = clonedIdx.getX(i + 2);
+        clonedIdx.setX(i + 1, c);
+        clonedIdx.setX(i + 2, b);
+      }
+      clonedIdx.needsUpdate = true;
+      geo.setIndex(clonedIdx);
+      idx = clonedIdx;
+    }
+
+    // Pass 2: independently verify vertex normals align with outward geometric face normals
+    const norm = geo.getAttribute('normal');
+    if (norm) {
+      let normDotSum = 0;
       for (let i = 0; i < idx.count; i += 3) {
+        const a = idx.getX(i);
         const b = idx.getX(i + 1);
         const c = idx.getX(i + 2);
-        idx.setX(i + 1, c);
-        idx.setX(i + 2, b);
+        const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+        const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+        const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+        const gx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+        const gy = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        const gz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        normDotSum += gx * norm.getX(a) + gy * norm.getY(a) + gz * norm.getZ(a);
       }
-      idx.needsUpdate = true;
-      const norm = geo.getAttribute('normal');
-      if (norm) {
-        for (let i = 0; i < norm.count; i++) {
-          norm.setXYZ(i, -norm.getX(i), -norm.getY(i), -norm.getZ(i));
+      if (normDotSum < 0) {
+        const clonedNorm = norm.clone();
+        for (let i = 0; i < clonedNorm.count; i++) {
+          clonedNorm.setXYZ(i, -clonedNorm.getX(i), -clonedNorm.getY(i), -clonedNorm.getZ(i));
         }
-        norm.needsUpdate = true;
-      } else {
-        geo.computeVertexNormals();
+        clonedNorm.needsUpdate = true;
+        geo.setAttribute('normal', clonedNorm);
       }
+    } else {
+      geo.computeVertexNormals();
     }
   });
 }

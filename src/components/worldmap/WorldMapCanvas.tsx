@@ -1104,14 +1104,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [minimapRoadsD, setMinimapRoadsD] = useState('');
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
-  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v6_seoul';
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v7_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: SEOUL_SPAWN_POS.x, z: SEOUL_SPAWN_POS.z, angle: SEOUL_SPAWN_POS.angle },
       orbit: mobileInit
-        ? { yaw: 0.0, pitch: 0.48, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.44, distance: 5.6 },
+        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.52, distance: 5.6 },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -1265,7 +1265,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         wmOrbitRef.current.yaw = 0;
       } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
         wmOrbitRef.current.distance = baseDist;
-        wmOrbitRef.current.pitch = mobile ? 0.48 : 0.44;
+        wmOrbitRef.current.pitch = mobile ? 0.56 : 0.52;
       } else {
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
       }
@@ -2582,21 +2582,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
 
       // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks so peer tags use current-frame camera!
-      // Gently elevated downward gaze (~15.4° desktop / ~15.0° mobile) with forward lookAt lead so the character
-      // sits cleanly in the lower viewport (~78% desktop / ~72% mobile) while plaza, buildings & sky remain open above.
+      // Gently elevated top-down gaze (~19.7° desktop / ~19.1° mobile) with forward lookAt lead so the character
+      // stays cleanly in the lower viewport (~78.8% desktop / ~72.9% mobile) while buildings, mountains & sky stay open above.
       const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
       const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camYNow =
         orbit.pitch < 0
-          ? Math.max(0.28, 1.08 - upRatio * 0.58)
-          : Math.min(38.0, 1.08 + Math.sin(orbit.pitch) * orbit.distance);
+          ? Math.max(0.28, 1.12 - upRatio * 0.58)
+          : Math.min(38.0, 1.12 + Math.sin(orbit.pitch) * orbit.distance);
       const leadFade =
         orbit.pitch < 0
           ? Math.max(0, 1 - upRatio)
-          : Math.max(0, Math.min(1, 1 - Math.max(0, orbit.pitch - 0.50) / 0.25));
-      const lookLead = orbit.distance * 0.46 * leadFade;
-      const baseLookAtY = Math.max(0.80, Math.min(2.30, 1.36 + (orbit.distance - 5.6) * 0.24));
+          : Math.max(0, Math.min(1, 1 - Math.max(0, orbit.pitch - 0.56) / 0.24));
+      const lookLead = orbit.distance * 0.52 * leadFade;
+      const baseLookAtY = Math.max(0.65, Math.min(2.15, 1.12 + (orbit.distance - 5.6) * 0.22));
       const lookAtY = orbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
       const lookAtX = cPos.x - Math.sin(orbit.yaw) * lookLead;
       const lookAtZ = cPos.z - Math.cos(orbit.yaw) * lookLead;

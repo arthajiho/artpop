@@ -601,7 +601,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     let floorMat: THREE.MeshStandardMaterial;
     if (isCustomCube) {
       floorMat = new THREE.MeshStandardMaterial({
-        color: 0xd6d2ca,
+        color: 0xa8a49e,
         roughness: 0.35,
         metalness: 0.02,
       });
