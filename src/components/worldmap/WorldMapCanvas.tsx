@@ -49,6 +49,7 @@ import {
   loadSeoulGalleryV3Template,
   loadSeoulLightingJSON,
   resolveSeoulRoofColorHex,
+  SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED,
   SeoulBuildingLODController,
   SeoulClickableTargetSpec,
   SeoulCustomBuildingTemplate,
@@ -1561,17 +1562,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       applyTerrainLightingFn?.(loadedSpec);
     });
 
-    // Distant misty valley & foothill floor well below Seoul's sculpted -0.47 soil-cut skirt, blending into the surrounding mountains
-    const outerBackdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(680, 680),
-      new THREE.MeshStandardMaterial({ color: boostSrgbHexSaturation(0x88a894), roughness: 0.88, metalness: 0.02 })
-    );
-    outerBackdrop.rotation.x = -Math.PI / 2;
-    outerBackdrop.position.y = -0.58;
-    outerBackdrop.receiveShadow = false;
-    outerBackdrop.matrixAutoUpdate = false;
-    outerBackdrop.updateMatrix();
-    scene.add(outerBackdrop);
+    // Legacy outer ground plane (in V2 the closed sky+mountain panorama dome cleanly fills behind Seoul's curved edge with no flat shelf)
+    if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+      const outerBackdrop = new THREE.Mesh(
+        new THREE.PlaneGeometry(680, 680),
+        new THREE.MeshStandardMaterial({ color: boostSrgbHexSaturation(0x88a894), roughness: 0.88, metalness: 0.02 })
+      );
+      outerBackdrop.rotation.x = -Math.PI / 2;
+      outerBackdrop.position.y = -0.58;
+      outerBackdrop.receiveShadow = false;
+      outerBackdrop.matrixAutoUpdate = false;
+      outerBackdrop.updateMatrix();
+      scene.add(outerBackdrop);
+    }
 
     const cottageLiveAnchors: { x: number; z: number; artist: Artist; lastVisible: boolean }[] = [];
     clickableMeshesRef.current = [];
@@ -2602,6 +2605,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const lookAtZ = cPos.z - Math.cos(orbit.yaw) * lookLead;
       camera.position.set(camX, camYNow, camZNow);
       camera.lookAt(lookAtX, lookAtY, lookAtZ);
+      lightingRig.syncSky(camX, camYNow, camZNow);
       const isOverview = orbit.distance >= 12.5;
 
       // 65~95ms volatile Broadcast (0 DB writes, 0 idle packets) + 60fps smooth Lerp of remote peers

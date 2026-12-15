@@ -15,6 +15,13 @@ import {
   THINNED_B109_TREE_IDS,
 } from '@/lib/seoulCollision';
 
+/**
+ * Master toggle for ARTPOP Exterior Graphics V2 (daylight lighting, PCFSoftShadowMap,
+ * seamless WebP grass/water/panorama textures, Linear Fog, refined cultural-city palette).
+ * Set to `false` to immediately revert all exterior rendering changes to the legacy preset.
+ */
+export const SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED = true;
+
 export interface SeoulLightingJson {
   tested_three_version?: string;
   renderer: {
@@ -37,6 +44,15 @@ export interface SeoulLightingJson {
     sky: string;
     ground: string;
     intensity: number;
+  };
+  ambient?: {
+    color: string;
+    intensity: number;
+  };
+  fog?: {
+    color: string;
+    near: number;
+    far: number;
   };
   materials: {
     baseColorTexture?: string;
@@ -65,7 +81,7 @@ export interface SeoulLightingJson {
   };
 }
 
-export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
+export const LEGACY_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   tested_three_version: '0.169.0',
   renderer: {
     toneMapping: 'ACESFilmicToneMapping',
@@ -115,6 +131,69 @@ export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
   },
 };
 
+export const V2_SEOUL_LIGHTING_JSON: SeoulLightingJson = {
+  tested_three_version: '0.169.0',
+  renderer: {
+    toneMapping: 'ACESFilmicToneMapping',
+    toneMappingExposure: 1.0,
+    outputColorSpace: 'SRGBColorSpace',
+    pixelRatioCap: 1.5,
+    shadowMap: 'PCFSoftShadowMap',
+  },
+  directional: {
+    color: '#FFF3DF',
+    intensity: 2.85,
+    offset_xyz: [-7.5, 8.9, 4.8], // Exact 45deg elevation, upper-left relative to default camera
+    shadowMapSize: 2048,
+    shadowOrthoHalfExtent: 14,
+    normalBias: 0.02,
+    bias: -0.0001,
+  },
+  hemisphere: {
+    sky: '#DFEAF8',
+    ground: '#B6BCA0',
+    intensity: 1.35,
+  },
+  ambient: {
+    color: '#FFFFFF',
+    intensity: 0.28,
+  },
+  fog: {
+    color: '#C4D9E8',
+    near: 58,
+    far: 185,
+  },
+  materials: {
+    baseColorTexture: 'sRGB',
+    normalAndRoughnessTextures: 'NoColorSpace',
+    lampEmissiveStrength: 0.65,
+    grassMetallic: 0,
+    stoneMetallic: 0,
+  },
+  water: {
+    color: '#589DAE',
+    roughness: 0.4,
+    metalness: 0.0,
+    animatedRoughnessAmplitude: 0.015,
+  },
+  overview: {
+    shadowOrthoHalfExtent: 58,
+    offsetMultiplier: 7,
+    shadowMapSize: 2048,
+    far: 220,
+  },
+  runtime_shadow: {
+    shadowOrthoHalfExtent: 14,
+    offsetMultiplier: 2,
+    shadowMapSize: 2048,
+    far: 65,
+  },
+};
+
+export const DEFAULT_SEOUL_LIGHTING_JSON: SeoulLightingJson = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
+  ? V2_SEOUL_LIGHTING_JSON
+  : LEGACY_SEOUL_LIGHTING_JSON;
+
 function resolveThreeToneMapping(name?: string): THREE.ToneMapping {
   switch (name) {
     case 'AgXToneMapping':
@@ -135,6 +214,9 @@ function resolveThreeToneMapping(name?: string): THREE.ToneMapping {
 let cachedLightingPromise: Promise<SeoulLightingJson> | null = null;
 
 export function loadSeoulLightingJSON(): Promise<SeoulLightingJson> {
+  if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    return Promise.resolve(LEGACY_SEOUL_LIGHTING_JSON);
+  }
   if (cachedLightingPromise) return cachedLightingPromise;
   cachedLightingPromise = (async () => {
     try {
@@ -147,6 +229,14 @@ export function loadSeoulLightingJSON(): Promise<SeoulLightingJson> {
         renderer: { ...DEFAULT_SEOUL_LIGHTING_JSON.renderer, ...(raw.renderer || {}) },
         directional: { ...DEFAULT_SEOUL_LIGHTING_JSON.directional, ...(raw.directional || {}) },
         hemisphere: { ...DEFAULT_SEOUL_LIGHTING_JSON.hemisphere, ...(raw.hemisphere || {}) },
+        ambient: {
+          ...(DEFAULT_SEOUL_LIGHTING_JSON.ambient || { color: '#FFFFFF', intensity: 0.25 }),
+          ...(raw.ambient || {}),
+        },
+        fog: {
+          ...(DEFAULT_SEOUL_LIGHTING_JSON.fog || { color: '#C4D9E8', near: 48, far: 165 }),
+          ...(raw.fog || {}),
+        },
         materials: { ...DEFAULT_SEOUL_LIGHTING_JSON.materials, ...(raw.materials || {}) },
         water: { ...DEFAULT_SEOUL_LIGHTING_JSON.water, ...(raw.water || {}) },
         overview: { ...DEFAULT_SEOUL_LIGHTING_JSON.overview!, ...(raw.overview || {}) },
@@ -162,16 +252,80 @@ export function loadSeoulLightingJSON(): Promise<SeoulLightingJson> {
 export interface SeoulLightingRig {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
+  ambientLight: THREE.AmbientLight | null;
   follow: (focusX: number, focusZ: number, force?: boolean, overviewMode?: boolean) => void;
+  syncSky: (camX: number, camY: number, camZ: number) => void;
   applySpec: (spec: SeoulLightingJson) => void;
 }
 
 /**
- * Configures renderer & lighting directly from ARTPOP_Lighting.json (Three.js 0.169 AgX + sRGB).
- * Uses exactly one directional sun + one hemisphere light (no duplicate ambient lights)
- * and dynamically adapts shadow frustum between runtime_shadow (±16) and overview (±62).
+ * Shared lightweight WebP exterior texture cache (total 14.36 KB across all 3 files).
+ * Han River and Central Fountain share the EXACT same single seoul_water_ripples.webp image resource
+ * via independent Texture handles (separate UV repeat & scroll offset, zero duplicate image downloads).
  */
-export const SEOUL_NON_BUILDING_SATURATION_FACTOR = 1.03; // +3% saturation for terrain/water/foliage/sky/backdrop only (excludes buildings)
+let cachedSeoulGrassTex: THREE.Texture | null = null;
+let cachedSeoulSkyPanoTex: THREE.Texture | null = null;
+let cachedSeoulWaterPair: { riverTex: THREE.Texture; fountainTex: THREE.Texture } | null = null;
+
+function configureSharedRepeatingSrgbTexture(tex: THREE.Texture): THREE.Texture {
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.userData.shared = true;
+  return tex;
+}
+
+export function getSeoulExteriorGrassTexture(): THREE.Texture {
+  if (cachedSeoulGrassTex) return cachedSeoulGrassTex;
+  const loader = new THREE.TextureLoader();
+  cachedSeoulGrassTex = configureSharedRepeatingSrgbTexture(
+    loader.load('/textures/worldmap/seoul_grass_tile.webp')
+  );
+  return cachedSeoulGrassTex;
+}
+
+export function getSeoulExteriorWaterTextures(): {
+  riverTex: THREE.Texture;
+  fountainTex: THREE.Texture;
+} {
+  if (cachedSeoulWaterPair) return cachedSeoulWaterPair;
+  const loader = new THREE.TextureLoader();
+  const fountainTex = configureSharedRepeatingSrgbTexture(new THREE.Texture());
+  fountainTex.repeat.set(2.2, 2.2);
+
+  const riverTex = configureSharedRepeatingSrgbTexture(
+    loader.load('/textures/worldmap/seoul_water_ripples.webp', (loaded) => {
+      // Share the exact same decoded image bitmap with the fountain surface texture
+      fountainTex.image = loaded.image;
+      fountainTex.needsUpdate = true;
+    })
+  );
+  riverTex.repeat.set(1, 1);
+
+  cachedSeoulWaterPair = { riverTex, fountainTex };
+  return cachedSeoulWaterPair;
+}
+
+export function getSeoulExteriorSkyPanoramaTexture(): THREE.Texture {
+  if (cachedSeoulSkyPanoTex) return cachedSeoulSkyPanoTex;
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load('/textures/worldmap/seoul_sky_mountains_pano.webp');
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
+  cachedSeoulSkyPanoTex = tex;
+  return cachedSeoulSkyPanoTex;
+}
+
+export const SEOUL_NON_BUILDING_SATURATION_FACTOR = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED ? 1.0 : 1.03;
 
 function linearChannelToSrgb(c: number): number {
   const v = Math.max(0, Math.min(1, c));
@@ -404,143 +558,207 @@ export function configureSeoulLighting(
   THREE.ColorManagement.enabled = true;
 
   let activeSpec: SeoulLightingJson = initialSpec;
+  let skyDomeMesh: THREE.Mesh | null = null;
 
-  // Clear blue-to-warm-horizon sky dome with soft painterly clouds & gentle atmospheric mountain mist
-  scene.background = new THREE.Color(boostSrgbHexSaturation(0xbdd7ec));
-  scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xe5e3d6), 0.0022);
-  if (typeof document !== 'undefined') {
-    const skyCv = document.createElement('canvas');
-    skyCv.width = 1024;
-    skyCv.height = 512;
-    const sCtx = skyCv.getContext('2d');
-    if (sCtx) {
-      const grad = sCtx.createLinearGradient(0, 0, 0, 512);
-      grad.addColorStop(0.0, boostSrgbHexSaturation('#4f8fd1'));
-      grad.addColorStop(0.18, boostSrgbHexSaturation('#73b0e4'));
-      grad.addColorStop(0.35, boostSrgbHexSaturation('#a9d2f2'));
-      grad.addColorStop(0.46, boostSrgbHexSaturation('#dce8ef'));
-      grad.addColorStop(0.515, boostSrgbHexSaturation('#f7e6c8'));
-      grad.addColorStop(0.57, boostSrgbHexSaturation('#d4e0dc'));
-      grad.addColorStop(1.0, boostSrgbHexSaturation('#8eafaa'));
-      sCtx.fillStyle = grad;
-      sCtx.fillRect(0, 0, 1024, 512);
+  if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    // V2 Exterior: Single lightweight 1024x512 WebP 360° integrated sky + static clouds + layered mountains panorama
+    // mapped to the focused camera elevation band [-8°, +18°] (~7x sharper than full 180° sphere, closed at poles, 0 3D mountain meshes)
+    // + Linear Fog (#C4D9E8) blending horizon smoothly.
+    const fogColor = activeSpec.fog?.color || '#C4D9E8';
+    const fogNear = activeSpec.fog?.near ?? 58;
+    const fogFar = activeSpec.fog?.far ?? 185;
+    scene.background = new THREE.Color(fogColor);
+    scene.fog = new THREE.Fog(fogColor, fogNear, fogFar);
 
-      // Soft late-afternoon sun glow on the western horizon
-      const sunGrad = sCtx.createRadialGradient(210, 232, 8, 210, 232, 165);
-      sunGrad.addColorStop(0.0, 'rgba(255, 249, 224, 0.72)');
-      sunGrad.addColorStop(0.35, 'rgba(255, 236, 194, 0.32)');
-      sunGrad.addColorStop(1.0, 'rgba(255, 236, 194, 0.0)');
-      sCtx.fillStyle = sunGrad;
-      sCtx.fillRect(0, 40, 420, 360);
-
-      // Soft painterly cumulus clouds scattered across the 360° upper-mid sky
-      const cloudClusters = [
-        { x: 110, y: 158, rx: 86, ry: 22 },
-        { x: 280, y: 122, rx: 98, ry: 25 },
-        { x: 430, y: 172, rx: 78, ry: 20 },
-        { x: 565, y: 138, rx: 112, ry: 27 },
-        { x: 725, y: 164, rx: 90, ry: 22 },
-        { x: 875, y: 130, rx: 104, ry: 24 },
-        { x: 980, y: 175, rx: 74, ry: 18 },
-        { x: 195, y: 195, rx: 68, ry: 15 },
-        { x: 645, y: 198, rx: 76, ry: 16 },
-        { x: 355, y: 204, rx: 64, ry: 14 },
-        { x: 810, y: 196, rx: 72, ry: 15 },
-      ];
-      for (let ci = 0; ci < cloudClusters.length; ci++) {
-        const cl = cloudClusters[ci];
-        for (let puff = 0; puff < 5; puff++) {
-          const ox = (puff - 2) * (cl.rx * 0.28);
-          const oy = Math.sin(puff * 1.4 + ci) * (cl.ry * 0.32);
-          const pr = cl.ry * (0.95 + (puff === 2 ? 0.55 : puff === 1 || puff === 3 ? 0.25 : 0));
-          const px = (cl.x + ox + 1024) % 1024;
-          const py = cl.y + oy;
-          // Draw wrapped across seam when close to 0 or 1024
-          const drawPuff = (dx: number) => {
-            sCtx.save();
-            sCtx.translate(dx, py);
-            sCtx.scale(1.85, 0.72);
-            const cg = sCtx.createRadialGradient(0, -pr * 0.22, pr * 0.1, 0, 0, pr);
-            cg.addColorStop(0.0, 'rgba(255, 253, 248, 0.62)');
-            cg.addColorStop(0.55, 'rgba(248, 251, 255, 0.32)');
-            cg.addColorStop(1.0, 'rgba(232, 240, 248, 0.0)');
-            sCtx.fillStyle = cg;
-            sCtx.beginPath();
-            sCtx.arc(0, 0, pr, 0, Math.PI * 2);
-            sCtx.fill();
-            sCtx.restore();
-          };
-          drawPuff(px);
-          if (px < 140) drawPuff(px + 1024);
-          if (px > 884) drawPuff(px - 1024);
+    const buildFocusedSkyDomeGeo = (radius: number): THREE.BufferGeometry => {
+      const elevRings = [90, 60, 35, 22, 18, 15, 12, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -18, -45, -90];
+      const segs = 48;
+      const cols = segs + 1;
+      const positions = new Float32Array(elevRings.length * cols * 3);
+      const uvs = new Float32Array(elevRings.length * cols * 2);
+      const indices: number[] = [];
+      for (let r = 0; r < elevRings.length; r++) {
+        const elev = elevRings[r];
+        const phi = ((90 - elev) * Math.PI) / 180;
+        const sinP = Math.sin(phi);
+        const cosP = Math.cos(phi);
+        const v = Math.max(0.004, Math.min(0.996, (elev + 8) / 26));
+        for (let c = 0; c <= segs; c++) {
+          const u = c / segs;
+          const theta = u * Math.PI * 2;
+          const idx = r * cols + c;
+          positions[idx * 3] = -radius * Math.cos(theta) * sinP;
+          positions[idx * 3 + 1] = radius * cosP;
+          positions[idx * 3 + 2] = radius * Math.sin(theta) * sinP;
+          uvs[idx * 2] = u;
+          uvs[idx * 2 + 1] = v;
         }
       }
+      for (let r = 0; r < elevRings.length - 1; r++) {
+        for (let c = 0; c < segs; c++) {
+          const a = r * cols + c;
+          const b = (r + 1) * cols + c;
+          const d = r * cols + (c + 1);
+          const e = (r + 1) * cols + (c + 1);
+          if (r > 0) indices.push(a, b, d);
+          if (r < elevRings.length - 2) indices.push(b, e, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeBoundingSphere();
+      return geo;
+    };
 
-      const skyTex = new THREE.CanvasTexture(skyCv);
-      skyTex.colorSpace = THREE.SRGBColorSpace;
-      const skyDome = new THREE.Mesh(
-        new THREE.SphereGeometry(340, 32, 20),
-        new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
-      );
-      skyDome.matrixAutoUpdate = false;
-      skyDome.updateMatrix();
-      scene.add(skyDome);
+    const skyTex = getSeoulExteriorSkyPanoramaTexture();
+    const skyDome = new THREE.Mesh(
+      buildFocusedSkyDomeGeo(340),
+      new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      })
+    );
+    skyDome.name = 'SEOUL_SKY_MOUNTAINS_PANO';
+    skyDome.rotation.y = 0;
+    skyDome.frustumCulled = false;
+    skyDome.renderOrder = -10;
+    scene.add(skyDome);
+    skyDomeMesh = skyDome;
+  } else {
+    // Legacy fallback: procedural canvas sky dome + 3D mountain rings + FogExp2
+    scene.background = new THREE.Color(boostSrgbHexSaturation(0xbdd7ec));
+    scene.fog = new THREE.FogExp2(boostSrgbHexSaturation(0xe5e3d6), 0.0022);
+    if (typeof document !== 'undefined') {
+      const skyCv = document.createElement('canvas');
+      skyCv.width = 1024;
+      skyCv.height = 512;
+      const sCtx = skyCv.getContext('2d');
+      if (sCtx) {
+        const grad = sCtx.createLinearGradient(0, 0, 0, 512);
+        grad.addColorStop(0.0, boostSrgbHexSaturation('#4f8fd1'));
+        grad.addColorStop(0.18, boostSrgbHexSaturation('#73b0e4'));
+        grad.addColorStop(0.35, boostSrgbHexSaturation('#a9d2f2'));
+        grad.addColorStop(0.46, boostSrgbHexSaturation('#dce8ef'));
+        grad.addColorStop(0.515, boostSrgbHexSaturation('#f7e6c8'));
+        grad.addColorStop(0.57, boostSrgbHexSaturation('#d4e0dc'));
+        grad.addColorStop(1.0, boostSrgbHexSaturation('#8eafaa'));
+        sCtx.fillStyle = grad;
+        sCtx.fillRect(0, 0, 1024, 512);
+
+        const sunGrad = sCtx.createRadialGradient(210, 232, 8, 210, 232, 165);
+        sunGrad.addColorStop(0.0, 'rgba(255, 249, 224, 0.72)');
+        sunGrad.addColorStop(0.35, 'rgba(255, 236, 194, 0.32)');
+        sunGrad.addColorStop(1.0, 'rgba(255, 236, 194, 0.0)');
+        sCtx.fillStyle = sunGrad;
+        sCtx.fillRect(0, 40, 420, 360);
+
+        const cloudClusters = [
+          { x: 110, y: 158, rx: 86, ry: 22 },
+          { x: 280, y: 122, rx: 98, ry: 25 },
+          { x: 430, y: 172, rx: 78, ry: 20 },
+          { x: 565, y: 138, rx: 112, ry: 27 },
+          { x: 725, y: 164, rx: 90, ry: 22 },
+          { x: 875, y: 130, rx: 104, ry: 24 },
+          { x: 980, y: 175, rx: 74, ry: 18 },
+          { x: 195, y: 195, rx: 68, ry: 15 },
+          { x: 645, y: 198, rx: 76, ry: 16 },
+          { x: 355, y: 204, rx: 64, ry: 14 },
+          { x: 810, y: 196, rx: 72, ry: 15 },
+        ];
+        for (let ci = 0; ci < cloudClusters.length; ci++) {
+          const cl = cloudClusters[ci];
+          for (let puff = 0; puff < 5; puff++) {
+            const ox = (puff - 2) * (cl.rx * 0.28);
+            const oy = Math.sin(puff * 1.4 + ci) * (cl.ry * 0.32);
+            const pr = cl.ry * (0.95 + (puff === 2 ? 0.55 : puff === 1 || puff === 3 ? 0.25 : 0));
+            const px = (cl.x + ox + 1024) % 1024;
+            const py = cl.y + oy;
+            const drawPuff = (dx: number) => {
+              sCtx.save();
+              sCtx.translate(dx, py);
+              sCtx.scale(1.85, 0.72);
+              const cg = sCtx.createRadialGradient(0, -pr * 0.22, pr * 0.1, 0, 0, pr);
+              cg.addColorStop(0.0, 'rgba(255, 253, 248, 0.62)');
+              cg.addColorStop(0.55, 'rgba(248, 251, 255, 0.32)');
+              cg.addColorStop(1.0, 'rgba(232, 240, 248, 0.0)');
+              sCtx.fillStyle = cg;
+              sCtx.beginPath();
+              sCtx.arc(0, 0, pr, 0, Math.PI * 2);
+              sCtx.fill();
+              sCtx.restore();
+            };
+            drawPuff(px);
+            if (px < 140) drawPuff(px + 1024);
+            if (px > 884) drawPuff(px - 1024);
+          }
+        }
+
+        const skyTex = new THREE.CanvasTexture(skyCv);
+        skyTex.colorSpace = THREE.SRGBColorSpace;
+        const skyDome = new THREE.Mesh(
+          new THREE.SphereGeometry(340, 32, 20),
+          new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+        );
+        skyDome.matrixAutoUpdate = false;
+        skyDome.updateMatrix();
+        scene.add(skyDome);
+      }
     }
-  }
 
-  // 3-layer 360° panoramic distant Seoul mountain ranges surrounding the island (3 static draw calls, 0 CPU cost)
-  const mountainHorizonGroup = new THREE.Group();
-  mountainHorizonGroup.position.set(-4.0, 0, -2.0);
-  mountainHorizonGroup.add(
-    // Layer 1: Near lush sunlit foothills (Bukhansan / Namsan / Gwanaksan green ridges)
-    createSeoulMountainRingMesh({
-      innerR: 84,
-      outerR: 112,
-      baseY: -0.65,
-      minPeakH: 7.5,
-      maxPeakH: 19.5,
-      segments: 160,
-      seedOffset: 0.7,
-      northBias: 0.24,
-      baseHex: 0x4f7650,
-      midHex: 0x6b9365,
-      peakHex: 0x8bb07c,
-      unlit: false,
-    }),
-    // Layer 2: Mid atmospheric teal-blue-green mountain range
-    createSeoulMountainRingMesh({
-      innerR: 126,
-      outerR: 164,
-      baseY: -0.8,
-      minPeakH: 15.0,
-      maxPeakH: 34.0,
-      segments: 160,
-      seedOffset: 2.6,
-      northBias: 0.28,
-      baseHex: 0x678d91,
-      midHex: 0x81a5b2,
-      peakHex: 0xa4c1d2,
-      unlit: false,
-    }),
-    // Layer 3: Far dreamy alpine silhouette blending into the afternoon horizon sky
-    createSeoulMountainRingMesh({
-      innerR: 186,
-      outerR: 238,
-      baseY: -1.0,
-      minPeakH: 24.0,
-      maxPeakH: 52.0,
-      segments: 160,
-      seedOffset: 4.9,
-      northBias: 0.30,
-      baseHex: 0x9ab7ce,
-      midHex: 0xb1cae0,
-      peakHex: 0xd0dfec,
-      unlit: true,
-    })
-  );
-  mountainHorizonGroup.matrixAutoUpdate = false;
-  mountainHorizonGroup.updateMatrix();
-  scene.add(mountainHorizonGroup);
+    const mountainHorizonGroup = new THREE.Group();
+    mountainHorizonGroup.position.set(-4.0, 0, -2.0);
+    mountainHorizonGroup.add(
+      createSeoulMountainRingMesh({
+        innerR: 84,
+        outerR: 112,
+        baseY: -0.65,
+        minPeakH: 7.5,
+        maxPeakH: 19.5,
+        segments: 160,
+        seedOffset: 0.7,
+        northBias: 0.24,
+        baseHex: 0x4f7650,
+        midHex: 0x6b9365,
+        peakHex: 0x8bb07c,
+        unlit: false,
+      }),
+      createSeoulMountainRingMesh({
+        innerR: 126,
+        outerR: 164,
+        baseY: -0.8,
+        minPeakH: 15.0,
+        maxPeakH: 34.0,
+        segments: 160,
+        seedOffset: 2.6,
+        northBias: 0.28,
+        baseHex: 0x678d91,
+        midHex: 0x81a5b2,
+        peakHex: 0xa4c1d2,
+        unlit: false,
+      }),
+      createSeoulMountainRingMesh({
+        innerR: 186,
+        outerR: 238,
+        baseY: -1.0,
+        minPeakH: 24.0,
+        maxPeakH: 52.0,
+        segments: 160,
+        seedOffset: 4.9,
+        northBias: 0.30,
+        baseHex: 0x9ab7ce,
+        midHex: 0xb1cae0,
+        peakHex: 0xd0dfec,
+        unlit: true,
+      })
+    );
+    mountainHorizonGroup.matrixAutoUpdate = false;
+    mountainHorizonGroup.updateMatrix();
+    scene.add(mountainHorizonGroup);
+  }
 
   const hemiLight = new THREE.HemisphereLight(
     new THREE.Color(activeSpec.hemisphere.sky),
@@ -548,6 +766,15 @@ export function configureSeoulLighting(
     activeSpec.hemisphere.intensity
   );
   scene.add(hemiLight);
+
+  let ambientLight: THREE.AmbientLight | null = null;
+  if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    ambientLight = new THREE.AmbientLight(
+      new THREE.Color(activeSpec.ambient?.color || '#FFFFFF'),
+      activeSpec.ambient?.intensity ?? 0.25
+    );
+    scene.add(ambientLight);
+  }
 
   const sunLight = new THREE.DirectionalLight(
     new THREE.Color(activeSpec.directional.color),
@@ -573,13 +800,29 @@ export function configureSeoulLighting(
     const maxDpr = isMobileLike ? 1.25 : Math.min(1.5, spec.renderer.pixelRatioCap || 1.5);
     renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, maxDpr)));
     renderer.shadowMap.enabled = true;
-    // Fast PCFShadowMap + 1024x1024 cuts GPU shadow fill-rate by ~4x vs 2048 PCFSoftShadowMap
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type =
+      SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED || spec.renderer.shadowMap === 'PCFSoftShadowMap'
+        ? THREE.PCFSoftShadowMap
+        : THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
+
+    if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && spec.fog && scene.fog instanceof THREE.Fog) {
+      scene.fog.color.set(spec.fog.color);
+      scene.fog.near = spec.fog.near;
+      scene.fog.far = spec.fog.far;
+      if (scene.background instanceof THREE.Color) {
+        scene.background.set(spec.fog.color);
+      }
+    }
 
     hemiLight.color.set(spec.hemisphere.sky);
     hemiLight.groundColor.set(spec.hemisphere.ground);
     hemiLight.intensity = spec.hemisphere.intensity;
+
+    if (ambientLight) {
+      ambientLight.color.set(spec.ambient?.color || '#FFFFFF');
+      ambientLight.intensity = spec.ambient?.intensity ?? 0.25;
+    }
 
     sunLight.color.set(spec.directional.color);
     sunLight.intensity = spec.directional.intensity;
@@ -588,10 +831,15 @@ export function configureSeoulLighting(
 
     const shadowCfg = overviewMode ? spec.overview : spec.runtime_shadow;
     const ext = overviewMode
-      ? Math.min(62, shadowCfg?.shadowOrthoHalfExtent ?? 62)
+      ? Math.min(58, shadowCfg?.shadowOrthoHalfExtent ?? 58)
       : Math.min(14, shadowCfg?.shadowOrthoHalfExtent ?? spec.directional.shadowOrthoHalfExtent ?? 14);
-    const far = shadowCfg?.far ?? (overviewMode ? 220 : 60);
-    const mapSize = 1024;
+    const far = shadowCfg?.far ?? (overviewMode ? 220 : 65);
+    // PC: 2048x2048 soft shadow map, Mobile: 1024x1024 for smooth mobile frame rate
+    const mapSize = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
+      ? isMobileLike
+        ? 1024
+        : Math.min(2048, shadowCfg?.shadowMapSize ?? spec.directional.shadowMapSize ?? 2048)
+      : 1024;
     if (sunLight.shadow.mapSize.width !== mapSize || sunLight.shadow.mapSize.height !== mapSize) {
       sunLight.shadow.mapSize.width = mapSize;
       sunLight.shadow.mapSize.height = mapSize;
@@ -615,7 +863,7 @@ export function configureSeoulLighting(
       lastOverviewMode = overviewMode;
       applyRendererAndLightParams(activeSpec, overviewMode);
     }
-    // Snap to 1.0-unit steps so walking only re-bakes shadows ~3x/sec (0x/sec when idle)
+    // Snap to 1.0-unit steps so walking only re-bakes shadows when moving (0x/sec when idle, world-fixed sun direction)
     const snapX = overviewMode ? 0 : Math.round(focusX);
     const snapZ = overviewMode ? 0 : Math.round(focusZ);
     if (!force && !modeChanged && snapX === lastSnapX && snapZ === lastSnapZ) return;
@@ -632,16 +880,27 @@ export function configureSeoulLighting(
     renderer.shadowMap.needsUpdate = true;
   };
 
+  const syncSky = (camX: number, camY: number, camZ: number) => {
+    if (skyDomeMesh) {
+      skyDomeMesh.position.set(camX, camY, camZ);
+    }
+  };
+
   const applySpec = (spec: SeoulLightingJson) => {
     activeSpec = spec;
     applyRendererAndLightParams(activeSpec, lastOverviewMode);
-    follow(Number.isFinite(lastSnapX) ? lastSnapX : initialFocusX, Number.isFinite(lastSnapZ) ? lastSnapZ : initialFocusZ, true, lastOverviewMode);
+    follow(
+      Number.isFinite(lastSnapX) ? lastSnapX : initialFocusX,
+      Number.isFinite(lastSnapZ) ? lastSnapZ : initialFocusZ,
+      true,
+      lastOverviewMode
+    );
   };
 
   applyRendererAndLightParams(activeSpec, false);
   follow(initialFocusX, initialFocusZ, true, false);
 
-  return { sunLight, hemiLight, follow, applySpec };
+  return { sunLight, hemiLight, ambientLight, follow, syncSky, applySpec };
 }
 
 export interface PreparedSeoulTerrain {
@@ -1542,6 +1801,31 @@ export function prepareSeoulTerrain(
   const fountainMeshes: THREE.Mesh[] = [];
   const visitedMaterials = new Set<THREE.Material>();
 
+  const exteriorWaterPair = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED ? getSeoulExteriorWaterTextures() : null;
+  const exteriorGrassTex = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED ? getSeoulExteriorGrassTexture() : null;
+
+  // Assign seamless world-space planar XZ UVs on horizontal terrain grass & Han River meshes once
+  // so grass & flowing river ripples have uniform scale and zero seams across all 16x16 terrain zones.
+  const assignWorldPlanarXZUvs = (mesh: THREE.Mesh, tileSize: number) => {
+    const geo = mesh.geometry;
+    if (!geo || geo.userData.__planarUvTile === tileSize) return;
+    const pos = geo.getAttribute('position');
+    if (!pos) return;
+    const uvs = new Float32Array(pos.count * 2);
+    const v3 = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v3.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      uvs[i * 2] = v3.x / tileSize;
+      uvs[i * 2 + 1] = v3.z / tileSize;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.userData.__planarUvTile = tileSize;
+  };
+
+  if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    terrain.updateMatrixWorld(true);
+  }
+
   let waterBaseRoughness = initialSpec.water.roughness;
   let waterRoughAmp = initialSpec.water.animatedRoughnessAmplitude;
 
@@ -1549,9 +1833,21 @@ export function prepareSeoulTerrain(
     waterBaseRoughness = spec.water.roughness;
     waterRoughAmp = spec.water.animatedRoughnessAmplitude;
     waterMaterials.forEach((mat) => {
-      if (spec.water.color) mat.color.set(boostSrgbHexSaturation(spec.water.color));
-      mat.roughness = spec.water.roughness;
-      mat.metalness = spec.water.metalness;
+      if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+        // Compensate gently for seoul_water_ripples.webp mean luminance (~0.87) so rendered river matches #589DAE
+        // without double-darkening, with #8ABDC7 sunlit crests and #397B91 deeper troughs.
+        const targetWaterCol = new THREE.Color(spec.water.color || '#589DAE');
+        targetWaterCol.multiplyScalar(1.16);
+        mat.color.copy(targetWaterCol);
+        mat.roughness = Math.max(0.35, Math.min(0.5, spec.water.roughness ?? 0.4));
+        mat.metalness = 0.0;
+        mat.opacity = 1.0;
+        mat.transparent = false;
+      } else {
+        if (spec.water.color) mat.color.set(boostSrgbHexSaturation(spec.water.color));
+        mat.roughness = spec.water.roughness;
+        mat.metalness = spec.water.metalness;
+      }
       mat.needsUpdate = true;
     });
     lampMaterials.forEach((mat) => {
@@ -1567,6 +1863,17 @@ export function prepareSeoulTerrain(
       mat.needsUpdate = true;
     });
   };
+
+  // Count geometry usage so planar UV assignment only runs on non-shared terrain meshes
+  const geoUseCount = new Map<THREE.BufferGeometry, number>();
+  if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    terrain.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh && m.geometry) {
+        geoUseCount.set(m.geometry, (geoUseCount.get(m.geometry) || 0) + 1);
+      }
+    });
+  }
 
   terrain.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -1588,6 +1895,16 @@ export function prepareSeoulTerrain(
     }
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+    if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && mesh.geometry && (geoUseCount.get(mesh.geometry) || 0) === 1) {
+      const firstMatName = String((mats[0] as THREE.Material | undefined)?.name || '');
+      if (/olive meadow/i.test(firstMatName)) {
+        assignWorldPlanarXZUvs(mesh, 2.8);
+      } else if (/river blue/i.test(firstMatName)) {
+        assignWorldPlanarXZUvs(mesh, 4.0);
+      }
+    }
+
     for (let i = 0; i < mats.length; i++) {
       const mat = mats[i] as THREE.MeshStandardMaterial | undefined;
       if (!mat || visitedMaterials.has(mat)) continue;
@@ -1597,12 +1914,14 @@ export function prepareSeoulTerrain(
       if (mat.map) {
         mat.map.colorSpace = THREE.SRGBColorSpace;
         mat.map.anisotropy = 4;
-        boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+        if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+          boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+        }
       }
       if (mat.normalMap) mat.normalMap.colorSpace = THREE.NoColorSpace;
       if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
 
-      if (!mat.userData.__satBoosted) {
+      if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && !mat.userData.__satBoosted) {
         if (!/river blue/i.test(mName) && !mat.map && mat.color) {
           boostLinearThreeColorSaturation(mat.color, SEOUL_NON_BUILDING_SATURATION_FACTOR);
         }
@@ -1613,14 +1932,56 @@ export function prepareSeoulTerrain(
       }
 
       if (/river blue/i.test(mName)) {
+        if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && exteriorWaterPair) {
+          mat.map = exteriorWaterPair.riverTex;
+          mat.normalMap = null;
+          mat.roughnessMap = null;
+          mat.opacity = 1.0;
+          mat.transparent = false;
+          mat.metalness = 0.0;
+          mat.roughness = 0.4;
+        }
         waterMaterials.add(mat);
       } else if (/fountain.*jet/i.test(mName)) {
         fountainJetMaterials.add(mat);
       } else if (/lantern glass|ivory glass/i.test(mName)) {
         lampMaterials.add(mat);
-      } else if (/olive meadow|foliage|grass/i.test(mName)) {
+      } else if (/olive meadow/i.test(mName)) {
+        if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && exteriorGrassTex) {
+          mat.map = exteriorGrassTex;
+          mat.color.set('#ffffff');
+          mat.normalMap = null;
+          mat.roughnessMap = null;
+          mat.roughness = 0.90;
+          mat.metalness = 0.0;
+        }
+        grassMaterials.add(mat);
+      } else if (/foliage|grass/i.test(mName)) {
+        if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+          // Harmonize tree/bush foliage toward natural sunlit cultural-park greens (avoiding neon yellow-green)
+          if (/foliage 0/i.test(mName)) mat.color.set('#6E8A4E');
+          else if (/foliage 1/i.test(mName)) mat.color.set('#849E5A');
+          else if (/foliage 2/i.test(mName)) mat.color.set('#9DB36B');
+          else if (/foliage 3/i.test(mName)) mat.color.set('#5C7843');
+          mat.roughness = 0.86;
+          mat.metalness = 0.0;
+        }
         grassMaterials.add(mat);
       } else if (/limestone|paver|edging|stone|masonry|coping/i.test(mName)) {
+        if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+          if (/flow UV pavers/i.test(mName)) {
+            // Preserve existing paver structure/pattern while rendering crisp warm stone #DDD6CA / #C6BEB1
+            mat.color.set('#FCFBF8');
+            mat.roughness = 0.86;
+          } else if (/segmented edging/i.test(mName)) {
+            mat.color.set('#F4F0E8');
+            mat.roughness = 0.86;
+          } else if (/warm limestone/i.test(mName)) {
+            mat.color.set('#DDD6CA');
+            mat.roughness = 0.86;
+          }
+          mat.metalness = 0.0;
+        }
         stoneMaterials.add(mat);
       }
       mat.needsUpdate = true;
@@ -1681,7 +2042,9 @@ export function prepareSeoulTerrain(
             mat.map.wrapS = THREE.RepeatWrapping;
             mat.map.wrapT = THREE.RepeatWrapping;
           }
-          boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+          if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+            boostTextureSaturationOnce(mat.map, SEOUL_NON_BUILDING_SATURATION_FACTOR);
+          }
         }
         if (mat.normalMap) {
           mat.normalMap.colorSpace = THREE.NoColorSpace;
@@ -1692,7 +2055,7 @@ export function prepareSeoulTerrain(
         }
         if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
 
-        if (!mat.userData.__satBoosted) {
+        if (!SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && !mat.userData.__satBoosted) {
           if (!mat.map && mat.color) {
             boostLinearThreeColorSaturation(mat.color, SEOUL_NON_BUILDING_SATURATION_FACTOR);
           }
@@ -1700,11 +2063,42 @@ export function prepareSeoulTerrain(
         }
 
         if (isRippledPoolMat) {
+          if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED && exteriorWaterPair) {
+            // Reuse the EXACT same WebP water ripple image resource as Han River with brighter, cleaner fountain tone (#72B6C4)
+            mat.map = exteriorWaterPair.fountainTex;
+            const fountainCol = new THREE.Color('#72B6C4').multiplyScalar(1.28);
+            mat.color.copy(fountainCol);
+            mat.roughness = 0.30;
+            mat.metalness = 0.0;
+            if (mat.normalScale) mat.normalScale.set(0.30, 0.30);
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          }
           mat.transparent = true;
           mat.depthWrite = true;
           if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
           fountainSurfaceMaterials.add(mat);
         } else if (isWaterMat) {
+          if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+            // Natural translucent water streams & droplets: remove any neon/plastic glow
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+            mat.metalness = 0.0;
+            if (/reflected light|aerated droplets/i.test(mName)) {
+              mat.color.set('#E1EEF0');
+              mat.roughness = 0.26;
+              mat.opacity = /droplets/i.test(mName) ? 0.62 : 0.48;
+            } else if (/wave crests/i.test(mName)) {
+              mat.color.set('#B3D6DC');
+              mat.roughness = 0.28;
+              mat.opacity = 0.34;
+            } else {
+              // clear stream & thin falling sheets
+              mat.color.set('#8ABDC7');
+              mat.roughness = 0.22;
+              mat.opacity = 0.34;
+            }
+          }
           mat.transparent = true;
           mat.depthWrite = false;
           if (typeof mat.userData.__baseRoughness !== 'number') mat.userData.__baseRoughness = mat.roughness;
@@ -1730,25 +2124,37 @@ export function prepareSeoulTerrain(
       Math.sin(elapsedSeconds * 1.45) * waterRoughAmp * 0.65 +
       Math.cos(elapsedSeconds * 2.3) * waterRoughAmp * 0.35;
     for (let i = 0; i < waterMatsArr.length; i++) {
-      waterMatsArr[i].roughness = waterBaseRoughness + wave;
+      waterMatsArr[i].roughness = Math.max(0.32, Math.min(0.52, waterBaseRoughness + wave));
+    }
+    if (exteriorWaterPair) {
+      // Real-time elapsed UV scroll: Han River gentle flow (0.008 U/s, 0.003 V/s)
+      exteriorWaterPair.riverTex.offset.set(
+        (elapsedSeconds * 0.008) % 1,
+        (elapsedSeconds * 0.003) % 1
+      );
+      // Fountain pool slightly brisker independent flow (~0.015 UV/s) sharing the same image resource
+      exteriorWaterPair.fountainTex.offset.set(
+        (elapsedSeconds * 0.015) % 1,
+        (elapsedSeconds * -0.011) % 1
+      );
     }
     const jetPulse = Math.sin(elapsedSeconds * 4.2);
     for (let i = 0; i < fountainJetMatsArr.length; i++) {
       const mat = fountainJetMatsArr[i];
-      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.16;
-      mat.roughness = Math.max(0.05, Math.min(0.6, baseR + jetPulse * 0.035));
+      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.24;
+      mat.roughness = Math.max(0.12, Math.min(0.55, baseR + jetPulse * 0.03));
       if (typeof mat.userData.__baseOpacity === 'number') {
-        mat.opacity = Math.max(0.18, Math.min(0.95, mat.userData.__baseOpacity + jetPulse * 0.04));
+        mat.opacity = Math.max(0.18, Math.min(0.82, mat.userData.__baseOpacity + jetPulse * 0.035));
       }
     }
     for (let i = 0; i < fountainSurfaceMatsArr.length; i++) {
       const mat = fountainSurfaceMatsArr[i];
-      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.21;
-      mat.roughness = Math.max(0.08, Math.min(0.45, baseR + wave * 0.85));
+      const baseR = typeof mat.userData.__baseRoughness === 'number' ? mat.userData.__baseRoughness : 0.34;
+      mat.roughness = Math.max(0.28, Math.min(0.46, baseR + wave * 0.85));
       if (mat.normalMap) {
-        mat.normalMap.offset.set((elapsedSeconds * 0.022) % 1, (elapsedSeconds * 0.015) % 1);
+        mat.normalMap.offset.set((elapsedSeconds * 0.018) % 1, (elapsedSeconds * 0.013) % 1);
       }
-      if (mat.map) {
+      if (!exteriorWaterPair && mat.map) {
         mat.map.offset.set((elapsedSeconds * 0.01) % 1, (elapsedSeconds * -0.008) % 1);
       }
     }
@@ -2188,6 +2594,11 @@ export function loadCachedSeoulCollisionEngine(): Promise<SeoulTerrainCollisionE
  */
 export function preloadSeoulWorldAssets(): void {
   if (typeof window === 'undefined') return;
+  if (SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED) {
+    getSeoulExteriorGrassTexture();
+    getSeoulExteriorWaterTextures();
+    getSeoulExteriorSkyPanoramaTexture();
+  }
   loadSeoulLightingJSON().catch(() => {});
   loadCachedSeoulPlotList().catch(() => {});
   loadCachedSeoulCollisionEngine().catch(() => {});
@@ -2197,20 +2608,35 @@ export function preloadSeoulWorldAssets(): void {
   loadCachedSeoulTerrainBundle().catch(() => {});
 }
 
-export const SEOUL_ROOF_COLOR_HEX_POOL = [
-  0xb64b4b, // red
-  0x3c69a8, // blue
-  0x3d7d59, // green
-  0xc99c38, // yellow
-  0x744c2d, // brown
-  0x637080, // gray
-  0x354975, // navy
-  0x6f4d8a, // purple
-  0xc46735, // orange
-  0x4e93b8, // skyblue
-  0x749940, // lime
-  0x30343d, // black
-] as const;
+export const SEOUL_ROOF_COLOR_HEX_POOL = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
+  ? ([
+      0xbe6859, // red (refined terracotta)
+      0x497da8, // blue (calm slate blue)
+      0x608b65, // green (soft sage forest)
+      0xd4b45c, // yellow (warm ochre gold)
+      0x886b55, // brown (warm chestnut)
+      0x6e7884, // gray (soft neutral slate)
+      0x425b84, // navy (deep cultured slate-blue)
+      0x8064a0, // purple (muted plum)
+      0xc48a55, // orange (warm caramel ochre)
+      0x649bb8, // skyblue (calm coastal blue)
+      0x7f9d5a, // lime (natural soft meadow green)
+      0x4d5662, // black (charcoal)
+    ] as const)
+  : ([
+      0xb64b4b, // red
+      0x3c69a8, // blue
+      0x3d7d59, // green
+      0xc99c38, // yellow
+      0x744c2d, // brown
+      0x637080, // gray
+      0x354975, // navy
+      0x6f4d8a, // purple
+      0xc46735, // orange
+      0x4e93b8, // skyblue
+      0x749940, // lime
+      0x30343d, // black
+    ] as const);
 
 export const SEOUL_ROOF_COLOR_ENUM: Record<string, number> = {
   red: 0,
@@ -2493,7 +2919,16 @@ export function loadSeoulGalleryV3Template(): Promise<SeoulGalleryV3Template> {
               stdMat.depthWrite = false;
             }
             if (isLamp) {
-              stdMat.emissiveIntensity = Math.max(1.6, stdMat.emissiveIntensity || 1.6);
+              stdMat.emissiveIntensity = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
+                ? 0.9
+                : Math.max(1.6, stdMat.emissiveIntensity || 1.6);
+            } else if (
+              SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED &&
+              stdMat.emissiveMap &&
+              typeof stdMat.emissiveIntensity === 'number'
+            ) {
+              // Moderate gallery window emissive glow so interiors feel softly lit without blowing out in daylight
+              stdMat.emissiveIntensity = Math.min(stdMat.emissiveIntensity, 0.45);
             }
             if (stdMat.map) {
               stdMat.map.colorSpace = THREE.SRGBColorSpace;
@@ -2686,7 +3121,9 @@ function loadSingleSeoulCustomBuildingTemplate(
                 stdMat.depthWrite = false;
               }
               if (isLamp && typeof stdMat.emissiveIntensity === 'number') {
-                stdMat.emissiveIntensity = Math.max(1.8, stdMat.emissiveIntensity || 1.8);
+                stdMat.emissiveIntensity = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
+                  ? Math.min(stdMat.emissiveIntensity || 1.1, 1.1)
+                  : Math.max(1.8, stdMat.emissiveIntensity || 1.8);
               }
               stdMat.needsUpdate = true;
 
