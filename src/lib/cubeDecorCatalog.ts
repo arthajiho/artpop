@@ -334,7 +334,7 @@ export const CUBE_DECOR_CATEGORIES: Array<{
   hint: string;
 }> = [
   { id: 'wallpaper', label: '벽지', emoji: '🎨', multiSelect: false, hint: '4면 벽지와 천장 톤을 변경합니다.' },
-  { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '포셀린 타일·헤링본 타일·헤링본 우드 바닥으로 변경합니다.' },
+  { id: 'floor', label: '바닥', emoji: '🪵', multiSelect: false, hint: '포셀린 타일·헤링본 타일·헤링본 우드·테라조 바닥으로 변경합니다.' },
   { id: 'lighting', label: '조명', emoji: '💡', multiSelect: false, hint: '조명 색감과 천장 레일·무드등을 변경합니다.' },
   { id: 'interior', label: '가구', emoji: '🛋️', multiSelect: true, hint: '여러 가구를 자유롭게 동시에 배치/해제할 수 있습니다.' },
   { id: 'props', label: '소품', emoji: '🪴', multiSelect: true, hint: '감성 소품과 포인트 조명을 원하는 만큼 배치해보세요.' },
@@ -398,7 +398,7 @@ export const CUBE_DECOR_ITEMS: CubeDecorItem[] = [
     swatch: 'linear-gradient(180deg, #fafaf8 0%, #f5f5f2 56%, #e3e3de 56%, #e3e3de 61%, #f3f3ef 61%, #e9e9e4 100%)',
   },
 
-  // ================= 2. 바닥 (7종: 기본 그레이 + 첨부 텍스처 6종) =================
+  // ================= 2. 바닥 (8종: 기본 그레이 + 첨부 텍스처 7종) =================
   {
     id: 'classic_gray',
     category: 'floor',
@@ -462,6 +462,15 @@ export const CUBE_DECOR_ITEMS: CubeDecorItem[] = [
     cost: 450,
     description: '따뜻한 내추럴 오크 나뭇결의 헤링본 우드 마루 바닥',
     swatch: "url('/textures/floors/ARTPOP_FLOOR_HERRINGBONE_WOOD.webp') center / cover no-repeat",
+  },
+  {
+    id: 'floor_terrazzo',
+    category: 'floor',
+    name: '테라조',
+    emoji: '🪨',
+    cost: 450,
+    description: '따뜻한 크림 바탕에 천연 스톤 칩이 어우러진 테라조 타일 바닥',
+    swatch: "url('/textures/floors/ARTPOP_FLOOR_TERRAZZO.webp') center / cover no-repeat",
   },
 
   // ================= 3. 조명 (7종) =================

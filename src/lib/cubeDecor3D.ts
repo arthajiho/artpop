@@ -59,6 +59,12 @@ const CUBE_FLOOR_TEXTURE_SPECS: Record<
     roughness: 0.48,
     metalness: 0.03,
   },
+  floor_terrazzo: {
+    url: '/textures/floors/ARTPOP_FLOOR_TERRAZZO.webp',
+    repeat: 4,
+    roughness: 0.36,
+    metalness: 0.03,
+  },
 };
 
 export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMaterial {

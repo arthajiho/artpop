@@ -227,6 +227,7 @@ export const CUBE_DECOR_IMAGE_ICON_URLS: Record<string, string> = {
   floor_white: '/textures/floors/ARTPOP_FLOOR_WHITE.webp',
   floor_herringbone_brick: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_BRICK.webp',
   floor_herringbone_wood: '/textures/floors/ARTPOP_FLOOR_HERRINGBONE_WOOD.webp',
+  floor_terrazzo: '/textures/floors/ARTPOP_FLOOR_TERRAZZO.webp',
 };
 
 export const CubeDecorItemIcon: React.FC<{ id: string; fallbackEmoji?: string }> = React.memo(
