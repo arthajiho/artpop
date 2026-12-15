@@ -38,6 +38,8 @@ export function getGalleryLightingV2Overrides(lightingId?: string): Pick<
       return { tintHex: 0xfff1d6, exposureScale: 0.84, intensityScale: 0.85 };
     case 'fairy_twinkle':
       return { tintHex: 0xffe6bd, exposureScale: 0.96, intensityScale: 0.94 };
+    case 'light_track_black':
+      return { tintHex: 0xfff5e8, exposureScale: 1.0, intensityScale: 1.0 };
     case 'gallery_warm':
     default:
       return {};
@@ -407,6 +409,200 @@ export function loadGuestbookV2Template(): Promise<THREE.Group> {
     );
   });
   return cachedGuestbookV2Promise;
+}
+
+export function setGalleryV2WhiteTrackVisibility(root: THREE.Object3D, visible: boolean): void {
+  root.traverse((obj) => {
+    const nm = obj.name || '';
+    if (
+      nm === 'Track_Lighting' ||
+      nm === 'Spotlights' ||
+      /^(V2_Spotlight_|Rail_Diffuser_|Track_Continuous)/i.test(nm)
+    ) {
+      obj.visible = visible;
+    }
+  });
+}
+
+export interface CubeDecorGlbSpec {
+  url: string;
+  draco?: boolean;
+  castShadow?: boolean;
+  fixWinding?: boolean;
+  hitW: number;
+  hitH: number;
+  hitD: number;
+  hitCenterX?: number;
+  hitCenterY: number;
+  hitCenterZ?: number;
+}
+
+export const CUBE_DECOR_GLB_SPECS: Record<string, CubeDecorGlbSpec> = {
+  furniture_table_4p_wood: {
+    url: '/models/ARTPOP_FURNITURE_TABLE_4P_WOOD.glb',
+    castShadow: true,
+    hitW: 1.0,
+    hitH: 0.45,
+    hitD: 0.56,
+    hitCenterY: 0.225,
+  },
+  furniture_table_2p_wood: {
+    url: '/models/ARTPOP_FURNITURE_TABLE_2P_WOOD_01.glb',
+    castShadow: true,
+    hitW: 0.66,
+    hitH: 0.45,
+    hitD: 0.66,
+    hitCenterY: 0.225,
+  },
+  furniture_table_2p_round: {
+    url: '/models/ARTPOP_FURNITURE_TABLE_2P_ROUND_02.glb',
+    castShadow: true,
+    hitW: 0.66,
+    hitH: 0.45,
+    hitD: 0.66,
+    hitCenterY: 0.225,
+  },
+  furniture_chair_wood: {
+    url: '/models/ARTPOP_FURNITURE_CHAIR_WOOD_01.glb',
+    castShadow: true,
+    hitW: 0.34,
+    hitH: 0.60,
+    hitD: 0.34,
+    hitCenterY: 0.30,
+  },
+  furniture_stool_wood_round: {
+    url: '/models/ARTPOP_FURNITURE_STOOL_WOOD_ROUND_01.glb',
+    castShadow: true,
+    hitW: 0.34,
+    hitH: 0.30,
+    hitD: 0.34,
+    hitCenterY: 0.15,
+  },
+  furniture_bookshelf_ivory: {
+    url: '/models/ARTPOP_FURNITURE_BOOKSHELF_IVORY_01.glb',
+    castShadow: true,
+    hitW: 0.72,
+    hitH: 1.17,
+    hitD: 0.32,
+    hitCenterY: 0.585,
+  },
+  furniture_sofa_fabric_ivory: {
+    url: '/models/ARTPOP_FURNITURE_SOFA_FABRIC_IVORY_01.glb',
+    castShadow: true,
+    hitW: 1.13,
+    hitH: 0.58,
+    hitD: 0.57,
+    hitCenterY: 0.29,
+  },
+  light_floor_stand: {
+    url: '/models/ARTPOP_LIGHT_FLOOR_STAND_01.glb',
+    castShadow: true,
+    hitW: 0.49,
+    hitH: 1.17,
+    hitD: 0.28,
+    hitCenterX: -0.105,
+    hitCenterY: 0.585,
+  },
+  light_sign_artpop: {
+    url: '/models/ARTPOP_LIGHT_SIGN_01.glb',
+    castShadow: false,
+    hitW: 0.86,
+    hitH: 0.23,
+    hitD: 0.04,
+    hitCenterY: 0,
+    hitCenterZ: 0.015,
+  },
+  light_track_black: {
+    url: '/models/ARTPOP_LIGHT_TRACK_BLACK_01.glb',
+    draco: true,
+    castShadow: false,
+    fixWinding: true,
+    hitW: 4.44,
+    hitH: 0.22,
+    hitD: 0.16,
+    hitCenterY: -0.10,
+  },
+};
+
+const cachedCubeDecorGlbPromises = new Map<string, Promise<THREE.Group | null>>();
+
+export function loadCubeDecorGlbTemplate(itemId: string): Promise<THREE.Group | null> {
+  const spec = CUBE_DECOR_GLB_SPECS[itemId];
+  if (!spec) return Promise.resolve(null);
+  const existing = cachedCubeDecorGlbPromises.get(itemId);
+  if (existing) return existing;
+
+  const p = new Promise<THREE.Group | null>((resolve) => {
+    THREE.ColorManagement.enabled = true;
+    const loader = new GLTFLoader();
+    if (spec.draco) {
+      loader.setDRACOLoader(getSharedGalleryDracoLoader());
+    }
+    loader.load(
+      spec.url,
+      (gltf) => {
+        if (spec.fixWinding) {
+          fixInvertedGalleryGeometryWinding(gltf.scene);
+        }
+        gltf.scene.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.isMesh) {
+            m.castShadow = Boolean(spec.castShadow);
+            m.receiveShadow = true;
+          }
+          const l = obj as THREE.Light;
+          if (l.isLight) {
+            l.castShadow = false;
+          }
+        });
+        markAssetTreeShared(gltf.scene);
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        console.warn(`[CubeDecorGLB] Failed to load ${spec.url}:`, err);
+        cachedCubeDecorGlbPromises.delete(itemId);
+        resolve(null);
+      }
+    );
+  });
+  cachedCubeDecorGlbPromises.set(itemId, p);
+  return p;
+}
+
+export function clonePreparedCubeDecorGlb(template: THREE.Group, itemId: string): THREE.Group {
+  const clone = template.clone(true);
+  clone.traverse((obj) => {
+    obj.userData.decorItemId = itemId;
+    const spot = obj as THREE.SpotLight;
+    if (spot.isSpotLight) {
+      spot.castShadow = false;
+      if (spot.target && spot.target.parent !== spot) {
+        spot.target.position.set(0, 0, -1);
+        spot.add(spot.target);
+      }
+    }
+  });
+  return clone;
+}
+
+export function buildBlackTrackLightingGroup(template: THREE.Group): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'ARTPOP_BLACK_TRACK_LIGHTING';
+  const sides = [
+    { x: 0, y: 2.98, z: -2.2, rotY: 0 },
+    { x: 0, y: 2.98, z: 2.2, rotY: Math.PI },
+    { x: 2.2, y: 2.98, z: 0, rotY: -Math.PI / 2 },
+    { x: -2.2, y: 2.98, z: 0, rotY: Math.PI / 2 },
+  ];
+  for (let i = 0; i < sides.length; i++) {
+    const s = sides[i];
+    const sideClone = template.clone(true);
+    sideClone.position.set(s.x, s.y, s.z);
+    sideClone.rotation.set(0, s.rotY, 0);
+    group.add(sideClone);
+  }
+  return group;
 }
 
 /**

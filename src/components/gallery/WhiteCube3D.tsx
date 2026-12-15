@@ -44,15 +44,19 @@ import {
 } from '@/lib/cubeDecor3D';
 import {
   applySrgbToCubeTextures,
+  buildBlackTrackLightingGroup,
+  clonePreparedCubeDecorGlb,
   configureGalleryLightingV2,
   GalleryLightingV2Handle,
   getGalleryLightingV2Overrides,
   GUESTBOOK_PLACEMENT_V2,
+  loadCubeDecorGlbTemplate,
   loadGalleryInteriorV2Template,
   loadGuestbookV2Template,
   loadWhiteWainscotingWallTemplate,
   prepareGalleryAssetV2,
   prepareGuestbookAssetV2,
+  setGalleryV2WhiteTrackVisibility,
 } from '@/lib/galleryInteriorV2';
 import {
   getCachedArtworkImage,
@@ -898,6 +902,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           });
           // Remove V2 skirting boards & apply shadow flags once on mount
           prepareGalleryAssetV2(interiorV2);
+          if (activeDecor?.lighting === 'light_track_black') {
+            setGalleryV2WhiteTrackVisibility(interiorV2, false);
+          }
           interiorV2Group = interiorV2;
           scene.add(interiorV2);
           // Hide placeholder shell using dedicated invisible raycast proxy (so roomWallMeshes stay raycastable without EVER rendering over V2 walls!)
@@ -916,6 +923,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           v2LoadFailed = true;
           applyWallAndFloorInPlace(latestWallFloorRef.current.wallpaper, latestWallFloorRef.current.floor, true);
         });
+
+      // Replace ceiling track with 4-sided 3D Black Track Lighting GLB when 'light_track_black' is equipped
+      if (activeDecor?.lighting === 'light_track_black') {
+        loadCubeDecorGlbTemplate('light_track_black').then((tpl) => {
+          if (isSceneDisposed) return;
+          if (!tpl) {
+            if (interiorV2Group) setGalleryV2WhiteTrackVisibility(interiorV2Group, true);
+            return;
+          }
+          const blackTrackGroup = buildBlackTrackLightingGroup(tpl);
+          scene.add(blackTrackGroup);
+        });
+      }
     }
 
     // Custom Cube Decor 3D Interior Furniture, Lighting Extras & Props + Live Direct Placement Guides
@@ -934,6 +954,20 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           }
         });
       });
+      // Load attached 3D GLB furniture & lighting props asynchronously into their pre-positioned placement roots
+      for (let gi = 0; gi < decorBuilt.glbMounts.length; gi++) {
+        const { itemId, root } = decorBuilt.glbMounts[gi];
+        loadCubeDecorGlbTemplate(itemId).then((tpl) => {
+          if (isSceneDisposed || !tpl || root.parent !== decorBuilt.group) return;
+          const model = clonePreparedCubeDecorGlb(tpl, itemId);
+          root.add(model);
+          model.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              decorPickMeshes.push(obj);
+            }
+          });
+        });
+      }
     }
 
     // Placement Mode Guides (Floor Grid + Golden Floor Selection Ring with Direction Arrow + Wall Selection Frame)

@@ -5,6 +5,7 @@ import {
   normalizeCubeDecor,
   resolveDecorPlacement,
 } from './cubeDecorCatalog';
+import { CUBE_DECOR_GLB_SPECS } from './galleryInteriorV2';
 
 export interface CubeWallStyleSpec {
   wallMat: THREE.MeshStandardMaterial;
@@ -219,10 +220,16 @@ export function buildCubeDecor3DGroup(
   GW: number,
   GD: number,
   GH: number
-): { group: THREE.Group; obstacles: DecorCollisionRect[]; itemRoots: Map<string, THREE.Group> } {
+): {
+  group: THREE.Group;
+  obstacles: DecorCollisionRect[];
+  itemRoots: Map<string, THREE.Group>;
+  glbMounts: Array<{ itemId: string; root: THREE.Group }>;
+} {
   const decor = normalizeCubeDecor(rawDecor);
   const group = new THREE.Group();
   const itemRoots = new Map<string, THREE.Group>();
+  const glbMounts: Array<{ itemId: string; root: THREE.Group }> = [];
 
   const registerDecorItem = (itemId: string, root: THREE.Group) => {
     root.userData.decorItemId = itemId;
@@ -238,7 +245,7 @@ export function buildCubeDecor3DGroup(
   const hasAnyDecorMesh =
     hasPendantGlobes || hasFairyLights || decor.interior.length > 0 || decor.props.length > 0;
   if (!hasAnyDecorMesh) {
-    return { group, obstacles: [], itemRoots };
+    return { group, obstacles: [], itemRoots, glbMounts };
   }
 
   const oakMat = new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.58 });
@@ -776,6 +783,34 @@ export function buildCubeDecor3DGroup(
     registerDecorItem('neon_art_sign', signGroup);
   }
 
+  // 8) 3D GLB Custom Furniture & Lighting Props (loaded async into pre-registered placement roots)
+  const glbDecorIds = [
+    ...decor.interior.filter((id) => Boolean(CUBE_DECOR_GLB_SPECS[id])),
+    ...decor.props.filter((id) => Boolean(CUBE_DECOR_GLB_SPECS[id])),
+  ];
+  if (glbDecorIds.length > 0) {
+    const glbHitboxMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    for (let i = 0; i < glbDecorIds.length; i++) {
+      const id = glbDecorIds[i];
+      const spec = CUBE_DECOR_GLB_SPECS[id];
+      const glbRoot = new THREE.Group();
+      const hitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.hitW, spec.hitH, spec.hitD),
+        glbHitboxMat
+      );
+      hitbox.position.set(spec.hitCenterX || 0, spec.hitCenterY, spec.hitCenterZ || 0);
+      hitbox.userData.decorItemId = id;
+      hitbox.userData.isDecorHitbox = true;
+      glbRoot.add(hitbox);
+      registerDecorItem(id, glbRoot);
+      glbMounts.push({ itemId: id, root: glbRoot });
+    }
+  }
+
   const obstacles = applyCubeDecorPlacements(itemRoots, decor, GW, GD, GH);
 
   // 장착되지 않은 공유 재질이 GPU에 미부착 상태로 누수되지 않도록 즉시 정리
@@ -789,5 +824,5 @@ export function buildCubeDecor3DGroup(
     if (!attachedMats.has(mat)) mat.dispose();
   });
 
-  return { group, obstacles, itemRoots };
+  return { group, obstacles, itemRoots, glbMounts };
 }
