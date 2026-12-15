@@ -7663,6 +7663,7 @@
       try {
         sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
       } catch (e) {}
       sbSingleArtistCache.clear();
       sbVisitedGalleriesInSession.clear();
@@ -8673,13 +8674,13 @@
     const SEOUL_SPAWN_HTML = { x: 0, z: 3.0, angle: Math.PI };
     let wmLoadedSeoulPlots = [];
     let wmOrbit = isCompactMobileViewportHtml()
-      ? { yaw: 0.0, pitch: 0.39, distance: 7.6 }
-      : { yaw: 0.0, pitch: 0.35, distance: 5.6 };
+      ? { yaw: 0.0, pitch: 0.48, distance: 7.6 }
+      : { yaw: 0.0, pitch: 0.44, distance: 5.6 };
     let wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
 
     function saveWorldMapReturnState() {
       try {
-        sessionStorage.setItem('oag_worldmap_return_state_v5_seoul', JSON.stringify({
+        sessionStorage.setItem('oag_worldmap_return_state_v6_seoul', JSON.stringify({
           x: wmCharPos.x,
           z: wmCharPos.z,
           angle: wmCharPos.angle,
@@ -8692,7 +8693,7 @@
 
     function restoreWorldMapReturnState() {
       try {
-        const raw = sessionStorage.getItem('oag_worldmap_return_state_v5_seoul');
+        const raw = sessionStorage.getItem('oag_worldmap_return_state_v6_seoul');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const x = Number(parsed?.x);
@@ -8713,11 +8714,12 @@
     function resetWorldMapReturnState() {
       wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
       wmOrbit = isCompactMobileViewportHtml()
-        ? { yaw: 0.0, pitch: 0.39, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.35, distance: 5.6 };
+        ? { yaw: 0.0, pitch: 0.48, distance: 7.6 }
+        : { yaw: 0.0, pitch: 0.44, distance: 5.6 };
       try {
         sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
       } catch (e) {}
     }
     restoreWorldMapReturnState();
@@ -8864,7 +8866,7 @@
         wmOrbit.yaw = 0;
       } else if (Math.abs(nextZoom - 0.88) < 0.02) {
         wmOrbit.distance = baseDist;
-        wmOrbit.pitch = mobile ? 0.39 : 0.35;
+        wmOrbit.pitch = mobile ? 0.48 : 0.44;
       } else {
         wmZoom = Math.max(0.32, Math.min(1.60, Number(nextZoom) || 0.88));
         wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
@@ -12012,19 +12014,19 @@
           }
 
           // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks
-          // Gently elevated downward gaze (~11.6° desktop / ~12° mobile) with subtle forward lookAt lead so the character
-          // sits cleanly in the lower viewport while plaza, buildings, mountains & sky remain open above.
+          // Gently elevated downward gaze (~15.4° desktop / ~15.0° mobile) with forward lookAt lead so the character
+          // sits cleanly in the lower viewport (~78% desktop / ~72% mobile) while plaza, buildings & sky remain open above.
           const upRatio = wmOrbit.pitch < 0 ? Math.min(1, -wmOrbit.pitch / 0.65) : 0;
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camZNow = wmCharPos.z + Math.cos(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camYNow = wmOrbit.pitch < 0
-            ? Math.max(0.28, 0.98 - upRatio * 0.54)
-            : Math.min(38.0, 0.98 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
+            ? Math.max(0.28, 1.08 - upRatio * 0.58)
+            : Math.min(38.0, 1.08 + Math.sin(wmOrbit.pitch) * wmOrbit.distance);
           const leadFade = wmOrbit.pitch < 0
             ? Math.max(0, 1 - upRatio)
-            : Math.max(0, Math.min(1, 1 - Math.max(0, wmOrbit.pitch - 0.45) / 0.30));
-          const lookLead = wmOrbit.distance * 0.23 * leadFade;
-          const baseLookAtY = Math.max(0.92, Math.min(2.40, 1.56 + (wmOrbit.distance - 5.6) * 0.22));
+            : Math.max(0, Math.min(1, 1 - Math.max(0, wmOrbit.pitch - 0.50) / 0.25));
+          const lookLead = wmOrbit.distance * 0.46 * leadFade;
+          const baseLookAtY = Math.max(0.80, Math.min(2.30, 1.36 + (wmOrbit.distance - 5.6) * 0.24));
           const lookAtY = wmOrbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
           const lookAtX = wmCharPos.x - Math.sin(wmOrbit.yaw) * lookLead;
           const lookAtZ = wmCharPos.z - Math.cos(wmOrbit.yaw) * lookLead;
@@ -14608,6 +14610,47 @@
       };
     }
 
+    function fixInvertedGalleryGeometryWindingHtml(root) {
+      const visited = new Set();
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const geo = obj.geometry;
+        if (visited.has(geo)) return;
+        visited.add(geo);
+        const pos = geo.getAttribute('position');
+        const idx = geo.getIndex();
+        if (!pos || !idx || idx.count < 3) return;
+        let vol6 = 0;
+        for (let i = 0; i < idx.count; i += 3) {
+          const a = idx.getX(i);
+          const b = idx.getX(i + 1);
+          const c = idx.getX(i + 2);
+          const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+          const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+          const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+          vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+        }
+        if (vol6 < -1e-7) {
+          for (let i = 0; i < idx.count; i += 3) {
+            const b = idx.getX(i + 1);
+            const c = idx.getX(i + 2);
+            idx.setX(i + 1, c);
+            idx.setX(i + 2, b);
+          }
+          idx.needsUpdate = true;
+          const norm = geo.getAttribute('normal');
+          if (norm) {
+            for (let i = 0; i < norm.count; i++) {
+              norm.setXYZ(i, -norm.getX(i), -norm.getY(i), -norm.getZ(i));
+            }
+            norm.needsUpdate = true;
+          } else {
+            geo.computeVertexNormals();
+          }
+        }
+      });
+    }
+
     function prepareGalleryAssetV2Html(root) {
       const skirtingNodesToRemove = [];
       root.traverse((obj) => {
@@ -14622,6 +14665,10 @@
         obj.visible = true;
         obj.receiveShadow = true;
         obj.castShadow = false;
+        // Slightly extend Floor_Surface under the ±3.000 walls (to ±3.018m) so floor-wall corners are 100% seamless with zero hairline gap
+        if (/^Floor_Surface$/i.test(nm)) {
+          obj.scale.set(1.006, 1, 1.006);
+        }
         const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
         for (let i = 0; i < mats.length; i++) {
           if (mats[i]) mats[i].needsUpdate = true;
@@ -14713,7 +14760,10 @@
           'ARTPOP_Gallery_Interior_V2.glb',
           './public/models/ARTPOP_Gallery_Interior_V2.data.js',
           '__ARTPOP_GALLERY_INTERIOR_V2_GLB_B64__'
-        ).catch((err) => {
+        ).then((root) => {
+          fixInvertedGalleryGeometryWindingHtml(root);
+          return root;
+        }).catch((err) => {
           gGalleryV2InteriorPromise = null;
           throw err;
         });
@@ -15385,8 +15435,8 @@
             if (gScene !== activeV2SceneRef || myGen !== wainscotingLoadGenHtml) return;
             const wainscoting = template.clone(true);
             wainscoting.name = 'WALL_WAINSCOTING_WHITE';
-            wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
-            wainscoting.position.set(0, -0.003, 0);
+            wainscoting.scale.set(1, 1, 1);
+            wainscoting.position.set(0, -0.068, 0);
             activeV2SceneRef.add(wainscoting);
             activeWainscotingGroupHtml = wainscoting;
           })

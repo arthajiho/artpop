@@ -182,6 +182,55 @@ export function configureGalleryLightingV2(
   };
 }
 
+/**
+ * ARTPOP_Gallery_Interior_V2.glb exports its architectural boxes (Floor_Surface, Wall_*, Ceiling_Surface,
+ * Track_Continuous_Square, Rail_Diffuser_*) with negative signed volume (inside-out winding & inverted normals),
+ * causing the floor to render 8cm sunken at Y=-0.08 with an 8cm perimeter step/ledge against ±3.08 back-wall faces.
+ * Running this once on the cached template flips inverted solid boxes outward so Floor_Surface sits flush at Y=0.000,
+ * Wall_* inner faces sit flush at ±3.000, and Ceiling_Surface sits flush at Y=3.000 with zero corner step.
+ */
+function fixInvertedGalleryGeometryWinding(root: THREE.Object3D): void {
+  const visited = new Set<THREE.BufferGeometry>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const geo = mesh.geometry;
+    if (visited.has(geo)) return;
+    visited.add(geo);
+    const pos = geo.getAttribute('position');
+    const idx = geo.getIndex();
+    if (!pos || !idx || idx.count < 3) return;
+    let vol6 = 0;
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i);
+      const b = idx.getX(i + 1);
+      const c = idx.getX(i + 2);
+      const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+      const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+      const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+      vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    if (vol6 < -1e-7) {
+      for (let i = 0; i < idx.count; i += 3) {
+        const b = idx.getX(i + 1);
+        const c = idx.getX(i + 2);
+        idx.setX(i + 1, c);
+        idx.setX(i + 2, b);
+      }
+      idx.needsUpdate = true;
+      const norm = geo.getAttribute('normal');
+      if (norm) {
+        for (let i = 0; i < norm.count; i++) {
+          norm.setXYZ(i, -norm.getX(i), -norm.getY(i), -norm.getZ(i));
+        }
+        norm.needsUpdate = true;
+      } else {
+        geo.computeVertexNormals();
+      }
+    }
+  });
+}
+
 export function prepareGalleryAssetV2(root: THREE.Object3D): void {
   const skirtingNodesToRemove: THREE.Object3D[] = [];
   root.traverse((obj) => {
@@ -196,6 +245,10 @@ export function prepareGalleryAssetV2(root: THREE.Object3D): void {
     if (!mesh.isMesh) return;
     mesh.receiveShadow = true;
     mesh.castShadow = false;
+    // Slightly extend Floor_Surface under the ±3.000 walls (to ±3.018m) so floor-wall corners are 100% seamless with zero hairline gap
+    if (/^Floor_Surface$/i.test(nm)) {
+      mesh.scale.set(1.006, 1, 1.006);
+    }
   });
   for (let i = 0; i < skirtingNodesToRemove.length; i++) {
     const node = skirtingNodesToRemove[i];
@@ -295,6 +348,7 @@ export function loadGalleryInteriorV2Template(): Promise<THREE.Group> {
     loader.load(
       '/models/ARTPOP_Gallery_Interior_V2.glb',
       (gltf) => {
+        fixInvertedGalleryGeometryWinding(gltf.scene);
         markAssetTreeShared(gltf.scene);
         resolve(gltf.scene);
       },

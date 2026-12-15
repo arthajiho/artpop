@@ -834,8 +834,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
                 }
                 const wainscoting = template.clone(true);
                 wainscoting.name = 'WALL_WAINSCOTING_WHITE';
-                wainscoting.scale.set(3.0 / 2.998, 1, 3.0 / 2.998);
-                wainscoting.position.set(0, -0.003, 0);
+                wainscoting.scale.set(1, 1, 1);
+                wainscoting.position.set(0, -0.068, 0);
                 scene.add(wainscoting);
                 activeWainscotingGroup = wainscoting;
               })
