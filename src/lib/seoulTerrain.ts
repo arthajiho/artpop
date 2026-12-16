@@ -266,6 +266,116 @@ export interface SeoulLightingRig {
 let cachedSeoulGrassTex: THREE.Texture | null = null;
 let cachedSeoulSkyPanoTex: THREE.Texture | null = null;
 let cachedSeoulWaterPair: { riverTex: THREE.Texture; fountainTex: THREE.Texture } | null = null;
+let grassWebpLoaded = false;
+let waterWebpLoaded = false;
+let skyWebpLoaded = false;
+let grassWebpLoading = false;
+let waterWebpLoading = false;
+let skyWebpLoading = false;
+
+function createFallbackGrassCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 256;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#ADC072';
+  ctx.fillRect(0, 0, 256, 256);
+  const patches = [
+    ['rgba(142,164,93,0.34)', 42, 56, 62],
+    ['rgba(194,208,136,0.36)', 164, 72, 70],
+    ['rgba(142,164,93,0.32)', 192, 192, 64],
+    ['rgba(194,208,136,0.34)', 74, 184, 58],
+  ] as const;
+  for (let i = 0; i < patches.length; i++) {
+    const [col, x, y, r] = patches[i];
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return cv;
+}
+
+function createFallbackWaterCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 256;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#D2E7EC';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = 'rgba(248, 253, 255, 0.50)';
+  ctx.lineWidth = 5;
+  for (let y = 24; y < 256; y += 48) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.quadraticCurveTo(64, y - 9, 128, y);
+    ctx.quadraticCurveTo(192, y + 9, 256, y);
+    ctx.stroke();
+  }
+  return cv;
+}
+
+function createFallbackSkyPanoCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const W = 1024;
+  const H = 512;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+
+  // Exact focused elevation band [-8°, +18°] sky gradient (#78ACE0 -> #83B3E0 -> #C4D9E8)
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+  skyGrad.addColorStop(0.0, '#78ACE0');
+  skyGrad.addColorStop(0.32, '#83B3E0');
+  skyGrad.addColorStop(0.68, '#C4D9E8');
+  skyGrad.addColorStop(1.0, '#829E88');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Soft static clouds (#F4F3EE)
+  const clouds = [
+    [120, 250, 96, 48],
+    [370, 236, 112, 52],
+    [640, 256, 104, 44],
+    [870, 232, 116, 52],
+  ];
+  for (let i = 0; i < clouds.length; i++) {
+    const [cx, cy, rx, ry] = clouds[i];
+    const cg = ctx.createRadialGradient(cx, cy - ry * 0.2, ry * 0.1, cx, cy, rx);
+    cg.addColorStop(0.0, 'rgba(248, 247, 242, 0.85)');
+    cg.addColorStop(0.6, 'rgba(244, 243, 238, 0.45)');
+    cg.addColorStop(1.0, 'rgba(196, 217, 232, 0.0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3-tier periodic mountain silhouettes matching #B1C5D5 -> #8DA9AE -> #829E88
+  const drawRange = (baseY: number, amp: number, f1: number, f2: number, ph: number, col: string) => {
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 4) {
+      const a = (x / W) * Math.PI * 2;
+      const h = (Math.sin(a * f1 + ph) * 0.55 + Math.sin(a * f2 + ph * 1.7) * 0.45 + 1) * 0.5;
+      ctx.lineTo(x, baseY - h * amp);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fillStyle = col;
+    ctx.fill();
+  };
+  drawRange(384, 56, 3, 7, 0.6, '#B1C5D5');
+  drawRange(412, 48, 4, 9, 2.0, '#8DA9AE');
+  drawRange(444, 44, 5, 11, 3.7, '#829E88');
+  return cv;
+}
 
 function configureSharedRepeatingSrgbTexture(tex: THREE.Texture): THREE.Texture {
   tex.wrapS = THREE.RepeatWrapping;
@@ -279,12 +389,71 @@ function configureSharedRepeatingSrgbTexture(tex: THREE.Texture): THREE.Texture 
   return tex;
 }
 
+function upgradeTextureFromWebpUrl(
+  url: string,
+  targets: THREE.Texture[],
+  onLoadedFlag: () => void,
+  onDoneFlag: () => void
+): void {
+  if (typeof Image === 'undefined') {
+    onDoneFlag();
+    return;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      // Paint directly onto the shared fixed-size CanvasTexture backing so WebGL2 immutable texStorage2D
+      // NEVER hits a dimension mismatch or reallocates GPU storage.
+      const drawnCanvases = new Set<HTMLCanvasElement>();
+      for (let i = 0; i < targets.length; i++) {
+        const tex = targets[i];
+        const curImg = tex.image as HTMLCanvasElement | undefined;
+        if (curImg && typeof curImg.getContext === 'function') {
+          if (!drawnCanvases.has(curImg)) {
+            const ctx = curImg.getContext('2d');
+            if (ctx) {
+              ctx.clearRect(0, 0, curImg.width, curImg.height);
+              ctx.drawImage(img, 0, 0, curImg.width, curImg.height);
+            }
+            drawnCanvases.add(curImg);
+          }
+        } else {
+          tex.image = img;
+        }
+        tex.needsUpdate = true;
+      }
+      onLoadedFlag();
+    }
+    onDoneFlag();
+  };
+  img.onerror = () => {
+    console.warn(`[SeoulTerrain] Failed to load ${url}; keeping seamless fallback texture.`);
+    onDoneFlag();
+  };
+  img.src = url;
+}
+
 export function getSeoulExteriorGrassTexture(): THREE.Texture {
-  if (cachedSeoulGrassTex) return cachedSeoulGrassTex;
-  const loader = new THREE.TextureLoader();
-  cachedSeoulGrassTex = configureSharedRepeatingSrgbTexture(
-    loader.load('/textures/worldmap/seoul_grass_tile.webp')
-  );
+  if (!cachedSeoulGrassTex) {
+    const fb = createFallbackGrassCanvas();
+    cachedSeoulGrassTex = configureSharedRepeatingSrgbTexture(
+      fb ? new THREE.CanvasTexture(fb) : new THREE.Texture()
+    );
+  }
+  if (!grassWebpLoaded && !grassWebpLoading) {
+    grassWebpLoading = true;
+    upgradeTextureFromWebpUrl(
+      '/textures/worldmap/seoul_grass_tile.webp',
+      [cachedSeoulGrassTex],
+      () => {
+        grassWebpLoaded = true;
+      },
+      () => {
+        grassWebpLoading = false;
+      }
+    );
+  }
   return cachedSeoulGrassTex;
 }
 
@@ -292,36 +461,63 @@ export function getSeoulExteriorWaterTextures(): {
   riverTex: THREE.Texture;
   fountainTex: THREE.Texture;
 } {
-  if (cachedSeoulWaterPair) return cachedSeoulWaterPair;
-  const loader = new THREE.TextureLoader();
-  const fountainTex = configureSharedRepeatingSrgbTexture(new THREE.Texture());
-  fountainTex.repeat.set(2.2, 2.2);
+  if (!cachedSeoulWaterPair) {
+    const fb = createFallbackWaterCanvas();
+    const riverTex = configureSharedRepeatingSrgbTexture(
+      fb ? new THREE.CanvasTexture(fb) : new THREE.Texture()
+    );
+    riverTex.repeat.set(1, 1);
 
-  const riverTex = configureSharedRepeatingSrgbTexture(
-    loader.load('/textures/worldmap/seoul_water_ripples.webp', (loaded) => {
-      // Share the exact same decoded image bitmap with the fountain surface texture
-      fountainTex.image = loaded.image;
-      fountainTex.needsUpdate = true;
-    })
-  );
-  riverTex.repeat.set(1, 1);
+    const fountainTex = configureSharedRepeatingSrgbTexture(
+      fb ? new THREE.CanvasTexture(fb) : new THREE.Texture()
+    );
+    fountainTex.repeat.set(2.2, 2.2);
 
-  cachedSeoulWaterPair = { riverTex, fountainTex };
+    cachedSeoulWaterPair = { riverTex, fountainTex };
+  }
+  if (!waterWebpLoaded && !waterWebpLoading) {
+    waterWebpLoading = true;
+    // Share the exact same decoded WebP image bitmap between Han River and Central Fountain
+    upgradeTextureFromWebpUrl(
+      '/textures/worldmap/seoul_water_ripples.webp',
+      [cachedSeoulWaterPair.riverTex, cachedSeoulWaterPair.fountainTex],
+      () => {
+        waterWebpLoaded = true;
+      },
+      () => {
+        waterWebpLoading = false;
+      }
+    );
+  }
   return cachedSeoulWaterPair;
 }
 
 export function getSeoulExteriorSkyPanoramaTexture(): THREE.Texture {
-  if (cachedSeoulSkyPanoTex) return cachedSeoulSkyPanoTex;
-  const loader = new THREE.TextureLoader();
-  const tex = loader.load('/textures/worldmap/seoul_sky_mountains_pano.webp');
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.userData.shared = true;
-  cachedSeoulSkyPanoTex = tex;
+  if (!cachedSeoulSkyPanoTex) {
+    const fb = createFallbackSkyPanoCanvas();
+    const tex = fb ? new THREE.CanvasTexture(fb) : new THREE.Texture();
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    cachedSeoulSkyPanoTex = tex;
+  }
+  if (!skyWebpLoaded && !skyWebpLoading) {
+    skyWebpLoading = true;
+    upgradeTextureFromWebpUrl(
+      '/textures/worldmap/seoul_sky_mountains_pano.webp',
+      [cachedSeoulSkyPanoTex],
+      () => {
+        skyWebpLoaded = true;
+      },
+      () => {
+        skyWebpLoading = false;
+      }
+    );
+  }
   return cachedSeoulSkyPanoTex;
 }
 
