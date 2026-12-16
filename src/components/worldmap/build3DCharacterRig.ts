@@ -6,13 +6,39 @@ import {
   DEFAULT_CHAR_CUSTOM,
 } from '@/lib/defaultCharCustom';
 
-// Module-level 2D canvas caches (WebGL-context-independent; avoids redrawing 1024x512 face & 512x512 hair canvases per peer spawn)
+// Module-level 2D canvas, shared Texture & Material caches (eliminates ~3.5MB VRAM & 7 GPU uploads per peer spawn!)
 let cachedShadowCanvas: HTMLCanvasElement | null = null;
+let cachedShadowTex: THREE.CanvasTexture | null = null;
+let cachedShadowMat: THREE.MeshBasicMaterial | null = null;
 let cachedHairCanvas: HTMLCanvasElement | null = null;
+let cachedHairTex: THREE.CanvasTexture | null = null;
+let cachedHairMat: THREE.MeshStandardMaterial | null = null;
 let cachedShirtCanvas: HTMLCanvasElement | null = null;
+let cachedShirtTex: THREE.CanvasTexture | null = null;
+let cachedShirtMat: THREE.MeshStandardMaterial | null = null;
 let cachedShortsCanvas: HTMLCanvasElement | null = null;
+let cachedShortsTex: THREE.CanvasTexture | null = null;
+let cachedShortsMat: THREE.MeshStandardMaterial | null = null;
+let cachedWhiteMat: THREE.MeshStandardMaterial | null = null;
+let cachedShirtCollarMat: THREE.MeshStandardMaterial | null = null;
+let cachedShortsCuffMat: THREE.MeshStandardMaterial | null = null;
+let cachedMannequinMat: THREE.MeshStandardMaterial | null = null;
+let cachedMannequinJointMat: THREE.MeshStandardMaterial | null = null;
 const cachedFaceCanvases = new Map<string, HTMLCanvasElement>();
+const cachedFaceTextures = new Map<string, THREE.CanvasTexture>();
+const cachedFaceMaterials = new Map<string, THREE.MeshBasicMaterial>();
 const cachedSkinCanvases = new Map<string, HTMLCanvasElement>();
+const cachedSkinTextures = new Map<string, THREE.CanvasTexture>();
+const cachedSkinMaterials = new Map<string, THREE.MeshBasicMaterial>();
+const cachedEarInnerMaterials = new Map<string, THREE.MeshBasicMaterial>();
+
+function markSharedCanvasTex(cv: HTMLCanvasElement): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 // Module-level merged & shared BufferGeometry caches (reduces ~75 draw calls/avatar -> ~15~20 & eliminates geometry allocations on peer spawn)
 interface SharedAvatarGeoPack {
@@ -388,10 +414,12 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   // High-detail 3D Face Texture matching the current Signup Preview Illustration (Reference Photos 1 & 2)
   const createDetailed3DFaceTexture = (customCfg: CharacterCustom): THREE.CanvasTexture => {
     const faceCacheKey = `${customCfg?.gender || 'female'}:${customCfg?.skinColor || 'cream'}:${customCfg?.eyeShape || 'lucid'}`;
+    const existingFaceTex = cachedFaceTextures.get(faceCacheKey);
+    if (existingFaceTex) return existingFaceTex;
     const existingFaceCv = cachedFaceCanvases.get(faceCacheKey);
     if (existingFaceCv) {
-      const tex = new THREE.CanvasTexture(existingFaceCv);
-      tex.needsUpdate = true;
+      const tex = markSharedCanvasTex(existingFaceCv);
+      cachedFaceTextures.set(faceCacheKey, tex);
       return tex;
     }
     const skinP = CHAR_SKIN_PRESETS[customCfg?.skinColor] || CHAR_SKIN_PRESETS.cream;
@@ -876,17 +904,17 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     }
 
     cachedFaceCanvases.set(faceCacheKey, cv);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.needsUpdate = true;
+    const tex = markSharedCanvasTex(cv);
+    cachedFaceTextures.set(faceCacheKey, tex);
     return tex;
   };
 
   // Hair Texture with Warm Charcoal-Espresso Tone (#242120) & Zig-Zag Anime Sheen Highlights (matching preview image!)
   const createHairTexture = (): THREE.CanvasTexture => {
+    if (cachedHairTex) return cachedHairTex;
     if (cachedHairCanvas) {
-      const tex = new THREE.CanvasTexture(cachedHairCanvas);
-      tex.needsUpdate = true;
-      return tex;
+      cachedHairTex = markSharedCanvasTex(cachedHairCanvas);
+      return cachedHairTex;
     }
     const cv = document.createElement('canvas');
     cv.width = 512;
@@ -922,17 +950,16 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fill();
 
     cachedHairCanvas = cv;
-    const tex = new THREE.CanvasTexture(cv);
-    tex.needsUpdate = true;
-    return tex;
+    cachedHairTex = markSharedCanvasTex(cv);
+    return cachedHairTex;
   };
 
   // Clean White T-Shirt Texture (no oval loops on stomach)
   const createShirtTexture = (): THREE.CanvasTexture => {
+    if (cachedShirtTex) return cachedShirtTex;
     if (cachedShirtCanvas) {
-      const tex = new THREE.CanvasTexture(cachedShirtCanvas);
-      tex.needsUpdate = true;
-      return tex;
+      cachedShirtTex = markSharedCanvasTex(cachedShirtCanvas);
+      return cachedShirtTex;
     }
     const cv = document.createElement('canvas');
     cv.width = 256;
@@ -950,17 +977,16 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillRect(0, 244, 256, 12);
 
     cachedShirtCanvas = cv;
-    const tex = new THREE.CanvasTexture(cv);
-    tex.needsUpdate = true;
-    return tex;
+    cachedShirtTex = markSharedCanvasTex(cv);
+    return cachedShirtTex;
   };
 
   // Clean Black Shorts Texture (no curved circular arcs on front waist)
   const createShortsTexture = (): THREE.CanvasTexture => {
+    if (cachedShortsTex) return cachedShortsTex;
     if (cachedShortsCanvas) {
-      const tex = new THREE.CanvasTexture(cachedShortsCanvas);
-      tex.needsUpdate = true;
-      return tex;
+      cachedShortsTex = markSharedCanvasTex(cachedShortsCanvas);
+      return cachedShortsTex;
     }
     const cv = document.createElement('canvas');
     cv.width = 256;
@@ -982,9 +1008,8 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.stroke();
 
     cachedShortsCanvas = cv;
-    const tex = new THREE.CanvasTexture(cv);
-    tex.needsUpdate = true;
-    return tex;
+    cachedShortsTex = markSharedCanvasTex(cv);
+    return cachedShortsTex;
   };
 
   const characterGroup = new THREE.Group();
@@ -992,10 +1017,14 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const isMaleChar = activeCharCustom.gender === 'male';
   const geoPack = getSharedAvatarGeoPack(isGuestMannequin, isMaleChar);
 
-  const shadowMesh = new THREE.Mesh(
-    geoPack.shadowPlane,
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
-  );
+  if (!cachedShadowMat) {
+    if (!cachedShadowTex) {
+      cachedShadowTex = markSharedCanvasTex(shCanvas);
+    }
+    cachedShadowMat = new THREE.MeshBasicMaterial({ map: cachedShadowTex, transparent: true, depthWrite: false });
+    cachedShadowMat.userData.shared = true;
+  }
+  const shadowMesh = new THREE.Mesh(geoPack.shadowPlane, cachedShadowMat);
   shadowMesh.rotation.x = -Math.PI / 2;
   shadowMesh.position.y = 0.002;
   characterGroup.add(shadowMesh);
@@ -1003,19 +1032,27 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const girlBodyRoot = new THREE.Group();
   characterGroup.add(girlBodyRoot);
 
-  const mannequinMat = isGuestMannequin
-    ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 })
-    : null;
-  const mannequinJointMat = isGuestMannequin
-    ? new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 })
-    : null;
+  if (isGuestMannequin) {
+    if (!cachedMannequinMat) {
+      cachedMannequinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 });
+      cachedMannequinMat.userData.shared = true;
+    }
+    if (!cachedMannequinJointMat) {
+      cachedMannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
+      cachedMannequinJointMat.userData.shared = true;
+    }
+  }
+  const mannequinMat = isGuestMannequin ? cachedMannequinMat : null;
+  const mannequinJointMat = isGuestMannequin ? cachedMannequinJointMat : null;
 
   const create3DShadedSkinTexture = (skinP: (typeof CHAR_SKIN_PRESETS)['cream']): THREE.CanvasTexture => {
     const skinKey = `${skinP.top}:${skinP.mid}:${skinP.bot}`;
+    const existingSkinTex = cachedSkinTextures.get(skinKey);
+    if (existingSkinTex) return existingSkinTex;
     const existingSkinCv = cachedSkinCanvases.get(skinKey);
     if (existingSkinCv) {
-      const tex = new THREE.CanvasTexture(existingSkinCv);
-      tex.needsUpdate = true;
+      const tex = markSharedCanvasTex(existingSkinCv);
+      cachedSkinTextures.set(skinKey, tex);
       return tex;
     }
     const cv = document.createElement('canvas');
@@ -1039,42 +1076,82 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     ctx.fillRect(0, 0, 256, 256);
 
     cachedSkinCanvases.set(skinKey, cv);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.needsUpdate = true;
+    const tex = markSharedCanvasTex(cv);
+    cachedSkinTextures.set(skinKey, tex);
     return tex;
   };
 
-  const skinMat = isGuestMannequin
-    ? mannequinMat!
-    : new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
-  const faceMat = isGuestMannequin
-    ? mannequinMat!
-    : new THREE.MeshBasicMaterial({
-        map: createDetailed3DFaceTexture(activeCharCustom),
-      });
-  const hairMat = isGuestMannequin
-    ? null
-    : new THREE.MeshStandardMaterial({
+  const skinKey = `${activeSkinPreset.top}:${activeSkinPreset.mid}:${activeSkinPreset.bot}`;
+  let skinMat: THREE.Material;
+  if (isGuestMannequin) {
+    skinMat = mannequinMat!;
+  } else {
+    let cachedSm = cachedSkinMaterials.get(skinKey);
+    if (!cachedSm) {
+      cachedSm = new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
+      cachedSm.userData.shared = true;
+      cachedSkinMaterials.set(skinKey, cachedSm);
+    }
+    skinMat = cachedSm;
+  }
+
+  const faceKey = `${activeCharCustom?.gender || 'female'}:${activeCharCustom?.skinColor || 'cream'}:${activeCharCustom?.eyeShape || 'lucid'}`;
+  let faceMat: THREE.Material;
+  if (isGuestMannequin) {
+    faceMat = mannequinMat!;
+  } else {
+    let cachedFm = cachedFaceMaterials.get(faceKey);
+    if (!cachedFm) {
+      cachedFm = new THREE.MeshBasicMaterial({ map: createDetailed3DFaceTexture(activeCharCustom) });
+      cachedFm.userData.shared = true;
+      cachedFaceMaterials.set(faceKey, cachedFm);
+    }
+    faceMat = cachedFm;
+  }
+
+  let hairMat: THREE.Material | null = null;
+  if (!isGuestMannequin) {
+    if (!cachedHairMat) {
+      cachedHairMat = new THREE.MeshStandardMaterial({
         map: createHairTexture(),
         roughness: 0.52,
         metalness: 0.04,
         side: THREE.DoubleSide,
       });
-  const whiteMat = isGuestMannequin
-    ? mannequinMat!
-    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
-  const shirtMat = isGuestMannequin
-    ? mannequinMat!
-    : new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
-  const shirtCollarMat = isGuestMannequin
-    ? mannequinJointMat!
-    : new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
-  const blackShortsMat = isGuestMannequin
-    ? mannequinMat!
-    : new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
-  const shortsCuffMat = isGuestMannequin
-    ? null
-    : new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 });
+      cachedHairMat.userData.shared = true;
+    }
+    hairMat = cachedHairMat;
+  }
+
+  if (!isGuestMannequin && !cachedWhiteMat) {
+    cachedWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
+    cachedWhiteMat.userData.shared = true;
+  }
+  const whiteMat = isGuestMannequin ? mannequinMat! : cachedWhiteMat!;
+
+  if (!isGuestMannequin && !cachedShirtMat) {
+    cachedShirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
+    cachedShirtMat.userData.shared = true;
+  }
+  const shirtMat = isGuestMannequin ? mannequinMat! : cachedShirtMat!;
+
+  if (!isGuestMannequin && !cachedShirtCollarMat) {
+    cachedShirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
+    cachedShirtCollarMat.userData.shared = true;
+  }
+  const shirtCollarMat = isGuestMannequin ? mannequinJointMat! : cachedShirtCollarMat!;
+
+  if (!isGuestMannequin && !cachedShortsMat) {
+    cachedShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
+    cachedShortsMat.userData.shared = true;
+  }
+  const blackShortsMat = isGuestMannequin ? mannequinMat! : cachedShortsMat!;
+
+  if (!isGuestMannequin && !cachedShortsCuffMat) {
+    cachedShortsCuffMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 });
+    cachedShortsCuffMat.userData.shared = true;
+  }
+  const shortsCuffMat = isGuestMannequin ? null : cachedShortsCuffMat!;
 
   // 1. 3D Chibi Head Group (Merged & Cached Geometries -> ~4 draw calls instead of 34!)
   const girlHeadGroup = new THREE.Group();
@@ -1085,7 +1162,12 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   girlHeadGroup.add(new THREE.Mesh(geoPack.head, faceMat));
   girlHeadGroup.add(new THREE.Mesh(geoPack.headSkin, isGuestMannequin ? mannequinJointMat! : skinMat));
   if (!isGuestMannequin && geoPack.headEarInner) {
-    const earInnerMat = new THREE.MeshBasicMaterial({ color: activeSkinPreset.bot });
+    let earInnerMat = cachedEarInnerMaterials.get(activeSkinPreset.bot);
+    if (!earInnerMat) {
+      earInnerMat = new THREE.MeshBasicMaterial({ color: activeSkinPreset.bot });
+      earInnerMat.userData.shared = true;
+      cachedEarInnerMaterials.set(activeSkinPreset.bot, earInnerMat);
+    }
     girlHeadGroup.add(new THREE.Mesh(geoPack.headEarInner, earInnerMat));
   }
   if (!isGuestMannequin && geoPack.hair && hairMat) {

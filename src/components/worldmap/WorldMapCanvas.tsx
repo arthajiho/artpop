@@ -9,6 +9,7 @@ import {
   createPeerMotionState,
   createRealtimePositionSync,
   fetchSingleArtistFromSupabase,
+  fetchSponsorshipsPageFromSupabase,
   getStoredArtists,
   getStoredUserSocialLists,
   isMemberOnlineNow,
@@ -19,6 +20,7 @@ import {
   RealtimePeerPositionPayload,
   RealtimePositionController,
   saveArtistsToStorage,
+  SPONSORSHIP_PAGE_LIMIT,
   stepPeerMotionState,
   subscribeGlobalOnlineMembers,
   toggleFollowInSupabase,
@@ -55,7 +57,7 @@ import {
   SeoulCustomBuildingTemplate,
   SeoulLightingJson,
 } from '@/lib/seoulTerrain';
-import { loadGalleryInteriorV2Template } from '@/lib/galleryInteriorV2';
+import { preloadCubeCoreAssets } from '@/lib/galleryInteriorV2';
 import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
 import type { CharacterProfileTarget } from './CharacterProfileModal';
@@ -1311,9 +1313,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
       const curEl = cottageDomRefs.current[artist.id];
       if (curEl) curEl.style.display = 'none';
-      // Start fetching room data, artwork images & V2 cube shell in parallel with Next.js route transition
+      // Start fetching room data, sponsorships, artwork images & core V2 cube assets in parallel with Next.js route transition
       fetchSingleArtistFromSupabase(artist.id).catch(() => {});
-      loadGalleryInteriorV2Template().catch(() => {});
+      fetchSponsorshipsPageFromSupabase(artist.id, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }).catch(() => {});
+      preloadCubeCoreAssets();
       playSfx('enter');
       router.push(`/gallery/${artist.id}`);
     },
@@ -1332,7 +1335,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
     saveWorldMapReturnState();
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
-    loadGalleryInteriorV2Template().catch(() => {});
+    fetchSponsorshipsPageFromSupabase(picked.id, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }).catch(() => {});
+    preloadCubeCoreAssets();
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [user?.artistId, playSfx, router, saveWorldMapReturnState]);
@@ -1349,7 +1353,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
     saveWorldMapReturnState();
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
-    loadGalleryInteriorV2Template().catch(() => {});
+    fetchSponsorshipsPageFromSupabase(picked.id, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }).catch(() => {});
+    preloadCubeCoreAssets();
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [user?.artistId, playSfx, router, saveWorldMapReturnState]);
@@ -1467,10 +1472,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
               y: bestTarget.roofH,
               z: bestTarget.worldZ,
             };
-            // Prefetch artworks + images + route + V2 interior on first click so clicking "입장하기" renders artworks instantly!
+            // Prefetch artworks + sponsorships + route + V2 interior & guestbook on first click!
             fetchSingleArtistFromSupabase(bestTarget.artist.id).catch(() => {});
+            fetchSponsorshipsPageFromSupabase(bestTarget.artist.id, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT }).catch(() => {});
             router.prefetch(`/gallery/${bestTarget.artist.id}`);
-            loadGalleryInteriorV2Template().catch(() => {});
+            preloadCubeCoreAssets();
             playSfx('click');
           }
           return;
@@ -1544,7 +1550,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const initMaxDpr = w <= 900 ? 1.25 : 1.5;
+    renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, initMaxDpr)));
     renderer.setSize(w, h);
+    const onWebglContextLost = (ev: Event) => {
+      ev.preventDefault();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onWebglContextLost, false);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -1579,7 +1591,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       scene.add(outerBackdrop);
     }
 
-    const cottageLiveAnchors: { x: number; z: number; artist: Artist; lastVisible: boolean }[] = [];
+    const cottageLiveAnchors: { x: number; z: number; artist: Artist; lastVisible: boolean; lastTransform: string }[] = [];
     clickableMeshesRef.current = [];
     meshToBuildingMapRef.current = new WeakMap();
     clickableBuildingsInstMeshRef.current = null;
@@ -1809,7 +1821,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
               roofH: roofH + 0.08,
               data: linkedArtist,
             });
-            cottageLiveAnchors.push({ x: plot.x, z: plot.z, artist: linkedArtist, lastVisible: false });
+            cottageLiveAnchors.push({ x: plot.x, z: plot.z, artist: linkedArtist, lastVisible: false, lastTransform: '' });
             if (!linkedArtist.isPlaza && !linkedArtist.isCafe && !linkedArtist.isUserRoom) {
               addArtistRoofNameTag(linkedArtist.nickname || linkedArtist.name, plot.x, plot.z, roofH + 0.28, linkedArtist.id);
             }
@@ -2011,16 +2023,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         return;
       }
 
-      // Remove any older peer session belonging to the same userId (e.g. after refresh/re-login)
-      if (payload.userId) {
-        Array.from(remotePeers.entries()).forEach(([existingKey, existingPeer]) => {
-          if (existingKey !== payload.peerId && existingPeer.userId === payload.userId) {
-            removePeerFromScene(existingKey, existingPeer);
-          }
-        });
-      }
-
       if (!peer) {
+        // Remove any older peer session belonging to the same userId ONLY when spawning a new peer (not on every 15Hz packet!)
+        if (payload.userId) {
+          remotePeers.forEach((existingPeer, existingKey) => {
+            if (existingKey !== payload.peerId && existingPeer.userId === payload.userId) {
+              removePeerFromScene(existingKey, existingPeer);
+            }
+          });
+        }
         const fakeProfile = {
           id: payload.userId || payload.peerId,
           name: payload.nickname,
@@ -2064,7 +2075,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           payload.sentAt,
           payload.seq,
           payload.vx,
-          payload.vz
+          payload.vz,
+          payload.jy,
+          payload.vy,
+          payload.air
         );
         peer = {
           userId: payload.userId,
@@ -2088,7 +2102,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           peer.profileTarget.name = payload.nickname;
         }
         maybeUpgradePeerRig(peer, payload);
-        pushPeerMotionSnapshot(peer.motion, payload, 0.112, nowPerf);
+        pushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
         peer.lastSeen = nowPerf;
       }
     };
@@ -2124,7 +2138,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       characterCustom: user?.characterCustom,
       initialPos: {
         x: charPosRef.current.x,
-        y: 0.112,
+        y: 0,
         z: charPosRef.current.z,
         angle: charPosRef.current.angle,
         isMoving: false,
@@ -2193,6 +2207,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       prevMouse = { x: e.clientX, y: e.clientY };
     };
 
+    let cachedMapRect: DOMRect | null = mapAreaEl ? mapAreaEl.getBoundingClientRect() : null;
+    let lastHoverCursor = 'default';
     const onMouseMove = (e: MouseEvent) => {
       if (!isPointerDown) {
         const now = performance.now();
@@ -2206,11 +2222,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             clickableCharMeshesRef.current.length > 0 ||
             clickableBuildingsInstMeshRef.current !== null)
         ) {
-          const rect = mapAreaEl.getBoundingClientRect();
+          const rect = cachedMapRect || (cachedMapRect = mapAreaEl.getBoundingClientRect());
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
             hoverMouseVec.set(
-              ((e.clientX - rect.left) / rect.width) * 2 - 1,
-              -((e.clientY - rect.top) / rect.height) * 2 + 1
+              ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+              -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
             );
             hoverRaycaster.setFromCamera(hoverMouseVec, cameraRef.current);
             const charHits =
@@ -2224,7 +2240,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             if (!hasHover && clickableMeshesRef.current.length > 0) {
               hasHover = hoverRaycaster.intersectObjects(clickableMeshesRef.current, false).length > 0;
             }
-            mapAreaEl.style.cursor = hasHover ? 'pointer' : 'default';
+            const nextCursor = hasHover ? 'pointer' : 'default';
+            if (nextCursor !== lastHoverCursor) {
+              lastHoverCursor = nextCursor;
+              mapAreaEl.style.cursor = nextCursor;
+            }
           }
         }
         return;
@@ -2347,11 +2367,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     // Immediate Set-based Keyboard Movement, Spacebar Jump & Enter Chat Focus
     let jumpY = 0;
     let jumpVel = 0;
+    let jumpSeq = 0;
 
     triggerJumpRef.current = () => {
       const curFloorY = getBenchSupportHeight(charPosRef.current.x, charPosRef.current.z, jumpY);
       if (jumpY <= curFloorY + 0.01) {
         jumpVel = 3.8;
+        jumpSeq += 1;
         playSfx('click');
       }
     };
@@ -2434,13 +2456,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const handleResize = () => {
       viewW = container.clientWidth || 1200;
       viewH = container.clientHeight || 800;
+      cachedMapRect = mapAreaEl ? mapAreaEl.getBoundingClientRect() : null;
       cachedMiniMapW = miniMapPinRef.current?.parentElement?.clientWidth || 150;
       cachedMiniMapH = miniMapPinRef.current?.parentElement?.clientHeight || 108;
       lastMiniMapX = Infinity;
       camera.aspect = viewW / Math.max(1, viewH);
       camera.fov = computeWorldMapFov(wmOrbitRef.current.distance, camera.aspect);
       camera.updateProjectionMatrix();
-      const maxDpr = viewW <= 768 ? 1.25 : 1.5;
+      const maxDpr = viewW <= 900 ? 1.25 : 1.5;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       renderer.setSize(viewW, viewH);
     };
@@ -2448,6 +2471,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     let animId = 0;
     let walkAnimTime = 0;
+    let lastSelfTerrainX = Number.NaN;
+    let lastSelfTerrainZ = Number.NaN;
+    let cachedSelfTerrainY = getTerrainHeight(charPosRef.current.x, charPosRef.current.z);
+    let lastSelfShadowScale = -1;
+    charRig.leftArmGroup.rotation.z = 0.11;
+    charRig.rightArmGroup.rotation.z = -0.11;
     const clock = new THREE.Clock();
     const projVec = new THREE.Vector3();
     const reusablePosPayload = {
@@ -2456,13 +2485,20 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       z: 0,
       vx: 0,
       vz: 0,
+      jy: 0,
+      vy: 0,
+      air: false,
+      jseq: 0,
       angle: 0,
       isMoving: false,
     };
 
     const animateMap = () => {
+      if (isSceneDisposed || document.hidden) {
+        animId = 0;
+        return;
+      }
       animId = requestAnimationFrame(animateMap);
-      if (document.hidden) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
 
@@ -2549,6 +2585,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         cPos.angle += diff * Math.min(1, dt * 15);
+        while (cPos.angle > Math.PI) cPos.angle -= Math.PI * 2;
+        while (cPos.angle < -Math.PI) cPos.angle += Math.PI * 2;
 
         walkAnimTime += dt * 11;
         const swing = Math.sin(walkAnimTime);
@@ -2568,12 +2606,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         charRig.girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
       }
 
-      charRig.leftArmGroup.rotation.z = 0.11;
-      charRig.rightArmGroup.rotation.z = -0.11;
       const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
-      charRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
+      if (Math.abs(shadowScale - lastSelfShadowScale) > 0.002) {
+        lastSelfShadowScale = shadowScale;
+        charRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
+      }
 
-      const terrainY = getTerrainHeight(cPos.x, cPos.z);
+      // Cache ground height when (x, z) is unchanged (0 polygon checks/frame while standing still!)
+      if (cPos.x !== lastSelfTerrainX || cPos.z !== lastSelfTerrainZ || !collisionEngine) {
+        lastSelfTerrainX = cPos.x;
+        lastSelfTerrainZ = cPos.z;
+        cachedSelfTerrainY = getTerrainHeight(cPos.x, cPos.z);
+      }
+      const terrainY = cachedSelfTerrainY;
       charRig.characterGroup.position.x = cPos.x;
       charRig.characterGroup.position.y = terrainY;
       charRig.characterGroup.position.z = cPos.z;
@@ -2611,15 +2656,19 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       lightingRig.syncSky(camX, camYNow, camZNow);
       const isOverview = orbit.distance >= 12.5;
 
-      // 65~95ms volatile Broadcast (0 DB writes, 0 idle packets) + 60fps smooth Lerp of remote peers
+      // 65~95ms volatile Broadcast (0 DB writes, immediate jump takeoff/landing) + 60fps parabolic Lerp of remote peers
       const safeDt = Math.max(dt, 0.001);
       const charVx = isMovingNow ? Math.max(-4.0, Math.min(4.0, (cPos.x - prevCharX) / safeDt)) : 0;
       const charVz = isMovingNow ? Math.max(-4.0, Math.min(4.0, (cPos.z - prevCharZ) / safeDt)) : 0;
       reusablePosPayload.x = cPos.x;
-      reusablePosPayload.y = terrainY + jumpY;
+      reusablePosPayload.y = terrainY;
       reusablePosPayload.z = cPos.z;
       reusablePosPayload.vx = charVx;
       reusablePosPayload.vz = charVz;
+      reusablePosPayload.jy = jumpY;
+      reusablePosPayload.vy = jumpVel;
+      reusablePosPayload.air = isAirborne;
+      reusablePosPayload.jseq = jumpSeq;
       reusablePosPayload.angle = cPos.angle;
       reusablePosPayload.isMoving = isMovingNow;
       realtimeSync.sendPositionThrottled(reusablePosPayload);
@@ -2627,6 +2676,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       const nowPerf = performance.now();
       const PEER_TAG_CULL_R2 = 26.0 * 26.0;
       const PEER_ANIM_CULL_R2 = 38.0 * 38.0;
+      const peerAirBlend = 1 - Math.exp(-dt * 20);
       remotePeers.forEach((peer, peerId) => {
         if (!realtimeSync.isPeerPresent(peerId) && nowPerf - peer.lastSeen > 15000) {
           removePeerFromScene(peerId, peer);
@@ -2635,9 +2685,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         stepPeerMotionState(peer.motion, nowPerf, dt);
         peer.curX = peer.motion.curX;
         peer.curZ = peer.motion.curZ;
+        const peerJy = peer.motion.curJy;
+        const peerAir = peer.motion.curAirborne;
 
+        // Keep characterGroup & floor shadow grounded at terrainY; lift body, nameplate & bubble by jump height!
         peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
+        const peerShadowScale = Math.max(0.55, 1 - peerJy * 0.85);
+        peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
 
         const pdx = peer.motion.curX - cPos.x;
         const pdz = peer.motion.curZ - cPos.z;
@@ -2648,23 +2703,30 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           peer.rig.tagMesh.visible = showTag;
         }
         if (showTag) {
+          peer.rig.tagMesh.position.y = 0.72 + peerJy;
           peer.rig.tagMesh.rotation.y = orbit.yaw - peer.motion.curAngle;
         }
 
         if (peer.rig.charSpeechBubbleMesh.visible) {
           const peerCamDist = Math.hypot(
             camX - peer.motion.curX,
-            camYNow - (peer.motion.curY + 0.94),
+            camYNow - (peer.motion.curY + peerJy + 0.94),
             camZNow - peer.motion.curZ
           );
           const peerBubbleScaleMult = Math.max(1.0, Math.min(2.65, peerCamDist / 5.2));
           peer.rig.charSpeechBubbleMesh.scale.setScalar(1.4 * peerBubbleScaleMult);
-          peer.rig.charSpeechBubbleMesh.position.y = 0.94 + (peerBubbleScaleMult - 1.0) * 0.24;
+          peer.rig.charSpeechBubbleMesh.position.y = 0.94 + peerJy + (peerBubbleScaleMult - 1.0) * 0.24;
           peer.rig.charSpeechBubbleMesh.rotation.y = orbit.yaw - peer.motion.curAngle;
         }
 
         if (peerDistSq < PEER_ANIM_CULL_R2) {
-          if (peer.motion.isMoving) {
+          if (peerAir) {
+            peer.rig.leftArmGroup.rotation.x += (-0.72 - peer.rig.leftArmGroup.rotation.x) * peerAirBlend;
+            peer.rig.rightArmGroup.rotation.x += (0.72 - peer.rig.rightArmGroup.rotation.x) * peerAirBlend;
+            peer.rig.leftLegGroup.rotation.x += (0.72 - peer.rig.leftLegGroup.rotation.x) * peerAirBlend;
+            peer.rig.rightLegGroup.rotation.x += (-0.72 - peer.rig.rightLegGroup.rotation.x) * peerAirBlend;
+            peer.rig.girlBodyRoot.position.y = peerJy;
+          } else if (peer.motion.isMoving) {
             const spdScale = Math.max(0.45, Math.min(1.15, peer.motion.visualSpeed / 2.8));
             peer.walkTime += dt * 11 * spdScale;
             const sw = Math.sin(peer.walkTime);
@@ -2673,15 +2735,17 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             peer.rig.rightArmGroup.rotation.x = -sw * 0.52 * amp;
             peer.rig.leftLegGroup.rotation.x = -sw * 0.58 * amp;
             peer.rig.rightLegGroup.rotation.x = sw * 0.58 * amp;
-            peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016 * amp;
+            peer.rig.girlBodyRoot.position.y = peerJy + Math.abs(sw) * 0.016 * amp;
           } else {
             const st = Math.min(1, dt * 12);
             peer.rig.leftArmGroup.rotation.x *= 1 - st;
             peer.rig.rightArmGroup.rotation.x *= 1 - st;
             peer.rig.leftLegGroup.rotation.x *= 1 - st;
             peer.rig.rightLegGroup.rotation.x *= 1 - st;
-            peer.rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+            peer.rig.girlBodyRoot.position.y = peerJy + Math.sin(t * 2.2) * 0.004;
           }
+        } else {
+          peer.rig.girlBodyRoot.position.y = peerJy;
         }
       });
 
@@ -2799,7 +2863,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           }
           const px = (projVec.x * 0.5 + 0.5) * viewW;
           const py = (-projVec.y * 0.5 + 0.5) * viewH;
-          liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+          const nextTransform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+          if (entry.lastTransform !== nextTransform) {
+            entry.lastTransform = nextTransform;
+            liveEl.style.transform = nextTransform;
+          }
         }
       }
 
@@ -2808,11 +2876,27 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       renderer.render(scene, camera);
     };
 
+    const onVisibilityChange = () => {
+      if (isSceneDisposed) return;
+      if (document.hidden) {
+        if (animId) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
+      } else if (!animId) {
+        clock.getDelta();
+        animId = requestAnimationFrame(animateMap);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     animateMap();
 
     return () => {
       isSceneDisposed = true;
-      cancelAnimationFrame(animId);
+      if (animId) cancelAnimationFrame(animId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
       // Detach session-cached terrain BEFORE disposing scene so re-entry stays instant!
       if (attachedTerrainScene) {
         scene.remove(attachedTerrainScene);

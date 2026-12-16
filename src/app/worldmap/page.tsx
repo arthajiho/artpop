@@ -37,7 +37,7 @@ export default function WorldMapPage() {
       list
         .map(
           (a) =>
-            `${a.id}:${a.nickname || a.name}:${a.buildingName}:${a.buildingType}:${a.themeColor}:${a.plotCode || ''}:${a.coordinates?.x ?? 0},${a.coordinates?.y ?? 0}:${a.bio || ''}:${a.statement || ''}:${a.visitorCount ?? 0}:${a.hideFromWorldMap ? 1 : 0}:${a.isUserRoom ? 1 : 0}:${a.characterCustom ? `${a.characterCustom.gender}${a.characterCustom.skinColor}${a.characterCustom.eyeShape}` : ''}`
+            `${a.id}:${a.nickname || a.name}:${a.buildingName}:${a.buildingType}:${a.themeColor}:${a.plotCode || ''}:${a.coordinates?.x ?? 0},${a.coordinates?.y ?? 0}:${a.bio || ''}:${a.statement || ''}:${a.hideFromWorldMap ? 1 : 0}:${a.isUserRoom ? 1 : 0}:${a.characterCustom ? `${a.characterCustom.gender}${a.characterCustom.skinColor}${a.characterCustom.eyeShape}` : ''}`
         )
         .join('|');
     let lastSig = buildSig(cached);

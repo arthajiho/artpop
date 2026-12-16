@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { SponsorshipRecord } from '@/types';
 import { useUser } from '@/context/UserContext';
-import { addSponsorshipRecord, deleteSponsorshipRecord } from '@/lib/supabase';
+import { addSponsorshipRecord, deleteSponsorshipRecord, formatSponsorshipDisplayTime } from '@/lib/supabase';
 
 interface GuestbookDrawerProps {
   isOpen: boolean;
@@ -440,7 +440,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = React.memo(({
                           {record.senderNickname} 님
                         </span>
                         <span className="text-[10px] text-stone-400 font-mono flex-shrink-0">
-                          {record.createdAt}
+                          {formatSponsorshipDisplayTime(record)}
                         </span>
                       </div>
                       {showDelete && (

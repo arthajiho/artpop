@@ -1901,14 +1901,26 @@
       }
     }
 
-    const SB_PEER_MIN_INTERP_DELAY_MS = 72;
-    const SB_PEER_MAX_INTERP_DELAY_MS = 145;
-    const SB_PEER_MAX_EXTRAP_SEC = 0.11;
-    const SB_PEER_EXTRAP_TAU_SEC = 0.07;
+    const SB_PEER_MIN_INTERP_DELAY_MS = 68;
+    const SB_PEER_MAX_INTERP_DELAY_MS = 140;
+    const SB_PEER_MAX_EXTRAP_SEC = 0.14;
+    const SB_PEER_EXTRAP_TAU_SEC = 0.08;
+    const SB_PEER_JUMP_GRAVITY = 11.0;
     const SB_PEER_MAX_SNAPSHOTS = 14;
 
-    function sbCreatePeerMotionState(x, y, z, angle, isMoving, nowPerf, sentAt, seq, vx = 0, vz = 0) {
+    function sbNormalizeAngleRad(a) {
+      let out = Number.isFinite(a) ? a : 0;
+      while (out > Math.PI) out -= Math.PI * 2;
+      while (out < -Math.PI) out += Math.PI * 2;
+      return out;
+    }
+
+    function sbCreatePeerMotionState(x, y, z, angle, isMoving, nowPerf, sentAt, seq, vx = 0, vz = 0, jy = 0, vy = 0, air = false) {
       const hasSentAt = typeof sentAt === 'number' && Number.isFinite(sentAt);
+      const safeAngle = sbNormalizeAngleRad(angle);
+      const safeJy = typeof jy === 'number' && Number.isFinite(jy) ? Math.max(0, jy) : 0;
+      const safeVy = typeof vy === 'number' && Number.isFinite(vy) ? vy : 0;
+      const safeAir = Boolean(air || safeJy > 0.015);
       return {
         snapshots: [{
           t: nowPerf,
@@ -1917,21 +1929,26 @@
           z,
           vx: Number.isFinite(vx) ? vx : 0,
           vz: Number.isFinite(vz) ? vz : 0,
-          angle,
+          jy: safeJy,
+          vy: safeVy,
+          air: safeAir,
+          angle: safeAngle,
           isMoving: Boolean(isMoving)
         }],
-        clockOffset: 0,
-        hasClockOffset: false,
+        clockOffset: hasSentAt ? (nowPerf - sentAt) : 0,
+        hasClockOffset: hasSentAt,
         sampleCount: 1,
         lastSentAt: hasSentAt ? sentAt : 0,
-        avgIntervalMs: 70,
-        jitterMs: 8,
-        interpDelayMs: 88,
+        avgIntervalMs: 68,
+        jitterMs: 6,
+        interpDelayMs: 82,
         lastSeq: typeof seq === 'number' ? seq : 0,
         curX: x,
         curY: y,
         curZ: z,
-        curAngle: angle,
+        curJy: safeJy,
+        curAirborne: safeAir,
+        curAngle: safeAngle,
         isMoving: Boolean(isMoving),
         visualSpeed: 0
       };
@@ -1943,36 +1960,45 @@
       const px = payload.x;
       const py = Number.isFinite(payload.y) ? payload.y : defaultY;
       const pz = payload.z;
-      const pAngle = Number.isFinite(payload.angle) ? payload.angle : state.curAngle;
+      const pAngle = Number.isFinite(payload.angle) ? sbNormalizeAngleRad(payload.angle) : state.curAngle;
+      const pJy = typeof payload.jy === 'number' && Number.isFinite(payload.jy) ? Math.max(0, payload.jy) : 0;
+      const pVy = typeof payload.vy === 'number' && Number.isFinite(payload.vy) ? payload.vy : 0;
+      const pAir = Boolean(payload.air || pJy > 0.015 || pVy > 0.15);
 
       const prevSnap = state.snapshots.length > 0 ? state.snapshots[state.snapshots.length - 1] : null;
       let rawSentDelta = 0;
+      let snapTime = nowPerf;
       if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
+        const sampleOffset = nowPerf - payload.sentAt;
+        if (!state.hasClockOffset || Math.abs(sampleOffset - state.clockOffset) > 600) {
+          state.clockOffset = sampleOffset;
+          state.hasClockOffset = true;
+        } else {
+          const gain = sampleOffset < state.clockOffset ? 0.25 : 0.06;
+          state.clockOffset += (sampleOffset - state.clockOffset) * gain;
+        }
         if (state.lastSentAt > 0 && payload.sentAt > state.lastSentAt) {
           rawSentDelta = payload.sentAt - state.lastSentAt;
-          if (rawSentDelta >= 25 && rawSentDelta <= 320) {
+          if (rawSentDelta >= 20 && rawSentDelta <= 320) {
             const arrivalDelta = prevSnap ? nowPerf - prevSnap.t : rawSentDelta;
-            const packetJitter = Math.min(60, Math.abs(arrivalDelta - rawSentDelta));
+            const packetJitter = Math.min(55, Math.abs(arrivalDelta - rawSentDelta));
             state.jitterMs += (packetJitter - state.jitterMs) * 0.14;
-            state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.16;
+            if (rawSentDelta >= 45) {
+              state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.15;
+            }
           }
         }
         state.lastSentAt = payload.sentAt;
+        snapTime = Math.max(nowPerf - 115, Math.min(nowPerf + 24, payload.sentAt + state.clockOffset));
       }
 
-      let snapTime = nowPerf;
-      if (prevSnap) {
-        const arrivalGap = nowPerf - prevSnap.t;
-        if (arrivalGap < 16) {
-          snapTime = prevSnap.t + 16;
-        } else if (rawSentDelta >= 25 && rawSentDelta <= 220 && arrivalGap < rawSentDelta * 0.65) {
-          snapTime = Math.min(nowPerf + 24, prevSnap.t + Math.max(16, rawSentDelta * 0.8));
-        }
+      if (prevSnap && snapTime < prevSnap.t + 8) {
+        snapTime = prevSnap.t + 8;
       }
 
       const targetDelay = Math.max(
         SB_PEER_MIN_INTERP_DELAY_MS,
-        Math.min(SB_PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.15 + state.jitterMs * 1.1 + 10)
+        Math.min(SB_PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.12 + state.jitterMs * 1.1 + 8)
       );
       state.interpDelayMs += (targetDelay - state.interpDelayMs) * 0.14;
 
@@ -1984,27 +2010,34 @@
         vz = Math.max(-4.2, Math.min(4.2, (pz - prevSnap.z) / dtSec));
       }
 
-      const snap = { t: snapTime, x: px, y: py, z: pz, vx, vz, angle: pAngle, isMoving: Boolean(payload.isMoving) };
+      const snap = { t: snapTime, x: px, y: py, z: pz, vx, vz, jy: pJy, vy: pVy, air: pAir, angle: pAngle, isMoving: Boolean(payload.isMoving) };
       if (Math.hypot(px - state.curX, pz - state.curZ) > 8.0) {
         state.curX = px;
         state.curY = py;
         state.curZ = pz;
+        state.curJy = pJy;
+        state.curAirborne = pAir;
         state.curAngle = pAngle;
         state.snapshots = [snap];
         state.isMoving = snap.isMoving;
         return;
       }
 
-      if (prevSnap && !prevSnap.isMoving && snap.isMoving && snapTime - prevSnap.t > 180) {
-        const stepBack = Math.max(45, Math.min(85, state.avgIntervalMs));
+      const wasIdleOnGround = prevSnap && !prevSnap.isMoving && !prevSnap.air && (prevSnap.jy || 0) <= 0.005;
+      const becameActive = snap.isMoving || snap.air || snap.jy > 0.005;
+      if (wasIdleOnGround && becameActive && snapTime - prevSnap.t > 150) {
+        const anchorBack = Math.max(state.interpDelayMs + 8, state.avgIntervalMs, 75);
         state.snapshots = [
           {
-            t: snapTime - stepBack,
+            t: snapTime - anchorBack,
             x: state.curX,
             y: state.curY,
             z: state.curZ,
             vx: 0,
             vz: 0,
+            jy: state.curJy || 0,
+            vy: 0,
+            air: false,
             angle: state.curAngle,
             isMoving: false
           },
@@ -2025,20 +2058,30 @@
       const renderTime = nowPerf - state.interpDelayMs;
       while (snaps.length > 2 && snaps[1].t <= renderTime) snaps.shift();
 
-      let tx = state.curX, ty = state.curY, tz = state.curZ, tAngle = state.curAngle, movingFlag = false;
+      let tx = state.curX, ty = state.curY, tz = state.curZ, tJy = state.curJy || 0, tAir = Boolean(state.curAirborne), tAngle = state.curAngle, movingFlag = false;
       if (snaps.length >= 2 && renderTime >= snaps[0].t && renderTime <= snaps[1].t) {
         const s0 = snaps[0], s1 = snaps[1];
         const span = Math.max(1, s1.t - s0.t);
+        const spanSec = span / 1000;
         const u = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
         tx = s0.x + (s1.x - s0.x) * u;
         ty = s0.y + (s1.y - s0.y) * u;
         tz = s0.z + (s1.z - s0.z) * u;
-        let aDiff = s1.angle - s0.angle;
-        while (aDiff > Math.PI) aDiff -= Math.PI * 2;
-        while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-        tAngle = s0.angle + aDiff * u;
-        const segSpeed = Math.hypot(s1.x - s0.x, s1.z - s0.z) / (span / 1000);
-        movingFlag = s1.isMoving || segSpeed > 0.12;
+        if (s0.air || s1.air || (s0.jy || 0) > 0.005 || (s1.jy || 0) > 0.005) {
+          const tSec = u * spanSec;
+          const remSec = spanSec - tSec;
+          const pFwd = (s0.jy || 0) + (s0.vy || 0) * tSec - 0.5 * SB_PEER_JUMP_GRAVITY * tSec * tSec;
+          const pBwd = (s1.jy || 0) - (s1.vy || 0) * remSec - 0.5 * SB_PEER_JUMP_GRAVITY * remSec * remSec;
+          tJy = Math.max(0, pFwd * (1 - u) + pBwd * u);
+          tAir = tJy > 0.025 || Boolean(s0.air && s1.air);
+        } else {
+          tJy = 0;
+          tAir = false;
+        }
+        const aDiff = sbNormalizeAngleRad(s1.angle - s0.angle);
+        tAngle = sbNormalizeAngleRad(s0.angle + aDiff * u);
+        const segSpeed = Math.hypot(s1.x - s0.x, s1.z - s0.z) / Math.max(0.001, spanSec);
+        movingFlag = s1.isMoving || segSpeed > 0.16;
       } else {
         const last = snaps[snaps.length - 1];
         if (renderTime > last.t) {
@@ -2053,26 +2096,38 @@
             tz = last.z;
           }
           ty = last.y;
+          if (last.air || (last.jy || 0) > 0.005 || (last.vy || 0) > 0.05) {
+            tJy = Math.max(0, (last.jy || 0) + (last.vy || 0) * extrapSec - 0.5 * SB_PEER_JUMP_GRAVITY * extrapSec * extrapSec);
+            tAir = tJy > 0.025;
+          } else {
+            tJy = 0;
+            tAir = false;
+          }
           tAngle = last.angle;
           movingFlag = last.isMoving && overSec < SB_PEER_MAX_EXTRAP_SEC;
         } else {
           const first = snaps[0];
-          tx = first.x; ty = first.y; tz = first.z; tAngle = first.angle; movingFlag = first.isMoving;
+          tx = first.x; ty = first.y; tz = first.z; tJy = first.jy || 0; tAir = Boolean(first.air || tJy > 0.025); tAngle = first.angle; movingFlag = first.isMoving;
         }
       }
 
       const prevX = state.curX, prevZ = state.curZ;
-      const posAlpha = 1 - Math.exp(-dt * 22);
+      const posAlpha = 1 - Math.exp(-dt * 28);
+      const yAlpha = 1 - Math.exp(-dt * 26);
+      const jyAlpha = 1 - Math.exp(-dt * 44);
       state.curX += (tx - state.curX) * posAlpha;
-      state.curY += (ty - state.curY) * posAlpha;
+      state.curY += (ty - state.curY) * yAlpha;
       state.curZ += (tz - state.curZ) * posAlpha;
-      let curADiff = tAngle - state.curAngle;
-      while (curADiff > Math.PI) curADiff -= Math.PI * 2;
-      while (curADiff < -Math.PI) curADiff += Math.PI * 2;
-      state.curAngle += curADiff * (1 - Math.exp(-dt * 18));
+      state.curJy = (state.curJy || 0) + (tJy - (state.curJy || 0)) * jyAlpha;
+      if (!tAir && state.curJy < 0.004) state.curJy = 0;
+      state.curAirborne = tAir || state.curJy > 0.03;
+
+      const curADiff = sbNormalizeAngleRad(tAngle - state.curAngle);
+      state.curAngle = sbNormalizeAngleRad(state.curAngle + curADiff * (1 - Math.exp(-dt * 20)));
       const instSpeed = dt > 0.0001 ? Math.hypot(state.curX - prevX, state.curZ - prevZ) / dt : 0;
-      state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 14);
-      state.isMoving = movingFlag || state.visualSpeed > 0.12;
+      state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 16);
+      const distToTarget = Math.hypot(tx - state.curX, tz - state.curZ);
+      state.isMoving = movingFlag || (state.visualSpeed > 0.24 && distToTarget > 0.025);
     }
 
     const sbActiveRoomSponsorSenders = new Map();
@@ -2107,7 +2162,7 @@
         message: String(raw.message || ''),
         wall: sbNormalizeSponsorWall(raw.wall),
         wallPos: Number.isFinite(Number(raw.wallPos ?? raw.wall_pos)) ? Number(raw.wallPos ?? raw.wall_pos) : 0,
-        time: '방금 전',
+        time: sbFormatTime(rawIso),
         createdAtIso: rawIso,
         createdAtMs
       };
@@ -2167,6 +2222,9 @@
       let lastSentVz = 0;
       let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? initialPos.angle : NaN;
       let lastSentMoving = Boolean(initialPos && initialPos.isMoving);
+      let lastSentJy = 0;
+      let lastSentAir = false;
+      let lastSentJseq = 0;
       let pendingTimer = null;
       let joinReplyTimer = null;
       let reconnectTimer = null;
@@ -2188,6 +2246,10 @@
       const buildPayload = (pos, opts) => {
         seqCounter += 1;
         const includeMeta = Boolean((opts && opts.includeMeta) || seqCounter === 1);
+        const normAng = sbNormalizeAngleRad(pos.angle);
+        const safeJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+        const safeVy = typeof pos.vy === 'number' && Number.isFinite(pos.vy) ? pos.vy : 0;
+        const safeAir = Boolean(pos.air || safeJy > 0.015);
         const payload = {
           peerId,
           userId: userId || undefined,
@@ -2198,7 +2260,11 @@
           z: Number(pos.z.toFixed(3)),
           vx: Number((pos.vx || 0).toFixed(2)),
           vz: Number((pos.vz || 0).toFixed(2)),
-          angle: Number(pos.angle.toFixed(3)),
+          jy: Number(safeJy.toFixed(3)),
+          vy: Number(safeVy.toFixed(2)),
+          air: safeAir,
+          jseq: typeof pos.jseq === 'number' ? pos.jseq : lastSentJseq,
+          angle: Number(normAng.toFixed(3)),
           isMoving: Boolean(pos.isMoving),
           seq: seqCounter,
           sentAt: Math.round((opts && opts.sampledAt) !== undefined ? opts.sampledAt : performance.now()),
@@ -2291,7 +2357,10 @@
         lastSentZ = pos.z;
         lastSentVx = pos.vx || 0;
         lastSentVz = pos.vz || 0;
-        lastSentAngle = pos.angle;
+        lastSentJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+        lastSentAir = Boolean(pos.air || lastSentJy > 0.015);
+        if (typeof pos.jseq === 'number') lastSentJseq = pos.jseq;
+        lastSentAngle = sbNormalizeAngleRad(pos.angle);
         lastSentMoving = Boolean(pos.isMoving);
 
         const payload = buildPayload(pos, opts);
@@ -2468,7 +2537,10 @@
             if (disposed) return;
             const msg = ev.data;
             if (!msg || msg.peerId === peerId) return;
-            if (msg.type === 'pos') onPeerPosition(msg.payload);
+            if (msg.type === 'pos') {
+              if (msg.peerId) activePresencePeers.add(String(msg.peerId));
+              onPeerPosition(msg.payload);
+            }
             else if (msg.type === 'hello') {
               if (!leaveSent && Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
                 const payload = buildPayload(
@@ -2512,36 +2584,54 @@
       const sendPositionThrottled = (pos) => {
         if (disposed || leaveSent) return;
         const movingNow = Boolean(pos.isMoving);
+        const nextJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+        const nextAir = Boolean(pos.air || nextJy > 0.015);
+        const nextAngle = sbNormalizeAngleRad(pos.angle);
         const movingChanged = movingNow !== lastSentMoving;
         const stoppedNow = lastSentMoving && !movingNow;
         const startedNow = !lastSentMoving && movingNow;
-        const posEps = movingNow ? 0.005 : 0.012;
+        const jumpTookOff = typeof pos.jseq === 'number' && pos.jseq !== lastSentJseq;
+        const airChanged = nextAir !== lastSentAir;
+        const landedNow = lastSentAir && !nextAir;
+        const posEps = (movingNow || nextAir) ? 0.005 : 0.012;
         const angleEps = movingNow ? 0.018 : 0.04;
+        const angleDelta = Number.isFinite(lastSentAngle) ? Math.abs(sbNormalizeAngleRad(nextAngle - lastSentAngle)) : Infinity;
         const hasChanged =
           !Number.isFinite(lastSentX) ||
           movingChanged ||
+          jumpTookOff ||
+          airChanged ||
+          Math.abs(nextJy - lastSentJy) > 0.008 ||
           Math.abs(pos.x - lastSentX) > posEps ||
           Math.abs(pos.y - lastSentY) > posEps ||
           Math.abs(pos.z - lastSentZ) > posEps ||
-          Math.abs(pos.angle - lastSentAngle) > angleEps;
-        // 아바타가 멈춰 있고 좌표/방향 변화가 없으면 패킷 전송 생략
+          angleDelta > angleEps;
+        // 아바타가 멈춰 있고 좌표/점프/방향 변화가 없으면 패킷 전송 생략
         if (!hasChanged) return;
 
         const now = performance.now();
         const elapsed = now - lastSentTime;
         const throttleMs = getAdaptiveThrottleMs();
 
-        // Send right on the rAF tick with exact sampledAt timestamp (avoids setTimeout staleness & jitter!)
-        if (stoppedNow || (startedNow && elapsed >= 30) || elapsed >= throttleMs) {
+        const urgentImmediate =
+          (jumpTookOff && elapsed >= 22) ||
+          (landedNow && elapsed >= 22) ||
+          (stoppedNow && elapsed >= 26) ||
+          (startedNow && elapsed >= 30);
+
+        if (urgentImmediate || elapsed >= throttleMs) {
           if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
           latestPendingPos = null;
           transmitNow(
-            stoppedNow ? { ...pos, vx: 0, vz: 0, isMoving: false } : pos,
+            stoppedNow ? { ...pos, vx: 0, vz: 0, angle: nextAngle, isMoving: false } : { ...pos, angle: nextAngle },
             { sampledAt: now }
           );
         } else {
-          latestPendingPos = { ...pos, sampledAt: now };
+          latestPendingPos = { ...pos, angle: nextAngle, sampledAt: now };
           if (!pendingTimer) {
+            const waitMs = (jumpTookOff || landedNow || stoppedNow)
+              ? Math.max(16, 24 - elapsed)
+              : Math.max(18, throttleMs - elapsed + 10);
             pendingTimer = setTimeout(() => {
               pendingTimer = null;
               if (!disposed && !leaveSent && latestPendingPos) {
@@ -2549,7 +2639,7 @@
                 latestPendingPos = null;
                 transmitNow(toSend, { sampledAt: toSend.sampledAt });
               }
-            }, Math.max(16, throttleMs - elapsed + 6));
+            }, waitMs);
           }
         }
       };
@@ -2733,17 +2823,68 @@
       };
     }
 
-    function sbFormatTime(iso) {
-      if (!iso) return '방금 전';
-      const ts = new Date(iso).getTime();
-      if (!Number.isFinite(ts)) return iso;
-      const diffMin = Math.floor((Date.now() - ts) / 60000);
+    function sbNormalizePostgresIso(iso) {
+      if (!iso) return '';
+      return String(iso)
+        .trim()
+        .replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')
+        .replace(/([+-]\d{2})$/, '$1:00');
+    }
+
+    function sbFormatTimeFromMs(ts, nowMs = Date.now()) {
+      if (!Number.isFinite(ts) || ts <= 0) return '방금 전';
+      const d = new Date(ts);
+      const now = new Date(nowMs);
+      const isSameLocalDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+      if (!isSameLocalDay) {
+        return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+      }
+      const diffMin = Math.floor((nowMs - ts) / 60000);
       if (diffMin < 1) return '방금 전';
       if (diffMin < 60) return `${diffMin}분 전`;
       const diffHr = Math.floor(diffMin / 60);
-      if (diffHr < 24) return `${diffHr}시간 전`;
-      const d = new Date(ts);
-      return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+      return `${diffHr}시간 전`;
+    }
+
+    function sbFormatTime(iso, nowMs = Date.now()) {
+      if (!iso) return '방금 전';
+      const normalized = sbNormalizePostgresIso(iso);
+      const ts = Date.parse(normalized);
+      if (!Number.isFinite(ts) || ts <= 0) return iso;
+      return sbFormatTimeFromMs(ts, nowMs);
+    }
+
+    function sbFormatSponsorshipDisplayTime(rec, nowMs = Date.now()) {
+      if (!rec) return '방금 전';
+      if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
+        return sbFormatTimeFromMs(rec.createdAtMs, nowMs);
+      }
+      const isoCandidate = rec.createdAtIso || rec.created_at;
+      if (isoCandidate) {
+        const parsed = Date.parse(sbNormalizePostgresIso(isoCandidate));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return sbFormatTimeFromMs(parsed, nowMs);
+        }
+      }
+      const rawId = String(rec.id || '');
+      const idEpochMatch = /^(?:sp-|prop_|gb_)(\d{13})/.exec(rawId);
+      if (idEpochMatch) {
+        const parsed = Number(idEpochMatch[1]);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return sbFormatTimeFromMs(parsed, nowMs);
+        }
+      }
+      const fallback = String(rec.time || rec.createdAt || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(fallback)) {
+        const parsed = Date.parse(sbNormalizePostgresIso(fallback));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return sbFormatTimeFromMs(parsed, nowMs);
+        }
+      }
+      return fallback || '방금 전';
     }
 
     function sbSha256FallbackHex(ascii) {
@@ -4361,6 +4502,13 @@
           ? prop.artworkId
           : null;
 
+      const validCreatedAtIso =
+        typeof prop.createdAtIso === 'string' && prop.createdAtIso.trim()
+          ? prop.createdAtIso.trim()
+          : typeof prop.createdAtMs === 'number' && Number.isFinite(prop.createdAtMs) && prop.createdAtMs > 0
+          ? new Date(prop.createdAtMs).toISOString()
+          : undefined;
+
       const fullRow = {
         id: prop.id,
         artist_id: resolvedAid,
@@ -4371,7 +4519,8 @@
         item_emoji: meta ? meta.emoji : '💐',
         message: prop.message || '',
         wall: safeWall,
-        wall_pos: safeWallPos
+        wall_pos: safeWallPos,
+        ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {})
       };
 
       try {
@@ -4406,7 +4555,8 @@
           sender_nickname: prop.sender || '관람객',
           item_type: prop.type || 'bouquet',
           item_emoji: meta ? meta.emoji : '💐',
-          message: prop.message || ''
+          message: prop.message || '',
+          ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {})
         };
         const { error: retryErr } = await sbClient.from('sponsorships').insert([minimalRow]);
         if (!retryErr || retryErr.code === '23505') {
@@ -8611,6 +8761,10 @@
       const galContainer = document.getElementById('threeCanvasContainer');
       window.onmousemove = null;
       window.onmouseup = null;
+      if (window._gVisibilityHandler) {
+        document.removeEventListener('visibilitychange', window._gVisibilityHandler);
+        window._gVisibilityHandler = null;
+      }
       if (galContainer) {
         galContainer.onmousedown = null;
         galContainer.onclick = null;
@@ -8763,6 +8917,7 @@
         galleryJumpTrig();
       } else if (worldMapVisible && wmJumpY <= wmCurSupportY + 0.01) {
         wmJumpVel = 3.8;
+        wmJumpSeq += 1;
         playTone('click');
       }
     }
@@ -8962,6 +9117,7 @@
     initMobileJoysticksHtml();
     let wmJumpY = 0;
     let wmJumpVel = 0;
+    let wmJumpSeq = 0;
     let wmCurSupportY = 0;
     let wmSpeechCanvas = null;
     let wmSpeechTex = null;
@@ -9056,6 +9212,7 @@
               galleryJumpTrig();
             } else if (worldMapVisible && wmJumpY <= wmCurSupportY + 0.01) {
               wmJumpVel = 3.8;
+              wmJumpSeq += 1;
               playTone('click');
             }
             return;
@@ -9136,6 +9293,9 @@
       if (!wmDragBound) {
         wmDragBound = true;
         let lastHoverTime = 0;
+        let cachedAreaRect = area.getBoundingClientRect();
+        let lastWmHoverCursor = 'default';
+        window.addEventListener('resize', () => { cachedAreaRect = area.getBoundingClientRect(); }, { passive: true });
         const hoverRaycaster = new THREE.Raycaster();
         const hoverMouseVec = new THREE.Vector2();
         area.addEventListener('mousedown', (e) => {
@@ -9152,17 +9312,30 @@
             const now = performance.now();
             if (now - lastHoverTime < 55 || keysPressedSet.size > 0) return;
             lastHoverTime = now;
-            if (wmCamera && (wmClickableMeshesOnly.length > 0 || wmClickableCharMeshes.length > 0) && !document.getElementById('viewWorldMap')?.classList.contains('hidden')) {
-              const rect = area.getBoundingClientRect();
+            if (
+              wmCamera &&
+              (wmClickableMeshesOnly.length > 0 || wmClickableCharMeshes.length > 0 || wmClickableBuildingsInstMesh) &&
+              !document.getElementById('viewWorldMap')?.classList.contains('hidden')
+            ) {
+              const rect = (cachedAreaRect && cachedAreaRect.width > 0) ? cachedAreaRect : (cachedAreaRect = area.getBoundingClientRect());
               if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
                 hoverMouseVec.set(
-                  ((e.clientX - rect.left) / rect.width) * 2 - 1,
-                  -((e.clientY - rect.top) / rect.height) * 2 + 1
+                  ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+                  -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
                 );
                 hoverRaycaster.setFromCamera(hoverMouseVec, wmCamera);
-                const charHits = wmClickableCharMeshes.length > 0 ? hoverRaycaster.intersectObjects(wmClickableCharMeshes, false) : [];
-                const hits = charHits.length > 0 ? charHits : hoverRaycaster.intersectObjects(wmClickableMeshesOnly, false);
-                area.style.cursor = hits.length > 0 ? 'pointer' : 'default';
+                let hasHover = wmClickableCharMeshes.length > 0 && hoverRaycaster.intersectObjects(wmClickableCharMeshes, false).length > 0;
+                if (!hasHover && wmClickableBuildingsInstMesh) {
+                  hasHover = hoverRaycaster.intersectObject(wmClickableBuildingsInstMesh, false).length > 0;
+                }
+                if (!hasHover && wmClickableMeshesOnly.length > 0) {
+                  hasHover = hoverRaycaster.intersectObjects(wmClickableMeshesOnly, false).length > 0;
+                }
+                const nextCursor = hasHover ? 'pointer' : 'default';
+                if (nextCursor !== lastWmHoverCursor) {
+                  lastWmHoverCursor = nextCursor;
+                  area.style.cursor = nextCursor;
+                }
               }
             }
             return;
@@ -9907,7 +10080,7 @@
           }
         }
         const rawExt = shCfg.shadowOrthoHalfExtent || dCfg.shadowOrthoHalfExtent || 14;
-        const ext = overviewMode ? Math.min(58, rawExt) : Math.min(14, rawExt);
+        const ext = overviewMode ? Math.min(58, rawExt) : Math.min(17.5, rawExt + 3.0);
         sunLight.shadow.camera.left = -ext;
         sunLight.shadow.camera.right = ext;
         sunLight.shadow.camera.top = ext;
@@ -9923,8 +10096,8 @@
           lastWmOverviewMode = overviewMode;
           configureWmLightingParamsHtml(activeSeoulLightingHtml, overviewMode);
         }
-        const sx = overviewMode ? 0 : Math.round(fx);
-        const sz = overviewMode ? 0 : Math.round(fz);
+        const sx = overviewMode ? 0 : Math.round(fx / 3.5) * 3.5;
+        const sz = overviewMode ? 0 : Math.round(fz / 3.5) * 3.5;
         if (!force && !modeChanged && sx === lastSunSnapX && sz === lastSunSnapZ) return;
         lastSunSnapX = sx;
         lastSunSnapZ = sz;
@@ -10029,12 +10202,50 @@
         wmRoofNameTagEntries.push({ sprite, wx, wz, artistId });
       };
 
-      // Seoul V1 Collision Engine (inlined mirror of src/lib/seoulCollision.ts)
+      const getSharedDracoLoaderHtml = () => {
+        if (typeof THREE.DRACOLoader !== 'function') return null;
+        if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
+          const draco = new THREE.DRACOLoader();
+          draco.setDecoderPath(
+            window.location.protocol === 'file:'
+              ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+              : '/draco/'
+          );
+          if (typeof draco.setWorkerLimit === 'function') draco.setWorkerLimit(2);
+          window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
+        }
+        return window.__ARTPOP_SHARED_DRACO_HTML__;
+      };
+
+      // Seoul V1 Collision Engine (inlined mirror of src/lib/seoulCollision.ts with Z-strip edge bucketing)
       let seoulCollisionHtml = null;
       let seoulAnimateWaterHtml = null;
       let wmBuildingLODHtml = null;
       let wmTerrainVisibilityFnHtml = null;
       const createSeoulCollisionHtml = (data) => {
+        const buildPolyZBuckets = (outer, holes, minZ, maxZ) => {
+          let totalEdges = outer.length;
+          for (let h = 0; h < holes.length; h++) totalEdges += holes[h].length;
+          if (totalEdges < 24 || maxZ <= minZ + 1e-6) return null;
+          const bucketCount = Math.min(256, Math.max(16, Math.ceil(totalEdges / 12)));
+          const zInvStep = bucketCount / (maxZ - minZ);
+          const lists = Array.from({ length: bucketCount }, () => []);
+          const addRing = (ring) => {
+            const n = ring.length;
+            for (let i = 0, j = n - 1; i < n; j = i++) {
+              const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+              if (zi === zj) continue;
+              const eMinZ = zi < zj ? zi : zj;
+              const eMaxZ = zi > zj ? zi : zj;
+              const b0 = Math.max(0, Math.min(bucketCount - 1, Math.floor((eMinZ - minZ) * zInvStep)));
+              const b1 = Math.max(0, Math.min(bucketCount - 1, Math.floor((eMaxZ - minZ) * zInvStep)));
+              for (let b = b0; b <= b1; b++) lists[b].push(xi, zi, xj, zj);
+            }
+          };
+          addRing(outer);
+          for (let h = 0; h < holes.length; h++) addRing(holes[h]);
+          return { zBuckets: lists.map(a => new Float32Array(a)), zBucketCount: bucketCount, zInvStep };
+        };
         const indexPoly = (poly) => {
           let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
           const outer = poly.outer || [];
@@ -10043,7 +10254,9 @@
             if (x < minX) minX = x; if (x > maxX) maxX = x;
             if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
           }
-          return { outer, holes: poly.holes || [], minX, maxX, minZ, maxZ };
+          const holes = poly.holes || [];
+          const bk = buildPolyZBuckets(outer, holes, minZ, maxZ);
+          return { outer, holes, minX, maxX, minZ, maxZ, zBuckets: bk ? bk.zBuckets : null, zBucketCount: bk ? bk.zBucketCount : 0, zInvStep: bk ? bk.zInvStep : 0 };
         };
         const ptInRing = (x, z, ring) => {
           let inside = false;
@@ -10057,6 +10270,17 @@
           for (let i = 0; i < list.length; i++) {
             const p = list[i];
             if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+            if (p.zBuckets) {
+              const bIdx = Math.max(0, Math.min(p.zBucketCount - 1, Math.floor((z - p.minZ) * p.zInvStep)));
+              const edges = p.zBuckets[bIdx];
+              let inside = false;
+              for (let e = 0; e < edges.length; e += 4) {
+                const xi = edges[e], zi = edges[e + 1], xj = edges[e + 2], zj = edges[e + 3];
+                if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi) inside = !inside;
+              }
+              if (inside) return true;
+              continue;
+            }
             if (!ptInRing(x, z, p.outer)) continue;
             let inHole = false;
             for (let h = 0; h < p.holes.length; h++) if (ptInRing(x, z, p.holes[h])) { inHole = true; break; }
@@ -10068,12 +10292,11 @@
         const waterPolys = (data.water || []).map(indexPoly);
         const pathPolys = (data.path || []).map(indexPoly);
         const bridges = data.bridges || [];
-        const benchSeats = data.bench_seats || [];
         const COLS = 24, ROWS = 20, MINX = -52, MAXX = 46, MINZ = -38, MAXZ = 34;
-        const cell = (wx, wz) => [
-          Math.min(COLS - 1, Math.max(0, Math.floor(((wx - MINX) / (MAXX - MINX)) * COLS))),
-          Math.min(ROWS - 1, Math.max(0, Math.floor(((wz - MINZ) / (MAXZ - MINZ)) * ROWS)))
-        ];
+        const INVX = COLS / (MAXX - MINX), INVZ = ROWS / (MAXZ - MINZ);
+        const cellX = (wx) => Math.min(COLS - 1, Math.max(0, Math.floor((wx - MINX) * INVX)));
+        const cellZ = (wz) => Math.min(ROWS - 1, Math.max(0, Math.floor((wz - MINZ) * INVZ)));
+        const cellIdx = (wx, wz) => cellZ(wz) * COLS + cellX(wx);
         const THINNED_B109_TREE_IDS_HTML = new Set([
           'TREE_063', 'TREE_057', 'TREE_004', 'TREE_013', 'TREE_016',
           'TREE_010', 'TREE_002', 'TREE_034', 'TREE_021',
@@ -10143,18 +10366,25 @@
         };
         const minimapRoadsD = buildSeoulMiniMapRoadsSvgDHtml(data.path);
         const obsGrid = Array.from({ length: COLS * ROWS }, () => []);
+        const benchObsGrid = Array.from({ length: COLS * ROWS }, () => []);
+        const benchSeatGrid = Array.from({ length: COLS * ROWS }, () => []);
         const bldGrid = Array.from({ length: COLS * ROWS }, () => []);
-        const benchObs = [];
         (data.obstacles || []).forEach(rawOb => {
           if (rawOb.kind === 'Tree' && THINNED_B109_TREE_IDS_HTML.has(rawOb.id)) return;
           if (rawOb.kind === 'Lamp' && REMOVED_B109_LAMP_IDS_HTML.has(rawOb.id)) return;
           if (rawOb.kind === 'Plant' && REMOVED_LANDMARK_PLANT_IDS_HTML.has(rawOb.id)) return;
           if (rawOb.kind === 'Bench' && REMOVED_LANDMARK_BENCH_IDS_HTML.has(rawOb.id)) return;
           const ob = Object.assign({}, rawOb, { radius: resolveSeoulObstacleRadiusHtml(rawOb) });
-          if (ob.kind === 'Bench') { benchObs.push(ob); return; }
           const cx = ob.center_xz[0], cz = ob.center_xz[1], r = ob.radius + 0.25;
-          const [x0, z0] = cell(cx - r, cz - r), [x1, z1] = cell(cx + r, cz + r);
-          for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) obsGrid[gz * COLS + gx].push(ob);
+          const x0 = cellX(cx - r), z0 = cellZ(cz - r), x1 = cellX(cx + r), z1 = cellZ(cz + r);
+          const targetGrid = ob.kind === 'Bench' ? benchObsGrid : obsGrid;
+          for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) targetGrid[gz * COLS + gx].push(ob);
+        });
+        (data.bench_seats || []).forEach(bs => {
+          if (REMOVED_LANDMARK_BENCH_IDS_HTML.has(bs.bench)) return;
+          const sx = bs.position_xyz[0], sz = bs.position_xyz[2], r = 0.5;
+          const x0 = cellX(sx - r), z0 = cellZ(sz - r), x1 = cellX(sx + r), z1 = cellZ(sz + r);
+          for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) benchSeatGrid[gz * COLS + gx].push(bs);
         });
         const setOccupiedBuildings = (slots) => {
           for (let i = 0; i < bldGrid.length; i++) bldGrid[i].length = 0;
@@ -10162,10 +10392,11 @@
             const half = s.size * 0.43, cosY = Math.cos(s.yaw), sinY = Math.sin(s.yaw);
             const ext = (Math.abs(cosY) + Math.abs(sinY)) * half + 0.25;
             const box = { cx: s.x, cz: s.z, half, cosY, sinY, minX: s.x - ext, maxX: s.x + ext, minZ: s.z - ext, maxZ: s.z + ext };
-            const [x0, z0] = cell(box.minX, box.minZ), [x1, z1] = cell(box.maxX, box.maxZ);
+            const x0 = cellX(box.minX), z0 = cellZ(box.minZ), x1 = cellX(box.maxX), z1 = cellZ(box.maxZ);
             for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) bldGrid[gz * COLS + gx].push(box);
           });
         };
+        const brScratch = { onBridge: false, height: 0 };
         const evalBridge = (x, z, latMargin) => {
           for (let i = 0; i < bridges.length; i++) {
             const b = bridges[i];
@@ -10177,10 +10408,14 @@
             if (Math.abs(s) <= Math.max(0.28, b.width * 0.5 - latMargin)) {
               const ct = Math.max(-halfL, Math.min(halfL, t));
               const cVal = Math.cos((Math.PI * ct) / b.length);
-              return { onBridge: true, height: (b.end_height ?? -0.008) + b.rise * cVal * cVal };
+              brScratch.onBridge = true;
+              brScratch.height = (b.end_height ?? -0.008) + b.rise * cVal * cVal;
+              return brScratch;
             }
           }
-          return { onBridge: false, height: 0 };
+          brScratch.onBridge = false;
+          brScratch.height = 0;
+          return brScratch;
         };
         const inOBB = (x, z, b, pad) => {
           if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return false;
@@ -10195,63 +10430,70 @@
         };
         const getBenchSupportHeight = (x, z, curJumpY) => {
           if (curJumpY < 0.16) return 0;
-          for (let i = 0; i < benchSeats.length; i++) {
-            const bs = benchSeats[i];
-            if (Math.hypot(x - bs.position_xyz[0], z - bs.position_xyz[2]) <= 0.42) return bs.position_xyz[1] || 0.25;
+          const ci = cellIdx(x, z);
+          const seats = benchSeatGrid[ci];
+          for (let i = 0; i < seats.length; i++) {
+            const bs = seats[i];
+            const dx = x - bs.position_xyz[0], dz = z - bs.position_xyz[2];
+            if (dx * dx + dz * dz <= 0.42 * 0.42) return bs.position_xyz[1] || 0.25;
           }
-          for (let i = 0; i < benchObs.length; i++) {
-            if (Math.hypot(x - benchObs[i].center_xz[0], z - benchObs[i].center_xz[1]) <= benchObs[i].radius + 0.12) return 0.25;
+          const bobs = benchObsGrid[ci];
+          for (let i = 0; i < bobs.length; i++) {
+            const bo = bobs[i], lim = bo.radius + 0.12;
+            const dx = x - bo.center_xz[0], dz = z - bo.center_xz[1];
+            if (dx * dx + dz * dz <= lim * lim) return 0.25;
           }
           return 0;
         };
         const isPositionBlocked = (nx, nz, curX, curZ, curJumpY, r = 0.11) => {
+          const ci = cellIdx(nx, nz);
           const brNew = evalBridge(nx, nz, Math.min(r, 0.14));
           if (brNew.onBridge) {
-            const [gx, gz] = cell(nx, nz);
-            const list = obsGrid[gz * COLS + gx];
+            const list = obsGrid[ci];
             for (let i = 0; i < list.length; i++) {
-              const ob = list[i], md = ob.radius + r;
-              const dn = Math.hypot(nx - ob.center_xz[0], nz - ob.center_xz[1]);
-              if (dn < md) {
-                const dc = Math.hypot(curX - ob.center_xz[0], curZ - ob.center_xz[1]);
-                if (dc >= md || dn < dc) return true;
+              const ob = list[i], md = ob.radius + r, md2 = md * md;
+              const dxN = nx - ob.center_xz[0], dzN = nz - ob.center_xz[1], dn2 = dxN * dxN + dzN * dzN;
+              if (dn2 < md2) {
+                const dxC = curX - ob.center_xz[0], dzC = curZ - ob.center_xz[1], dc2 = dxC * dxC + dzC * dzC;
+                if (dc2 >= md2 || dn2 < dc2) return true;
               }
             }
             return false;
           }
           if (!ptInAny(nx, nz, worldPolys)) {
             if (ptInAny(curX, curZ, worldPolys)) return true;
-            if (Math.hypot(nx, nz) >= Math.hypot(curX, curZ)) return true;
+            if (nx * nx + nz * nz >= curX * curX + curZ * curZ) return true;
           }
           if (ptInAny(nx, nz, waterPolys) || ptInAny(nx + r, nz, waterPolys) || ptInAny(nx - r, nz, waterPolys) || ptInAny(nx, nz + r, waterPolys) || ptInAny(nx, nz - r, waterPolys)) {
             return true;
           }
-          const [gx, gz] = cell(nx, nz);
-          const list = obsGrid[gz * COLS + gx];
+          const list = obsGrid[ci];
           for (let i = 0; i < list.length; i++) {
-            const ob = list[i], md = ob.radius + r;
-            const dn = Math.hypot(nx - ob.center_xz[0], nz - ob.center_xz[1]);
-            if (dn < md) {
-              const dc = Math.hypot(curX - ob.center_xz[0], curZ - ob.center_xz[1]);
-              if (dc >= md || dn < dc) return true;
+            const ob = list[i], md = ob.radius + r, md2 = md * md;
+            const dxN = nx - ob.center_xz[0], dzN = nz - ob.center_xz[1], dn2 = dxN * dxN + dzN * dzN;
+            if (dn2 < md2) {
+              const dxC = curX - ob.center_xz[0], dzC = curZ - ob.center_xz[1], dc2 = dxC * dxC + dzC * dzC;
+              if (dc2 >= md2 || dn2 < dc2) return true;
             }
           }
           if (curJumpY < 0.20) {
-            for (let i = 0; i < benchObs.length; i++) {
-              const bo = benchObs[i], md = bo.radius + r * 0.8;
-              const dn = Math.hypot(nx - bo.center_xz[0], nz - bo.center_xz[1]);
-              if (dn < md) {
-                const dc = Math.hypot(curX - bo.center_xz[0], curZ - bo.center_xz[1]);
-                if (dc >= md || dn < dc) return true;
+            const bobs = benchObsGrid[ci];
+            for (let i = 0; i < bobs.length; i++) {
+              const bo = bobs[i], md = bo.radius + r * 0.8, md2 = md * md;
+              const dxN = nx - bo.center_xz[0], dzN = nz - bo.center_xz[1], dn2 = dxN * dxN + dzN * dzN;
+              if (dn2 < md2) {
+                const dxC = curX - bo.center_xz[0], dzC = curZ - bo.center_xz[1], dc2 = dxC * dxC + dzC * dzC;
+                if (dc2 >= md2 || dn2 < dc2) return true;
               }
             }
           }
-          const bList = bldGrid[gz * COLS + gx];
+          const bList = bldGrid[ci];
           for (let i = 0; i < bList.length; i++) {
             const b = bList[i];
             if (inOBB(nx, nz, b, r)) {
               if (!inOBB(curX, curZ, b, r)) return true;
-              if (Math.hypot(nx - b.cx, nz - b.cz) < Math.hypot(curX - b.cx, curZ - b.cz)) return true;
+              const dxN = nx - b.cx, dzN = nz - b.cz, dxC = curX - b.cx, dzC = curZ - b.cz;
+              if (dxN * dxN + dzN * dzN < dxC * dxC + dzC * dzC) return true;
             }
           }
           return false;
@@ -10497,19 +10739,10 @@
 
         window.__ARTPOP_GALLERY_V3_PROMISE__ = new Promise((resolve) => {
           const gltfLoader = new THREE.GLTFLoader();
-          let draco = null;
-          if (typeof THREE.DRACOLoader === 'function') {
-            draco = new THREE.DRACOLoader();
-            draco.setDecoderPath(
-              window.location.protocol === 'file:'
-                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                : './public/draco/'
-            );
-            gltfLoader.setDRACOLoader(draco);
-          }
+          const sharedDraco = getSharedDracoLoaderHtml();
+          if (sharedDraco) gltfLoader.setDRACOLoader(sharedDraco);
 
           const finishDispose = (val) => {
-            if (draco) { try { draco.dispose(); } catch (e) {} }
             if (!val) window.__ARTPOP_GALLERY_V3_PROMISE__ = null;
             resolve(val);
           };
@@ -10736,22 +10969,13 @@
         const meshopt = await ensureMeshoptDecoderHtml();
         return new Promise((resolve) => {
           const gltfLoader = new THREE.GLTFLoader();
-          let draco = null;
-          if (typeof THREE.DRACOLoader === 'function') {
-            draco = new THREE.DRACOLoader();
-            draco.setDecoderPath(
-              window.location.protocol === 'file:'
-                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                : './public/draco/'
-            );
-            gltfLoader.setDRACOLoader(draco);
-          }
+          const sharedDraco = getSharedDracoLoaderHtml();
+          if (sharedDraco) gltfLoader.setDRACOLoader(sharedDraco);
           if (meshopt && typeof gltfLoader.setMeshoptDecoder === 'function') {
             gltfLoader.setMeshoptDecoder(meshopt);
           }
 
           const finishDispose = (val) => {
-            if (draco) { try { draco.dispose(); } catch (e) {} }
             resolve(val);
           };
 
@@ -11086,7 +11310,7 @@
           const camMoveSq = (cp.x - lastCamX) * (cp.x - lastCamX) + (cp.y - lastCamY) * (cp.y - lastCamY) + (cp.z - lastCamZ) * (cp.z - lastCamZ);
           const dirDot = camDir.x * lastDirX + camDir.y * lastDirY + camDir.z * lastDirZ;
           const proj00 = cam.projectionMatrix.elements[0];
-          if (!force && isOverview === lastOv && camMoveSq < 0.25 * 0.25 && dirDot > 0.9985 && Math.abs(proj00 - lastProj00) < 1e-4) return;
+          if (!force && isOverview === lastOv && camMoveSq < 0.65 * 0.65 && dirDot > 0.996 && Math.abs(proj00 - lastProj00) < 1e-4) return;
           lastCamX = cp.x; lastCamY = cp.y; lastCamZ = cp.z;
           lastDirX = camDir.x; lastDirY = camDir.y; lastDirZ = camDir.z;
           lastProj00 = proj00; lastOv = isOverview;
@@ -11110,7 +11334,7 @@
             }
 
             tmpSphere.center.set(sx, slotY[i], sz);
-            tmpSphere.radius = slotRadius[i];
+            tmpSphere.radius = slotRadius[i] + 1.6;
             if (!frustum.intersectsSphere(tmpSphere)) continue;
 
             const rc = slotRoofColors[i];
@@ -11319,30 +11543,13 @@
         if (loadingBadgeEl) loadingBadgeEl.classList.add('hidden');
       } else if (typeof THREE.GLTFLoader === 'function') {
         const terrainLoader = new THREE.GLTFLoader();
-        let terrainDraco = null;
-        if (typeof THREE.DRACOLoader === 'function') {
-          terrainDraco = new THREE.DRACOLoader();
-          terrainDraco.setDecoderPath(
-            window.location.protocol === 'file:'
-              ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-              : './public/draco/'
-          );
-          terrainLoader.setDRACOLoader(terrainDraco);
-        }
+        const terrainDraco = getSharedDracoLoaderHtml();
+        if (terrainDraco) terrainLoader.setDRACOLoader(terrainDraco);
         const loadSeoulCustomFountainHtml = () => new Promise((resolve) => {
           const fLoader = new THREE.GLTFLoader();
-          let fDraco = null;
-          if (typeof THREE.DRACOLoader === 'function') {
-            fDraco = new THREE.DRACOLoader();
-            fDraco.setDecoderPath(
-              window.location.protocol === 'file:'
-                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                : './public/draco/'
-            );
-            fLoader.setDRACOLoader(fDraco);
-          }
+          const fDraco = getSharedDracoLoaderHtml();
+          if (fDraco) fLoader.setDRACOLoader(fDraco);
           const done = (root) => {
-            if (fDraco) { try { fDraco.dispose(); } catch (e) {} fDraco = null; }
             resolve(root || null);
           };
           const parseFountainB64 = () => {
@@ -11380,12 +11587,11 @@
           if (wmScene !== scene) {
             disposeThreeObject(gltf.scene);
             if (customFountainRoot) disposeThreeObject(customFountainRoot);
-            if (terrainDraco) terrainDraco.dispose();
             return;
           }
           const terrain = gltf.scene;
           const groundRe = /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|CITY_EXIT_FLOOR_FILL|Fountain_apron|World edge|Path edging)/i;
-          const noShadowCastRe = /^(Bank finial|Bank iron post|Bank handrail|Rounded bank coping|PLANT_|Fountain|Bridge.*baluster|Bridge.*finial|Bridge.*bronze|Bridge.*cap|Lamp.*glass|Lamp.*lantern|Lamp.*bulb|Lamp.*cap|City gate.*lantern|World edge|Path edging)/i;
+          const noShadowCastRe = /^(Bank finial|Bank iron post|Bank handrail|Rounded bank coping|PLANT_|LAMP_|Fountain|Bridge.*baluster|Bridge.*finial|Bridge.*bronze|Bridge.*cap|Lamp.*glass|Lamp.*lantern|Lamp.*bulb|Lamp.*cap|City gate.*lantern|World edge|Path edging)/i;
           const smallPropRe = /^(PLANT_|BENCH_|LAMP_|Lamp|Bench|Bank finial|Bank iron post|Bank handrail|Bridge.*baluster|Bridge.*finial|Bridge.*lantern)/i;
           const waterMats = new Set();
           const jetMats = new Set();
@@ -11960,7 +12166,16 @@
               }
             });
 
-            objsToRemove.forEach(o => { if (o.parent) o.parent.remove(o); });
+            const disposedOrigGeos = new Set();
+            objsToRemove.forEach(o => {
+              if (o.parent) o.parent.remove(o);
+              o.traverse(n => {
+                if (n.isMesh && n.geometry && !(n.geometry.userData && n.geometry.userData.shared) && !disposedOrigGeos.has(n.geometry)) {
+                  disposedOrigGeos.add(n.geometry);
+                  n.geometry.dispose();
+                }
+              });
+            });
 
             const mkFb = (hex, r, met = 0) => new THREE.MeshStandardMaterial({ color: new THREE.Color(boostSeoulSrgbHexSatHtml(hex)), roughness: r, metalness: met });
             const barkMat = matByName.get('Bark') || mkFb('#6e4f34', 0.88);
@@ -12009,15 +12224,16 @@
                 { name: 'SEOUL_TREES_FOLIAGE_1', geo: geos.foliageGeos[1], mat: foliageMats[1] },
                 { name: 'SEOUL_TREES_FOLIAGE_2', geo: geos.foliageGeos[2], mat: foliageMats[2] },
                 { name: 'SEOUL_TREES_FOLIAGE_3', geo: geos.foliageGeos[3], mat: foliageMats[3] }
-              ].forEach(sp => {
+              ].forEach((sp, spIdx) => {
                 const inst = new THREE.InstancedMesh(sp.geo, sp.mat, survivingTrees.length);
                 inst.name = sp.name;
-                inst.castShadow = true;
+                inst.castShadow = spIdx <= 2;
                 inst.receiveShadow = true;
-                inst.frustumCulled = false;
                 inst.userData.isDetailedTreeBatch = true;
                 for (let i = 0; i < mats.length; i++) inst.setMatrixAt(i, mats[i]);
                 inst.instanceMatrix.needsUpdate = true;
+                if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
+                inst.frustumCulled = typeof inst.computeBoundingSphere === 'function';
                 inst.matrixAutoUpdate = false;
                 inst.updateMatrix();
                 treeGroup.add(inst);
@@ -12059,10 +12275,11 @@
                 inst.name = sp.name;
                 inst.castShadow = false;
                 inst.receiveShadow = true;
-                inst.frustumCulled = false;
                 inst.userData.isDetailedTreeBatch = true;
                 for (let i = 0; i < plantMats.length; i++) inst.setMatrixAt(i, plantMats[i]);
                 inst.instanceMatrix.needsUpdate = true;
+                if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
+                inst.frustumCulled = typeof inst.computeBoundingSphere === 'function';
                 inst.matrixAutoUpdate = false;
                 inst.updateMatrix();
                 plantGroup.add(inst);
@@ -12086,15 +12303,16 @@
               [
                 { name: 'SEOUL_BENCHES_WOOD', geo: bGeos.woodGeo, mat: oakMat },
                 { name: 'SEOUL_BENCHES_IRON', geo: bGeos.ironGeo, mat: ironMat }
-              ].forEach(sp => {
+              ].forEach((sp, bIdx) => {
                 const inst = new THREE.InstancedMesh(sp.geo, sp.mat, bList.length);
                 inst.name = sp.name;
-                inst.castShadow = true;
+                inst.castShadow = bIdx === 0;
                 inst.receiveShadow = true;
-                inst.frustumCulled = false;
                 inst.userData.isDetailedTreeBatch = true;
                 for (let i = 0; i < bList.length; i++) inst.setMatrixAt(i, bList[i]);
                 inst.instanceMatrix.needsUpdate = true;
+                if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
+                inst.frustumCulled = typeof inst.computeBoundingSphere === 'function';
                 inst.matrixAutoUpdate = false;
                 inst.updateMatrix();
                 benchGroup.add(inst);
@@ -12120,15 +12338,32 @@
             }
           });
           const instGroups = new Map();
+          const mergeCandidates = new Map();
           const unbatchedSmallProps = [];
           allStatic.forEach(m => {
             wPos.setFromMatrixPosition(m.matrixWorld);
             const isSmall = Boolean(m.userData.isSmallProp);
             if ((geoCount.get(m.geometry.uuid) || 0) < 2) {
-              if (isSmall) unbatchedSmallProps.push({ obj: m, cx: wPos.x, cz: wPos.z, isSmallProp: true });
+              // Pass 2 static geometry merge (mirrors seoulTerrain.ts): collapses ~1,173 unique terrain meshes into ~30 draw calls!
+              const posAttr = m.geometry.attributes && m.geometry.attributes.position;
+              if (posAttr && posAttr.count > 0) {
+                const hasUv = Boolean(m.geometry.attributes.uv);
+                const cellPrefix = isSmall ? (Math.floor(wPos.x / 16) + '_' + Math.floor(wPos.z / 16) + '_S_') : 'M_';
+                const mKey = cellPrefix + m.material.uuid + '_' + (m.castShadow ? 1 : 0) + '_' + (m.receiveShadow ? 1 : 0) + '_' + (hasUv ? 1 : 0) + '_' + (m.renderOrder || 0);
+                let bucket = mergeCandidates.get(mKey);
+                if (!bucket) {
+                  bucket = { mat: m.material, cast: m.castShadow, recv: m.receiveShadow, isSmall, hasUv, renderOrder: m.renderOrder || 0, sumX: 0, sumZ: 0, list: [] };
+                  mergeCandidates.set(mKey, bucket);
+                }
+                bucket.sumX += wPos.x;
+                bucket.sumZ += wPos.z;
+                bucket.list.push(m);
+              } else if (isSmall) {
+                unbatchedSmallProps.push({ obj: m, cx: wPos.x, cz: wPos.z, isSmallProp: true });
+              }
               return;
             }
-            const key = Math.floor(wPos.x / 16) + '_' + Math.floor(wPos.z / 16) + '_' + (isSmall ? 'S' : 'M') + '_' + m.geometry.uuid + '_' + m.material.uuid + '_' + (m.castShadow ? 1 : 0);
+            const key = (isSmall ? (Math.floor(wPos.x / 16) + '_' + Math.floor(wPos.z / 16) + '_S_') : 'M_') + m.geometry.uuid + '_' + m.material.uuid + '_' + (m.castShadow ? 1 : 0);
             let grp = instGroups.get(key);
             if (!grp) { grp = { geo: m.geometry, mat: m.material, cast: m.castShadow, recv: m.receiveShadow, isSmall, sumX: 0, sumZ: 0, list: [] }; instGroups.set(key, grp); }
             grp.sumX += wPos.x;
@@ -12148,13 +12383,14 @@
             inst.castShadow = grp.cast;
             inst.receiveShadow = grp.recv;
             inst.renderOrder = (grp.list[0] && grp.list[0].renderOrder) || 0;
-            inst.frustumCulled = false;
             for (let i = 0; i < grp.list.length; i++) {
               relMat.multiplyMatrices(invRoot, grp.list[i].matrixWorld);
               inst.setMatrixAt(i, relMat);
               if (grp.list[i].parent) grp.list[i].parent.remove(grp.list[i]);
             }
             inst.instanceMatrix.needsUpdate = true;
+            if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
+            inst.frustumCulled = typeof inst.computeBoundingSphere === 'function';
             inst.matrixAutoUpdate = false;
             inst.updateMatrix();
             batchRoot.add(inst);
@@ -12164,6 +12400,81 @@
               cz: grp.sumZ / grp.list.length,
               isSmallProp: grp.isSmall
             });
+          });
+          // Pass 2: Merge static unique-geometry terrain meshes sharing material & shadow flags
+          const normalMat3 = new THREE.Matrix3();
+          const tmpV = new THREE.Vector3();
+          const tmpN = new THREE.Vector3();
+          mergeCandidates.forEach(bucket => {
+            if (bucket.list.length < 2) {
+              if (bucket.isSmall && bucket.list.length === 1) {
+                terrainCullEntries.push({ obj: bucket.list[0], cx: bucket.sumX, cz: bucket.sumZ, isSmallProp: true });
+              }
+              return;
+            }
+            const bakedGeos = [];
+            let totalVerts = 0;
+            for (let i = 0; i < bucket.list.length; i++) {
+              const m = bucket.list[i];
+              const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+              if (!g.attributes.normal) g.computeVertexNormals();
+              relMat.multiplyMatrices(invRoot, m.matrixWorld);
+              const pos = g.attributes.position;
+              const norm = g.attributes.normal;
+              normalMat3.getNormalMatrix(relMat);
+              for (let vi = 0; vi < pos.count; vi++) {
+                tmpV.fromBufferAttribute(pos, vi).applyMatrix4(relMat);
+                pos.setXYZ(vi, tmpV.x, tmpV.y, tmpV.z);
+                if (norm) {
+                  tmpN.fromBufferAttribute(norm, vi).applyMatrix3(normalMat3).normalize();
+                  norm.setXYZ(vi, tmpN.x, tmpN.y, tmpN.z);
+                }
+              }
+              totalVerts += pos.count;
+              bakedGeos.push(g);
+            }
+            if (totalVerts > 0) {
+              const positions = new Float32Array(totalVerts * 3);
+              const normals = new Float32Array(totalVerts * 3);
+              const uvs = bucket.hasUv ? new Float32Array(totalVerts * 2) : null;
+              let vOff = 0;
+              for (let i = 0; i < bakedGeos.length; i++) {
+                const g = bakedGeos[i];
+                const pArr = g.attributes.position.array;
+                const nArr = g.attributes.normal.array;
+                positions.set(pArr, vOff * 3);
+                normals.set(nArr, vOff * 3);
+                if (uvs && g.attributes.uv) uvs.set(g.attributes.uv.array, vOff * 2);
+                vOff += g.attributes.position.count;
+                g.dispose();
+              }
+              const mergedGeo = new THREE.BufferGeometry();
+              mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+              mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+              if (uvs) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+              mergedGeo.computeBoundingSphere();
+              const mergedMesh = new THREE.Mesh(mergedGeo, bucket.mat);
+              mergedMesh.castShadow = bucket.cast;
+              mergedMesh.receiveShadow = bucket.recv;
+              mergedMesh.renderOrder = bucket.renderOrder;
+              mergedMesh.frustumCulled = true;
+              mergedMesh.matrixAutoUpdate = false;
+              mergedMesh.updateMatrix();
+              batchRoot.add(mergedMesh);
+              for (let i = 0; i < bucket.list.length; i++) {
+                const orig = bucket.list[i];
+                if (orig.parent) orig.parent.remove(orig);
+                if (orig.geometry && !(orig.geometry.userData && orig.geometry.userData.shared)) {
+                  orig.geometry.dispose();
+                }
+              }
+              terrainCullEntries.push({
+                obj: mergedMesh,
+                cx: bucket.sumX / bucket.list.length,
+                cz: bucket.sumZ / bucket.list.length,
+                isSmallProp: bucket.isSmall
+              });
+            }
           });
           if (batchRoot.children.length > 0) terrain.add(batchRoot);
           terrain.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
@@ -12246,7 +12557,6 @@
           };
           followWmSun(wmCharPos.x, wmCharPos.z, true);
           if (loadingBadgeEl) loadingBadgeEl.classList.add('hidden');
-          if (terrainDraco) terrainDraco.dispose();
         };
 
         const parseB64Terrain = () => {
@@ -12257,7 +12567,6 @@
               for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
               terrainLoader.parse(bytes.buffer, '', onTerrainLoaded, () => {
                 if (loadingBadgeEl) loadingBadgeEl.classList.add('hidden');
-                if (terrainDraco) { try { terrainDraco.dispose(); } catch (e) {} }
               });
               return true;
             } catch (e) {}
@@ -12270,7 +12579,6 @@
           await loadScriptOnceHtml('./public/models/ARTPOP_Seoul_Terrain_V1.data.js');
           if (!parseB64Terrain()) {
             if (loadingBadgeEl) loadingBadgeEl.classList.add('hidden');
-            if (terrainDraco) { try { terrainDraco.dispose(); } catch (e) {} }
           }
         };
 
@@ -12278,10 +12586,10 @@
           fallbackToDataJs();
         } else {
           terrainLoader.load(
-            './public/models/ARTPOP_Seoul_Terrain_V1.glb',
+            '/models/ARTPOP_Seoul_Terrain_V1.glb',
             onTerrainLoaded,
             undefined,
-            () => terrainLoader.load('/models/ARTPOP_Seoul_Terrain_V1.glb', onTerrainLoaded, undefined, fallbackToDataJs)
+            () => terrainLoader.load('./public/models/ARTPOP_Seoul_Terrain_V1.glb', onTerrainLoaded, undefined, fallbackToDataJs)
           );
         }
       } else if (loadingBadgeEl) {
@@ -12339,22 +12647,49 @@
         if (currentUser && currentUser.id && payload.userId && payload.userId === currentUser.id) return;
         const nowPerf = performance.now();
         let peer = wmRemotePeers.get(payload.peerId);
+        const maybeUpgradeWmPeerRig = (p, pl) => {
+          if (!pl.characterCustom) return;
+          const nextSig = JSON.stringify(pl.characterCustom);
+          if (!nextSig || nextSig === p.charCustomSig) return;
+          const oldGroup = p.rig.characterGroup;
+          const px = oldGroup.position.x, py = oldGroup.position.y, pz = oldGroup.position.z, ry = oldGroup.rotation.y;
+          if (p.speechTimer) { clearTimeout(p.speechTimer); p.speechTimer = null; }
+          const hIdx = wmClickableCharMeshes.indexOf(p.hitBox);
+          if (hIdx >= 0) wmClickableCharMeshes.splice(hIdx, 1);
+          scene.remove(oldGroup);
+          disposeThreeObject(oldGroup);
+          const nextRig = build3DMapleCharacterAndCatRig(1.0, pl.characterCustom, false, p.nickname || '관람객');
+          applySrgbToObjectTexturesHtml(nextRig.characterGroup);
+          nextRig.characterGroup.position.set(px, py, pz);
+          nextRig.characterGroup.rotation.y = ry;
+          const nextHitBox = new THREE.Mesh(charHitGeo, charHitMat);
+          nextHitBox.position.set(0, 0.45, 0);
+          nextRig.characterGroup.add(nextHitBox);
+          scene.add(nextRig.characterGroup);
+          if (p.profileObj) p.profileObj.characterCustom = pl.characterCustom;
+          wmClickableCharMeshes.push(nextHitBox);
+          wmMeshToCharProfileMap.set(nextHitBox, p.profileObj);
+          p.hitBox = nextHitBox;
+          p.rig = nextRig;
+          p.charCustomSig = nextSig;
+        };
         if (payload.fromPresence && peer) {
           if (payload.nickname && payload.nickname !== peer.nickname) {
             peer.nickname = payload.nickname;
             if (peer.rig && typeof peer.rig.updateNameTag === 'function') peer.rig.updateNameTag(payload.nickname);
             if (peer.profileObj) peer.profileObj.name = payload.nickname;
           }
+          maybeUpgradeWmPeerRig(peer, payload);
           peer.lastSeen = nowPerf;
           return;
         }
-        if (payload.userId) {
-          Array.from(wmRemotePeers.entries()).forEach(([k, p]) => {
-            if (k !== payload.peerId && p.userId === payload.userId) removeWmPeerFromScene(k, p);
-          });
-        }
         const peerY = Number.isFinite(payload.y) ? payload.y : 0;
         if (!peer) {
+          if (payload.userId) {
+            wmRemotePeers.forEach((p, k) => {
+              if (k !== payload.peerId && p.userId === payload.userId) removeWmPeerFromScene(k, p);
+            });
+          }
           const rig = build3DMapleCharacterAndCatRig(
             1.0,
             payload.characterCustom || DEFAULT_PEER_CUSTOM,
@@ -12401,11 +12736,15 @@
             payload.sentAt,
             payload.seq,
             payload.vx,
-            payload.vz
+            payload.vz,
+            payload.jy,
+            payload.vy,
+            payload.air
           );
           peer = {
             userId: payload.userId,
             nickname: payload.nickname || '관람객',
+            charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
             profileObj: peerProfileObj,
             hitBox,
             rig,
@@ -12424,7 +12763,8 @@
             if (peer.rig && typeof peer.rig.updateNameTag === 'function') peer.rig.updateNameTag(payload.nickname);
             if (peer.profileObj) peer.profileObj.name = payload.nickname;
           }
-          sbPushPeerMotionSnapshot(peer.motion, payload, 0.112, nowPerf);
+          maybeUpgradeWmPeerRig(peer, payload);
+          sbPushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
           peer.lastSeen = nowPerf;
         }
       };
@@ -12461,7 +12801,7 @@
           userId: currentUser?.id,
           nickname: currentUser?.nickname || '관람객',
           characterCustom: currentUser?.characterCustom,
-          initialPos: { x: wmCharPos.x, y: 0.112, z: wmCharPos.z, angle: wmCharPos.angle, isMoving: false },
+          initialPos: { x: wmCharPos.x, y: 0, z: wmCharPos.z, angle: wmCharPos.angle, isMoving: false },
           onPeerPosition: handleWmPeerPosition,
           onPeerChat: handleWmPeerChat,
           onPeerLeave: handleWmPeerLeave
@@ -12510,10 +12850,18 @@
       let lastWmTagCullCount = -1;
       const WM_ROOF_TAG_CULL_R2 = 18.0 * 18.0;
       const WM_LIVE_BADGE_CULL_R2 = 18.0 * 18.0;
-      const wmPosPayload = { x: 0, y: 0, z: 0, vx: 0, vz: 0, angle: 0, isMoving: false };
+      const wmPosPayload = { x: 0, y: 0, z: 0, vx: 0, vz: 0, jy: 0, vy: 0, air: false, jseq: 0, angle: 0, isMoving: false };
+      const viewWorldMapEl = document.getElementById('viewWorldMap');
+      let lastWmSelfTerrainX = NaN, lastWmSelfTerrainZ = NaN, cachedWmSelfTerrainY = getWmTerrainHeight(wmCharPos.x, wmCharPos.z);
+      let lastWmSelfShadowScale = -1;
+      let lastWmSelDomId = null, cachedWmSelDomEl = null, lastWmSelDisplay = '', lastWmSelTransform = '';
+      if (wmCharRig) {
+        wmCharRig.leftArmGroup.rotation.z = 0.11;
+        wmCharRig.rightArmGroup.rotation.z = -0.11;
+      }
 
       wmResizeHandler = () => {
-        if (!wmScene || document.getElementById('viewWorldMap')?.classList.contains('hidden')) return;
+        if (!wmScene || (viewWorldMapEl && viewWorldMapEl.classList.contains('hidden'))) return;
         viewW = container.clientWidth || window.innerWidth || 1200;
         viewH = container.clientHeight || (window.innerHeight - 64) || 800;
         cachedMiniMapW = (miniBoardEl && miniBoardEl.clientWidth) || 150;
@@ -12522,7 +12870,7 @@
         camera.aspect = viewW / Math.max(1, viewH);
         camera.fov = computeWorldMapFovHtml(wmOrbit.distance, camera.aspect);
         camera.updateProjectionMatrix();
-        const maxDpr = viewW <= 768 ? 1.25 : 1.5;
+        const maxDpr = viewW <= 900 ? 1.25 : 1.5;
         wmRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
         wmRenderer.setSize(viewW, viewH);
       };
@@ -12533,9 +12881,12 @@
       const projVec = new THREE.Vector3();
 
       function animateWorldMap() {
-        if (!document.getElementById('viewWorldMap').classList.contains('hidden')) {
+        if (wmScene !== scene || (viewWorldMapEl && viewWorldMapEl.classList.contains('hidden')) || document.hidden) {
+          wmAnimFrameId = null;
+          return;
+        }
+        {
           wmAnimFrameId = requestAnimationFrame(animateWorldMap);
-          if (document.hidden) return;
           const dt = Math.min(clock.getDelta(), 0.05);
           const t = clock.getElapsedTime();
 
@@ -12552,8 +12903,10 @@
               wmJumpY = 0;
               wmJumpVel = 0;
             }
+            wmCurSupportY = nextSupportY;
+          } else {
+            wmCurSupportY = benchSupportY;
           }
-          wmCurSupportY = getWmBenchSupportHeight(wmCharPos.x, wmCharPos.z, wmJumpY);
           const isAirborne = wmJumpY > wmCurSupportY + 0.02;
 
           // 60fps Set-based WASD / Arrow movement on village map (동서남북 4방향 전용, 대각선 이동 금지)
@@ -12619,7 +12972,7 @@
             let diff = targetAngle - wmCharPos.angle;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            wmCharPos.angle += diff * Math.min(1, dt * 15);
+            wmCharPos.angle = sbNormalizeAngleRad(wmCharPos.angle + diff * Math.min(1, dt * 15));
 
             wmWalkAnimTime += dt * 11;
             const swing = Math.sin(wmWalkAnimTime);
@@ -12639,12 +12992,18 @@
             wmCharRig.girlBodyRoot.position.y = wmJumpY + (isAirborne ? 0 : Math.sin(t * 2.2) * 0.004);
           }
 
-          wmCharRig.leftArmGroup.rotation.z = 0.11;
-          wmCharRig.rightArmGroup.rotation.z = -0.11;
           const shadowScale = Math.max(0.55, 1 - wmJumpY * 0.85);
-          wmCharRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
+          if (Math.abs(shadowScale - lastWmSelfShadowScale) > 0.002) {
+            lastWmSelfShadowScale = shadowScale;
+            wmCharRig.shadowMesh.scale.set(shadowScale, shadowScale, 1);
+          }
 
-          const wmTerrainY = getWmTerrainHeight(wmCharPos.x, wmCharPos.z);
+          if (wmCharPos.x !== lastWmSelfTerrainX || wmCharPos.z !== lastWmSelfTerrainZ || !seoulCollisionHtml) {
+            lastWmSelfTerrainX = wmCharPos.x;
+            lastWmSelfTerrainZ = wmCharPos.z;
+            cachedWmSelfTerrainY = getWmTerrainHeight(wmCharPos.x, wmCharPos.z);
+          }
+          const wmTerrainY = cachedWmSelfTerrainY;
           wmCharRig.characterGroup.position.x = wmCharPos.x;
           wmCharRig.characterGroup.position.y = wmTerrainY;
           wmCharRig.characterGroup.position.z = wmCharPos.z;
@@ -12684,10 +13043,14 @@
           const wmSafeDt = Math.max(dt, 0.001);
           if (wmRealtimeSync) {
             wmPosPayload.x = wmCharPos.x;
-            wmPosPayload.y = wmTerrainY + wmJumpY;
+            wmPosPayload.y = wmTerrainY;
             wmPosPayload.z = wmCharPos.z;
             wmPosPayload.vx = wmIsMovingNow ? Math.max(-4.0, Math.min(4.0, (wmCharPos.x - prevWmCharX) / wmSafeDt)) : 0;
             wmPosPayload.vz = wmIsMovingNow ? Math.max(-4.0, Math.min(4.0, (wmCharPos.z - prevWmCharZ) / wmSafeDt)) : 0;
+            wmPosPayload.jy = wmJumpY;
+            wmPosPayload.vy = wmJumpVel;
+            wmPosPayload.air = isAirborne;
+            wmPosPayload.jseq = wmJumpSeq;
             wmPosPayload.angle = wmCharPos.angle;
             wmPosPayload.isMoving = wmIsMovingNow;
             wmRealtimeSync.sendPositionThrottled(wmPosPayload);
@@ -12696,6 +13059,7 @@
           const wmNowPerf = performance.now();
           const WM_PEER_TAG_CULL_R2 = 26.0 * 26.0;
           const WM_PEER_ANIM_CULL_R2 = 38.0 * 38.0;
+          const wmPeerAirBlend = 1 - Math.exp(-dt * 20);
           wmRemotePeers.forEach((peer, pId) => {
             if ((!wmRealtimeSync || !wmRealtimeSync.isPeerPresent(pId)) && wmNowPerf - peer.lastSeen > 15000) {
               removeWmPeerFromScene(pId, peer);
@@ -12704,8 +13068,15 @@
             sbStepPeerMotionState(peer.motion, wmNowPerf, dt);
             peer.curX = peer.motion.curX;
             peer.curZ = peer.motion.curZ;
+            const peerJy = peer.motion.curJy || 0;
+            const peerAir = Boolean(peer.motion.curAirborne);
+
             peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
             peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
+            if (peer.rig.shadowMesh) {
+              const pSh = Math.max(0.55, 1 - peerJy * 0.85);
+              peer.rig.shadowMesh.scale.set(pSh, pSh, 1);
+            }
 
             const pdx = peer.motion.curX - wmCharPos.x;
             const pdz = peer.motion.curZ - wmCharPos.z;
@@ -12713,21 +13084,30 @@
 
             const showTag = !wmIsOverview && peerDistSq < WM_PEER_TAG_CULL_R2;
             if (peer.rig.tagMesh.visible !== showTag) peer.rig.tagMesh.visible = showTag;
-            if (showTag) peer.rig.tagMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
+            if (showTag) {
+              peer.rig.tagMesh.position.y = 0.72 + peerJy;
+              peer.rig.tagMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
+            }
 
             if (peer.rig.speechBubbleMesh && peer.rig.speechBubbleMesh.visible) {
               const peerCamDist = Math.hypot(
                 camX - peer.motion.curX,
-                camYNow - (peer.motion.curY + 0.94),
+                camYNow - (peer.motion.curY + peerJy + 0.94),
                 camZNow - peer.motion.curZ
               );
               const peerBubbleMult = Math.max(1.0, Math.min(2.65, peerCamDist / 5.2));
               peer.rig.speechBubbleMesh.scale.setScalar(peerBubbleMult);
-              peer.rig.speechBubbleMesh.position.y = 0.94 + (peerBubbleMult - 1) * 0.24;
+              peer.rig.speechBubbleMesh.position.y = 0.94 + peerJy + (peerBubbleMult - 1) * 0.24;
               peer.rig.speechBubbleMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
             }
             if (peerDistSq < WM_PEER_ANIM_CULL_R2) {
-              if (peer.motion.isMoving) {
+              if (peerAir) {
+                peer.rig.leftArmGroup.rotation.x += (-0.72 - peer.rig.leftArmGroup.rotation.x) * wmPeerAirBlend;
+                peer.rig.rightArmGroup.rotation.x += (0.72 - peer.rig.rightArmGroup.rotation.x) * wmPeerAirBlend;
+                peer.rig.leftLegGroup.rotation.x += (0.72 - peer.rig.leftLegGroup.rotation.x) * wmPeerAirBlend;
+                peer.rig.rightLegGroup.rotation.x += (-0.72 - peer.rig.rightLegGroup.rotation.x) * wmPeerAirBlend;
+                peer.rig.girlBodyRoot.position.y = peerJy;
+              } else if (peer.motion.isMoving) {
                 const spdScale = Math.max(0.45, Math.min(1.15, peer.motion.visualSpeed / 2.8));
                 peer.walkTime += dt * 11 * spdScale;
                 const sw = Math.sin(peer.walkTime);
@@ -12736,15 +13116,17 @@
                 peer.rig.rightArmGroup.rotation.x = -sw * 0.52 * amp;
                 peer.rig.leftLegGroup.rotation.x = -sw * 0.58 * amp;
                 peer.rig.rightLegGroup.rotation.x = sw * 0.58 * amp;
-                peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016 * amp;
+                peer.rig.girlBodyRoot.position.y = peerJy + Math.abs(sw) * 0.016 * amp;
               } else {
                 const st = Math.min(1, dt * 12);
                 peer.rig.leftArmGroup.rotation.x *= 1 - st;
                 peer.rig.rightArmGroup.rotation.x *= 1 - st;
                 peer.rig.leftLegGroup.rotation.x *= 1 - st;
                 peer.rig.rightLegGroup.rotation.x *= 1 - st;
-                peer.rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+                peer.rig.girlBodyRoot.position.y = peerJy + Math.sin(t * 2.2) * 0.004;
               }
+            } else {
+              peer.rig.girlBodyRoot.position.y = peerJy;
             }
           });
 
@@ -12780,17 +13162,29 @@
             }
           }
 
-          // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d() + perspective scale matching 3D roof sprites
+          // Update ONLY the Single Clicked Building Nametag via GPU transform: translate3d() + diffed DOM writes
           if (selectedMapBuildingId && selectedMapBuildingPos) {
-            const domEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
+            if (lastWmSelDomId !== selectedMapBuildingId || !cachedWmSelDomEl || !cachedWmSelDomEl.isConnected) {
+              lastWmSelDomId = selectedMapBuildingId;
+              cachedWmSelDomEl = document.getElementById('wm-cottage-' + selectedMapBuildingId);
+              lastWmSelDisplay = '';
+              lastWmSelTransform = '';
+            }
+            const domEl = cachedWmSelDomEl;
             if (domEl) {
               const selY = selectedMapBuildingPos.y || 1.55;
               projVec.set(selectedMapBuildingPos.x, selY, selectedMapBuildingPos.z);
               projVec.project(camera);
               if (projVec.z > 1.0 || projVec.z < -1.0) {
-                domEl.style.display = 'none';
+                if (lastWmSelDisplay !== 'none') {
+                  domEl.style.display = 'none';
+                  lastWmSelDisplay = 'none';
+                }
               } else {
-                domEl.style.display = 'block';
+                if (lastWmSelDisplay !== 'block') {
+                  domEl.style.display = 'block';
+                  lastWmSelDisplay = 'block';
+                }
                 const px = (projVec.x * 0.5 + 0.5) * viewW;
                 const py = (-projVec.y * 0.5 + 0.5) * viewH;
                 const camDist = Math.hypot(
@@ -12802,7 +13196,11 @@
                 const refViewScale = Math.max(0.75, Math.min(1.25, viewH / 900));
                 const baseRef = 5.5 * Math.tan(THREE.MathUtils.degToRad(54 * 0.5)) * refViewScale;
                 const cardScale = Math.max(0.52, Math.min(2.2, baseRef / Math.max(1.0, camDist * fovTan)));
-                domEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) scale(${cardScale.toFixed(3)}) translate(-50%, -100%)`;
+                const nextT = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) scale(${cardScale.toFixed(3)}) translate(-50%, -100%)`;
+                if (lastWmSelTransform !== nextT) {
+                  domEl.style.transform = nextT;
+                  lastWmSelTransform = nextT;
+                }
               }
             }
           }
@@ -12845,10 +13243,14 @@
             }
           }
 
-          // Distance-cull small green LIVE badges (only project nearby buildings <= 18u and never in overview)
+          // Distance-cull small green LIVE badges (cached DOM ref + diffed transform writes)
           for (let i = 0; i < cottageLiveAnchorsHtml.length; i++) {
             const entry = cottageLiveAnchorsHtml[i];
-            const liveEl = document.getElementById('wm-cottage-live-' + entry.art.id);
+            if (!entry.domEl || !entry.domEl.isConnected) {
+              entry.domEl = document.getElementById('wm-cottage-live-' + entry.art.id);
+              entry.lastTransform = '';
+            }
+            const liveEl = entry.domEl;
             if (!liveEl) continue;
             const ldx = entry.x - wmCharPos.x;
             const ldz = entry.z - wmCharPos.z;
@@ -12877,14 +13279,16 @@
               }
               const px = (projVec.x * 0.5 + 0.5) * viewW;
               const py = (-projVec.y * 0.5 + 0.5) * viewH;
-              liveEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+              const nextLiveT = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0px) translate(-50%, -100%)`;
+              if (entry.lastTransform !== nextLiveT) {
+                entry.lastTransform = nextLiveT;
+                liveEl.style.transform = nextLiveT;
+              }
             }
           }
 
           if (seoulAnimateWaterHtml) seoulAnimateWaterHtml(t);
           wmRenderer.render(scene, camera);
-        } else {
-          wmAnimFrameId = null;
         }
       }
       wmCleanupPeersFn = () => {
@@ -12893,11 +13297,22 @@
       wmResumeLoopFn = () => {
         wmCleanupPeersFn();
         ensureWmRealtimeSync();
-        if (!wmAnimFrameId) {
+        if (!wmAnimFrameId && !document.hidden) {
           clock.getDelta();
           animateWorldMap();
         }
       };
+      if (window._wmVisibilityHandler) {
+        document.removeEventListener('visibilitychange', window._wmVisibilityHandler);
+      }
+      window._wmVisibilityHandler = () => {
+        if (wmScene !== scene) return;
+        if (!document.hidden && !wmAnimFrameId && !(viewWorldMapEl && viewWorldMapEl.classList.contains('hidden'))) {
+          clock.getDelta();
+          animateWorldMap();
+        }
+      };
+      document.addEventListener('visibilitychange', window._wmVisibilityHandler);
       animateWorldMap();
     }
 
@@ -13209,11 +13624,16 @@
             }
             selectedMapBuildingId = bestHitB.artId;
             selectedMapBuildingPos = { x: bestHitB.worldX, y: bestHitB.roofH || 1.55, z: bestHitB.worldZ };
+            const selArt = artists.find(a => a.id === bestHitB.artId);
             if (sbClient && bestHitB.artId) {
               sbHydrateSingleArtist(bestHitB.artId).catch(() => {});
+              sbHydrateSponsorships(bestHitB.artId).catch(() => {});
             }
-            if (typeof loadGalleryInteriorV2TemplateHtml === 'function') {
-              loadGalleryInteriorV2TemplateHtml().catch(() => {});
+            if (typeof preloadCubeCoreAssetsHtml === 'function') {
+              preloadCubeCoreAssetsHtml(selArt ? selArt.cubeDecor : undefined);
+            }
+            if (selArt && Array.isArray(selArt.artworks) && selArt.artworks.length > 0) {
+              preloadArtworkImagesHtml(selArt.artworks);
             }
             playTone('click');
           }
@@ -13591,6 +14011,9 @@
         mobileJoystickVec.y = 0;
       }
       currentArtist = targetArtist;
+      if (!currentArtist.isCafe && !currentArtist.isPlaza && typeof preloadCubeCoreAssetsHtml === 'function') {
+        preloadCubeCoreAssetsHtml(currentArtist.cubeDecor);
+      }
       if (Array.isArray(currentArtist.artworks) && currentArtist.artworks.length > 0) {
         preloadArtworkImagesHtml(currentArtist.artworks);
       }
@@ -14634,17 +15057,32 @@
     }
 
     // ================= 3D CUBE DECOR BUILDERS (벽지 · 바닥 · 조명 · 인테리어 · 소품) =================
+    const gSharedCubeFloorTexCache = new Map();
+    const gSharedCubeWallTexCache = new Map();
+    let gSharedCubeSurfaceTexLoader = null;
+    function getSharedCubeSurfaceTexLoaderHtml() {
+      if (!gSharedCubeSurfaceTexLoader && typeof THREE !== 'undefined') {
+        gSharedCubeSurfaceTexLoader = new THREE.TextureLoader();
+      }
+      return gSharedCubeSurfaceTexLoader;
+    }
+
     function createCubeFloorMaterialHtml(floorId) {
       const spec = CUBE_FLOOR_TEXTURE_SPECS_HTML[floorId];
       if (spec) {
-        const url = getFloorTextureUrlHtml(floorId);
-        const loader = new THREE.TextureLoader();
-        const tex = loader.load(url);
-        if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(spec.repeat, spec.repeat);
-        tex.anisotropy = 4;
+        let tex = gSharedCubeFloorTexCache.get(floorId);
+        if (!tex) {
+          const url = getFloorTextureUrlHtml(floorId);
+          const loader = getSharedCubeSurfaceTexLoaderHtml();
+          tex = loader.load(url);
+          if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(spec.repeat, spec.repeat);
+          tex.anisotropy = 4;
+          tex.userData = { shared: true };
+          gSharedCubeFloorTexCache.set(floorId, tex);
+        }
         return new THREE.MeshStandardMaterial({
           color: 0xffffff,
           map: tex,
@@ -14666,14 +15104,19 @@
     function createCubeWallMaterialsHtml(wallpaperId) {
       const spec = CUBE_WALL_TEXTURE_SPECS_HTML[wallpaperId];
       if (spec) {
-        const url = getWallTextureUrlHtml(wallpaperId);
-        const loader = new THREE.TextureLoader();
-        const wallMap = loader.load(url);
-        wallMap.wrapS = THREE.RepeatWrapping;
-        wallMap.wrapT = THREE.RepeatWrapping;
-        wallMap.repeat.set(spec.repeatX, spec.repeatY);
-        wallMap.encoding = THREE.sRGBEncoding;
-        wallMap.anisotropy = 4;
+        let wallMap = gSharedCubeWallTexCache.get(wallpaperId);
+        if (!wallMap) {
+          const url = getWallTextureUrlHtml(wallpaperId);
+          const loader = getSharedCubeSurfaceTexLoaderHtml();
+          wallMap = loader.load(url);
+          wallMap.wrapS = THREE.RepeatWrapping;
+          wallMap.wrapT = THREE.RepeatWrapping;
+          wallMap.repeat.set(spec.repeatX, spec.repeatY);
+          if (THREE.sRGBEncoding) wallMap.encoding = THREE.sRGBEncoding;
+          wallMap.anisotropy = 4;
+          wallMap.userData = { shared: true };
+          gSharedCubeWallTexCache.set(wallpaperId, wallMap);
+        }
 
         const wallMat = new THREE.MeshStandardMaterial({
           color: 0xffffff,
@@ -14841,6 +15284,14 @@
       gGalleryV2GuestbookPromise = null;
       gGalleryV2WainscotingPromise = null;
       gCubeDecorGlbPromises.clear();
+      gSharedCubeFloorTexCache.forEach((tex) => { try { tex.dispose(); } catch (e) {} });
+      gSharedCubeFloorTexCache.clear();
+      gSharedCubeWallTexCache.forEach((tex) => { try { tex.dispose(); } catch (e) {} });
+      gSharedCubeWallTexCache.clear();
+      if (gRenderer && gRenderer.__artpopGalleryV2PmremRT) {
+        try { gRenderer.__artpopGalleryV2PmremRT.dispose(); } catch (e) {}
+        gRenderer.__artpopGalleryV2PmremRT = null;
+      }
     }
 
     function getGalleryLightingV2OverridesHtml(lightingId) {
@@ -14889,6 +15340,9 @@
       renderer.toneMappingExposure = 1.1536 * exposureScale; // 1.12 * 1.03 (+3% gallery brightness)
       renderer.shadowMap.enabled = !mobile;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // All shadow casters inside the cube are static; bake on mount/mutation instead of 60x/sec
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = !mobile;
 
       const toLinColor = (hex) => new THREE.Color(hex).convertSRGBToLinear();
       const warmColor = toLinColor(tintHex !== undefined ? tintHex : 0xfff2df);
@@ -14969,58 +15423,63 @@
       contact.shadow.radius = 4;
       rig.add(contact, contact.target);
 
-      // r128-safe procedural RoomEnvironment PMREM via fromScene (zero FloatType DataTexture / OES_texture_float_linear risk)
-      let envRenderTarget = null;
-      let pmrem = null;
-      let envScene = null;
-      try {
-        envScene = new THREE.Scene();
-        const boxGeo = new THREE.BoxGeometry(10, 6, 10);
-        const boxMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(0.18, 0.178, 0.172),
-          side: THREE.BackSide
-        });
-        envScene.add(new THREE.Mesh(boxGeo, boxMat));
-
-        const panelGeo = new THREE.PlaneGeometry(3.2, 3.2);
-        const panelMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(0.95, 0.94, 0.91),
-          side: THREE.DoubleSide
-        });
-        [
-          [-2.0, 2.85, -2.0],
-          [2.0, 2.85, -2.0],
-          [-2.0, 2.85, 2.0],
-          [2.0, 2.85, 2.0]
-        ].forEach(([px, py, pz]) => {
-          const pnl = new THREE.Mesh(panelGeo, panelMat);
-          pnl.position.set(px, py, pz);
-          pnl.rotation.x = Math.PI / 2;
-          envScene.add(pnl);
-        });
-
-        pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileCubemapShader();
-        envRenderTarget = pmrem.fromScene(envScene, 0.04);
-        if (envRenderTarget && envRenderTarget.texture) {
-          scene.environment = envRenderTarget.texture;
-        }
-        boxGeo.dispose();
-        boxMat.dispose();
-        panelGeo.dispose();
-        panelMat.dispose();
-      } catch (e) {
-        console.warn('[GalleryV2] PMREM reflection probe skipped:', e);
-      } finally {
-        if (pmrem) {
-          try { pmrem.dispose(); } catch (e) {}
-        }
+      // r128-safe procedural RoomEnvironment PMREM via fromScene — cached per renderer so cube switches are instant!
+      let envRenderTarget = renderer.__artpopGalleryV2PmremRT || null;
+      if (envRenderTarget && envRenderTarget.texture) {
+        scene.environment = envRenderTarget.texture;
+      } else {
+        let pmrem = null;
+        let envScene = null;
         try {
-          renderer.setRenderTarget(null);
-          renderer.outputEncoding = THREE.sRGBEncoding;
-          renderer.toneMapping = THREE.ACESFilmicToneMapping;
-          renderer.toneMappingExposure = 1.1536 * exposureScale;
-        } catch (e) {}
+          envScene = new THREE.Scene();
+          const boxGeo = new THREE.BoxGeometry(10, 6, 10);
+          const boxMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0.18, 0.178, 0.172),
+            side: THREE.BackSide
+          });
+          envScene.add(new THREE.Mesh(boxGeo, boxMat));
+
+          const panelGeo = new THREE.PlaneGeometry(3.2, 3.2);
+          const panelMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(0.95, 0.94, 0.91),
+            side: THREE.DoubleSide
+          });
+          [
+            [-2.0, 2.85, -2.0],
+            [2.0, 2.85, -2.0],
+            [-2.0, 2.85, 2.0],
+            [2.0, 2.85, 2.0]
+          ].forEach(([px, py, pz]) => {
+            const pnl = new THREE.Mesh(panelGeo, panelMat);
+            pnl.position.set(px, py, pz);
+            pnl.rotation.x = Math.PI / 2;
+            envScene.add(pnl);
+          });
+
+          pmrem = new THREE.PMREMGenerator(renderer);
+          pmrem.compileCubemapShader();
+          envRenderTarget = pmrem.fromScene(envScene, 0.04);
+          if (envRenderTarget && envRenderTarget.texture) {
+            renderer.__artpopGalleryV2PmremRT = envRenderTarget;
+            scene.environment = envRenderTarget.texture;
+          }
+          boxGeo.dispose();
+          boxMat.dispose();
+          panelGeo.dispose();
+          panelMat.dispose();
+        } catch (e) {
+          console.warn('[GalleryV2] PMREM reflection probe skipped:', e);
+        } finally {
+          if (pmrem) {
+            try { pmrem.dispose(); } catch (e) {}
+          }
+          try {
+            renderer.setRenderTarget(null);
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1536 * exposureScale;
+          } catch (e) {}
+        }
       }
 
       return {
@@ -15033,10 +15492,8 @@
           if (scene.environment && envRenderTarget && scene.environment === envRenderTarget.texture) {
             scene.environment = null;
           }
-          if (envRenderTarget) {
-            try { envRenderTarget.dispose(); } catch (e) {}
-            envRenderTarget = null;
-          }
+          // Keep renderer.__artpopGalleryV2PmremRT alive across cube transitions; disposed on context loss.
+          envRenderTarget = null;
         }
       };
     }
@@ -15154,6 +15611,21 @@
       });
     }
 
+    function getSharedGalleryDracoHtml() {
+      if (typeof THREE === 'undefined' || typeof THREE.DRACOLoader !== 'function') return null;
+      if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
+        const draco = new THREE.DRACOLoader();
+        draco.setDecoderPath(
+          window.location.protocol === 'file:'
+            ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+            : '/draco/'
+        );
+        if (typeof draco.setWorkerLimit === 'function') draco.setWorkerLimit(2);
+        window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
+      }
+      return window.__ARTPOP_SHARED_DRACO_HTML__;
+    }
+
     function loadGalleryV2GlbHelperHtml(glbFileName, dataJsPath, b64WindowKey, useDraco = false) {
       return new Promise((resolve, reject) => {
         if (typeof THREE.GLTFLoader !== 'function') {
@@ -15161,17 +15633,9 @@
           return;
         }
         const loader = new THREE.GLTFLoader();
-        if (useDraco && typeof THREE.DRACOLoader === 'function') {
-          if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
-            const draco = new THREE.DRACOLoader();
-            draco.setDecoderPath(
-              window.location.protocol === 'file:'
-                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                : './public/draco/'
-            );
-            window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
-          }
-          loader.setDRACOLoader(window.__ARTPOP_SHARED_DRACO_HTML__);
+        if (useDraco) {
+          const sharedDraco = getSharedGalleryDracoHtml();
+          if (sharedDraco) loader.setDRACOLoader(sharedDraco);
         }
         const onLoaded = (gltf) => {
           markGalleryV2SharedHtml(gltf.scene);
@@ -15199,11 +15663,12 @@
         if (window.location.protocol === 'file:') {
           fallbackToB64();
         } else {
+          // Try root /models/ FIRST on HTTP (Vercel / Next.js) to eliminate 404 double-fetch stalls
           loader.load(
-            './public/models/' + glbFileName,
+            '/models/' + glbFileName,
             onLoaded,
             undefined,
-            () => loader.load('/models/' + glbFileName, onLoaded, undefined, fallbackToB64)
+            () => loader.load('./public/models/' + glbFileName, onLoaded, undefined, fallbackToB64)
           );
         }
       });
@@ -15287,17 +15752,9 @@
           return;
         }
         const loader = new THREE.GLTFLoader();
-        if (spec.draco && typeof THREE.DRACOLoader === 'function') {
-          if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
-            const draco = new THREE.DRACOLoader();
-            draco.setDecoderPath(
-              window.location.protocol === 'file:'
-                ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                : './public/draco/'
-            );
-            window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
-          }
-          loader.setDRACOLoader(window.__ARTPOP_SHARED_DRACO_HTML__);
+        if (spec.draco) {
+          const sharedDraco = getSharedGalleryDracoHtml();
+          if (sharedDraco) loader.setDRACOLoader(sharedDraco);
         }
         const onLoaded = (gltf) => {
           if (spec.fixWinding) {
@@ -15343,16 +15800,45 @@
         if (window.location.protocol === 'file:') {
           fallbackToBundle();
         } else {
+          // Try root /models/ FIRST on HTTP (Vercel / Next.js) to eliminate 404 double-fetch stalls
           loader.load(
-            './public/models/' + spec.file,
+            '/models/' + spec.file,
             onLoaded,
             undefined,
-            () => loader.load('/models/' + spec.file, onLoaded, undefined, fallbackToBundle)
+            () => loader.load('./public/models/' + spec.file, onLoaded, undefined, fallbackToBundle)
           );
         }
       });
       gCubeDecorGlbPromises.set(itemId, p);
       return p;
+    }
+
+    function preloadCubeCoreAssetsHtml(rawDecor) {
+      loadGalleryInteriorV2TemplateHtml().catch(() => {});
+      loadGuestbookV2TemplateHtml().catch(() => {});
+      if (rawDecor && typeof sbNormalizeCubeDecor === 'function') {
+        const d = sbNormalizeCubeDecor(rawDecor);
+        if (d.wallpaper === 'wall_wainscoting_white') {
+          loadWhiteWainscotingWallTemplateHtml().catch(() => {});
+        }
+        if (d.lighting === 'light_track_black') {
+          loadCubeDecorGlbTemplateHtml('light_track_black').catch(() => {});
+        }
+        if (Array.isArray(d.furniture)) {
+          for (let i = 0; i < d.furniture.length; i++) {
+            if (CUBE_DECOR_GLB_SPECS_HTML[d.furniture[i]]) {
+              loadCubeDecorGlbTemplateHtml(d.furniture[i]).catch(() => {});
+            }
+          }
+        }
+        if (Array.isArray(d.props)) {
+          for (let i = 0; i < d.props.length; i++) {
+            if (CUBE_DECOR_GLB_SPECS_HTML[d.props[i]]) {
+              loadCubeDecorGlbTemplateHtml(d.props[i]).catch(() => {});
+            }
+          }
+        }
+      }
     }
 
     function clonePreparedCubeDecorGlbHtml(template, itemId) {
@@ -15704,7 +16190,7 @@
         if (!spec) return null;
         spec.wallMat.emissiveIntensity = 0;
         spec.ceilMat.emissiveIntensity = 0;
-        if (spec.wallMat.map) {
+        if (spec.wallMat.map && spec.wallMat.map.encoding !== THREE.sRGBEncoding) {
           spec.wallMat.map.encoding = THREE.sRGBEncoding;
           spec.wallMat.map.needsUpdate = true;
         }
@@ -15712,7 +16198,7 @@
           spec.wallMat.color.convertSRGBToLinear();
           spec.wallMat.userData.__srgbLin = true;
         }
-        if (spec.ceilMat.map) {
+        if (spec.ceilMat.map && spec.ceilMat.map.encoding !== THREE.sRGBEncoding) {
           spec.ceilMat.map.encoding = THREE.sRGBEncoding;
           spec.ceilMat.map.needsUpdate = true;
         }
@@ -15726,7 +16212,7 @@
         if (!isCustomCube || !floorId || floorId === DEFAULT_CUBE_DECOR.floor) return null;
         const mat = createCubeFloorMaterialHtml(floorId);
         if (!mat) return null;
-        if (mat.map) {
+        if (mat.map && mat.map.encoding !== THREE.sRGBEncoding) {
           mat.map.encoding = THREE.sRGBEncoding;
           mat.map.needsUpdate = true;
         }
@@ -15739,7 +16225,7 @@
       const disposeCustomMatHtml = (mat) => {
         if (!mat || (mat.userData && mat.userData.shared)) return;
         try {
-          if (mat.map) mat.map.dispose();
+          if (mat.map && !(mat.map.userData && mat.map.userData.shared)) mat.map.dispose();
           mat.dispose();
         } catch (e) {}
       };
@@ -15789,17 +16275,23 @@
           clearGalleryV2TemplateCacheHtml();
         }
         gRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        gRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         gRenderer.domElement.addEventListener('webglcontextlost', (ev) => {
           ev.preventDefault();
         }, false);
       }
       gRenderer.setRenderTarget(null);
+      gRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileInit ? 1.25 : 1.5));
       gRenderer.setSize(cw, ch);
       if (gRenderer.domElement.parentNode !== container) {
         container.innerHTML = '';
         container.appendChild(gRenderer.domElement);
       }
+      const markGalleryShadowDirty = () => {
+        if (gRenderer && gRenderer.shadowMap && gRenderer.shadowMap.enabled) {
+          gRenderer.shadowMap.needsUpdate = true;
+        }
+      };
+      window._gMarkShadowDirtyFn = markGalleryShadowDirty;
 
       // 4. Lighting (V2 Runtime Lighting + PMREM for Artist/User Cubes; legacy calibrated lighting for Plaza/Cafe)
       if (isCustomCube) {
@@ -15812,8 +16304,10 @@
         gRenderer.outputEncoding = THREE.LinearEncoding;
         gRenderer.toneMapping = THREE.NoToneMapping;
         gRenderer.toneMappingExposure = 1.0;
-        gRenderer.shadowMap.enabled = true;
+        gRenderer.shadowMap.enabled = !isMobileInit;
         gRenderer.shadowMap.type = THREE.PCFShadowMap;
+        gRenderer.shadowMap.autoUpdate = false;
+        gRenderer.shadowMap.needsUpdate = !isMobileInit;
 
         const ambientLight = new THREE.AmbientLight(
           isPlaza ? 0xf1f5f9 : 0xfff3e0,
@@ -16007,6 +16501,7 @@
           if (activeWainscotingGroupHtml) {
             activeV2SceneRef.remove(activeWainscotingGroupHtml);
             activeWainscotingGroupHtml = null;
+            markGalleryShadowDirty();
           }
           return;
         }
@@ -16020,6 +16515,7 @@
             wainscoting.position.set(0, -0.068, 0);
             activeV2SceneRef.add(wainscoting);
             activeWainscotingGroupHtml = wainscoting;
+            markGalleryShadowDirty();
           })
           .catch((err) => {
             console.warn('[GalleryV2] Failed to load ARTPOP_WALL_WAINSCOTING_WHITE_UNDER10KB.glb:', err);
@@ -16138,6 +16634,7 @@
               });
               applyWallPartToMeshesHtml();
               applyFloorPartToMeshesHtml();
+              markGalleryShadowDirty();
             }
           })
           .catch((err) => {
@@ -16146,6 +16643,7 @@
             v2LoadFailedHtml = true;
             applyWallPartToMeshesHtml();
             applyFloorPartToMeshesHtml();
+            markGalleryShadowDirty();
           });
 
         // 3D 화이트 웨인스코팅 몰딩 GLB 장착 (벽지 = wall_wainscoting_white 선택 시)
@@ -16162,6 +16660,7 @@
               return;
             }
             activeV2SceneRef.add(buildBlackTrackLightingGroupHtml(tpl));
+            markGalleryShadowDirty();
           });
         }
       }
@@ -16190,6 +16689,7 @@
               model.traverse((obj) => {
                 if (obj.isMesh) gDecorPickMeshes.push(obj);
               });
+              markGalleryShadowDirty();
             });
           }
         }
@@ -16779,19 +17279,9 @@
             const gbModel = template.clone(true);
             prepareGuestbookAssetV2Html(gbModel);
             activeV2SceneRef.add(gbModel);
-            gbModel.traverse((child) => {
-              if (child.isMesh) {
-                clickableMeshes.push({ mesh: child, type: 'guestbook', data: null });
-              }
-            });
-            if (guestbookHitbox) {
-              const hbIdx = clickableMeshes.findIndex(o => o.mesh === guestbookHitbox);
-              if (hbIdx >= 0) clickableMeshes.splice(hbIdx, 1);
-              activeV2SceneRef.remove(guestbookHitbox);
-              guestbookHitbox.geometry.dispose();
-              guestbookHitbox.material.dispose();
-              guestbookHitbox = null;
-            }
+            // Keep the lightweight single invisible BoxGeometry guestbookHitbox in clickableMeshes
+            // instead of raycasting every high-poly sub-mesh of ARTPOP_Guestbook.glb.
+            markGalleryShadowDirty();
           })
           .catch((err) => {
             console.warn('[GalleryV2] Failed to load ARTPOP_Guestbook.glb:', err);
@@ -17280,13 +17770,15 @@
           peer.lastSeen = nowPerf;
           return;
         }
-        if (payload.userId) {
-          Array.from(gRemotePeers.entries()).forEach(([k, p]) => {
-            if (k !== payload.peerId && p.userId === payload.userId) removeGPeerFromScene(k, p);
-          });
-        }
         const peerY = Number.isFinite(payload.y) ? payload.y : 0;
+        const peerJy = Number.isFinite(payload.jy) ? Math.max(0, payload.jy) : 0;
+        const peerVy = Number.isFinite(payload.vy) ? payload.vy : 0;
         if (!peer) {
+          if (payload.userId) {
+            gRemotePeers.forEach((p, k) => {
+              if (k !== payload.peerId && p.userId === payload.userId) removeGPeerFromScene(k, p);
+            });
+          }
           const rig = build3DMapleCharacterAndCatRig(
             1.0,
             payload.characterCustom || DEFAULT_G_PEER_CUSTOM,
@@ -17332,7 +17824,10 @@
             payload.sentAt,
             payload.seq,
             payload.vx,
-            payload.vz
+            payload.vz,
+            peerJy,
+            peerVy,
+            Boolean(payload.air || peerJy > 0.02)
           );
           peer = {
             userId: payload.userId,
@@ -17354,6 +17849,9 @@
             peer.nickname = payload.nickname;
             if (peer.rig && typeof peer.rig.updateNameTag === 'function') peer.rig.updateNameTag(payload.nickname);
             if (peer.profileObj) peer.profileObj.name = payload.nickname;
+          }
+          if (payload.characterCustom && peer.profileObj && peer.profileObj.characterCustom !== payload.characterCustom) {
+            peer.profileObj.characterCustom = payload.characterCustom;
           }
           sbPushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
           peer.lastSeen = nowPerf;
@@ -17741,6 +18239,7 @@
         if (typeof gSyncArtworkPlacementPreviewFn === 'function') {
           gSyncArtworkPlacementPreviewFn();
         }
+        markGalleryShadowDirty();
       };
 
       const computeArtworkWallTransformHtml = (wall, uCoord, artY) => {
@@ -17983,8 +18482,12 @@
         return null;
       };
 
+      let cachedContainerRect = container.getBoundingClientRect();
       const setMouseVecFromClient = (cx, cy) => {
-        const rect = container.getBoundingClientRect();
+        if (!cachedContainerRect || !cachedContainerRect.width || !cachedContainerRect.height) {
+          cachedContainerRect = container.getBoundingClientRect();
+        }
+        const rect = cachedContainerRect;
         if (!rect.width || !rect.height) return false;
         mouseVec.x = ((cx - rect.left) / rect.width) * 2 - 1;
         mouseVec.y = -((cy - rect.top) / rect.height) * 2 + 1;
@@ -18394,6 +18897,7 @@
 
       let jumpY = 0;
       let jumpVel = 0;
+      let gJumpSeq = 0;
       let charFloorY = 0;
       const getPlazaFloorElevation = (px, pz, prevFloorY, curJumpY) => {
         if (!isPlaza) return 0;
@@ -18417,6 +18921,7 @@
       galleryJumpTrig = () => {
         if (jumpY <= 0.001) {
           jumpVel = 3.5;
+          gJumpSeq += 1;
           playTone('click');
         }
       };
@@ -18448,6 +18953,7 @@
         obstacleBoxes.length = staticObstacleCount;
         obstacleBoxes.push(...nextObs);
         if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
+        markGalleryShadowDirty();
       };
 
       function isPositionBlocked(nx, nz, curX, curZ) {
@@ -18511,223 +19017,250 @@
       const clock = new THREE.Clock();
       let walkAnimTime = 0;
       let idleTime = 0;
-      const gPosPayload = { x: 0, y: 0, z: 0, vx: 0, vz: 0, angle: 0, isMoving: false };
+      const viewGalleryEl = document.getElementById('viewGallery');
+      const gPosPayload = { x: 0, y: 0, jy: 0, vy: 0, air: false, jseq: 0, z: 0, vx: 0, vz: 0, angle: 0, isMoving: false };
 
       function animate() {
-        if (!document.getElementById('viewGallery').classList.contains('hidden')) {
-          gAnimFrameId = requestAnimationFrame(animate);
-          if (document.hidden) return;
-          const dt = Math.min(clock.getDelta(), 0.05);
-          idleTime += dt;
-          if (floorSelectGroup.visible) {
-            floorRingMat.opacity = 0.65 + Math.sin(idleTime * 5.0) * 0.25;
-          }
-
-          // Spacebar jump physics
-          if (jumpY > 0 || jumpVel > 0) {
-            jumpY += jumpVel * dt;
-            jumpVel -= 11.0 * dt;
-            if (jumpY <= 0) {
-              jumpY = 0;
-              jumpVel = 0;
-            }
-          }
-          const isAirborne = jumpY > 0.02;
-
-          const moveSpeed = 1.92 * dt;
-          let inputFwd = 0;
-          let inputRight = 0;
-          let activeMoveKey = '';
-          keysPressedSet.forEach(k => {
-            if (
-              k === 'w' || k === 'arrowup' ||
-              k === 's' || k === 'arrowdown' ||
-              k === 'a' || k === 'arrowleft' ||
-              k === 'd' || k === 'arrowright'
-            ) {
-              activeMoveKey = k;
-            }
-          });
-          if (activeMoveKey === 'w' || activeMoveKey === 'arrowup') inputFwd = 1;
-          else if (activeMoveKey === 's' || activeMoveKey === 'arrowdown') inputFwd = -1;
-          else if (activeMoveKey === 'a' || activeMoveKey === 'arrowleft') inputRight = -1;
-          else if (activeMoveKey === 'd' || activeMoveKey === 'arrowright') inputRight = 1;
-
-          const prevGCharX = charPos.x;
-          const prevGCharZ = charPos.z;
-          let gMoveDirX = 0;
-          let gMoveDirZ = 0;
-          let gSpeedScale = 1.0;
-          const gJoyMag = Math.hypot(mobileJoystickVec.x, mobileJoystickVec.y);
-          if (gJoyMag >= 0.1) {
-            const camFwdX = -Math.sin(cameraOrbit.yaw);
-            const camFwdZ = -Math.cos(cameraOrbit.yaw);
-            const camRightX = Math.cos(cameraOrbit.yaw);
-            const camRightZ = -Math.sin(cameraOrbit.yaw);
-            gMoveDirX = camFwdX * mobileJoystickVec.y + camRightX * mobileJoystickVec.x;
-            gMoveDirZ = camFwdZ * mobileJoystickVec.y + camRightZ * mobileJoystickVec.x;
-            gSpeedScale = Math.min(1, gJoyMag);
-          } else if (inputFwd !== 0 || inputRight !== 0) {
-            const cardinalYaw = Math.round(cameraOrbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
-            const camFwdX = Math.round(-Math.sin(cardinalYaw));
-            const camFwdZ = Math.round(-Math.cos(cardinalYaw));
-            const camRightX = Math.round(Math.cos(cardinalYaw));
-            const camRightZ = Math.round(-Math.sin(cardinalYaw));
-            gMoveDirX = camFwdX * inputFwd + camRightX * inputRight;
-            gMoveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
-          }
-
-          const gMoveLen = Math.hypot(gMoveDirX, gMoveDirZ);
-          if (gMoveLen > 0) {
-            const ndx = gMoveDirX / gMoveLen;
-            const ndz = gMoveDirZ / gMoveLen;
-            const gStepSpeed = moveSpeed * gSpeedScale;
-            const bound = GW / 2 - 0.42;
-
-            const candX = Math.max(-bound, Math.min(bound, charPos.x + ndx * gStepSpeed));
-            if (!isPositionBlocked(candX, charPos.z, charPos.x, charPos.z)) {
-              charPos.x = candX;
-            }
-            const candZ = Math.max(-bound, Math.min(bound, charPos.z + ndz * gStepSpeed));
-            if (!isPositionBlocked(charPos.x, candZ, charPos.x, charPos.z)) {
-              charPos.z = candZ;
-            }
-            charFloorY = getPlazaFloorElevation(charPos.x, charPos.z, charFloorY, jumpY);
-
-            const targetAngle = Math.atan2(ndx, ndz);
-            let diff = targetAngle - charPos.angle;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            charPos.angle += diff * Math.min(1, dt * 14);
-
-            walkAnimTime += dt * 11;
-            const swing = Math.sin(walkAnimTime);
-            leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
-            rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
-            leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
-            rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
-            girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
-            girlHeadGroup.rotation.z = swing * 0.03;
-          } else {
-            const settle = Math.min(1, dt * 12);
-            leftArmGroup.rotation.x = isAirborne ? -0.72 : leftArmGroup.rotation.x * (1 - settle);
-            rightArmGroup.rotation.x = isAirborne ? 0.72 : rightArmGroup.rotation.x * (1 - settle);
-            leftLegGroup.rotation.x = isAirborne ? 0.72 : leftLegGroup.rotation.x * (1 - settle);
-            rightLegGroup.rotation.x = isAirborne ? -0.72 : rightLegGroup.rotation.x * (1 - settle);
-            girlHeadGroup.rotation.z *= 1 - settle;
-            girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(idleTime * 2.2) * 0.004);
-          }
-
-          leftArmGroup.rotation.z = 0.11;
-          rightArmGroup.rotation.z = -0.11;
-          const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
-          shadowMesh.scale.set(shadowScale, shadowScale, 1);
-
-          characterGroup.position.x = charPos.x;
-          characterGroup.position.y = charFloorY;
-          characterGroup.position.z = charPos.z;
-          characterGroup.rotation.y = charPos.angle;
-          tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + jumpY;
-          tagMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
-          if (charSpeechBubbleMesh) {
-            const gBubbleScaleMult = Math.max(1.0, Math.min(2.1, cameraOrbit.distance / 3.2));
-            charSpeechBubbleMesh.scale.setScalar(gBubbleScaleMult);
-            charSpeechBubbleMesh.position.y = 0.94 + jumpY + (gBubbleScaleMult - 1) * 0.22;
-            charSpeechBubbleMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
-          }
-          if (guestbookLabelMesh) {
-            guestbookLabelMesh.rotation.y = cameraOrbit.yaw;
-          }
-
-          const gIsMovingNow = Boolean(gMoveLen > 0);
-          const gSafeDt = Math.max(dt, 0.001);
-          if (gRealtimeSync) {
-            gPosPayload.x = charPos.x;
-            gPosPayload.y = charFloorY + jumpY;
-            gPosPayload.z = charPos.z;
-            gPosPayload.vx = gIsMovingNow ? Math.max(-3.0, Math.min(3.0, (charPos.x - prevGCharX) / gSafeDt)) : 0;
-            gPosPayload.vz = gIsMovingNow ? Math.max(-3.0, Math.min(3.0, (charPos.z - prevGCharZ) / gSafeDt)) : 0;
-            gPosPayload.angle = charPos.angle;
-            gPosPayload.isMoving = gIsMovingNow;
-            gRealtimeSync.sendPositionThrottled(gPosPayload);
-          }
-
-          const gNowPerf = performance.now();
-          gRemotePeers.forEach((peer, pId) => {
-            if ((!gRealtimeSync || !gRealtimeSync.isPeerPresent(pId)) && gNowPerf - peer.lastSeen > 15000) {
-              removeGPeerFromScene(pId, peer);
-              return;
-            }
-            sbStepPeerMotionState(peer.motion, gNowPerf, dt);
-            peer.curX = peer.motion.curX;
-            peer.curZ = peer.motion.curZ;
-            peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
-            peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
-            peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
-            if (peer.rig.speechBubbleMesh && peer.rig.speechBubbleMesh.visible) {
-              const gPeerCamDist = Math.hypot(
-                gCamera.position.x - peer.motion.curX,
-                gCamera.position.y - (peer.motion.curY + 0.94),
-                gCamera.position.z - peer.motion.curZ
-              );
-              const gPeerBubbleMult = Math.max(1.0, Math.min(2.1, gPeerCamDist / 3.2));
-              peer.rig.speechBubbleMesh.scale.setScalar(gPeerBubbleMult);
-              peer.rig.speechBubbleMesh.position.y = 0.94 + (gPeerBubbleMult - 1) * 0.22;
-              peer.rig.speechBubbleMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
-            }
-            if (peer.motion.isMoving) {
-              const spdScale = Math.max(0.45, Math.min(1.15, peer.motion.visualSpeed / 2.8));
-              peer.walkTime += dt * 11 * spdScale;
-              const sw = Math.sin(peer.walkTime);
-              const amp = Math.min(1, 0.55 + spdScale * 0.45);
-              peer.rig.leftArmGroup.rotation.x = sw * 0.52 * amp;
-              peer.rig.rightArmGroup.rotation.x = -sw * 0.52 * amp;
-              peer.rig.leftLegGroup.rotation.x = -sw * 0.58 * amp;
-              peer.rig.rightLegGroup.rotation.x = sw * 0.58 * amp;
-              peer.rig.girlBodyRoot.position.y = Math.abs(sw) * 0.016 * amp;
-            } else {
-              const st = Math.min(1, dt * 12);
-              peer.rig.leftArmGroup.rotation.x *= 1 - st;
-              peer.rig.rightArmGroup.rotation.x *= 1 - st;
-              peer.rig.leftLegGroup.rotation.x *= 1 - st;
-              peer.rig.rightLegGroup.rotation.x *= 1 - st;
-              peer.rig.girlBodyRoot.position.y = Math.sin(idleTime * 2.2) * 0.004;
-            }
-          });
-
-          const rawCamX = charPos.x + Math.sin(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
-          const rawCamZ = charPos.z + Math.cos(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
-          const wallMargin = 0.12;
-          const camX = Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
-          const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
-
-          const upRatio = cameraOrbit.pitch < 0 ? Math.min(1, -cameraOrbit.pitch / 1.15) : 0;
-          const maxCamY = GH - 0.12;
-          const camY =
-            cameraOrbit.pitch < 0
-              ? charFloorY + 1.0 - upRatio * 0.58
-              : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(cameraOrbit.pitch) * cameraOrbit.distance);
-          const lookAtY =
-            charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.18);
-          const forwardBias =
-            !isPlaza && cameraOrbit.pitch >= 0
-              ? Math.max(0, Math.min(0.65, (cameraOrbit.pitch - 0.12) * 1.45))
-              : 0;
-
-          gCamera.position.set(camX, camY, camZ);
-          gCamera.lookAt(
-            charPos.x - Math.sin(cameraOrbit.yaw) * forwardBias,
-            lookAtY,
-            charPos.z - Math.cos(cameraOrbit.yaw) * forwardBias
-          );
-
-          gRenderer.render(gScene, gCamera);
-        } else {
+        if (document.hidden || !viewGalleryEl || viewGalleryEl.classList.contains('hidden')) {
           gAnimFrameId = null;
+          return;
         }
+        gAnimFrameId = requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        idleTime += dt;
+        if (floorSelectGroup.visible) {
+          floorRingMat.opacity = 0.65 + Math.sin(idleTime * 5.0) * 0.25;
+        }
+
+        // Spacebar jump physics
+        if (jumpY > 0 || jumpVel > 0) {
+          jumpY += jumpVel * dt;
+          jumpVel -= 11.0 * dt;
+          if (jumpY <= 0) {
+            jumpY = 0;
+            jumpVel = 0;
+          }
+        }
+        const isAirborne = jumpY > 0.02;
+
+        const moveSpeed = 1.92 * dt;
+        let inputFwd = 0;
+        let inputRight = 0;
+        let activeMoveKey = '';
+        keysPressedSet.forEach(k => {
+          if (
+            k === 'w' || k === 'arrowup' ||
+            k === 's' || k === 'arrowdown' ||
+            k === 'a' || k === 'arrowleft' ||
+            k === 'd' || k === 'arrowright'
+          ) {
+            activeMoveKey = k;
+          }
+        });
+        if (activeMoveKey === 'w' || activeMoveKey === 'arrowup') inputFwd = 1;
+        else if (activeMoveKey === 's' || activeMoveKey === 'arrowdown') inputFwd = -1;
+        else if (activeMoveKey === 'a' || activeMoveKey === 'arrowleft') inputRight = -1;
+        else if (activeMoveKey === 'd' || activeMoveKey === 'arrowright') inputRight = 1;
+
+        const prevGCharX = charPos.x;
+        const prevGCharZ = charPos.z;
+        let gMoveDirX = 0;
+        let gMoveDirZ = 0;
+        let gSpeedScale = 1.0;
+        const gJoyMag = Math.hypot(mobileJoystickVec.x, mobileJoystickVec.y);
+        if (gJoyMag >= 0.1) {
+          const camFwdX = -Math.sin(cameraOrbit.yaw);
+          const camFwdZ = -Math.cos(cameraOrbit.yaw);
+          const camRightX = Math.cos(cameraOrbit.yaw);
+          const camRightZ = -Math.sin(cameraOrbit.yaw);
+          gMoveDirX = camFwdX * mobileJoystickVec.y + camRightX * mobileJoystickVec.x;
+          gMoveDirZ = camFwdZ * mobileJoystickVec.y + camRightZ * mobileJoystickVec.x;
+          gSpeedScale = Math.min(1, gJoyMag);
+        } else if (inputFwd !== 0 || inputRight !== 0) {
+          const cardinalYaw = Math.round(cameraOrbit.yaw / (Math.PI * 0.5)) * (Math.PI * 0.5);
+          const camFwdX = Math.round(-Math.sin(cardinalYaw));
+          const camFwdZ = Math.round(-Math.cos(cardinalYaw));
+          const camRightX = Math.round(Math.cos(cardinalYaw));
+          const camRightZ = Math.round(-Math.sin(cardinalYaw));
+          gMoveDirX = camFwdX * inputFwd + camRightX * inputRight;
+          gMoveDirZ = camFwdZ * inputFwd + camRightZ * inputRight;
+        }
+
+        const gMoveLen = Math.hypot(gMoveDirX, gMoveDirZ);
+        if (gMoveLen > 0) {
+          const ndx = gMoveDirX / gMoveLen;
+          const ndz = gMoveDirZ / gMoveLen;
+          const gStepSpeed = moveSpeed * gSpeedScale;
+          const bound = GW / 2 - 0.42;
+
+          const candX = Math.max(-bound, Math.min(bound, charPos.x + ndx * gStepSpeed));
+          if (!isPositionBlocked(candX, charPos.z, charPos.x, charPos.z)) {
+            charPos.x = candX;
+          }
+          const candZ = Math.max(-bound, Math.min(bound, charPos.z + ndz * gStepSpeed));
+          if (!isPositionBlocked(charPos.x, candZ, charPos.x, charPos.z)) {
+            charPos.z = candZ;
+          }
+          charFloorY = getPlazaFloorElevation(charPos.x, charPos.z, charFloorY, jumpY);
+
+          const targetAngle = Math.atan2(ndx, ndz);
+          let diff = targetAngle - charPos.angle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          charPos.angle += diff * Math.min(1, dt * 14);
+          if (charPos.angle > Math.PI) charPos.angle -= Math.PI * 2;
+          else if (charPos.angle < -Math.PI) charPos.angle += Math.PI * 2;
+
+          walkAnimTime += dt * 11;
+          const swing = Math.sin(walkAnimTime);
+          leftArmGroup.rotation.x = isAirborne ? -0.72 : swing * 0.52;
+          rightArmGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.52;
+          leftLegGroup.rotation.x = isAirborne ? 0.72 : -swing * 0.58;
+          rightLegGroup.rotation.x = isAirborne ? -0.72 : swing * 0.58;
+          girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.abs(Math.sin(walkAnimTime)) * 0.016);
+          girlHeadGroup.rotation.z = swing * 0.03;
+        } else {
+          const settle = Math.min(1, dt * 12);
+          leftArmGroup.rotation.x = isAirborne ? -0.72 : leftArmGroup.rotation.x * (1 - settle);
+          rightArmGroup.rotation.x = isAirborne ? 0.72 : rightArmGroup.rotation.x * (1 - settle);
+          leftLegGroup.rotation.x = isAirborne ? 0.72 : leftLegGroup.rotation.x * (1 - settle);
+          rightLegGroup.rotation.x = isAirborne ? -0.72 : rightLegGroup.rotation.x * (1 - settle);
+          girlHeadGroup.rotation.z *= 1 - settle;
+          girlBodyRoot.position.y = jumpY + (isAirborne ? 0 : Math.sin(idleTime * 2.2) * 0.004);
+        }
+
+        leftArmGroup.rotation.z = 0.11;
+        rightArmGroup.rotation.z = -0.11;
+        const shadowScale = Math.max(0.55, 1 - jumpY * 0.85);
+        shadowMesh.scale.set(shadowScale, shadowScale, 1);
+
+        characterGroup.position.x = charPos.x;
+        characterGroup.position.y = charFloorY;
+        characterGroup.position.z = charPos.z;
+        characterGroup.rotation.y = charPos.angle;
+        tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + jumpY;
+        tagMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
+        if (charSpeechBubbleMesh && charSpeechBubbleMesh.visible) {
+          const gBubbleScaleMult = Math.max(1.0, Math.min(2.1, cameraOrbit.distance / 3.2));
+          charSpeechBubbleMesh.scale.setScalar(gBubbleScaleMult);
+          charSpeechBubbleMesh.position.y = 0.94 + jumpY + (gBubbleScaleMult - 1) * 0.22;
+          charSpeechBubbleMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
+        }
+        if (guestbookLabelMesh) {
+          guestbookLabelMesh.rotation.y = cameraOrbit.yaw;
+        }
+
+        const gIsMovingNow = Boolean(gMoveLen > 0);
+        const gSafeDt = Math.max(dt, 0.001);
+        if (gRealtimeSync) {
+          gPosPayload.x = charPos.x;
+          gPosPayload.y = charFloorY;
+          gPosPayload.jy = jumpY;
+          gPosPayload.vy = jumpVel;
+          gPosPayload.air = isAirborne;
+          gPosPayload.jseq = gJumpSeq;
+          gPosPayload.z = charPos.z;
+          gPosPayload.vx = gIsMovingNow ? Math.max(-3.0, Math.min(3.0, (charPos.x - prevGCharX) / gSafeDt)) : 0;
+          gPosPayload.vz = gIsMovingNow ? Math.max(-3.0, Math.min(3.0, (charPos.z - prevGCharZ) / gSafeDt)) : 0;
+          gPosPayload.angle = charPos.angle;
+          gPosPayload.isMoving = gIsMovingNow;
+          gRealtimeSync.sendPositionThrottled(gPosPayload);
+        }
+
+        // Update camera BEFORE stepping remote peer bubbles so camera distance is current-frame accurate
+        const rawCamX = charPos.x + Math.sin(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
+        const rawCamZ = charPos.z + Math.cos(cameraOrbit.yaw) * cameraOrbit.distance * Math.cos(cameraOrbit.pitch);
+        const wallMargin = 0.12;
+        const camX = Math.max(-GW / 2 + wallMargin, Math.min(GW / 2 - wallMargin, rawCamX));
+        const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
+
+        const upRatio = cameraOrbit.pitch < 0 ? Math.min(1, -cameraOrbit.pitch / 1.15) : 0;
+        const maxCamY = GH - 0.12;
+        const camY =
+          cameraOrbit.pitch < 0
+            ? charFloorY + 1.0 - upRatio * 0.58
+            : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(cameraOrbit.pitch) * cameraOrbit.distance);
+        const lookAtY =
+          charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.62 : 1.18);
+        const forwardBias =
+          !isPlaza && cameraOrbit.pitch >= 0
+            ? Math.max(0, Math.min(0.65, (cameraOrbit.pitch - 0.12) * 1.45))
+            : 0;
+
+        gCamera.position.set(camX, camY, camZ);
+        gCamera.lookAt(
+          charPos.x - Math.sin(cameraOrbit.yaw) * forwardBias,
+          lookAtY,
+          charPos.z - Math.cos(cameraOrbit.yaw) * forwardBias
+        );
+
+        const gNowPerf = performance.now();
+        gRemotePeers.forEach((peer, pId) => {
+          if ((!gRealtimeSync || !gRealtimeSync.isPeerPresent(pId)) && gNowPerf - peer.lastSeen > 15000) {
+            removeGPeerFromScene(pId, peer);
+            return;
+          }
+          sbStepPeerMotionState(peer.motion, gNowPerf, dt);
+          peer.curX = peer.motion.curX;
+          peer.curZ = peer.motion.curZ;
+          const peerJy = peer.motion.curJy;
+          const peerAir = peer.motion.isAirborne;
+          peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
+          peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
+          const pShadow = Math.max(0.55, 1 - peerJy * 0.85);
+          peer.rig.shadowMesh.scale.set(pShadow, pShadow, 1);
+          peer.rig.tagMesh.position.y = 0.72 + peerJy;
+          peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
+          if (peer.rig.speechBubbleMesh && peer.rig.speechBubbleMesh.visible) {
+            const gPeerCamDist = Math.hypot(
+              gCamera.position.x - peer.motion.curX,
+              gCamera.position.y - (peer.motion.curY + 0.94 + peerJy),
+              gCamera.position.z - peer.motion.curZ
+            );
+            const gPeerBubbleMult = Math.max(1.0, Math.min(2.1, gPeerCamDist / 3.2));
+            peer.rig.speechBubbleMesh.scale.setScalar(gPeerBubbleMult);
+            peer.rig.speechBubbleMesh.position.y = 0.94 + peerJy + (gPeerBubbleMult - 1) * 0.22;
+            peer.rig.speechBubbleMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
+          }
+          if (peerAir) {
+            const airBlend = Math.min(1, dt * 18);
+            peer.rig.leftArmGroup.rotation.x += (-0.72 - peer.rig.leftArmGroup.rotation.x) * airBlend;
+            peer.rig.rightArmGroup.rotation.x += (0.72 - peer.rig.rightArmGroup.rotation.x) * airBlend;
+            peer.rig.leftLegGroup.rotation.x += (0.72 - peer.rig.leftLegGroup.rotation.x) * airBlend;
+            peer.rig.rightLegGroup.rotation.x += (-0.72 - peer.rig.rightLegGroup.rotation.x) * airBlend;
+            peer.rig.girlBodyRoot.position.y = peerJy;
+          } else if (peer.motion.isMoving) {
+            const spdScale = Math.max(0.45, Math.min(1.15, peer.motion.visualSpeed / 2.8));
+            peer.walkTime += dt * 11 * spdScale;
+            const sw = Math.sin(peer.walkTime);
+            const amp = Math.min(1, 0.55 + spdScale * 0.45);
+            peer.rig.leftArmGroup.rotation.x = sw * 0.52 * amp;
+            peer.rig.rightArmGroup.rotation.x = -sw * 0.52 * amp;
+            peer.rig.leftLegGroup.rotation.x = -sw * 0.58 * amp;
+            peer.rig.rightLegGroup.rotation.x = sw * 0.58 * amp;
+            peer.rig.girlBodyRoot.position.y = peerJy + Math.abs(sw) * 0.016 * amp;
+          } else {
+            const st = Math.min(1, dt * 12);
+            peer.rig.leftArmGroup.rotation.x *= 1 - st;
+            peer.rig.rightArmGroup.rotation.x *= 1 - st;
+            peer.rig.leftLegGroup.rotation.x *= 1 - st;
+            peer.rig.rightLegGroup.rotation.x *= 1 - st;
+            peer.rig.girlBodyRoot.position.y = peerJy + Math.sin(idleTime * 2.2) * 0.004;
+          }
+        });
+
+        gRenderer.render(gScene, gCamera);
       }
+      window._gVisibilityHandler = () => {
+        if (!document.hidden && !gAnimFrameId && viewGalleryEl && !viewGalleryEl.classList.contains('hidden')) {
+          clock.getDelta();
+          animate();
+        }
+      };
+      document.addEventListener('visibilitychange', window._gVisibilityHandler);
       gResizeHandler = () => {
         if (!gRenderer || !gCamera || !container) return;
+        cachedContainerRect = container.getBoundingClientRect();
         const nw = container.clientWidth || window.innerWidth || 1200;
         const nh = container.clientHeight || (window.innerHeight - 64) || 800;
         gCamera.aspect = nw / Math.max(1, nh);
@@ -19345,6 +19878,7 @@
 
           model.add(branch);
         });
+        model.scale.setScalar(0.8);
       }
 
       return model;
@@ -19503,7 +20037,7 @@
 
       const getPropFootprintRadius = (propType) => {
         if (propType === 'wreath') return 0.34;
-        if (propType === 'monstera') return 0.24;
+        if (propType === 'monstera') return 0.192;
         if (propType === 'teddy') return 0.23;
         return 0.21;
       };
@@ -19754,8 +20288,8 @@
 
         const propShadow = new THREE.Mesh(
           new THREE.PlaneGeometry(
-            isWreath ? 0.70 : isMonstera ? 0.44 : isTeddy ? 0.40 : 0.36,
-            isWreath ? 0.40 : isMonstera ? 0.32 : isTeddy ? 0.28 : 0.22
+            isWreath ? 0.70 : isMonstera ? 0.352 : isTeddy ? 0.40 : 0.36,
+            isWreath ? 0.40 : isMonstera ? 0.256 : isTeddy ? 0.28 : 0.22
           ),
           new THREE.MeshBasicMaterial({ map: shared.shadow, transparent: true, depthWrite: false })
         );
@@ -19764,8 +20298,9 @@
         propGroup.add(propShadow);
 
         if (isGlbProp && typeof THREE.GLTFLoader === 'function') {
-          const hbH = isMonstera ? 0.68 : 0.46;
-          const hbGeo = new THREE.BoxGeometry(0.38, hbH, 0.38);
+          const hbH = isMonstera ? 0.544 : 0.46;
+          const hbW = isMonstera ? 0.304 : 0.38;
+          const hbGeo = new THREE.BoxGeometry(hbW, hbH, hbW);
           const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
           const hbMesh = new THREE.Mesh(hbGeo, hbMat);
           hbMesh.position.y = hbH * 0.5;
@@ -19781,22 +20316,12 @@
             if (window.__htmlSponsorGlbCache[key]) return window.__htmlSponsorGlbCache[key];
 
             const spec = key === 'monstera'
-              ? { file: 'Monstera_Optimized.glb', targetHeight: 0.68 }
+              ? { file: 'Monstera_Optimized.glb', targetHeight: 0.544 }
               : { file: 'TeddyBear.glb', targetHeight: 0.46 };
 
             const loader = new THREE.GLTFLoader();
-            if (typeof THREE.DRACOLoader === 'function') {
-              if (!window.__ARTPOP_SHARED_DRACO_HTML__) {
-                const draco = new THREE.DRACOLoader();
-                draco.setDecoderPath(
-                  window.location.protocol === 'file:'
-                    ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
-                    : './public/draco/'
-                );
-                window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
-              }
-              loader.setDRACOLoader(window.__ARTPOP_SHARED_DRACO_HTML__);
-            }
+            const sharedDraco = getSharedGalleryDracoHtml();
+            if (sharedDraco) loader.setDRACOLoader(sharedDraco);
 
             const p = new Promise((resolve) => {
               const normalize = (gltf) => {
@@ -19851,12 +20376,16 @@
                   return;
                 } catch (e) {}
               }
-              loader.load(
-                './public/models/' + spec.file,
-                normalize,
-                undefined,
-                () => loader.load('/models/' + spec.file, normalize, undefined, () => resolve(null))
-              );
+              if (window.location.protocol === 'file:') {
+                loader.load('./public/models/' + spec.file, normalize, undefined, () => resolve(null));
+              } else {
+                loader.load(
+                  '/models/' + spec.file,
+                  normalize,
+                  undefined,
+                  () => loader.load('./public/models/' + spec.file, normalize, undefined, () => resolve(null))
+                );
+              }
             });
             window.__htmlSponsorGlbCache[key] = p;
             p.then((res) => {
@@ -19875,14 +20404,9 @@
             }
             propGroup.add(instance);
             propGroup.updateMatrixWorld(true);
-            instance.traverse((ch) => {
-              if (ch.isMesh) clickableMeshes.push({ mesh: ch, type: 'prop', data: prop });
-            });
-            const cIdx = clickableMeshes.findIndex((e) => e.mesh === hbMesh);
-            if (cIdx >= 0) clickableMeshes.splice(cIdx, 1);
-            propGroup.remove(hbMesh);
-            hbGeo.dispose();
-            hbMat.dispose();
+            // Keep the lightweight 12-triangle hbMesh in clickableMeshes instead of pushing
+            // dozens of high-poly GLB sub-meshes (much faster cube raycasting).
+            if (typeof window._gMarkShadowDirtyFn === 'function') window._gMarkShadowDirtyFn();
           });
         } else {
           const prop3DModel = createDetailed3DSponsorProp(propType);
@@ -19913,7 +20437,7 @@
           new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
         );
         const safeFloorWall = sbNormalizeSponsorWall(targetWall);
-        const baseTagY = isWreath ? 1.18 : isMonstera ? 0.78 : isTeddy ? 0.56 : 0.42;
+        const baseTagY = isWreath ? 1.18 : isMonstera ? 0.64 : isTeddy ? 0.56 : 0.42;
         const { px, pz, wall: placedWall, row: floorRow, slotIdx: wallSlotIdx } = allocateFloorPropPos(safeFloorWall, preferredU, propType);
         pTag.position.y = baseTagY + (wallSlotIdx % 2) * 0.08 + (floorRow % 2) * 0.05;
         pTag.rotation.y = 0;
@@ -19933,6 +20457,7 @@
           }
         });
       });
+      if (typeof window._gMarkShadowDirtyFn === 'function') window._gMarkShadowDirtyFn();
     }
 
     function getSponsorItemMeta(typeId) {
@@ -19950,7 +20475,7 @@
       document.getElementById('spDetailTitle').innerText = meta.name;
       document.getElementById('spDetailSender').innerText = currentSponsorDetailSender;
       document.getElementById('spDetailMessage').innerText = `"${prop.message || '작가님의 멋진 창작을 진심으로 응원합니다!'}"`;
-      document.getElementById('spDetailTime').innerText = prop.time || '갤러리에 전달됨';
+      document.getElementById('spDetailTime').innerText = sbFormatSponsorshipDisplayTime(prop) || '갤러리에 전달됨';
       document.getElementById('modalSponsorDetail').classList.remove('hidden');
     }
 
@@ -20707,7 +21232,7 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span class="text-xl flex-shrink-0">${getSponsorItemMeta(sp.type).emoji}</span>
                 <span class="text-xs font-bold text-[#4a3525] truncate">${sp.sender} 님</span>
-                <span class="text-[10px] text-stone-400 font-mono flex-shrink-0">${sp.time}</span>
+                <span class="text-[10px] text-stone-400 font-mono flex-shrink-0">${sbFormatSponsorshipDisplayTime(sp)}</span>
               </div>
               ${showDel ? `<button type="button" onclick="deleteGuestbookEntryHtml('${safeRecId}', event)" class="px-2 py-0.5 rounded-md text-[10px] font-semibold text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors flex-shrink-0">삭제</button>` : ''}
             </div>

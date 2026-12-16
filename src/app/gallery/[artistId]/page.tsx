@@ -32,6 +32,7 @@ import {
   subscribeGalleryRealtime,
   subscribeWorldMapRealtime,
   normalizeArtistUuid,
+  formatSponsorshipDisplayTime,
 } from '@/lib/supabase';
 import { preloadArtworkImages } from '@/lib/artworkImageCache';
 import {
@@ -576,25 +577,31 @@ export default function GalleryPage() {
       })
       .catch(() => {});
 
-    fetchArtistsFromSupabase()
-      .then(async (liveDirectory) => {
-        if (!active) return;
-        setAllArtistsList(liveDirectory);
-        const waitedSingle = singleArtistResolved || (await singleArtistPromise);
-        if (!active) return;
-        if (!waitedSingle) {
-          const fromDir = liveDirectory.find((a) => a.id === artistId) || null;
-          if (fromDir) {
-            if (Array.isArray(fromDir.artworks) && fromDir.artworks.length > 0) {
-              preloadArtworkImages(fromDir.artworks);
+    // Defer full directory refresh slightly when this room is already cached so artworks & GLBs get 100% initial bandwidth!
+    const runDirectoryRefresh = () => {
+      if (!active) return;
+      fetchArtistsFromSupabase()
+        .then(async (liveDirectory) => {
+          if (!active) return;
+          setAllArtistsList(liveDirectory);
+          const waitedSingle = singleArtistResolved || (await singleArtistPromise);
+          if (!active) return;
+          if (!waitedSingle) {
+            const fromDir = liveDirectory.find((a) => a.id === artistId) || null;
+            if (fromDir) {
+              if (Array.isArray(fromDir.artworks) && fromDir.artworks.length > 0) {
+                preloadArtworkImages(fromDir.artworks);
+              }
+              setArtist(fromDir);
+            } else if (!found) {
+              router.push('/worldmap');
             }
-            setArtist(fromDir);
-          } else if (!found) {
-            router.push('/worldmap');
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+    const dirRefreshTimer = found ? setTimeout(runDirectoryRefresh, 900) : null;
+    if (!found) runDirectoryRefresh();
 
     const mergeIncomingSponsorshipRecord = (incoming: SponsorshipRecord) => {
       if (!active || !incoming || !incoming.id) return;
@@ -650,8 +657,16 @@ export default function GalleryPage() {
             recentBroadcastOnly.length > 0
               ? [...recentBroadcastOnly, ...livePage.records]
               : livePage.records;
-          // 동일 레코드 구성이면 기존 참조를 유지하여 불필요한 React 리렌더링 방지
-          if (merged.length === prev.length && merged.every((r, idx) => r.id === prev[idx]?.id)) {
+          // 동일 레코드 구성(ID 및 생성시각 포함)이면 기존 참조를 유지하여 불필요한 React 리렌더링 방지
+          if (
+            merged.length === prev.length &&
+            merged.every(
+              (r, idx) =>
+                r.id === prev[idx]?.id &&
+                r.createdAtIso === prev[idx]?.createdAtIso &&
+                r.createdAt === prev[idx]?.createdAt
+            )
+          ) {
             return prev;
           }
           return merged;
@@ -665,6 +680,7 @@ export default function GalleryPage() {
 
     return () => {
       active = false;
+      if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
       unsubRealtime();
       const curUserOnLeave = userRef.current;
       const shouldClearActiveCube = Boolean(
@@ -2005,7 +2021,7 @@ export default function GalleryPage() {
                   </p>
                 </div>
                 <p className="text-[10px] text-stone-400 font-mono">
-                  {selectedProp.createdAt || '방금 전'}
+                  {formatSponsorshipDisplayTime(selectedProp)}
                 </p>
               </div>
             </div>

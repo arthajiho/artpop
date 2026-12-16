@@ -27,7 +27,7 @@ export const supabase = (rawSupabaseUrl && rawSupabaseAnonKey)
 
 export const isSupabaseConfigured = Boolean(supabase);
 
-// ================= REALTIME POSITION SYNC (60ms ~16Hz Broadcast + Presence + 60fps Snapshot Interpolation) =================
+// ================= REALTIME POSITION SYNC (65ms ~15Hz Broadcast + Presence + Parabolic Jump & 60fps Snapshot Interpolation) =================
 export interface RealtimePeerPositionPayload {
   peerId: string;
   userId?: string;
@@ -38,6 +38,10 @@ export interface RealtimePeerPositionPayload {
   z: number;
   vx?: number;
   vz?: number;
+  jy?: number; // Jump elevation above ground (>= 0)
+  vy?: number; // Vertical jump velocity
+  air?: boolean; // Airborne / jumping state
+  jseq?: number; // Monotonic jump takeoff counter
   angle: number;
   isMoving: boolean;
   seq?: number;
@@ -48,12 +52,15 @@ export interface RealtimePeerPositionPayload {
 }
 
 export interface PeerMotionSnapshot {
-  t: number; // Receiver performance.now() timeline (ms)
+  t: number; // Receiver performance.now() timeline (ms, sender-clock aligned)
   x: number;
   y: number;
   z: number;
   vx: number;
   vz: number;
+  jy: number;
+  vy: number;
+  air: boolean;
   angle: number;
   isMoving: boolean;
 }
@@ -61,6 +68,8 @@ export interface PeerMotionSnapshot {
 export interface PeerMotionState {
   snapshots: PeerMotionSnapshot[];
   lastSentAt: number;
+  clockOffsetMs: number;
+  hasClockOffset: boolean;
   avgIntervalMs: number;
   jitterMs: number;
   interpDelayMs: number;
@@ -68,16 +77,26 @@ export interface PeerMotionState {
   curX: number;
   curY: number;
   curZ: number;
+  curJy: number;
+  curAirborne: boolean;
   curAngle: number;
   isMoving: boolean;
   visualSpeed: number;
 }
 
-const PEER_MIN_INTERP_DELAY_MS = 72;
-const PEER_MAX_INTERP_DELAY_MS = 145;
-const PEER_MAX_EXTRAP_SEC = 0.11; // Gentle short damped coasting without corner/stop rubberbanding
-const PEER_EXTRAP_TAU_SEC = 0.07;
+const PEER_MIN_INTERP_DELAY_MS = 68;
+const PEER_MAX_INTERP_DELAY_MS = 140;
+const PEER_MAX_EXTRAP_SEC = 0.14; // Gentle short damped coasting without corner/stop rubberbanding
+const PEER_EXTRAP_TAU_SEC = 0.08;
+const PEER_JUMP_GRAVITY = 11.0;
 const PEER_MAX_SNAPSHOTS = 14;
+
+function normalizeAngleRad(a: number): number {
+  let out = a;
+  while (out > Math.PI) out -= Math.PI * 2;
+  while (out < -Math.PI) out += Math.PI * 2;
+  return out;
+}
 
 let realtimeChannelSeq = 0;
 
@@ -114,9 +133,16 @@ export function createPeerMotionState(
   sentAt?: number,
   seq?: number,
   vx = 0,
-  vz = 0
+  vz = 0,
+  jy = 0,
+  vy = 0,
+  air = false
 ): PeerMotionState {
   const hasSentAt = typeof sentAt === 'number' && Number.isFinite(sentAt);
+  const safeAngle = Number.isFinite(angle) ? normalizeAngleRad(angle) : 0;
+  const safeJy = typeof jy === 'number' && Number.isFinite(jy) ? Math.max(0, jy) : 0;
+  const safeVy = typeof vy === 'number' && Number.isFinite(vy) ? vy : 0;
+  const safeAir = Boolean(air || safeJy > 0.015);
   return {
     snapshots: [
       {
@@ -126,19 +152,26 @@ export function createPeerMotionState(
         z,
         vx: Number.isFinite(vx) ? vx : 0,
         vz: Number.isFinite(vz) ? vz : 0,
-        angle,
+        jy: safeJy,
+        vy: safeVy,
+        air: safeAir,
+        angle: safeAngle,
         isMoving,
       },
     ],
     lastSentAt: hasSentAt ? (sentAt as number) : 0,
-    avgIntervalMs: 70,
-    jitterMs: 8,
-    interpDelayMs: 88,
+    clockOffsetMs: hasSentAt ? nowPerf - (sentAt as number) : 0,
+    hasClockOffset: hasSentAt,
+    avgIntervalMs: 68,
+    jitterMs: 6,
+    interpDelayMs: 82,
     lastSeq: typeof seq === 'number' ? seq : 0,
     curX: x,
     curY: y,
     curZ: z,
-    curAngle: angle,
+    curJy: safeJy,
+    curAirborne: safeAir,
+    curAngle: safeAngle,
     isMoving,
     visualSpeed: 0,
   };
@@ -161,38 +194,51 @@ export function pushPeerMotionSnapshot(
   const px = payload.x;
   const py = Number.isFinite(payload.y) ? payload.y : defaultY;
   const pz = payload.z;
-  const pAngle = Number.isFinite(payload.angle) ? payload.angle : state.curAngle;
+  const pAngle = Number.isFinite(payload.angle) ? normalizeAngleRad(payload.angle) : state.curAngle;
+  const pJy = typeof payload.jy === 'number' && Number.isFinite(payload.jy) ? Math.max(0, payload.jy) : 0;
+  const pVy = typeof payload.vy === 'number' && Number.isFinite(payload.vy) ? payload.vy : 0;
+  const pAir = Boolean(payload.air || pJy > 0.015 || pVy > 0.15);
 
   const prevSnap = state.snapshots.length > 0 ? state.snapshots[state.snapshots.length - 1] : null;
   let rawSentDelta = 0;
+  let snapTime = nowPerf;
   if (typeof payload.sentAt === 'number' && Number.isFinite(payload.sentAt)) {
+    const sampleOffset = nowPerf - payload.sentAt;
+    if (!state.hasClockOffset || Math.abs(sampleOffset - state.clockOffsetMs) > 600) {
+      state.clockOffsetMs = sampleOffset;
+      state.hasClockOffset = true;
+    } else {
+      // Asymmetric min-latency EWMA: tracks baseline latency quickly, resists burst spikes
+      const gain = sampleOffset < state.clockOffsetMs ? 0.25 : 0.06;
+      state.clockOffsetMs += (sampleOffset - state.clockOffsetMs) * gain;
+    }
+
     if (state.lastSentAt > 0 && payload.sentAt > state.lastSentAt) {
       rawSentDelta = payload.sentAt - state.lastSentAt;
-      if (rawSentDelta >= 25 && rawSentDelta <= 320) {
+      if (rawSentDelta >= 20 && rawSentDelta <= 320) {
         const arrivalDelta = prevSnap ? nowPerf - prevSnap.t : rawSentDelta;
-        const packetJitter = Math.min(60, Math.abs(arrivalDelta - rawSentDelta));
+        const packetJitter = Math.min(55, Math.abs(arrivalDelta - rawSentDelta));
         state.jitterMs += (packetJitter - state.jitterMs) * 0.14;
-        state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.16;
+        if (rawSentDelta >= 45) {
+          state.avgIntervalMs += (rawSentDelta - state.avgIntervalMs) * 0.15;
+        }
       }
     }
     state.lastSentAt = payload.sentAt;
+
+    // Sender-clock aligned timestamp preserves true 65ms cadence even when Wi-Fi/TCP bursts coalesce packets
+    snapTime = payload.sentAt + state.clockOffsetMs;
+    snapTime = Math.max(nowPerf - 115, Math.min(nowPerf + 24, snapTime));
   }
 
-  // Monotonic arrival-anchored timestamp (never drifts into the future > nowPerf, while preserving spacing on TCP bursts)
-  let snapTime = nowPerf;
-  if (prevSnap) {
-    const arrivalGap = nowPerf - prevSnap.t;
-    if (arrivalGap < 16) {
-      snapTime = prevSnap.t + 16;
-    } else if (rawSentDelta >= 25 && rawSentDelta <= 220 && arrivalGap < rawSentDelta * 0.65) {
-      snapTime = Math.min(nowPerf + 24, prevSnap.t + Math.max(16, rawSentDelta * 0.8));
-    }
+  if (prevSnap && snapTime < prevSnap.t + 8) {
+    snapTime = prevSnap.t + 8;
   }
 
-  // Keep Lerp buffer tight and responsive (72ms ~ 145ms)
+  // Keep Lerp buffer tight and responsive (68ms ~ 140ms)
   const targetDelay = Math.max(
     PEER_MIN_INTERP_DELAY_MS,
-    Math.min(PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.15 + state.jitterMs * 1.1 + 10)
+    Math.min(PEER_MAX_INTERP_DELAY_MS, state.avgIntervalMs * 1.12 + state.jitterMs * 1.1 + 8)
   );
   state.interpDelayMs += (targetDelay - state.interpDelayMs) * 0.14;
 
@@ -211,6 +257,9 @@ export function pushPeerMotionSnapshot(
     z: pz,
     vx,
     vz,
+    jy: pJy,
+    vy: pVy,
+    air: pAir,
     angle: pAngle,
     isMoving: Boolean(payload.isMoving),
   };
@@ -220,23 +269,31 @@ export function pushPeerMotionSnapshot(
     state.curX = px;
     state.curY = py;
     state.curZ = pz;
+    state.curJy = pJy;
+    state.curAirborne = pAir;
     state.curAngle = pAngle;
     state.snapshots = [snap];
     state.isMoving = snap.isMoving;
     return;
   }
 
-  // When resuming from an idle stop, drop stale idle snapshots and anchor right before nowPerf -> zero start-of-walk freeze!
-  if (prevSnap && !prevSnap.isMoving && snap.isMoving && snapTime - prevSnap.t > 180) {
-    const stepBack = Math.max(45, Math.min(85, state.avgIntervalMs));
+  // When resuming from an idle ground stop (walk start OR standing jump), drop stale idle snapshots and anchor
+  // cleanly behind renderTime (= nowPerf - interpDelayMs) so there is zero start-of-walk freeze and zero standing-jump teleport!
+  const wasIdleOnGround = prevSnap && !prevSnap.isMoving && !prevSnap.air && prevSnap.jy <= 0.005;
+  const becameActive = snap.isMoving || snap.air || snap.jy > 0.005;
+  if (wasIdleOnGround && becameActive && snapTime - prevSnap.t > 150) {
+    const anchorBack = Math.max(state.interpDelayMs + 8, state.avgIntervalMs, 75);
     state.snapshots = [
       {
-        t: snapTime - stepBack,
+        t: snapTime - anchorBack,
         x: state.curX,
         y: state.curY,
         z: state.curZ,
         vx: 0,
         vz: 0,
+        jy: state.curJy,
+        vy: 0,
+        air: false,
         angle: state.curAngle,
         isMoving: false,
       },
@@ -263,6 +320,8 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
   let tx = state.curX;
   let ty = state.curY;
   let tz = state.curZ;
+  let tJy = state.curJy;
+  let tAir = state.curAirborne;
   let tAngle = state.curAngle;
   let movingFlag = false;
 
@@ -270,16 +329,29 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
     const s0 = snaps[0];
     const s1 = snaps[1];
     const span = Math.max(1, s1.t - s0.t);
+    const spanSec = span / 1000;
     const u = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
     tx = s0.x + (s1.x - s0.x) * u;
     ty = s0.y + (s1.y - s0.y) * u;
     tz = s0.z + (s1.z - s0.z) * u;
-    let aDiff = s1.angle - s0.angle;
-    while (aDiff > Math.PI) aDiff -= Math.PI * 2;
-    while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-    tAngle = s0.angle + aDiff * u;
-    const segSpeed = Math.hypot(s1.x - s0.x, s1.z - s0.z) / (span / 1000);
-    movingFlag = s1.isMoving || segSpeed > 0.12;
+
+    // Parabolic gravity-aware interpolation for jumps (preserves true 0.656m apex without linear chord slicing!)
+    if (s0.air || s1.air || s0.jy > 0.005 || s1.jy > 0.005) {
+      const tSec = u * spanSec;
+      const remSec = spanSec - tSec;
+      const pFwd = s0.jy + s0.vy * tSec - 0.5 * PEER_JUMP_GRAVITY * tSec * tSec;
+      const pBwd = s1.jy - s1.vy * remSec - 0.5 * PEER_JUMP_GRAVITY * remSec * remSec;
+      tJy = Math.max(0, pFwd * (1 - u) + pBwd * u);
+      tAir = tJy > 0.025 || (s0.air && s1.air);
+    } else {
+      tJy = 0;
+      tAir = false;
+    }
+
+    const aDiff = normalizeAngleRad(s1.angle - s0.angle);
+    tAngle = normalizeAngleRad(s0.angle + aDiff * u);
+    const segSpeed = Math.hypot(s1.x - s0.x, s1.z - s0.z) / Math.max(0.001, spanSec);
+    movingFlag = s1.isMoving || segSpeed > 0.16;
   } else {
     const last = snaps[snaps.length - 1];
     if (renderTime > last.t) {
@@ -294,6 +366,14 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
         tz = last.z;
       }
       ty = last.y;
+      // Kinematic gravity extrapolation during network jitter (zero mid-air freezing!)
+      if (last.air || last.jy > 0.005 || last.vy > 0.05) {
+        tJy = Math.max(0, last.jy + last.vy * extrapSec - 0.5 * PEER_JUMP_GRAVITY * extrapSec * extrapSec);
+        tAir = tJy > 0.025;
+      } else {
+        tJy = 0;
+        tAir = false;
+      }
       tAngle = last.angle;
       movingFlag = last.isMoving && overSec < PEER_MAX_EXTRAP_SEC;
     } else {
@@ -301,6 +381,8 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
       tx = first.x;
       ty = first.y;
       tz = first.z;
+      tJy = first.jy;
+      tAir = first.air || first.jy > 0.025;
       tAngle = first.angle;
       movingFlag = first.isMoving;
     }
@@ -308,30 +390,39 @@ export function stepPeerMotionState(state: PeerMotionState, nowPerf: number, dt:
 
   const prevX = state.curX;
   const prevZ = state.curZ;
-  // Frame-rate-independent exponential Lerp smoothing (crisp, silky, zero teleport)
-  const posAlpha = 1 - Math.exp(-dt * 22);
+  // Crisp frame-rate-independent tracking without sluggish double-damping
+  const posAlpha = 1 - Math.exp(-dt * 28);
+  const yAlpha = 1 - Math.exp(-dt * 26);
+  const jyAlpha = 1 - Math.exp(-dt * 44);
   state.curX += (tx - state.curX) * posAlpha;
-  state.curY += (ty - state.curY) * posAlpha;
+  state.curY += (ty - state.curY) * yAlpha;
   state.curZ += (tz - state.curZ) * posAlpha;
+  state.curJy += (tJy - state.curJy) * jyAlpha;
+  if (!tAir && state.curJy < 0.004) state.curJy = 0;
+  state.curAirborne = tAir || state.curJy > 0.03;
 
-  let curADiff = tAngle - state.curAngle;
-  while (curADiff > Math.PI) curADiff -= Math.PI * 2;
-  while (curADiff < -Math.PI) curADiff += Math.PI * 2;
-  state.curAngle += curADiff * (1 - Math.exp(-dt * 18));
+  const curADiff = normalizeAngleRad(tAngle - state.curAngle);
+  state.curAngle = normalizeAngleRad(state.curAngle + curADiff * (1 - Math.exp(-dt * 20)));
 
   const instSpeed = dt > 0.0001 ? Math.hypot(state.curX - prevX, state.curZ - prevZ) / dt : 0;
-  state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 14);
-  state.isMoving = movingFlag || state.visualSpeed > 0.12;
+  state.visualSpeed += (instSpeed - state.visualSpeed) * Math.min(1, dt * 16);
+  const distToTarget = Math.hypot(tx - state.curX, tz - state.curZ);
+  // Prevent post-stop moonwalking once peer settles near target
+  state.isMoving = movingFlag || (state.visualSpeed > 0.24 && distToTarget > 0.025);
 }
 
 export interface RealtimePositionController {
-  /** Adaptive Broadcast throttle (80ms~240ms based on room occupancy) with exact sample timestamps */
+  /** Adaptive Broadcast throttle (65~95ms) with immediate jump takeoff/landing & exact sample timestamps */
   sendPositionThrottled: (pos: {
     x: number;
     y: number;
     z: number;
     vx?: number;
     vz?: number;
+    jy?: number;
+    vy?: number;
+    air?: boolean;
+    jseq?: number;
     angle: number;
     isMoving: boolean;
   }) => void;
@@ -392,7 +483,7 @@ function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): S
     message: String(raw.message || ''),
     wall: safeWall,
     wallPos: safeWallPos,
-    createdAt: '방금 전',
+    createdAt: formatSupabaseTime(createdAtIso),
     createdAtIso,
     createdAtMs,
   };
@@ -452,8 +543,11 @@ export function createRealtimePositionSync(options: {
   let lastSentZ = initialPos && Number.isFinite(initialPos.z) ? initialPos.z : Number.NaN;
   let lastSentVx = 0;
   let lastSentVz = 0;
-  let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? initialPos.angle : Number.NaN;
+  let lastSentAngle = initialPos && Number.isFinite(initialPos.angle) ? normalizeAngleRad(initialPos.angle) : Number.NaN;
   let lastSentMoving = Boolean(initialPos?.isMoving);
+  let lastSentJy = 0;
+  let lastSentAir = false;
+  let lastSentJseq = 0;
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let joinReplyTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -463,6 +557,10 @@ export function createRealtimePositionSync(options: {
     z: number;
     vx?: number;
     vz?: number;
+    jy?: number;
+    vy?: number;
+    air?: boolean;
+    jseq?: number;
     angle: number;
     isMoving: boolean;
     sampledAt: number;
@@ -488,6 +586,10 @@ export function createRealtimePositionSync(options: {
       z: number;
       vx?: number;
       vz?: number;
+      jy?: number;
+      vy?: number;
+      air?: boolean;
+      jseq?: number;
       angle: number;
       isMoving: boolean;
     },
@@ -496,6 +598,10 @@ export function createRealtimePositionSync(options: {
     seqCounter += 1;
     // Strip heavy characterCustom from routine movement packets (~70% smaller payloads); send ONLY on initial/join/hello meta packets
     const includeMeta = Boolean(opts?.includeMeta || seqCounter === 1);
+    const normAng = Number.isFinite(pos.angle) ? normalizeAngleRad(pos.angle) : 0;
+    const safeJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+    const safeVy = typeof pos.vy === 'number' && Number.isFinite(pos.vy) ? pos.vy : 0;
+    const safeAir = Boolean(pos.air || safeJy > 0.015);
     const payload: RealtimePeerPositionPayload = {
       peerId,
       userId: userId || undefined,
@@ -506,7 +612,11 @@ export function createRealtimePositionSync(options: {
       z: Number(pos.z.toFixed(3)),
       vx: Number((pos.vx ?? 0).toFixed(2)),
       vz: Number((pos.vz ?? 0).toFixed(2)),
-      angle: Number(pos.angle.toFixed(3)),
+      jy: Number(safeJy.toFixed(3)),
+      vy: Number(safeVy.toFixed(2)),
+      air: safeAir,
+      jseq: typeof pos.jseq === 'number' ? pos.jseq : lastSentJseq,
+      angle: Number(normAng.toFixed(3)),
       isMoving: pos.isMoving,
       seq: seqCounter,
       sentAt: Math.round(opts?.sampledAt ?? performance.now()),
@@ -591,7 +701,19 @@ export function createRealtimePositionSync(options: {
   };
 
   const transmitNow = (
-    pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean },
+    pos: {
+      x: number;
+      y: number;
+      z: number;
+      vx?: number;
+      vz?: number;
+      jy?: number;
+      vy?: number;
+      air?: boolean;
+      jseq?: number;
+      angle: number;
+      isMoving: boolean;
+    },
     opts?: { includeMeta?: boolean; sampledAt?: number }
   ) => {
     if (disposed || leaveSent) return;
@@ -602,7 +724,10 @@ export function createRealtimePositionSync(options: {
     lastSentZ = pos.z;
     lastSentVx = pos.vx ?? 0;
     lastSentVz = pos.vz ?? 0;
-    lastSentAngle = pos.angle;
+    lastSentJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+    lastSentAir = Boolean(pos.air || lastSentJy > 0.015);
+    if (typeof pos.jseq === 'number') lastSentJseq = pos.jseq;
+    lastSentAngle = Number.isFinite(pos.angle) ? normalizeAngleRad(pos.angle) : 0;
     lastSentMoving = pos.isMoving;
 
     const payload = buildPayloadFromCoords(pos, opts);
@@ -847,43 +972,76 @@ export function createRealtimePositionSync(options: {
     }
   }
 
-  const sendPositionThrottled = (pos: { x: number; y: number; z: number; vx?: number; vz?: number; angle: number; isMoving: boolean }) => {
+  const sendPositionThrottled = (pos: {
+    x: number;
+    y: number;
+    z: number;
+    vx?: number;
+    vz?: number;
+    jy?: number;
+    vy?: number;
+    air?: boolean;
+    jseq?: number;
+    angle: number;
+    isMoving: boolean;
+  }) => {
     if (disposed || leaveSent) return;
+    const nextJy = typeof pos.jy === 'number' && Number.isFinite(pos.jy) ? Math.max(0, pos.jy) : 0;
+    const nextAir = Boolean(pos.air || nextJy > 0.015);
+    const nextAngle = Number.isFinite(pos.angle) ? normalizeAngleRad(pos.angle) : 0;
     const movingChanged = pos.isMoving !== lastSentMoving;
     const stoppedNow = lastSentMoving && !pos.isMoving;
     const startedNow = !lastSentMoving && pos.isMoving;
-    const posEps = pos.isMoving ? 0.005 : 0.012;
+    const jumpTookOff = typeof pos.jseq === 'number' && pos.jseq !== lastSentJseq;
+    const airChanged = nextAir !== lastSentAir;
+    const landedNow = lastSentAir && !nextAir;
+    const posEps = pos.isMoving || nextAir ? 0.005 : 0.012;
     const angleEps = pos.isMoving ? 0.018 : 0.04;
+    const angleDelta = Number.isFinite(lastSentAngle) ? Math.abs(normalizeAngleRad(nextAngle - lastSentAngle)) : Infinity;
     const hasChanged =
       !Number.isFinite(lastSentX) ||
       movingChanged ||
+      jumpTookOff ||
+      airChanged ||
+      Math.abs(nextJy - lastSentJy) > 0.008 ||
       Math.abs(pos.x - lastSentX) > posEps ||
       Math.abs(pos.y - lastSentY) > posEps ||
       Math.abs(pos.z - lastSentZ) > posEps ||
-      Math.abs(pos.angle - lastSentAngle) > angleEps;
+      angleDelta > angleEps;
 
-    // 아바타가 멈춰 있고 좌표/방향 변화가 없으면 패킷 전송 생략 (불필요 네트워크 트래픽 0)
+    // 아바타가 멈춰 있고 좌표/점프/방향 변화가 없으면 패킷 전송 생략 (불필요 네트워크 트래픽 0)
     if (!hasChanged) return;
 
     const now = performance.now();
     const elapsed = now - lastSentTime;
     const throttleMs = getAdaptiveThrottleMs();
 
-    // Send right on the rAF tick with exact sampledAt timestamp (avoids setTimeout staleness & jitter!)
-    if (stoppedNow || (startedNow && elapsed >= 30) || elapsed >= throttleMs) {
+    // Send jump takeoff/landing & stop/start edges promptly while keeping >= 22ms spacing under Supabase 25 evt/s cap
+    const urgentImmediate =
+      (jumpTookOff && elapsed >= 22) ||
+      (landedNow && elapsed >= 22) ||
+      (stoppedNow && elapsed >= 26) ||
+      (startedNow && elapsed >= 30);
+
+    if (urgentImmediate || elapsed >= throttleMs) {
       if (pendingTimer) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
       }
       latestPendingPos = null;
       transmitNow(
-        stoppedNow ? { ...pos, vx: 0, vz: 0, isMoving: false } : pos,
+        stoppedNow
+          ? { ...pos, vx: 0, vz: 0, angle: nextAngle, isMoving: false }
+          : { ...pos, angle: nextAngle },
         { sampledAt: now }
       );
     } else {
-      latestPendingPos = { ...pos, sampledAt: now };
+      latestPendingPos = { ...pos, angle: nextAngle, sampledAt: now };
       if (!pendingTimer) {
-        // Trailing fallback slightly past throttleMs so rAF sends fresh coords first while walking
+        // Trailing fallback slightly past throttleMs so active rAF ticks drive uniform cadence without alternating jitter
+        const waitMs = jumpTookOff || landedNow || stoppedNow
+          ? Math.max(16, 24 - elapsed)
+          : Math.max(18, throttleMs - elapsed + 10);
         pendingTimer = setTimeout(() => {
           pendingTimer = null;
           if (!disposed && !leaveSent && latestPendingPos) {
@@ -891,7 +1049,7 @@ export function createRealtimePositionSync(options: {
             latestPendingPos = null;
             transmitNow(toSend, { sampledAt: toSend.sampledAt });
           }
-        }, Math.max(16, throttleMs - elapsed + 6));
+        }, waitMs);
       }
     }
   };
@@ -1718,17 +1876,78 @@ function artistToRow(artist: Artist) {
   return row;
 }
 
-function formatSupabaseTime(iso?: string): string {
-  if (!iso) return '방금 전';
-  const ts = new Date(iso).getTime();
-  if (!Number.isFinite(ts)) return iso;
-  const diffMin = Math.floor((Date.now() - ts) / 60000);
+function normalizePostgresIsoString(iso?: string): string {
+  if (!iso) return '';
+  return String(iso)
+    .trim()
+    .replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')
+    .replace(/([+-]\d{2})$/, '$1:00');
+}
+
+function formatSponsorshipTimeFromMs(ts: number, nowMs = Date.now()): string {
+  if (!Number.isFinite(ts) || ts <= 0) return '방금 전';
+  const d = new Date(ts);
+  const now = new Date(nowMs);
+  const isSameLocalDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (!isSameLocalDay) {
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const diffMin = Math.floor((nowMs - ts) / 60000);
   if (diffMin < 1) return '방금 전';
   if (diffMin < 60) return `${diffMin}분 전`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}시간 전`;
-  const d = new Date(ts);
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  return `${diffHr}시간 전`;
+}
+
+function formatSupabaseTime(iso?: string, nowMs = Date.now()): string {
+  if (!iso) return '방금 전';
+  const normalized = normalizePostgresIsoString(iso);
+  const ts = Date.parse(normalized);
+  if (!Number.isFinite(ts) || ts <= 0) return iso;
+  return formatSponsorshipTimeFromMs(ts, nowMs);
+}
+
+export function formatSponsorshipDisplayTime(
+  rec: {
+    id?: string;
+    createdAtMs?: number;
+    createdAtIso?: string;
+    created_at?: string;
+    createdAt?: string;
+    time?: string;
+  } | null | undefined,
+  nowMs = Date.now()
+): string {
+  if (!rec) return '방금 전';
+  if (typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs) && rec.createdAtMs > 0) {
+    return formatSponsorshipTimeFromMs(rec.createdAtMs, nowMs);
+  }
+  const isoCandidate = rec.createdAtIso || rec.created_at;
+  if (isoCandidate) {
+    const parsed = Date.parse(normalizePostgresIsoString(isoCandidate));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return formatSponsorshipTimeFromMs(parsed, nowMs);
+    }
+  }
+  const rawId = String(rec.id || '');
+  const idEpochMatch = /^(?:sp-|prop_|gb_)(\d{13})/.exec(rawId);
+  if (idEpochMatch) {
+    const parsed = Number(idEpochMatch[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return formatSponsorshipTimeFromMs(parsed, nowMs);
+    }
+  }
+  const fallback = String(rec.createdAt || rec.time || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(fallback)) {
+    const parsed = Date.parse(normalizePostgresIsoString(fallback));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return formatSponsorshipTimeFromMs(parsed, nowMs);
+    }
+  }
+  return fallback || '방금 전';
 }
 
 export const SPONSOR_ITEM_LIFETIME_MS = 48 * 60 * 60 * 1000; // 48시간 후 3D 후원 아이템 자동 소멸 (방명록 기록은 영구 유지)
@@ -4280,6 +4499,13 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
       ? record.artworkId
       : null;
 
+  const validCreatedAtIso =
+    typeof record.createdAtIso === 'string' && record.createdAtIso.trim()
+      ? record.createdAtIso.trim()
+      : typeof record.createdAtMs === 'number' && Number.isFinite(record.createdAtMs) && record.createdAtMs > 0
+      ? new Date(record.createdAtMs).toISOString()
+      : undefined;
+
   const fullRow = {
     id: record.id,
     artist_id: resolvedArtistId,
@@ -4291,6 +4517,7 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
     message: record.message || '',
     wall: safeWall,
     wall_pos: safeWallPos,
+    ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {}),
   };
 
   try {
@@ -4328,6 +4555,7 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
       item_type: record.itemType,
       item_emoji: record.itemEmoji || '💐',
       message: record.message || '',
+      ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {}),
     };
     const { error: retryErr } = await supabase.from('sponsorships').insert([minimalRow]);
     if (!retryErr || retryErr.code === '23505') {

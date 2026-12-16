@@ -13,6 +13,7 @@ import {
   isSupabaseConfigured,
 } from '@/lib/supabase';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
+import { preloadCubeCoreAssets } from '@/lib/galleryInteriorV2';
 import type { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 
 const ArtistStudioModal = dynamic(
@@ -174,6 +175,7 @@ export const Navbar: React.FC = React.memo(() => {
       if (isSupabaseConfigured) {
         fetchSingleArtistFromSupabase(targetCubeId).catch(() => {});
       }
+      preloadCubeCoreAssets();
       playSfx('enter');
       router.push(`/gallery/${targetCubeId}`);
       return;

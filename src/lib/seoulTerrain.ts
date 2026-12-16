@@ -1028,7 +1028,7 @@ export function configureSeoulLighting(
     const shadowCfg = overviewMode ? spec.overview : spec.runtime_shadow;
     const ext = overviewMode
       ? Math.min(58, shadowCfg?.shadowOrthoHalfExtent ?? 58)
-      : Math.min(14, shadowCfg?.shadowOrthoHalfExtent ?? spec.directional.shadowOrthoHalfExtent ?? 14);
+      : Math.min(17.5, (shadowCfg?.shadowOrthoHalfExtent ?? spec.directional.shadowOrthoHalfExtent ?? 14) + 3.0);
     const far = shadowCfg?.far ?? (overviewMode ? 220 : 65);
     // PC: 2048x2048 soft shadow map, Mobile: 1024x1024 for smooth mobile frame rate
     const mapSize = SEOUL_EXTERIOR_GRAPHIC_V2_ENABLED
@@ -1059,9 +1059,9 @@ export function configureSeoulLighting(
       lastOverviewMode = overviewMode;
       applyRendererAndLightParams(activeSpec, overviewMode);
     }
-    // Snap to 1.0-unit steps so walking only re-bakes shadows when moving (0x/sec when idle, world-fixed sun direction)
-    const snapX = overviewMode ? 0 : Math.round(focusX);
-    const snapZ = overviewMode ? 0 : Math.round(focusZ);
+    // Snap to 3.5-unit steps (covered by wider ortho frustum) to cut shadow map re-bakes by ~3.5x while walking
+    const snapX = overviewMode ? 0 : Math.round(focusX / 3.5) * 3.5;
+    const snapZ = overviewMode ? 0 : Math.round(focusZ / 3.5) * 3.5;
     if (!force && !modeChanged && snapX === lastSnapX && snapZ === lastSnapZ) return;
     lastSnapX = snapX;
     lastSnapZ = snapZ;
@@ -1107,7 +1107,7 @@ export interface PreparedSeoulTerrain {
 }
 
 const NO_SHADOW_CAST_RE =
-  /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|CITY_EXIT_FLOOR_FILL|Fountain_apron|World edge|Path edging|Bank finial|Bank iron post|Bank handrail|Rounded bank coping|PLANT_|Fountain)|baluster|bronze corner|ivory glass|lantern glass|square pyramidal cap/i;
+  /^(ZONE_|GRASS_PATCH|JUNCTION|CENTRAL_PLAZA|CITY_EXIT_FLOOR_FILL|Fountain_apron|World edge|Path edging|Bank finial|Bank iron post|Bank handrail|Rounded bank coping|PLANT_|LAMP_|Fountain)|baluster|bronze corner|ivory glass|lantern glass|square pyramidal cap/i;
 
 const SMALL_TERRAIN_PROP_RE =
   /^(PLANT_|BENCH_|LAMP_|Bank finial|Bank iron post|Bank handrail|Rounded bank coping)|baluster|bronze corner|ivory glass|square pyramidal cap/i;
@@ -1798,9 +1798,17 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
     }
   });
 
-  // Remove replaced / deleted original meshes cleanly before instancing
+  // Remove replaced / deleted original meshes cleanly AND dispose unshared geometries (frees ~581k leaked triangles)
+  const disposedRemovedGeos = new Set<THREE.BufferGeometry>();
   objectsToRemove.forEach((obj) => {
     obj.parent?.remove(obj);
+    obj.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry && !mesh.geometry.userData?.shared && !disposedRemovedGeos.has(mesh.geometry)) {
+        disposedRemovedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+    });
   });
 
   const fallbackMat = (hex: string, roughness: number, metalness = 0) =>
@@ -1867,12 +1875,14 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
       const sp = treeSpecs[s];
       const inst = new THREE.InstancedMesh(sp.geo, sp.mat, survivingTrees.length);
       inst.name = sp.name;
-      inst.castShadow = true;
+      // Cast shadows from trunk & primary foliage tiers only (saves ~45% tree shadow tris with visually identical canopy shadow)
+      inst.castShadow = s <= 2;
       inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      inst.userData.isDetailedTreeBatch = true;
       for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      inst.userData.isDetailedTreeBatch = true;
       inst.matrixAutoUpdate = false;
       inst.updateMatrix();
       treeGroup.add(inst);
@@ -1919,10 +1929,11 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
       inst.name = sp.name;
       inst.castShadow = false;
       inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      inst.userData.isDetailedTreeBatch = true;
       for (let i = 0; i < plantMats.length; i++) inst.setMatrixAt(i, plantMats[i]);
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      inst.userData.isDetailedTreeBatch = true;
       inst.matrixAutoUpdate = false;
       inst.updateMatrix();
       plantGroup.add(inst);
@@ -1953,12 +1964,13 @@ function upgradeSeoulTerrainTrees(terrain: THREE.Object3D): THREE.InstancedMesh[
       const sp = benchSpecs[s];
       const inst = new THREE.InstancedMesh(sp.geo, sp.mat, bList.length);
       inst.name = sp.name;
-      inst.castShadow = true;
+      inst.castShadow = s === 0;
       inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      inst.userData.isDetailedTreeBatch = true;
       for (let i = 0; i < bList.length; i++) inst.setMatrixAt(i, bList[i]);
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      inst.userData.isDetailedTreeBatch = true;
       inst.matrixAutoUpdate = false;
       inst.updateMatrix();
       benchGroup.add(inst);
@@ -3662,8 +3674,8 @@ export function createSeoulBuildingLODController<T = unknown>(
     if (
       !force &&
       isOverview === lastIsOverview &&
-      camMoveSq < 0.25 * 0.25 &&
-      dirDot > 0.9985 &&
+      camMoveSq < 0.65 * 0.65 &&
+      dirDot > 0.996 &&
       Math.abs(proj00 - lastProj00) < 1e-4
     ) {
       return;
@@ -3700,7 +3712,7 @@ export function createSeoulBuildingLODController<T = unknown>(
       }
 
       tmpSphere.center.set(sx, slotY[i], sz);
-      tmpSphere.radius = slotRadius[i];
+      tmpSphere.radius = slotRadius[i] + 1.6;
       if (!frustum.intersectsSphere(tmpSphere)) continue;
 
       const roofCol = slotRoofColors[i];

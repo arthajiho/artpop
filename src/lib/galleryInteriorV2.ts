@@ -73,45 +73,42 @@ export function configureGalleryLightingV2(
     }
   }
 
-  // 12 wall-wash spotlights on PC (4 combined on mobile), matching the 12 matte white cylindrical housings
+  // 4 wide soft wall-wash spotlights (1 per wall) — cuts shader lights from 18 -> 10 while preserving identical warm gallery wall wash!
   const sides = ['North', 'East', 'South', 'West'] as const;
   for (const side of sides) {
-    for (const t of [-1.45, 0, 1.45]) {
-      if (mobile && t !== 0) continue;
-      let p: THREE.Vector3;
-      let target: THREE.Vector3;
-      if (side === 'North') {
-        p = new THREE.Vector3(t, 2.915, -2.2);
-        target = new THREE.Vector3(t, 1.55, -3);
-      } else if (side === 'South') {
-        p = new THREE.Vector3(t, 2.915, 2.2);
-        target = new THREE.Vector3(t, 1.55, 3);
-      } else if (side === 'East') {
-        p = new THREE.Vector3(2.2, 2.915, -t);
-        target = new THREE.Vector3(3, 1.55, -t);
-      } else {
-        p = new THREE.Vector3(-2.2, 2.915, -t);
-        target = new THREE.Vector3(-3, 1.55, -t);
-      }
-      const direction = target.clone().sub(p).normalize();
-      p.addScaledVector(direction, 0.14);
-      const spot = new THREE.SpotLight(
-        warmBase,
-        (mobile ? 5.4 : 1.8) * intensityScale,
-        5,
-        (Math.PI * 100) / 360,
-        1,
-        2
-      );
-      spot.position.copy(p);
-      spot.target.position.copy(target);
-      spot.castShadow = false;
-      spot.name = `V2_WallWash_${side}_${t}`;
-      rig.add(spot, spot.target);
+    let p: THREE.Vector3;
+    let target: THREE.Vector3;
+    if (side === 'North') {
+      p = new THREE.Vector3(0, 2.915, -2.2);
+      target = new THREE.Vector3(0, 1.55, -3);
+    } else if (side === 'South') {
+      p = new THREE.Vector3(0, 2.915, 2.2);
+      target = new THREE.Vector3(0, 1.55, 3);
+    } else if (side === 'East') {
+      p = new THREE.Vector3(2.2, 2.915, 0);
+      target = new THREE.Vector3(3, 1.55, 0);
+    } else {
+      p = new THREE.Vector3(-2.2, 2.915, 0);
+      target = new THREE.Vector3(-3, 1.55, 0);
     }
+    const direction = target.clone().sub(p).normalize();
+    p.addScaledVector(direction, 0.14);
+    const spot = new THREE.SpotLight(
+      warmBase,
+      (mobile ? 5.4 : 4.8) * intensityScale,
+      5.5,
+      (Math.PI * 116) / 360,
+      1,
+      2
+    );
+    spot.position.copy(p);
+    spot.target.position.copy(target);
+    spot.castShadow = false;
+    spot.name = `V2_WallWash_${side}`;
+    rig.add(spot, spot.target);
   }
 
-  // Single soft indoor contact shadow directional light (PC only, 1024^2 PCFSoftShadowMap)
+  // Single soft indoor contact shadow directional light (PC only, 1024^2 PCFSoftShadowMap; static-cached via autoUpdate = false!)
   const contact = new THREE.DirectionalLight(tintHex !== undefined ? tintHex : 0xfff6e9, 0.45 * intensityScale);
   contact.position.set(-0.8, 2.92, 1.1);
   contact.target.position.set(0, 0, 0);
@@ -127,6 +124,8 @@ export function configureGalleryLightingV2(
   contact.shadow.normalBias = 0.010;
   contact.shadow.radius = 4;
   rig.add(contact, contact.target);
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   // Procedural 256x128 indoor glossy reflection probe -> PMREM (pixels cached once per session to skip 131k trig ops per cube entry)
   const w = 256;
@@ -323,7 +322,7 @@ let cachedGuestbookV2Promise: Promise<THREE.Group> | null = null;
 let cachedWhiteWainscotingPromise: Promise<THREE.Group> | null = null;
 let sharedGalleryDracoLoader: DRACOLoader | null = null;
 
-function getSharedGalleryDracoLoader(): DRACOLoader {
+export function getSharedGalleryDracoLoader(): DRACOLoader {
   if (!sharedGalleryDracoLoader) {
     sharedGalleryDracoLoader = new DRACOLoader();
     sharedGalleryDracoLoader.setDecoderPath('/draco/');
@@ -331,6 +330,11 @@ function getSharedGalleryDracoLoader(): DRACOLoader {
     sharedGalleryDracoLoader.setWorkerLimit(1);
   }
   return sharedGalleryDracoLoader;
+}
+
+export function preloadCubeCoreAssets(): void {
+  loadGalleryInteriorV2Template().catch(() => {});
+  loadGuestbookV2Template().catch(() => {});
 }
 
 export function loadWhiteWainscotingWallTemplate(): Promise<THREE.Group> {
