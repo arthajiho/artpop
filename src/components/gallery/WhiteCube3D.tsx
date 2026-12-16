@@ -60,6 +60,8 @@ import {
 } from '@/lib/galleryInteriorV2';
 import {
   getCachedArtworkImage,
+  getOrCreateSharedArtworkTexture,
+  getSharedWhitePlaceholderTexture,
   loadArtworkImageDeduped,
   preloadArtworkImages,
 } from '@/lib/artworkImageCache';
@@ -465,7 +467,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     realtimeSyncRef.current?.updateNickname(nextNick);
     if (selfProfileTargetRef.current && user) {
       selfProfileTargetRef.current.name = nextNick;
-      if (user.buildingName) selfProfileTargetRef.current.buildingName = user.buildingName;
+      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
       if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
       if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
     }
@@ -2405,12 +2407,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     artworkPreviewGroup.visible = false;
     scene.add(artworkPreviewGroup);
     let artworkPreviewPickMesh: THREE.Mesh | null = null;
-    let artworkPreviewTexUrl = '';
     let artworkPreviewTex: THREE.Texture | null = null;
     let artworkPreviewOutlineMat: THREE.MeshBasicMaterial | null = null;
     let artworkPreviewSignature = '';
-    const artworkPreviewLoader = new THREE.TextureLoader();
-    artworkPreviewLoader.setCrossOrigin('anonymous');
 
     const positionArtworkPreviewOnWall = (
       wall: 'north' | 'south' | 'west',
@@ -2484,25 +2483,27 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
         const canvasDepth = 0.044;
         const previewEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
-        const previewFaceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+        const previewFaceMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: getSharedWhitePlaceholderTexture(),
+          roughness: 0.42,
+        });
 
         if (aw.imageUrl) {
-          if (aw.imageUrl === artworkPreviewTexUrl && artworkPreviewTex) {
-            previewFaceMat.map = artworkPreviewTex;
+          const loadUrl = aw.imageUrl;
+          const expectedSig = sig;
+          const cachedPreviewImg = getCachedArtworkImage(loadUrl);
+          if (cachedPreviewImg && cachedPreviewImg.complete && cachedPreviewImg.naturalWidth > 0) {
+            const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, cachedPreviewImg, isCustomCube);
+            artworkPreviewTex = sharedTex;
+            previewFaceMat.map = sharedTex;
             previewFaceMat.needsUpdate = true;
           } else {
-            const loadUrl = aw.imageUrl;
-            const expectedSig = sig;
-            artworkPreviewLoader.load(loadUrl, (loadedTex) => {
-              if (isSceneDisposed || artworkPreviewSignature !== expectedSig) {
-                loadedTex.dispose();
-                return;
-              }
-              if (isCustomCube) loadedTex.colorSpace = THREE.SRGBColorSpace;
-              if (artworkPreviewTex && artworkPreviewTex !== loadedTex) artworkPreviewTex.dispose();
-              artworkPreviewTex = loadedTex;
-              artworkPreviewTexUrl = loadUrl;
-              previewFaceMat.map = loadedTex;
+            loadArtworkImageDeduped(loadUrl, 'high').then((loadedImg) => {
+              if (!loadedImg || isSceneDisposed || artworkPreviewSignature !== expectedSig) return;
+              const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, loadedImg, isCustomCube);
+              artworkPreviewTex = sharedTex;
+              previewFaceMat.map = sharedTex;
               previewFaceMat.needsUpdate = true;
             });
           }
@@ -2712,22 +2713,24 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         artGroup.add(shadowPlate);
 
         // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
+        // Start with shared 1x1 white placeholder map so Three.js compiles USE_MAP once (zero 18-light shader stutter on image arrival)
         const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
-        const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+        const canvasMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: getSharedWhitePlaceholderTexture(),
+          roughness: 0.42,
+        });
         const applyImgToCanvas = (imgEl: HTMLImageElement) => {
-          const tex = new THREE.Texture(imgEl);
-          if (isCustomCube) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-          }
-          tex.needsUpdate = true;
+          const tex = getOrCreateSharedArtworkTexture(art.imageUrl, imgEl, isCustomCube);
           canvasMat.map = tex;
           canvasMat.needsUpdate = true;
         };
+        const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
         const cachedImg = getCachedArtworkImage(art.imageUrl);
         if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
           applyImgToCanvas(cachedImg);
         } else {
-          loadArtworkImageDeduped(art.imageUrl).then((loadedImg) => {
+          loadArtworkImageDeduped(art.imageUrl, wallPrio).then((loadedImg) => {
             if (!loadedImg || isSceneDisposed || myArtGen !== artworkBuildGen) return;
             applyImgToCanvas(loadedImg);
           });
@@ -3871,13 +3874,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     );
     syncArtworkPlacementPreview();
 
-    // Quietly pre-warm sponsor GLB templates (TeddyBear, Monstera) after initial mount so sponsoring renders in 0ms!
+    // Quietly pre-warm sponsor GLB templates (TeddyBear, Monstera) AFTER wall artworks finish downloading so they never compete with artworks!
     const sponsorPrewarmTimer = !isPlaza
       ? window.setTimeout(() => {
           if (isSceneDisposed) return;
           loadCachedSponsorGlbTemplate('teddy');
           loadCachedSponsorGlbTemplate('monstera');
-        }, 250)
+        }, 2200)
       : null;
 
     // 9. Controls Handlers (including 3D Direct Furniture/Prop & Artwork Wall Drag/Click-to-Place Mode)
@@ -4947,7 +4950,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       syncArtworkPlacementPreviewRef.current = null;
       redrawWallPosterRef.current = null;
       if (artworkPreviewTex) {
-        artworkPreviewTex.dispose();
+        if (!artworkPreviewTex.userData?.shared) {
+          artworkPreviewTex.dispose();
+        }
         artworkPreviewTex = null;
       }
       if (isPlaza) {

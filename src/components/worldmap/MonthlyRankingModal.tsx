@@ -6,6 +6,7 @@ import {
   fetchMonthlyRankingsFromSupabase,
   MonthlyArtistRankEntry,
   MonthlyRankingsResult,
+  subscribeMonthlyRankingsRealtime,
 } from '@/lib/supabase';
 import { useUser } from '@/context/UserContext';
 
@@ -61,8 +62,17 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
   useEffect(() => {
     if (!isOpen) return;
     loadRankings();
+    const unsubRealtime = subscribeMonthlyRankingsRealtime(() => {
+      loadRankings();
+    });
+    const onArtistsUpdated = () => {
+      loadRankings();
+    };
+    window.addEventListener('oag-artists-updated', onArtistsUpdated);
     return () => {
       loadSeqRef.current += 1;
+      unsubRealtime();
+      window.removeEventListener('oag-artists-updated', onArtistsUpdated);
     };
   }, [isOpen, loadRankings]);
 

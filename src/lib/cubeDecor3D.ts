@@ -68,16 +68,24 @@ const CUBE_FLOOR_TEXTURE_SPECS: Record<
   },
 };
 
+const cachedFloorTexMap = new Map<string, THREE.Texture>();
+const cachedWallTexMap = new Map<string, THREE.Texture>();
+
 export function createCubeFloorMaterial(floorId: string): THREE.MeshStandardMaterial {
   const spec = CUBE_FLOOR_TEXTURE_SPECS[floorId];
   if (spec) {
-    const loader = new THREE.TextureLoader();
-    const tex = loader.load(spec.url);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(spec.repeat, spec.repeat);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    let tex = cachedFloorTexMap.get(floorId);
+    if (!tex) {
+      const loader = new THREE.TextureLoader();
+      tex = loader.load(spec.url);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(spec.repeat, spec.repeat);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.userData.shared = true;
+      cachedFloorTexMap.set(floorId, tex);
+    }
 
     return new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -148,13 +156,18 @@ const CUBE_WALL_TEXTURE_SPECS: Record<
 export function createCubeWallMaterials(wallpaperId: string): CubeWallStyleSpec {
   const spec = CUBE_WALL_TEXTURE_SPECS[wallpaperId];
   if (spec) {
-    const loader = new THREE.TextureLoader();
-    const wallMap = loader.load(spec.url);
-    wallMap.wrapS = THREE.RepeatWrapping;
-    wallMap.wrapT = THREE.RepeatWrapping;
-    wallMap.repeat.set(spec.repeatX, spec.repeatY);
-    wallMap.colorSpace = THREE.SRGBColorSpace;
-    wallMap.anisotropy = 4;
+    let wallMap = cachedWallTexMap.get(wallpaperId);
+    if (!wallMap) {
+      const loader = new THREE.TextureLoader();
+      wallMap = loader.load(spec.url);
+      wallMap.wrapS = THREE.RepeatWrapping;
+      wallMap.wrapT = THREE.RepeatWrapping;
+      wallMap.repeat.set(spec.repeatX, spec.repeatY);
+      wallMap.colorSpace = THREE.SRGBColorSpace;
+      wallMap.anisotropy = 4;
+      wallMap.userData.shared = true;
+      cachedWallTexMap.set(wallpaperId, wallMap);
+    }
 
     const wallMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,

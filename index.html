@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>ART POP | 온라인 문화 공간</title>
+  <link rel="preconnect" href="https://efauvcchgmgaphrdlimg.supabase.co" crossorigin="anonymous" />
+  <link rel="dns-prefetch" href="https://efauvcchgmgaphrdlimg.supabase.co" />
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js CDN -->
@@ -660,11 +662,11 @@
         <!-- Left: Zoom Controls -->
         <div class="pointer-events-auto bg-[#fffdf9] px-2.5 py-1.5 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-1.5 text-xs font-bold text-[#543b24]">
           <button type="button" onclick="event.stopPropagation(); stepWorldMapZoom(-0.12)" title="축소" class="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center transition-colors">➖</button>
-          <span id="mapZoomLabel" class="min-w-[42px] text-center font-mono text-[11px] text-stone-700">85%</span>
+          <span id="mapZoomLabel" class="min-w-[42px] text-center font-mono text-[11px] text-stone-700">136%</span>
           <button type="button" onclick="event.stopPropagation(); stepWorldMapZoom(0.12)" title="확대" class="w-7 h-7 rounded-xl bg-[#f3ead8] hover:bg-[#e5d5b5] flex items-center justify-center transition-colors">➕</button>
           <div class="w-px h-4 bg-[#dfd2be] mx-0.5"></div>
           <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(0.50)" class="px-2 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] transition-colors">전체보기</button>
-          <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(0.88)" class="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] transition-colors">기본</button>
+          <button type="button" onclick="event.stopPropagation(); setWorldMapZoom(1.36)" class="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] transition-colors">기본</button>
         </div>
 
         <!-- Right: Moved to #globalRightNavHud so it is always visible across WorldMap & Gallery/Cubes -->
@@ -1024,7 +1026,7 @@
 
         <div id="modalArtTransformWrap" style="transform: translate(0px, 0px) scale(1); transition: transform 0.14s ease-out;" class="relative flex items-center justify-center max-w-full max-h-full">
           <div class="relative shadow-2xl overflow-hidden bg-black">
-            <img id="modalArtImg" src="" alt="" loading="lazy" decoding="async" draggable="false" class="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none" />
+            <img id="modalArtImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none" />
           </div>
         </div>
 
@@ -1149,7 +1151,7 @@
     </div>
 
     <div id="lightboxArtTransformWrap" style="transform: translate(0px, 0px) scale(1); transition: transform 0.14s ease-out;" class="flex items-center justify-center max-w-[94vw] max-h-[86vh]">
-      <img id="lightboxArtImg" src="" alt="" loading="lazy" decoding="async" draggable="false" class="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-sm shadow-2xl pointer-events-none select-none" />
+      <img id="lightboxArtImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-sm shadow-2xl pointer-events-none select-none" />
     </div>
 
     <div class="absolute bottom-4 left-1/2 -translate-x-1/2 text-[11px] px-3 py-1 rounded-full bg-black/70 text-stone-300 border border-white/10 pointer-events-none">
@@ -3763,7 +3765,7 @@
       }
     }
 
-    // 프로필 갱신 전용 (비밀번호 변경 시 artpop_change_password 반환값 검증 + profiles/artists UPDATE 결과 확인)
+    // 프로필 갱신 전용 (비밀번호 변경 전 중복 사전 검증 + artpop_change_password 반환값 검증 + 부분 컬럼 UPDATE 지원)
     async function sbUpsertProfile(u, prevPw, options) {
       if (!u?.id) return { ok: false, error: '로그인 계정 정보를 찾을 수 없습니다.' };
       if (!sbClient) return { ok: true, passwordChanged: Boolean(options?.changePassword) };
@@ -3774,6 +3776,30 @@
           if (!prevPw) {
             return { ok: false, error: '비밀번호를 변경하려면 현재 비밀번호를 입력해주세요.' };
           }
+          // 동시 수정 시 닉네임·핸드폰번호 중복 충돌로 비밀번호만 먼저 바뀌는 반쪽 저장 방지
+          try {
+            const ownArtistNorm = u.artistId ? sbNormalizeArtistUuid(u.artistId) : '';
+            const normPhone = typeof normalizePhoneDigits === 'function' ? normalizePhoneDigits(u.phone || '') : String(u.phone || '').replace(/\D/g, '');
+            const { data: dupData, error: dupErr } = await sbClient.rpc('artpop_check_member_duplicates', {
+              p_user_id: null,
+              p_nickname: String(u.nickname || '').trim() || null,
+              p_phone: normPhone || null,
+              p_is_artist: Boolean(u.isArtist),
+              p_exclude_user_id: String(u.id || '').trim().toLowerCase() || null,
+              p_exclude_artist_id: (ownArtistNorm && sbIsUuid(ownArtistNorm)) ? ownArtistNorm : null
+            });
+            if (!dupErr) {
+              const dupRow = Array.isArray(dupData) ? dupData[0] : dupData;
+              const dupField = String(dupRow?.dup_field || 'ok');
+              if (dupField !== 'ok') {
+                return {
+                  ok: false,
+                  passwordChanged: false,
+                  error: String(dupRow?.message || '이미 사용 중인 회원 정보가 있습니다.')
+                };
+              }
+            }
+          } catch (preChkErr) {}
           const curHash = await sbHashPassword(u.id, prevPw);
           const newHash = await sbHashPassword(u.id, u.pw);
           const { data: pwChangedData, error: pwErr } = await sbClient.rpc('artpop_change_password', {
@@ -3815,11 +3841,17 @@
             : friendly;
         };
 
+        const partialPatch =
+          options?.strictUpdate && options?.profilePatch && typeof options.profilePatch === 'object'
+            ? options.profilePatch
+            : null;
+
         if (u.isArtist) {
-          // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
+          // 기존 작가 행이 있으면 관리자 설정 및 동시 수정 가능한 코인/다이아/인테리어를 보존하고 필요한 프로필 컬럼만 갱신
+          const artistUpdatePayload = partialPatch || sbArtistMemberToUpdatePatch(u);
           const { data: updatedRows, error: updErr } = await sbClient
             .from('artists')
-            .update(sbArtistMemberToUpdatePatch(u))
+            .update(artistUpdatePayload)
             .eq('user_id', u.id)
             .select('id');
           if (updErr) {
@@ -3845,11 +3877,12 @@
           return { ok: true, passwordChanged };
         }
 
-        // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (user_id + building_name 포함)
+        // 일반 유저 회원 정보 -> profiles 테이블에만 저장 (부분 수정 시 타 기기의 코인/다이아/인테리어 덮어쓰기 방지)
         if (options?.strictUpdate) {
+          const profileUpdatePayload = partialPatch || sbUserToRow(u);
           const { data: updatedProf, error: profErr } = await sbClient
             .from('profiles')
-            .update(sbUserToRow(u))
+            .update(profileUpdatePayload)
             .eq('user_id', u.id)
             .select('user_id');
           if (profErr) {
@@ -4081,14 +4114,27 @@
           );
           artists = [...mappedArtists, ...mappedProfileRooms, ...missingEssentials];
           saveArtistsData();
+          if (typeof updateWorldMapSearchDropdownOnly === 'function') {
+            updateWorldMapSearchDropdownOnly();
+          }
           if (!document.getElementById('viewWorldMap')?.classList.contains('hidden')) {
             renderCottageBuildings();
           }
           if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
             const refreshed = artists.find(a => a.id === currentArtist.id);
             if (refreshed) {
+              const prevPosterSig = `${currentArtist.name || ''}|${currentArtist.nickname || ''}|${currentArtist.buildingName || ''}|${currentArtist.bio || ''}`;
+              const nextPosterSig = `${refreshed.name || ''}|${refreshed.nickname || ''}|${refreshed.buildingName || ''}|${refreshed.bio || ''}`;
               currentArtist = refreshed;
               refreshGalleryHeaderAndStrip(currentArtist);
+              if (prevPosterSig !== nextPosterSig && typeof gRedrawWallPosterFn === 'function') {
+                gRedrawWallPosterFn(currentArtist);
+              }
+            }
+          }
+          if (!document.getElementById('modalMonthlyRanking')?.classList.contains('hidden')) {
+            if (typeof scheduleMonthlyRankingRefreshHtml === 'function') {
+              scheduleMonthlyRankingRefreshHtml();
             }
           }
         }
@@ -4548,7 +4594,7 @@
       if (!sbClient || !artistId) return { hasMore: false, count: 0 };
       const resolvedAid = sbNormalizeArtistUuid(artistId);
       const safeOffset = Math.max(0, Math.floor(Number(opts.offset || 0)));
-      const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit || SB_SPONSORSHIP_PAGE_LIMIT))));
+      const safeLimit = Math.max(1, Math.min(300, Math.floor(Number(opts.limit || SB_SPONSORSHIP_PAGE_LIMIT))));
       const appendMode = Boolean(opts.append && safeOffset > 0);
       try {
         if (safeOffset === 0) {
@@ -4707,7 +4753,7 @@
             renderGallerySponsoredProps();
           }
           if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
-            renderGuestbookPage(guestbookCurrentPage);
+            renderGuestbookPage(guestbookCurrentPage, true);
           }
         }
         return { hasMore, count: dbRecords.length };
@@ -4745,6 +4791,21 @@
       return { ok: true };
     }
 
+    function sbNotifyGlobalSponsorshipChangedHtml(artistId, itemType) {
+      const resolvedAid = artistId ? sbNormalizeArtistUuid(artistId) : '';
+      const normType = String(itemType || '').trim().toLowerCase();
+      if (normType !== 'guestbook' && typeof scheduleMonthlyRankingRefreshHtml === 'function') {
+        scheduleMonthlyRankingRefreshHtml();
+      }
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const bc = new BroadcastChannel('artpop-sponsorships-global-v1');
+          bc.postMessage({ artistId: resolvedAid, itemType: normType, ts: Date.now() });
+          bc.close();
+        } catch (e) {}
+      }
+    }
+
     function sbMergeIncomingSponsorshipHtml(artistId, rawRec, opts = {}) {
       if (!artistId || !rawRec) return false;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
@@ -4755,18 +4816,18 @@
       if (sponsorships[resolvedAid].some(r => r && r.id === norm.id)) return false;
       sponsorships[resolvedAid] = [norm, ...sponsorships[resolvedAid]];
       guestbookNextOffsetByArtist[resolvedAid] = Math.max(
-        sponsorships[resolvedAid].length,
+        (guestbookNextOffsetByArtist[resolvedAid] || SB_SPONSORSHIP_PAGE_LIMIT) + 1,
         SB_SPONSORSHIP_PAGE_LIMIT
       );
       saveSponsorshipsData(resolvedAid);
       if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
         const countEl = document.getElementById('guestbookCount');
         if (countEl) countEl.innerText = sbGetMergedArtistSponsorships(resolvedAid).length;
-        if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+        if (norm.type !== 'guestbook' && !document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
           renderGallerySponsoredProps();
         }
         if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
-          renderGuestbookPage(guestbookCurrentPage);
+          renderGuestbookPage(guestbookCurrentPage, true);
         }
       }
       return true;
@@ -4778,6 +4839,7 @@
       sbMarkSponsorshipUnsynced(resolvedAid, prop);
       // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
       sbBroadcastSponsorshipToRoom(resolvedAid, prop);
+      sbNotifyGlobalSponsorshipChangedHtml(resolvedAid, prop.type);
       if (!sbClient) return;
 
       const insertTask = (async () => {
@@ -4813,7 +4875,68 @@
       });
     }
 
-    function loadArtworkImageDedupedHtml(url) {
+    function getSharedWhitePlaceholderTexHtml() {
+      if (!window.__artpopSharedWhiteTex) {
+        const data = new Uint8Array([255, 255, 255, 255]);
+        const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+        if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+        tex.needsUpdate = true;
+        tex.userData = { shared: true };
+        window.__artpopSharedWhiteTex = tex;
+      }
+      return window.__artpopSharedWhiteTex;
+    }
+
+    function getOrCreateSharedArtworkTexHtml(url, imgEl, useSrgb) {
+      if (!window.__artpopSharedArtworkTexCache) window.__artpopSharedArtworkTexCache = new Map();
+      const cache = window.__artpopSharedArtworkTexCache;
+      const key = (useSrgb ? 'srgb:' : 'lin:') + url;
+      if (url && !url.startsWith('blob:') && cache.has(key)) {
+        const hit = cache.get(key);
+        cache.delete(key);
+        cache.set(key, hit);
+        return hit;
+      }
+      let source = imgEl;
+      const nw = imgEl.naturalWidth || imgEl.width || 0;
+      const nh = imgEl.naturalHeight || imgEl.height || 0;
+      const MAX_DIM = 1024;
+      if (nw > MAX_DIM || nh > MAX_DIM) {
+        const sc = MAX_DIM / Math.max(nw, nh);
+        const dw = Math.max(1, Math.round(nw * sc));
+        const dh = Math.max(1, Math.round(nh * sc));
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = dw; cv.height = dh;
+          const ctx = cv.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(imgEl, 0, 0, dw, dh);
+            source = cv;
+          }
+        } catch (e) {}
+      }
+      const tex = new THREE.Texture(source);
+      if (useSrgb && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      if (url && !url.startsWith('blob:')) {
+        tex.userData = { shared: true };
+        if (cache.size >= 64) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey) {
+            const oldTex = cache.get(oldestKey);
+            cache.delete(oldestKey);
+            if (oldTex) { oldTex.userData = {}; try { oldTex.dispose(); } catch (e) {} }
+          }
+        }
+        cache.set(key, tex);
+      }
+      return tex;
+    }
+
+    function loadArtworkImageDedupedHtml(url, priority = 'high') {
       if (!url || typeof url !== 'string') return Promise.resolve(null);
       if (!window.__artpopArtworkImageCache) window.__artpopArtworkImageCache = new Map();
       if (!window.__artpopArtworkImagePending) window.__artpopArtworkImagePending = new Map();
@@ -4826,28 +4949,44 @@
         return Promise.resolve(hit);
       }
       if (pending.has(url)) return pending.get(url);
-      const p = new Promise((resolve) => {
+      const attemptLoad = (targetUrl, attempt) => new Promise((resolve) => {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.decoding = 'async';
-        try { img.fetchPriority = 'high'; } catch (e) {}
+        try { img.fetchPriority = priority; } catch (e) {}
         img.onload = () => {
-          pending.delete(url);
-          if (img.naturalWidth > 0 && !url.startsWith('blob:')) {
-            if (cache.has(url)) cache.delete(url);
-            else if (cache.size >= 64) {
-              const oldest = cache.keys().next().value;
-              if (oldest) cache.delete(oldest);
-            }
-            cache.set(url, img);
+          if (img.naturalWidth <= 0) { resolve(null); return; }
+          if (typeof img.decode === 'function') {
+            img.decode().catch(() => {}).finally(() => resolve(img));
+          } else {
+            resolve(img);
           }
-          resolve(img.naturalWidth > 0 ? img : null);
         };
         img.onerror = () => {
-          pending.delete(url);
-          resolve(null);
+          if (attempt < 2 && !targetUrl.startsWith('data:') && !targetUrl.startsWith('blob:')) {
+            setTimeout(() => {
+              const retryUrl = attempt === 1 && !targetUrl.includes('artpop_retry=')
+                ? targetUrl + (targetUrl.includes('?') ? '&' : '?') + 'artpop_retry=1'
+                : targetUrl;
+              attemptLoad(retryUrl, attempt + 1).then(resolve);
+            }, attempt === 0 ? 350 : 900);
+          } else {
+            resolve(null);
+          }
         };
-        img.src = url;
+        img.src = targetUrl;
+      });
+      const p = attemptLoad(url, 0).then((img) => {
+        pending.delete(url);
+        if (img && img.naturalWidth > 0 && !url.startsWith('blob:')) {
+          if (cache.has(url)) cache.delete(url);
+          else if (cache.size >= 64) {
+            const oldest = cache.keys().next().value;
+            if (oldest) cache.delete(oldest);
+          }
+          cache.set(url, img);
+        }
+        return img && img.naturalWidth > 0 ? img : null;
       });
       pending.set(url, p);
       return p;
@@ -4855,9 +4994,14 @@
 
     function preloadArtworkImagesHtml(artworksList) {
       if (!Array.isArray(artworksList) || artworksList.length === 0) return;
-      for (let i = 0; i < artworksList.length; i++) {
-        const url = artworksList[i] && artworksList[i].imageUrl;
-        if (typeof url === 'string' && url.length > 0) loadArtworkImageDedupedHtml(url);
+      const wallOrder = { north: 0, west: 1, east: 2, south: 3 };
+      const ordered = artworksList
+        .map((a, idx) => ({ url: a && a.imageUrl, wall: String((a && a.wall) || 'north').toLowerCase(), idx }))
+        .filter(e => typeof e.url === 'string' && e.url.length > 0)
+        .sort((a, b) => (wallOrder[a.wall] ?? 1) - (wallOrder[b.wall] ?? 1) || a.idx - b.idx);
+      for (let i = 0; i < ordered.length; i++) {
+        const prio = ordered[i].wall === 'north' ? 'high' : ordered[i].wall === 'south' ? 'low' : 'auto';
+        loadArtworkImageDedupedHtml(ordered[i].url, prio);
       }
     }
 
@@ -4899,7 +5043,10 @@
               sbRunArtistSelectWithPlotFallback((cols) =>
                 sbClient.from('artists').select(cols).eq('id', resolvedAid).limit(1).maybeSingle()
               ),
-              sbClient.from('artworks').select(SB_ARTWORK_SELECT_COLUMNS).eq('artist_id', resolvedAid).order('created_at', { ascending: true })
+              sbClient.from('artworks').select(SB_ARTWORK_SELECT_COLUMNS).eq('artist_id', resolvedAid).order('created_at', { ascending: true }).then((res) => {
+                if (!res.error && Array.isArray(res.data) && res.data.length > 0) preloadArtworkImagesHtml(res.data.map(sbRowToArtwork));
+                return res;
+              })
             ]);
             if (!artRes.error && artRes.data) {
               const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
@@ -4912,7 +5059,10 @@
               sbRunArtistSelectWithPlotFallback((cols) =>
                 sbClient.from('artists').select(cols).eq('id', resolvedAid).limit(1).maybeSingle()
               ),
-              sbClient.from('artworks').select(SB_ARTWORK_SELECT_COLUMNS).eq('artist_id', resolvedAid).order('created_at', { ascending: true }),
+              sbClient.from('artworks').select(SB_ARTWORK_SELECT_COLUMNS).eq('artist_id', resolvedAid).order('created_at', { ascending: true }).then((res) => {
+                if (!res.error && Array.isArray(res.data) && res.data.length > 0) preloadArtworkImagesHtml(res.data.map(sbRowToArtwork));
+                return res;
+              }),
               sbClient.from('profiles').select(SB_PUBLIC_PROFILE_CUBE_SELECT_COLUMNS).or(`cube_id.eq.${resolvedAid},id.eq.${resolvedAid}`).limit(1).maybeSingle()
             ]);
             const awList = (!awRes.error && Array.isArray(awRes.data)) ? awRes.data.map(sbRowToArtwork) : [];
@@ -4979,6 +5129,17 @@
             ]);
             currentArtist = updated;
             refreshGalleryHeaderAndStrip(currentArtist);
+            if (
+              currentSelectedArtwork &&
+              !document.getElementById('modalArtwork')?.classList.contains('hidden') &&
+              Array.isArray(updated.artworks)
+            ) {
+              const latestAw = updated.artworks.find(aw => aw && aw.id === currentSelectedArtwork.id);
+              if (latestAw) {
+                currentSelectedArtwork = latestAw;
+                if (typeof updateModalCounts === 'function') updateModalCounts();
+              }
+            }
             if (prevDecorKey !== nextDecorKey) {
               const onlyWallOrFloor =
                 typeof gApplyWallAndFloorFn === 'function' &&
@@ -5113,10 +5274,12 @@
       if (!cached || !row) return true;
       const nextVisible = row.hide_from_world_map === undefined ? !cached.hideFromWorldMap : Boolean(row.hide_from_world_map);
       const nextHideFromMap = !nextVisible;
+      const nextNick = String(row.nickname || row.name || '');
+      const nextBuilding = String(row.building_name || '') || (nextNick + '의 갤러리');
+      const cachedBuilding = String(cached.buildingName || '') || ((cached.nickname || cached.name || '') + '의 갤러리');
       return (
-        String(row.name || '') !== String(cached.name || '') ||
-        String(row.nickname || row.name || '') !== String(cached.nickname || cached.name || '') ||
-        String(row.building_name || '') !== String(cached.buildingName || '') ||
+        nextNick !== String(cached.nickname || cached.name || '') ||
+        nextBuilding !== cachedBuilding ||
         sbNormalizeArtistBuildingType(row.building_type, { id: cached.id }) !== cached.buildingType ||
         sbNormalizeArtistRoofColor(row.theme_color) !== cached.roofColor ||
         nextHideFromMap !== Boolean(cached.hideFromWorldMap) ||
@@ -5139,22 +5302,42 @@
     let sbRealtimeSingleArtistId = null;
     let sbRealtimeSponsorTimer = null;
     let sbRealtimeSponsorPendingId = null;
+    let sbRealtimeRankingTimer = null;
     let sbRealtimeFollowsTimer = null;
     let sbRealtimeReconnectTimer = null;
     let sbRealtimeSafetyInterval = null;
     let sbMainRealtimeChannel = null;
+    let sbGlobalSponsorBroadcastChannel = null;
     let sbMainRealtimeSeq = 0;
     let sbMainRealtimeSubscribed = false;
     let sbRealtimeLifecycleBound = false;
+
+    function scheduleMonthlyRankingRefreshHtml() {
+      const modal = document.getElementById('modalMonthlyRanking');
+      if (!modal || modal.classList.contains('hidden')) return;
+      if (sbRealtimeRankingTimer) clearTimeout(sbRealtimeRankingTimer);
+      sbRealtimeRankingTimer = setTimeout(() => {
+        sbRealtimeRankingTimer = null;
+        const m = document.getElementById('modalMonthlyRanking');
+        if (m && !m.classList.contains('hidden') && typeof refreshMonthlyRankingModal === 'function') {
+          refreshMonthlyRankingModal(true);
+        }
+      }, 350);
+    }
 
     function sbStopRealtimeSubscriptions() {
       sbMainRealtimeSubscribed = false;
       if (sbRealtimeArtistsTimer) { clearTimeout(sbRealtimeArtistsTimer); sbRealtimeArtistsTimer = null; }
       if (sbRealtimeSingleArtistTimer) { clearTimeout(sbRealtimeSingleArtistTimer); sbRealtimeSingleArtistTimer = null; }
       if (sbRealtimeSponsorTimer) { clearTimeout(sbRealtimeSponsorTimer); sbRealtimeSponsorTimer = null; }
+      if (sbRealtimeRankingTimer) { clearTimeout(sbRealtimeRankingTimer); sbRealtimeRankingTimer = null; }
       if (sbRealtimeFollowsTimer) { clearTimeout(sbRealtimeFollowsTimer); sbRealtimeFollowsTimer = null; }
       if (sbRealtimeReconnectTimer) { clearTimeout(sbRealtimeReconnectTimer); sbRealtimeReconnectTimer = null; }
       if (sbRealtimeSafetyInterval) { clearInterval(sbRealtimeSafetyInterval); sbRealtimeSafetyInterval = null; }
+      if (sbGlobalSponsorBroadcastChannel) {
+        try { sbGlobalSponsorBroadcastChannel.close(); } catch (e) {}
+        sbGlobalSponsorBroadcastChannel = null;
+      }
       if (sbClient && sbMainRealtimeChannel) {
         const ch = sbMainRealtimeChannel;
         sbMainRealtimeChannel = null;
@@ -5384,6 +5567,12 @@
             }
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, (payload) => {
+            if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
+              const rawType = String(payload.new?.item_type || payload.old?.item_type || '').trim().toLowerCase();
+              if (rawType !== 'guestbook') {
+                scheduleMonthlyRankingRefreshHtml();
+              }
+            }
             if (!currentArtist) return;
             const curAid = sbNormalizeArtistUuid(currentArtist.id);
             const rawAid = payload.new?.artist_id || payload.old?.artist_id || '';
@@ -5440,6 +5629,24 @@
             }
           });
         sbMainRealtimeChannel = ch;
+        if (typeof BroadcastChannel !== 'undefined') {
+          try {
+            sbGlobalSponsorBroadcastChannel = new BroadcastChannel('artpop-sponsorships-global-v1');
+            sbGlobalSponsorBroadcastChannel.onmessage = (ev) => {
+              const data = ev && ev.data ? ev.data : {};
+              if (data.itemType !== 'guestbook') {
+                scheduleMonthlyRankingRefreshHtml();
+              }
+              if (
+                data.artistId &&
+                currentArtist &&
+                sbNormalizeArtistUuid(currentArtist.id) === sbNormalizeArtistUuid(data.artistId)
+              ) {
+                scheduleSponsorSync(currentArtist.id);
+              }
+            };
+          } catch (e) {}
+        }
         sbRealtimeSafetyInterval = setInterval(() => {
           if (document.hidden) return;
           if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
@@ -6419,22 +6626,24 @@
         ? currentUser.artistId
         : undefined;
 
-      for (let i = 0; i < users.length; i++) {
-        const u = users[i];
-        if (!u) continue;
-        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
-        if (String(u.nickname || '').trim().toLowerCase() === targetNick) {
-          return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
-        }
-      }
-      if (Array.isArray(artists)) {
-        for (let i = 0; i < artists.length; i++) {
-          const a = artists[i];
-          if (!a || a.isPlaza || a.isCafe) continue;
-          if (ownArtistId && a.id === ownArtistId) continue;
-          const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
-          if (aNick && aNick === targetNick) {
+      if (!sbClient) {
+        for (let i = 0; i < users.length; i++) {
+          const u = users[i];
+          if (!u) continue;
+          if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+          if (String(u.nickname || '').trim().toLowerCase() === targetNick) {
             return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+          }
+        }
+        if (Array.isArray(artists)) {
+          for (let i = 0; i < artists.length; i++) {
+            const a = artists[i];
+            if (!a || a.isPlaza || a.isCafe) continue;
+            if (ownArtistId && a.id === ownArtistId) continue;
+            const aNick = String(a.nickname || a.name || '').trim().toLowerCase();
+            if (aNick && aNick === targetNick) {
+              return '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.';
+            }
           }
         }
       }
@@ -6490,15 +6699,17 @@
       const targetPhone = normalizePhoneDigits(phone);
       if (!targetPhone) return null;
       const excludeLower = String(excludeUserId || '').trim().toLowerCase();
-      for (let i = 0; i < users.length; i++) {
-        const u = users[i];
-        if (!u) continue;
-        if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
-        if (Boolean(u.isArtist) !== Boolean(isArtist)) continue;
-        if (normalizePhoneDigits(u.phone || '') === targetPhone) {
-          return isArtist
-            ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
-            : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+      if (!sbClient) {
+        for (let i = 0; i < users.length; i++) {
+          const u = users[i];
+          if (!u) continue;
+          if (excludeLower && String(u.id || '').trim().toLowerCase() === excludeLower) continue;
+          if (Boolean(u.isArtist) !== Boolean(isArtist)) continue;
+          if (normalizePhoneDigits(u.phone || '') === targetPhone) {
+            return isArtist
+              ? '이미 작가 회원으로 가입된 핸드폰번호입니다.'
+              : '이미 일반 회원으로 가입된 핸드폰번호입니다.';
+          }
         }
       }
       if (sbClient) {
@@ -7655,6 +7866,7 @@
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
       } catch (e) {}
       sbSingleArtistCache.clear();
       sbVisitedGalleriesInSession.clear();
@@ -7957,6 +8169,14 @@
       document.getElementById('userCoins').innerText = currentUser.coins.toLocaleString() + ' P';
       const diaEl = document.getElementById('userDiamonds');
       if (diaEl) diaEl.innerText = (currentUser.diamonds ?? 100).toLocaleString() + ' D';
+      const modalDiaEl = document.getElementById('modalUserCoins');
+      if (modalDiaEl && !document.getElementById('modalArtwork')?.classList.contains('hidden')) {
+        modalDiaEl.innerText = '💎 ' + (currentUser.diamonds ?? 100).toLocaleString() + ' D';
+      }
+      const studioCoinsEl = document.getElementById('studioCoinsValue');
+      if (studioCoinsEl && !document.getElementById('modalArtistStudio')?.classList.contains('hidden')) {
+        studioCoinsEl.innerText = (currentUser.coins ?? 0).toLocaleString() + ' P';
+      }
       document.getElementById('playerSpriteName').innerText = currentUser.nickname;
       if (typeof sbStartGlobalOnlinePresence === 'function') {
         sbStartGlobalOnlinePresence(currentUser);
@@ -8028,8 +8248,14 @@
     }
 
     // ================= MY PAGE =================
+    let myPageCloseTimer = null;
+
     function openMyPageModal() {
       if (!currentUser) return;
+      if (myPageCloseTimer) {
+        clearTimeout(myPageCloseTimer);
+        myPageCloseTimer = null;
+      }
       playTone('click');
       document.getElementById('myId').value = currentUser.id;
       document.getElementById('myName').value = currentUser.name;
@@ -8046,6 +8272,10 @@
     }
 
     function closeMyPageModal() {
+      if (myPageCloseTimer) {
+        clearTimeout(myPageCloseTimer);
+        myPageCloseTimer = null;
+      }
       playTone('click');
       document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
       document.getElementById('modalMyPage').classList.add('hidden');
@@ -8182,7 +8412,7 @@
           showMyPageError('비밀번호를 변경하려면 현재 비밀번호를 입력해주세요.');
           return;
         }
-        if (currentUser.pw && curPw !== currentUser.pw) {
+        if (!sbClient && currentUser.pw && curPw !== currentUser.pw) {
           showMyPageError('현재 비밀번호가 일치하지 않습니다.');
           return;
         }
@@ -8241,7 +8471,17 @@
         const remoteRes = await sbUpsertProfile(
           candidateUser,
           newPw ? (curPw || prevPw) : undefined,
-          { strictUpdate: true, changePassword: Boolean(newPw) }
+          {
+            strictUpdate: true,
+            changePassword: Boolean(newPw),
+            profilePatch: {
+              name: nextName,
+              nickname: nextNickname,
+              email: nextEmail,
+              phone: nextPhone,
+              updated_at: new Date().toISOString()
+            }
+          }
         );
 
         if (!remoteRes || !remoteRes.ok) {
@@ -8327,7 +8567,9 @@
           notice.classList.remove('hidden');
         }
 
-        setTimeout(() => {
+        if (myPageCloseTimer) clearTimeout(myPageCloseTimer);
+        myPageCloseTimer = setTimeout(() => {
+          myPageCloseTimer = null;
           closeMyPageModal();
         }, 1200);
       } finally {
@@ -8495,7 +8737,7 @@
     let wmCleanupSharedFn = null;
     let wmResumeLoopFn = null;
     let wmLastVisualKey = '';
-    let wmZoom = 0.85;
+    let wmZoom = 1.36;
     let wmWheelBound = false;
     let wmDragBound = false;
     let wmIsPointerDown = false;
@@ -8661,17 +8903,18 @@
       syncMobileJoystickVisibilityHtml();
     }
 
+    const DEFAULT_WORLDMAP_ZOOM_HTML = 1.36;
     const SEOUL_WORLD_BOUNDS_HTML = { minX: -48.67, maxX: 40.70, minZ: -34.27, maxZ: 29.61 };
     const SEOUL_SPAWN_HTML = { x: 0, z: 3.0, angle: Math.PI };
     let wmLoadedSeoulPlots = [];
     let wmOrbit = isCompactMobileViewportHtml()
-      ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-      : { yaw: 0.0, pitch: 0.52, distance: 5.6 };
+      ? { yaw: 0.0, pitch: 0.56, distance: Number((7.6 / DEFAULT_WORLDMAP_ZOOM_HTML).toFixed(3)) }
+      : { yaw: 0.0, pitch: 0.52, distance: Number((5.6 / DEFAULT_WORLDMAP_ZOOM_HTML).toFixed(3)) };
     let wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
 
     function saveWorldMapReturnState() {
       try {
-        sessionStorage.setItem('oag_worldmap_return_state_v7_seoul', JSON.stringify({
+        sessionStorage.setItem('oag_worldmap_return_state_v8_seoul', JSON.stringify({
           x: wmCharPos.x,
           z: wmCharPos.z,
           angle: wmCharPos.angle,
@@ -8684,7 +8927,7 @@
 
     function restoreWorldMapReturnState() {
       try {
-        const raw = sessionStorage.getItem('oag_worldmap_return_state_v7_seoul');
+        const raw = sessionStorage.getItem('oag_worldmap_return_state_v8_seoul');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const x = Number(parsed?.x);
@@ -8705,13 +8948,14 @@
     function resetWorldMapReturnState() {
       wmCharPos = { x: SEOUL_SPAWN_HTML.x, z: SEOUL_SPAWN_HTML.z, angle: SEOUL_SPAWN_HTML.angle };
       wmOrbit = isCompactMobileViewportHtml()
-        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.52, distance: 5.6 };
+        ? { yaw: 0.0, pitch: 0.56, distance: Number((7.6 / DEFAULT_WORLDMAP_ZOOM_HTML).toFixed(3)) }
+        : { yaw: 0.0, pitch: 0.52, distance: Number((5.6 / DEFAULT_WORLDMAP_ZOOM_HTML).toFixed(3)) };
       try {
         sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
       } catch (e) {}
     }
     restoreWorldMapReturnState();
@@ -8853,15 +9097,17 @@
       const baseDist = mobile ? 7.6 : 5.6;
       const maxDist = mobile ? 18.0 : 16.0;
       if (nextZoom <= 0.52) {
+        wmZoom = 0.50;
         wmOrbit.distance = maxDist;
         wmOrbit.pitch = 0.66;
         wmOrbit.yaw = 0;
-      } else if (Math.abs(nextZoom - 0.88) < 0.02) {
-        wmOrbit.distance = baseDist;
+      } else if (Math.abs(nextZoom - DEFAULT_WORLDMAP_ZOOM_HTML) < 0.02) {
+        wmZoom = DEFAULT_WORLDMAP_ZOOM_HTML;
+        wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / DEFAULT_WORLDMAP_ZOOM_HTML));
         wmOrbit.pitch = mobile ? 0.56 : 0.52;
       } else {
-        wmZoom = Math.max(0.32, Math.min(1.60, Number(nextZoom) || 0.88));
-        wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / (wmZoom / 0.88)));
+        wmZoom = Math.max(0.32, Math.min(1.80, Number(nextZoom) || DEFAULT_WORLDMAP_ZOOM_HTML));
+        wmOrbit.distance = Math.max(2.8, Math.min(maxDist, baseDist / wmZoom));
       }
       applyWorldMapZoom();
     }
@@ -12812,12 +13058,12 @@
         list
           .map(
             a =>
-              `${a.id}:${a.name}:${a.nickname || ''}:${a.buildingName}:${a.roofColor}:${a.plotCode || ''}:${a.x},${a.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+              `${a.id}:${a.nickname || a.name}:${a.buildingType || ''}:${a.roofColor}:${a.plotCode || ''}:${a.x},${a.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
           )
           .join('|') +
         '__' +
         (currentUser
-          ? `${currentUser.id}:${currentUser.nickname}:${currentUser.isArtist ? 1 : 0}:${currentUser.artistId || ''}:${JSON.stringify(currentUser.characterCustom || null)}`
+          ? `${currentUser.id}:${currentUser.isArtist ? 1 : 0}:${currentUser.artistId || ''}:${JSON.stringify(currentUser.characterCustom || null)}`
           : 'guest');
 
       if (wmScene && wmRenderer && nextVisualKey === wmLastVisualKey) {
@@ -17441,15 +17687,18 @@
             shadowPlate.position.set(0, 0, 0.004);
             artGroup.add(shadowPlate);
 
-            // Frameless 3D Protruding Canvas Block (테두리가 없는 액자처럼 살짝 튀어나온 입체 캔버스)
-            const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+            // Frameless 3D Protruding Canvas Block (1x1 white placeholder map avoids shader recompile stall on image arrival)
+            const canvasMat = new THREE.MeshStandardMaterial({
+              color: 0xffffff,
+              map: getSharedWhitePlaceholderTexHtml(),
+              roughness: 0.42
+            });
             const applyLoadedAwImgHtml = (imgEl) => {
-              const tex = new THREE.Texture(imgEl);
-              if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
-              tex.needsUpdate = true;
+              const tex = getOrCreateSharedArtworkTexHtml(aw.imageUrl, imgEl, isCustomCube);
               canvasMat.map = tex;
               canvasMat.needsUpdate = true;
             };
+            const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
             const imgCache = window.__artpopArtworkImageCache;
             const cachedAwImg = imgCache && aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
             if (cachedAwImg && cachedAwImg.complete && cachedAwImg.naturalWidth > 0) {
@@ -17457,7 +17706,7 @@
               imgCache.set(aw.imageUrl, cachedAwImg);
               applyLoadedAwImgHtml(cachedAwImg);
             } else {
-              loadArtworkImageDedupedHtml(aw.imageUrl).then((loadedImg) => {
+              loadArtworkImageDedupedHtml(aw.imageUrl, wallPrio).then((loadedImg) => {
                 if (!loadedImg || gScene !== activeGallerySceneRef || myGen !== gArtworkGen) return;
                 applyLoadedAwImgHtml(loadedImg);
               });
@@ -17487,7 +17736,7 @@
         }
 
         if (isIncrementalUpdate && !isPlaza) {
-          renderGallerySponsoredProps();
+          renderGallerySponsoredProps(true);
         }
         if (typeof gSyncArtworkPlacementPreviewFn === 'function') {
           gSyncArtworkPlacementPreviewFn();
@@ -17649,7 +17898,7 @@
 
       // 8. RENDER PHYSICAL SPONSORED PROPS ON WALLS (POST-ITS) & FLOOR
       if (!isPlaza) {
-        renderGallerySponsoredProps();
+        renderGallerySponsoredProps(true);
       }
 
       // 9. CONTROLS (including 3D Direct Furniture/Prop Drag & Click-to-Place)
@@ -19174,8 +19423,55 @@
     // RENDER TRUE 360° 3D SPONSORED PROPS (WALL-MOUNTED POST-ITS + NON-OVERLAPPING MULTI-ROW FLOOR PROPS)
     let propMeshes = [];
     let currentGalleryWallObstacles = { north: [], east: [], south: [], west: [] };
+    let gLastSponsoredPropsScene = null;
+    let gLastSponsoredPropsSig = '';
 
-    function renderGallerySponsoredProps() {
+    function renderGallerySponsoredProps(force = false) {
+      if (!currentArtist || !gScene) {
+        if (gSponsorExpiryTimer) {
+          clearTimeout(gSponsorExpiryTimer);
+          gSponsorExpiryTimer = null;
+        }
+        propMeshes.forEach(m => {
+          if (gScene) gScene.remove(m);
+          disposeThreeObject(m);
+        });
+        propMeshes = [];
+        clickableMeshes = clickableMeshes.filter(m => m.type !== 'prop');
+        gLastSponsoredPropsScene = null;
+        gLastSponsoredPropsSig = '';
+        return;
+      }
+
+      const nowMs = Date.now();
+      const artistProps = sbGetMergedArtistSponsorships(currentArtist.id);
+
+      // 48시간 이내 후원 아이템만 3D 공간에 전시 (오래된 순으로 슬롯 안정 배치 · 방명록은 영구 유지)
+      const ordered = [...artistProps]
+        .filter((sp) => sbIsSponsorItemActiveOnScene(sp, nowMs))
+        .sort((a, b) => {
+          const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
+          const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
+          return tA - tB;
+        });
+
+      const resolvedSigAid = sbNormalizeArtistUuid(currentArtist.id);
+      const nextPropsSig =
+        resolvedSigAid +
+        '|' +
+        ordered
+          .map(
+            (sp) =>
+              `${sp.id}:${sp.type}:${sp.wall || ''}:${sp.wallPos ?? ''}:${sp.sender || ''}:${sp.message || ''}`
+          )
+          .join(',') +
+        '|' +
+        (Array.isArray(gDecorObstacles) ? gDecorObstacles.length : 0);
+
+      if (!force && gLastSponsoredPropsScene === gScene && gLastSponsoredPropsSig === nextPropsSig) {
+        return;
+      }
+
       if (gSponsorExpiryTimer) {
         clearTimeout(gSponsorExpiryTimer);
         gSponsorExpiryTimer = null;
@@ -19186,28 +19482,18 @@
       });
       propMeshes = [];
       clickableMeshes = clickableMeshes.filter(m => m.type !== 'prop');
-      if (!currentArtist || !gScene) return;
+      gLastSponsoredPropsScene = gScene;
+      gLastSponsoredPropsSig = nextPropsSig;
 
-      const nowMs = Date.now();
-      const artistProps = sbGetMergedArtistSponsorships(currentArtist.id);
       const nextExpiryDelay = sbGetNextSponsorExpiryDelayMs(artistProps, nowMs);
       if (nextExpiryDelay !== null) {
         gSponsorExpiryTimer = setTimeout(() => {
           gSponsorExpiryTimer = null;
           if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene && currentArtist) {
-            renderGallerySponsoredProps();
+            renderGallerySponsoredProps(true);
           }
         }, nextExpiryDelay);
       }
-
-      // 48시간 이내 후원 아이템만 3D 공간에 전시 (오래된 순으로 슬롯 안정 배치 · 방명록은 영구 유지)
-      const ordered = [...artistProps]
-        .filter((sp) => sbIsSponsorItemActiveOnScene(sp, nowMs))
-        .sort((a, b) => {
-          const tA = sbGetSponsorshipTimestampMs(a) ?? 0;
-          const tB = sbGetSponsorshipTimestampMs(b) ?? 0;
-          return tA - tB;
-        });
       const shared = getSponsorSharedTextures();
 
       const wallPostitCounts = { north: 0, east: 0, south: 0, west: 0 };
@@ -19869,7 +20155,8 @@
       const medEl = document.getElementById('modalArtMedium');
       medEl.innerText = currentArtist.bio || (isPlaza ? '야외 시티 스카이라인 & 분수 광장' : isCafe ? '스페셜티 로스터리 & 디저트 카페' : '포근한 마이룸 아지트');
       medEl.classList.remove('hidden');
-      document.getElementById('modalArtArtist').innerText = isPlaza ? `${currentArtist.name} (중앙 광장)` : isCafe ? `${currentArtist.name} (로스터리)` : `${currentArtist.name} 님의 마이룸`;
+      const displayArtistNick = currentArtist.nickname || currentArtist.name;
+      document.getElementById('modalArtArtist').innerText = isPlaza ? `${currentArtist.name} (중앙 광장)` : isCafe ? `${currentArtist.name} (로스터리)` : `${displayArtistNick} 님의 마이룸`;
       const yearEl = document.getElementById('modalArtYear');
       yearEl.innerText = isPlaza ? 'PLAZA' : isCafe ? 'CAFE' : 'CUBE';
       yearEl.classList.remove('hidden');
@@ -19903,7 +20190,7 @@
       const cleanDesc = (currentSelectedArtwork.desc || currentSelectedArtwork.description || '').trim();
 
       document.getElementById('modalArtImg').src = currentSelectedArtwork.imageUrl;
-      document.getElementById('modalArtArtist').innerText = currentArtist.name + ' 작가';
+      document.getElementById('modalArtArtist').innerText = (currentArtist.nickname || currentArtist.name) + ' 작가';
 
       const titleEl = document.getElementById('modalArtTitle');
       titleEl.innerText = cleanTitle || '무제';
@@ -20145,7 +20432,12 @@
         const saved = localStorage.getItem(GUESTBOOK_DAILY_KEY);
         if (!saved) return false;
         const parsed = JSON.parse(saved);
-        return parsed?.[`${writerKey}:${targetRoomId}`] === getTodayDateString();
+        const normRoomId = sbNormalizeArtistUuid(targetRoomId);
+        const today = getTodayDateString();
+        return (
+          parsed?.[`${writerKey}:${normRoomId}`] === today ||
+          parsed?.[`${writerKey}:${targetRoomId}`] === today
+        );
       } catch (e) {
         return false;
       }
@@ -20162,7 +20454,8 @@
             if (v === today) parsed[k] = today;
           });
         }
-        parsed[`${writerKey}:${targetRoomId}`] = today;
+        const normRoomId = sbNormalizeArtistUuid(targetRoomId);
+        parsed[`${writerKey}:${normRoomId}`] = today;
         localStorage.setItem(GUESTBOOK_DAILY_KEY, JSON.stringify(parsed));
       } catch (e) {}
     }
@@ -20205,7 +20498,7 @@
           ? '로그인 후 방명록을 작성할 수 있습니다.'
           : alreadyWrote
           ? '오늘 이미 이 큐브에 방명록을 남겼습니다'
-          : `${currentArtist.name}님에게 한마디를 남겨보세요.`;
+          : `${currentArtist.isPlaza || currentArtist.isCafe || currentArtist.isGrand ? currentArtist.name : (currentArtist.nickname || currentArtist.name)}님에게 한마디를 남겨보세요.`;
         inputEl.className = isDisabled
           ? 'flex-1 px-3.5 py-2.5 rounded-xl bg-stone-100 border border-stone-200 text-xs text-stone-400 outline-none cursor-not-allowed'
           : 'flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#dfd4c5] text-xs text-stone-800 outline-none focus:border-[#7c4f24]';
@@ -20353,8 +20646,9 @@
       }
     }
 
-    function renderGuestbookPage(page) {
+    function renderGuestbookPage(page, preserveScroll = false) {
       const list = document.getElementById('guestbookList');
+      const prevScrollTop = preserveScroll && list ? list.scrollTop : 0;
       const pagination = document.getElementById('guestbookPagination');
       const resolvedAid = currentArtist ? sbNormalizeArtistUuid(currentArtist.id) : '';
       const artistProps = currentArtist ? sbGetMergedArtistSponsorships(currentArtist.id) : [];
@@ -20363,9 +20657,12 @@
       guestbookCurrentPage = Math.min(Math.max(1, page), totalPages);
 
       const isRoom = Boolean(currentArtist && currentArtist.isUserRoom);
+      const gbDisplayName = currentArtist
+        ? (currentArtist.isPlaza || currentArtist.isCafe || currentArtist.isGrand ? currentArtist.name : (currentArtist.nickname || currentArtist.name))
+        : '';
       document.getElementById('guestbookTitle').innerText = isRoom
-        ? `${currentArtist.name}의 응원 방명록`
-        : `${currentArtist.name} 작가의 응원 방명록`;
+        ? `${gbDisplayName}의 응원 방명록`
+        : `${gbDisplayName} 작가의 응원 방명록`;
 
       const subEl = document.getElementById('guestbookSubtitle');
 
@@ -20418,7 +20715,7 @@
           </div>
         `;
       }).join('') + loadMoreHtml;
-      list.scrollTop = 0;
+      list.scrollTop = preserveScroll ? prevScrollTop : 0;
 
       const visiblePages = getVisibleGuestbookPages(guestbookCurrentPage, totalPages);
       const isFirst = guestbookCurrentPage <= 1;
@@ -20489,21 +20786,24 @@
       const viewModeEl = document.getElementById('stModalViewMode');
       const editFormEl = document.getElementById('stModalEditForm');
 
+      const stDisplayName = currentArtist
+        ? (isPlaza || isCafe || isGrand ? currentArtist.name : (currentArtist.nickname || currentArtist.name))
+        : '';
       if (isRoomOwner && editFormEl && viewModeEl) {
         viewModeEl.classList.add('hidden');
         editFormEl.classList.remove('hidden');
         const ownerTitleEl = document.getElementById('stEditOwnerTitle');
-        if (ownerTitleEl) ownerTitleEl.innerText = `${currentArtist.name}의 방`;
+        if (ownerTitleEl) ownerTitleEl.innerText = `${stDisplayName}의 방`;
         document.getElementById('stEditBuildingName').value = currentArtist.buildingName || '';
         document.getElementById('stEditBio').value = currentArtist.bio || '';
         document.getElementById('stEditStatement').value = currentArtist.statement || '';
       } else {
         if (editFormEl) editFormEl.classList.add('hidden');
         if (viewModeEl) viewModeEl.classList.remove('hidden');
-        document.getElementById('stName').innerText = isPlaza || isCafe || isGrand ? currentArtist.name : isRoom ? `${currentArtist.name}의 방` : `${currentArtist.name} 작가`;
+        document.getElementById('stName').innerText = isPlaza || isCafe || isGrand ? stDisplayName : isRoom ? `${stDisplayName}의 방` : `${stDisplayName} 작가`;
         const stBldgEl = document.getElementById('stBuilding');
         if (stBldgEl) {
-          const showStBldg = Boolean(currentArtist.buildingName && currentArtist.buildingName !== currentArtist.name);
+          const showStBldg = Boolean(currentArtist.buildingName && currentArtist.buildingName !== stDisplayName);
           stBldgEl.innerText = showStBldg ? currentArtist.buildingName : '';
           stBldgEl.classList.toggle('hidden', !showStBldg);
         }
@@ -23636,12 +23936,12 @@
       renderMonthlyRankingBody();
     }
 
-    async function refreshMonthlyRankingModal() {
+    async function refreshMonthlyRankingModal(silent = false) {
       const body = document.getElementById('monthlyRankingBody');
       const titleEl = document.getElementById('monthlyRankingTitle');
       const now = new Date();
       if (titleEl) titleEl.innerText = `${now.getFullYear()}년 ${now.getMonth() + 1}월 랭킹`;
-      if (body) {
+      if (body && !silent) {
         body.innerHTML = `
           <div class="py-12 text-center text-[#8c735e]">
             <div class="w-6 h-6 border-2 border-amber-200 border-t-amber-600 rounded-full animate-spin mx-auto mb-2.5"></div>

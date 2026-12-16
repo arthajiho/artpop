@@ -302,7 +302,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
               <img
                 src={displayImgUrl}
                 alt={artwork?.title || artist.buildingName}
-                loading="lazy"
+                crossOrigin="anonymous"
                 decoding="async"
                 draggable={false}
                 className="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
@@ -325,7 +325,9 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
           <div>
             <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-[#8c735e]">
               <span>
-                {artist.isUserRoom ? `${artist.name} 님의 마이룸` : `${artist.name} 작가`}
+                {artist.isUserRoom
+                  ? `${artist.nickname || artist.name} 님의 마이룸`
+                  : `${artist.nickname || artist.name} 작가`}
               </span>
               {artwork && artwork.year?.trim() && (
                 <>
@@ -595,7 +597,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
           <img
             src={displayImgUrl}
             alt={artwork?.title || artist.buildingName}
-            loading="lazy"
+            crossOrigin="anonymous"
             decoding="async"
             draggable={false}
             className="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-sm shadow-2xl pointer-events-none select-none"

@@ -30,6 +30,7 @@ import {
   isSupabaseConfigured,
   pickRandomRoomTarget,
   subscribeGalleryRealtime,
+  subscribeWorldMapRealtime,
   normalizeArtistUuid,
 } from '@/lib/supabase';
 import { preloadArtworkImages } from '@/lib/artworkImageCache';
@@ -252,9 +253,9 @@ const MemoizedCubePosterModal = React.memo<CubePosterModalProps>(
               <h3 className="text-lg font-bold text-[#292524]">
                 {artist.isPlaza || artist.isCafe || artist.isGrand
                   ? artist.name
-                  : `${artist.name} 작가`}
+                  : `${artist.nickname || artist.name} 작가`}
               </h3>
-              {artist.buildingName && artist.buildingName !== artist.name && (
+              {artist.buildingName && artist.buildingName !== (artist.nickname || artist.name) && (
                 <p className="text-xs text-[#8c735e] mt-0.5">{artist.buildingName}</p>
               )}
             </div>
@@ -405,7 +406,17 @@ export default function GalleryPage() {
       });
     };
     window.addEventListener('oag-artists-updated', onArtistsUpdated);
-    return () => window.removeEventListener('oag-artists-updated', onArtistsUpdated);
+    // Keep Search dropdown, Random Room, and Ranking artist lookups live while inside ANY cube
+    const unsubGlobalArtists = subscribeWorldMapRealtime(async () => {
+      const refreshed = await fetchArtistsFromSupabase(false).catch(() => null);
+      if (refreshed && refreshed.length > 0) {
+        setAllArtistsList(refreshed);
+      }
+    });
+    return () => {
+      window.removeEventListener('oag-artists-updated', onArtistsUpdated);
+      unsubGlobalArtists();
+    };
   }, [artistId]);
 
   useEffect(() => {
@@ -590,7 +601,10 @@ export default function GalleryPage() {
       setSponsorships((prev) => {
         if (prev.some((r) => r.id === incoming.id)) return prev;
         const next = [incoming, ...prev];
-        sponsorshipsNextOffsetRef.current = Math.max(next.length, SPONSORSHIP_PAGE_LIMIT);
+        sponsorshipsNextOffsetRef.current = Math.max(
+          sponsorshipsNextOffsetRef.current + 1,
+          SPONSORSHIP_PAGE_LIMIT
+        );
         return next;
       });
     };
@@ -601,6 +615,12 @@ export default function GalleryPage() {
         const liveFound = await fetchSingleArtistFromSupabase(artistId);
         if (!active || !liveFound) return;
         setArtist(liveFound);
+        // 열려 있는 ArtworkModal의 후원 카운트/작품 정보도 실시간 동기화
+        setSelectedArtwork((prevAw) => {
+          if (!prevAw) return null;
+          const updatedAw = liveFound.artworks.find((aw) => aw.id === prevAw.id);
+          return updatedAw || prevAw;
+        });
         setAllArtistsList((prev) =>
           prev.some((a) => a.id === liveFound.id)
             ? prev.map((a) => (a.id === liveFound.id ? liveFound : a))
@@ -704,7 +724,10 @@ export default function GalleryPage() {
       setSponsorships((prev) => {
         if (prev.some((r) => r.id === incoming.id)) return prev;
         const next = [incoming, ...prev];
-        sponsorshipsNextOffsetRef.current = Math.max(next.length, SPONSORSHIP_PAGE_LIMIT);
+        sponsorshipsNextOffsetRef.current = Math.max(
+          sponsorshipsNextOffsetRef.current + 1,
+          SPONSORSHIP_PAGE_LIMIT
+        );
         return next;
       });
       if (sponsorReconcileTimerRef.current) clearTimeout(sponsorReconcileTimerRef.current);
@@ -775,7 +798,17 @@ export default function GalleryPage() {
       fetchSponsorshipsPageFromSupabase(reqArtistId, { offset: 0, limit: refreshLimit })
         .then((page) => {
           if (activeArtistIdRef.current !== reqArtistId) return;
-          setSponsorships(page.records);
+          setSponsorships((prev) => {
+            const dbIds = new Set(page.records.map((r) => r.id));
+            const recentBroadcastOnly = prev.filter((r) => {
+              if (dbIds.has(r.id)) return false;
+              const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
+              return Number.isFinite(ts) && Date.now() - ts < 15000;
+            });
+            return recentBroadcastOnly.length > 0
+              ? [...recentBroadcastOnly, ...page.records]
+              : page.records;
+          });
           setHasMoreSponsorships(page.hasMore);
           sponsorshipsNextOffsetRef.current = page.nextOffset;
         })
@@ -1994,7 +2027,7 @@ export default function GalleryPage() {
         isOpen={isGuestbookOpen}
         onClose={handleCloseGuestbook}
         artistId={artist.id}
-        artistName={artist.name}
+        artistName={artist.isPlaza || artist.isCafe || artist.isGrand ? artist.name : (artist.nickname || artist.name)}
         isUserRoom={Boolean(artist.isUserRoom)}
         isPlaza={Boolean(artist.isPlaza)}
         isCafe={Boolean(artist.isCafe)}
@@ -2002,6 +2035,7 @@ export default function GalleryPage() {
           user &&
             ((artist.userId && user.id === artist.userId) ||
               (user.artistId && normalizeArtistUuid(user.artistId) === normalizeArtistUuid(artist.id)) ||
+              user.nickname === (artist.nickname || artist.name) ||
               user.nickname === artist.name)
         )}
         sponsorships={sponsorships}

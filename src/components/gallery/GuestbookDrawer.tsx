@@ -308,7 +308,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = React.memo(({
       setFormResetSignal((prev) => prev + 1);
       if (listRef.current) listRef.current.scrollTop = 0;
     }
-  }, [isOpen, artistName]);
+  }, [isOpen, artistId]);
 
   const handleFormWritten = useCallback((createdRecord?: SponsorshipRecord) => {
     setCurrentPage(1);

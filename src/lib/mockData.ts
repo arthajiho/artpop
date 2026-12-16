@@ -106,7 +106,7 @@ export const INITIAL_ARTISTS: Artist[] = [
     avatar: '🏛️',
     bio: '로드맵 중앙 분수대 위에 자리한 아트팝의 대표 전시 공간 버블갤러리입니다.',
     statement: '버블갤러리에 오신 것을 환영합니다. 다양한 작품과 전시를 자유롭게 감상해보세요.',
-    themeColor: '#6b421d',
+    themeColor: 'auto',
     buildingType: 'atelier2',
     buildingName: '버블갤러리',
     isGrand: true,

@@ -171,6 +171,9 @@ export const Navbar: React.FC = React.memo(() => {
       if (pathname === `/gallery/${targetCubeId}`) {
         return;
       }
+      if (isSupabaseConfigured) {
+        fetchSingleArtistFromSupabase(targetCubeId).catch(() => {});
+      }
       playSfx('enter');
       router.push(`/gallery/${targetCubeId}`);
       return;

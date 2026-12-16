@@ -104,6 +104,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
         const defaultArtistIds = new Set(INITIAL_ARTISTS.map((a) => a.id));
         const savedArtistsRaw = localStorage.getItem(ARTISTS_STORAGE_KEY);
         if (savedArtistsRaw) {
@@ -278,7 +279,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
             let changed = false;
             const nextArtists = storedArtists.map((a) => {
               if (normalizeArtistUuid(a.id) !== targetCubeId) return a;
-              const nextBuilding = next.buildingName || a.buildingName;
+              const nextBuilding = next.buildingName !== undefined ? next.buildingName : a.buildingName;
               const nextBio = next.bio ?? a.bio;
               const nextStmt = next.statement ?? a.statement;
               const nextField = next.artistField ?? a.artistField;
@@ -379,6 +380,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
           sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
           sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
           sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(synced));
           localStorage.removeItem(CURRENT_USER_KEY);
         } catch {}
@@ -408,6 +410,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
         sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(foundLocal));
         localStorage.removeItem(CURRENT_USER_KEY);
         return true;
@@ -581,6 +584,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+        sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
         sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(finalUser));
         localStorage.removeItem(CURRENT_USER_KEY);
       } catch {}
@@ -599,6 +603,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+      sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
       sessionStorage.setItem('art_guest_mode_v1', 'true');
     } catch {}
   }, []);
@@ -727,7 +732,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!remoteRes.ok) {
           // 비밀번호만 먼저 변경되고 프로필 행 UPDATE가 실패한 경우 세션 캐시의 pw를 서버와 일치시킴
           if (remoteRes.passwordChanged && updated.pw) {
-            const pwSyncedUser = { ...prevUser, pw: updated.pw };
+            const latestCur = userRef.current && userRef.current.id === prevUser.id ? userRef.current : prevUser;
+            const pwSyncedUser = { ...latestCur, pw: updated.pw };
             userRef.current = pwSyncedUser;
             setUser(pwSyncedUser);
             try {
@@ -808,6 +814,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+      sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
     } catch {}
   }, [broadcastCharacterLogout]);
 
@@ -862,6 +869,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
+      sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
     } catch {}
     return { ok: true };
   }, [broadcastCharacterLogout]);

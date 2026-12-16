@@ -21,8 +21,25 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const supabaseOrigin = (() => {
+    const raw = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+    try {
+      return raw ? new URL(raw).origin : '';
+    } catch {
+      return '';
+    }
+  })();
+
   return (
     <html lang="ko">
+      <head>
+        {supabaseOrigin ? (
+          <>
+            <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={supabaseOrigin} />
+          </>
+        ) : null}
+      </head>
       <body className="antialiased min-h-screen bg-[#fbf8f2] text-stone-900 select-none">
         <UserProvider>
           <Navbar />

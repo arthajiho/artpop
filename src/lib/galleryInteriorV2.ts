@@ -8,6 +8,8 @@ export const GUESTBOOK_PLACEMENT_V2 = {
   rotation: [0, -Math.PI / 2, 0] as readonly [number, number, number],
 };
 
+let cachedInteriorProbePixels: Float32Array<ArrayBuffer> | null = null;
+
 export interface GalleryLightingV2Options {
   mobile?: boolean;
   /** Optional tint override when the user equips a non-default Cube Shop lighting preset */
@@ -126,25 +128,29 @@ export function configureGalleryLightingV2(
   contact.shadow.radius = 4;
   rig.add(contact, contact.target);
 
-  // Procedural 256x128 indoor glossy reflection probe -> PMREM (gives authentic porcelain floor sheen with zero HDRI download)
+  // Procedural 256x128 indoor glossy reflection probe -> PMREM (pixels cached once per session to skip 131k trig ops per cube entry)
   const w = 256;
   const h = 128;
-  const pixels = new Float32Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const theta = ((y + 0.5) / h) * Math.PI;
-      const phi = ((x + 0.5) / w) * 2 * Math.PI;
-      let radiance = 0.2;
-      for (let k = 0; k < 4; k++) {
-        const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
-        radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
+  let pixels = cachedInteriorProbePixels;
+  if (!pixels) {
+    pixels = new Float32Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const theta = ((y + 0.5) / h) * Math.PI;
+        const phi = ((x + 0.5) / w) * 2 * Math.PI;
+        let radiance = 0.2;
+        for (let k = 0; k < 4; k++) {
+          const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
+          radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
+        }
+        const i = ((h - 1 - y) * w + x) * 4;
+        pixels[i] = radiance;
+        pixels[i + 1] = radiance;
+        pixels[i + 2] = radiance * 0.99;
+        pixels[i + 3] = 1;
       }
-      const i = ((h - 1 - y) * w + x) * 4;
-      pixels[i] = radiance;
-      pixels[i + 1] = radiance;
-      pixels[i + 2] = radiance * 0.99;
-      pixels[i + 3] = 1;
     }
+    cachedInteriorProbePixels = pixels;
   }
   const probe = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.FloatType);
   probe.colorSpace = THREE.LinearSRGBColorSpace;

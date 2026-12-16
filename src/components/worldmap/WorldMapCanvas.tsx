@@ -286,7 +286,7 @@ const MemoizedZoomControls = React.memo<ZoomControlsProps>(
         ➖
       </button>
       <span ref={zoomLabelRef} className="min-w-[42px] text-center font-mono text-[11px] text-stone-700">
-        85%
+        136%
       </span>
       <button
         type="button"
@@ -314,7 +314,7 @@ const MemoizedZoomControls = React.memo<ZoomControlsProps>(
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          onSetZoom(0.88);
+          onSetZoom(1.36);
         }}
         className="px-2 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px]"
       >
@@ -1087,7 +1087,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const artistsRef = useRef(artists);
   artistsRef.current = artists;
 
-  const zoomRef = useRef(1.0);
+  const DEFAULT_WORLDMAP_ZOOM = 1.36;
+  const zoomRef = useRef(DEFAULT_WORLDMAP_ZOOM);
   const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
@@ -1105,14 +1106,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const [minimapRoadsD, setMinimapRoadsD] = useState('');
   const [myCubePos, setMyCubePos] = useState<{ xPct: number; zPct: number } | null>(null);
   const [landmarkPins, setLandmarkPins] = useState<MiniMapLandmarkPin[]>([]);
-  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v7_seoul';
+  const WORLDMAP_RETURN_STATE_KEY = 'oag_worldmap_return_state_v8_seoul';
   const loadSavedWorldMapState = () => {
     const mobileInit = isCompactMobileViewport();
     const fallback = {
       pos: { x: SEOUL_SPAWN_POS.x, z: SEOUL_SPAWN_POS.z, angle: SEOUL_SPAWN_POS.angle },
       orbit: mobileInit
-        ? { yaw: 0.0, pitch: 0.56, distance: 7.6 }
-        : { yaw: 0.0, pitch: 0.52, distance: 5.6 },
+        ? { yaw: 0.0, pitch: 0.56, distance: Number((7.6 / DEFAULT_WORLDMAP_ZOOM).toFixed(3)) }
+        : { yaw: 0.0, pitch: 0.52, distance: Number((5.6 / DEFAULT_WORLDMAP_ZOOM).toFixed(3)) },
     };
     if (typeof window === 'undefined') return fallback;
     try {
@@ -1214,13 +1215,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     [artists]
   );
 
-  // Stable visual signatures so coins/diamonds/visitorCount updates NEVER rebuild the 900-building 3D scene
+  // Stable visual signatures so coins/diamonds/visitorCount/buildingName-HTML updates NEVER rebuild the 900-building 3D scene
   const villageVisualKey = useMemo(
     () =>
       villageArtists
         .map(
           (a) =>
-            `${a.id}:${a.name}:${a.nickname || ''}:${a.buildingName}:${a.themeColor}:${a.buildingType}:${a.plotCode || ''}:${a.coordinates.x},${a.coordinates.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
+            `${a.id}:${a.nickname || a.name}:${a.themeColor}:${a.buildingType}:${a.plotCode || ''}:${a.coordinates.x},${a.coordinates.y}:${a.isGrand ? 1 : 0}:${a.isCafe ? 1 : 0}:${a.isPlaza ? 1 : 0}`
         )
         .join('|'),
     [villageArtists]
@@ -1242,7 +1243,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     realtimeSyncRef.current?.updateNickname(nextNick);
     if (selfProfileTargetRef.current && user) {
       selfProfileTargetRef.current.name = nextNick;
-      if (user.buildingName) selfProfileTargetRef.current.buildingName = user.buildingName;
+      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
       if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
       if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
     }
@@ -1264,8 +1265,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         wmOrbitRef.current.distance = maxDist;
         wmOrbitRef.current.pitch = 0.66;
         wmOrbitRef.current.yaw = 0;
-      } else if (Math.abs(clamped - 0.88) < 0.02 || Math.abs(clamped - 1.0) < 0.02) {
-        wmOrbitRef.current.distance = baseDist;
+      } else if (Math.abs(clamped - DEFAULT_WORLDMAP_ZOOM) < 0.02) {
+        wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / DEFAULT_WORLDMAP_ZOOM));
         wmOrbitRef.current.pitch = mobile ? 0.56 : 0.52;
       } else {
         wmOrbitRef.current.distance = Math.max(2.8, Math.min(maxDist, baseDist / clamped));
@@ -1331,6 +1332,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
     saveWorldMapReturnState();
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
+    loadGalleryInteriorV2Template().catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [user?.artistId, playSfx, router, saveWorldMapReturnState]);
@@ -1347,6 +1349,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     }
     saveWorldMapReturnState();
     fetchSingleArtistFromSupabase(picked.id).catch(() => {});
+    loadGalleryInteriorV2Template().catch(() => {});
     playSfx('enter');
     router.push(`/gallery/${picked.id}`);
   }, [user?.artistId, playSfx, router, saveWorldMapReturnState]);

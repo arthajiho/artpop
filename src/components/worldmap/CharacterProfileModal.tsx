@@ -243,8 +243,36 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         if (!cancelled) setIsHydratingProfile(false);
       });
 
+    const onArtistsUpdatedLive = () => {
+      if (cancelled || initialIsSelf) return;
+      try {
+        const pool = getStoredArtists();
+        const found = pool.find(
+          (a) =>
+            (target.id && a.id === target.id) ||
+            (target.userId && a.userId === target.userId)
+        );
+        if (!found) return;
+        setResolvedTarget((prev) => {
+          const base = prev || initialMerged;
+          return {
+            ...base,
+            id: found.id || base.id,
+            userId: found.userId || base.userId,
+            name: found.nickname || found.name || base.name,
+            buildingName: found.buildingName ?? base.buildingName,
+            bio: found.bio ?? base.bio,
+            statement: found.statement ?? base.statement,
+            characterCustom: found.characterCustom || base.characterCustom,
+          };
+        });
+      } catch {}
+    };
+    window.addEventListener('oag-artists-updated', onArtistsUpdatedLive);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('oag-artists-updated', onArtistsUpdatedLive);
     };
   }, [target, isSelfProp, user?.id, user?.artistId, user?.nickname, user?.name, user?.isArtist, user?.buildingName, user?.bio, user?.statement, userCharCustomKey]);
 

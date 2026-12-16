@@ -2378,6 +2378,39 @@ export async function updateProfileInSupabase(
   }
   let passwordChanged = false;
   try {
+    // When changing password alongside nickname/phone simultaneously, validate uniqueness FIRST
+    // so a duplicate conflict never leaves the password mutated while the profile row fails to save.
+    if (partial.pw !== undefined && partial.pw !== '' && (partial.nickname !== undefined || partial.phone !== undefined)) {
+      const targetNick = partial.nickname !== undefined ? String(partial.nickname).trim().toLowerCase() : null;
+      const targetPhone = partial.phone !== undefined ? normalizePhoneDigits(partial.phone) : null;
+      if (targetNick || targetPhone) {
+        const { data: dupData, error: dupErr } = await supabase.rpc('artpop_check_member_duplicates', {
+          p_user_id: null,
+          p_nickname: targetNick || null,
+          p_phone: targetPhone || null,
+          p_is_artist: Boolean(isArtist),
+          p_exclude_user_id: username.trim().toLowerCase(),
+          p_exclude_artist_id: partial.artistId && isUuid(normalizeArtistUuid(partial.artistId)) ? normalizeArtistUuid(partial.artistId) : null,
+        });
+        if (!dupErr) {
+          const dupRow = Array.isArray(dupData) ? dupData[0] : dupData;
+          const dupField = String(dupRow?.dup_field || 'ok');
+          if (dupField !== 'ok') {
+            return {
+              ok: false,
+              passwordChanged: false,
+              error: String(
+                dupRow?.message ||
+                  (dupField === 'nickname'
+                    ? '이미 사용 중인 활동 닉네임입니다. 다른 활동 닉네임을 입력해주세요.'
+                    : '이미 등록된 핸드폰번호입니다.')
+              ),
+            };
+          }
+        }
+      }
+    }
+
     if (partial.pw !== undefined && partial.pw !== '') {
       if (!currentPw) {
         return { ok: false, error: '비밀번호를 변경하려면 현재 비밀번호를 입력해주세요.' };
@@ -3413,6 +3446,21 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
       const localMatch = memorySingleArtistCache.get(resolvedId) || localList.find((a) => a.id === resolvedId);
       const isKnownUserRoom = Boolean(localMatch?.isUserRoom);
       const isKnownFacility = Boolean(localMatch?.isCafe || localMatch?.isPlaza || resolvedId === VILLAGE_CAFE_UUID || resolvedId === VILLAGE_PLAZA_UUID);
+      const isKnownArtistGallery = Boolean(localMatch && !isKnownUserRoom && !isKnownFacility);
+
+      const queryArtworksImmediate = () =>
+        supabase!
+          .from('artworks')
+          .select(ARTWORK_SELECT_COLUMNS)
+          .eq('artist_id', resolvedId)
+          .order('created_at', { ascending: true })
+          .then((res) => {
+            // Warm browser/WebGL artwork image downloads the instant artworks return (don't wait for artists/profiles!)
+            if (!res.error && Array.isArray(res.data) && res.data.length > 0) {
+              preloadArtworkImages(res.data.map(rowToArtwork));
+            }
+            return res;
+          });
 
       let base: Artist | null = null;
       if (isKnownUserRoom) {
@@ -3446,13 +3494,39 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
         if (!artistRes.error && artistRes.data) {
           base = rowToArtist(artistRes.data, []);
         }
+      } else if (isKnownArtistGallery) {
+        // 작가 갤러리는 artists + artworks 2건만 병렬 조회 (불필요한 profiles 쿼리 생략)
+        let [artistRes, artworksRes] = await Promise.all([
+          supabase.from('artists').select(getPublicArtistSelectColumns()).eq('id', resolvedId).limit(1).maybeSingle(),
+          queryArtworksImmediate(),
+        ]);
+        if (artistRes.error && artistsHasPlotCodeColumn && isMissingPlotCodeColumnError(artistRes.error)) {
+          artistsHasPlotCodeColumn = false;
+          artistRes = await supabase
+            .from('artists')
+            .select(PUBLIC_ARTIST_SELECT_COLUMNS_BASE)
+            .eq('id', resolvedId)
+            .limit(1)
+            .maybeSingle();
+        }
+        const fetchedArtworks = (!artworksRes.error && Array.isArray(artworksRes.data))
+          ? artworksRes.data.map(rowToArtwork)
+          : [];
+        if (!artistRes.error && artistRes.data) {
+          base = rowToArtist(artistRes.data, fetchedArtworks);
+        } else {
+          const builtIn = INITIAL_ARTISTS.find((a) => a.id === resolvedId);
+          if (builtIn) {
+            base = { ...builtIn, artworks: fetchedArtworks };
+          }
+        }
       }
 
       // 미확인 방이거나 위 단건 조회에서 못 찾은 경우에만 전체 병렬 조회
       if (!base) {
         let [artistRes, artworksRes, profileRes] = await Promise.all([
           supabase.from('artists').select(getPublicArtistSelectColumns()).eq('id', resolvedId).limit(1).maybeSingle(),
-          supabase.from('artworks').select(ARTWORK_SELECT_COLUMNS).eq('artist_id', resolvedId).order('created_at', { ascending: true }),
+          queryArtworksImmediate(),
           supabase
             .from('profiles')
             .select(PUBLIC_PROFILE_CUBE_SELECT_COLUMNS)
@@ -3686,10 +3760,12 @@ function hasArtistVisualChanged(cached: Artist | undefined, row: Record<string, 
   if (!cached || !row) return true;
   const nextVisible = row.hide_from_world_map === undefined ? !cached.hideFromWorldMap : Boolean(row.hide_from_world_map);
   const nextHideFromMap = !nextVisible;
+  const nextNick = String(row.nickname || row.name || '');
+  const nextBuilding = String(row.building_name || '') || `${nextNick}의 갤러리`;
+  const cachedBuilding = String(cached.buildingName || '') || `${cached.nickname || cached.name}의 갤러리`;
   return (
-    String(row.name || '') !== cached.name ||
-    String(row.nickname || row.name || '') !== (cached.nickname || cached.name) ||
-    String(row.building_name || '') !== cached.buildingName ||
+    nextNick !== (cached.nickname || cached.name) ||
+    nextBuilding !== cachedBuilding ||
     normalizeArtistBuildingType(row.building_type, { id: cached.id }) !== cached.buildingType ||
     normalizeArtistRoofColor(row.theme_color) !== cached.themeColor ||
     nextHideFromMap !== Boolean(cached.hideFromWorldMap) ||
@@ -3710,9 +3786,11 @@ function hasArtistVisualChanged(cached: Artist | undefined, row: Record<string, 
 function hasProfileCubeVisualChanged(cached: Artist | undefined, row: Record<string, any> | null | undefined): boolean {
   if (!cached || !row) return true;
   const nextNick = String(row.nickname || row.name || row.user_id || '');
+  const nextBuilding = String(row.building_name || '') || `${nextNick}의 큐브`;
+  const cachedBuilding = String(cached.buildingName || '') || `${cached.nickname || cached.name}의 큐브`;
   return (
     nextNick !== (cached.nickname || cached.name) ||
-    String(row.building_name || '') !== cached.buildingName ||
+    nextBuilding !== cachedBuilding ||
     String(row.bio ?? '') !== (cached.bio ?? '') ||
     String(row.statement ?? '') !== (cached.statement ?? '') ||
     JSON.stringify(extractCleanCharacterCustom(row.character_custom) || null) !== JSON.stringify(cached.characterCustom || null) ||
@@ -4296,7 +4374,7 @@ export async function fetchSponsorshipsPageFromSupabase(
 ): Promise<SponsorshipPageResult> {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   const safeOffset = Math.max(0, Math.floor(options?.offset ?? 0));
-  const safeLimit = Math.max(1, Math.min(100, Math.floor(options?.limit ?? SPONSORSHIP_PAGE_LIMIT)));
+  const safeLimit = Math.max(1, Math.min(300, Math.floor(options?.limit ?? SPONSORSHIP_PAGE_LIMIT)));
   const localFallback = getStoredSponsorships(resolvedArtistId);
 
   const buildLocalPage = (): SponsorshipPageResult => {
@@ -4560,6 +4638,7 @@ export const addSponsorshipRecord = async (
 
   // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
   broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
+  notifyGlobalSponsorshipChanged(newRecord);
 
   // Persist to Supabase DB (sponsorships + artwork sponsorship_count) in parallel in the background
   // with an in-flight barrier so UI/3D placement is instantaneous (<16ms) while room switches remain 100% consistent!
@@ -4571,6 +4650,7 @@ export const addSponsorshipRecord = async (
           if (ok) {
             // Re-broadcast once DB commit succeeds so peers who joined during the write also receive it
             broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
+            notifyGlobalSponsorshipChanged(newRecord);
           }
         }),
       ];
@@ -5857,4 +5937,106 @@ export async function resetMemberPasswordInSupabase(
     return { ok: true };
   }
   return { ok: false, error: '비밀번호를 재설정할 계정을 찾을 수 없습니다.' };
+}
+
+const GLOBAL_SPONSORSHIP_BC_NAME = 'artpop-sponsorships-global-v1';
+
+/**
+ * Emits a lightweight local + cross-tab notification whenever a sponsorship or guestbook entry
+ * is created so open Monthly Ranking modals and other tabs update instantaneously.
+ */
+export function notifyGlobalSponsorshipChanged(record?: SponsorshipRecord): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('oag-sponsorships-changed', { detail: record || null }));
+  } catch {}
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(GLOBAL_SPONSORSHIP_BC_NAME);
+      bc.postMessage({
+        type: 'sponsorship_changed',
+        id: record?.id || '',
+        artistId: record?.artistId || '',
+        itemType: record?.itemType || '',
+      });
+      bc.close();
+    }
+  } catch {}
+}
+
+/**
+ * Subscribes an open Monthly Ranking modal (on WorldMap OR inside any Cube) to live
+ * Supabase Realtime `sponsorships` INSERT/DELETE events + same-browser BroadcastChannel updates.
+ */
+export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let disposed = false;
+  let activeChannel: RealtimeChannel | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let bc: BroadcastChannel | null = null;
+
+  const triggerDebounced = () => {
+    if (disposed) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (!disposed) onChange();
+    }, 350);
+  };
+
+  const onLocalEvent = (ev: Event) => {
+    const detail = (ev as CustomEvent<SponsorshipRecord | null>).detail;
+    if (detail && detail.itemType === 'guestbook') return;
+    triggerDebounced();
+  };
+  window.addEventListener('oag-sponsorships-changed', onLocalEvent);
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(GLOBAL_SPONSORSHIP_BC_NAME);
+      bc.onmessage = (ev: MessageEvent) => {
+        if (ev.data?.itemType === 'guestbook') return;
+        triggerDebounced();
+      };
+    }
+  } catch {}
+
+  if (supabase) {
+    try {
+      const ch = supabase
+        .channel(nextUniqueChannelName('artpop-monthly-ranking-live'))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sponsorships' }, (payload) => {
+          if (disposed) return;
+          const row = payload.new as Record<string, any> | null;
+          if (row && String(row.item_type || '') === 'guestbook') return;
+          triggerDebounced();
+        })
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'sponsorships' }, () => {
+          if (disposed) return;
+          triggerDebounced();
+        })
+        .subscribe();
+      activeChannel = ch;
+    } catch {}
+  }
+
+  return () => {
+    disposed = true;
+    window.removeEventListener('oag-sponsorships-changed', onLocalEvent);
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (bc) {
+      try {
+        bc.close();
+      } catch {}
+      bc = null;
+    }
+    if (activeChannel && supabase) {
+      const prev = activeChannel;
+      activeChannel = null;
+      supabase.removeChannel(prev).catch(() => {});
+    }
+  };
 }
