@@ -105,6 +105,27 @@ function nextUniqueChannelName(baseName: string): string {
   return `${baseName}-${realtimeChannelSeq}`;
 }
 
+function isRealtimeChannelHealthy(ch: RealtimeChannel | null): boolean {
+  if (!ch || !supabase) return false;
+  const chState = String((ch as unknown as { state?: string }).state || '');
+  if (chState !== 'joined') return false;
+  try {
+    const rt = (supabase as unknown as { realtime?: { isConnected?: () => boolean } }).realtime;
+    if (rt && typeof rt.isConnected === 'function' && !rt.isConnected()) return false;
+  } catch {}
+  return true;
+}
+
+function ensureRealtimeSocketConnected(): void {
+  if (!supabase) return;
+  try {
+    const rt = (supabase as unknown as { realtime?: { isConnected?: () => boolean; connect?: () => void } }).realtime;
+    if (rt && typeof rt.isConnected === 'function' && !rt.isConnected() && typeof rt.connect === 'function') {
+      rt.connect();
+    }
+  } catch {}
+}
+
 async function removeStaleChannelsByNameAsync(channelName: string): Promise<void> {
   if (!supabase) return;
   try {
@@ -430,6 +451,8 @@ export interface RealtimePositionController {
   sendChatBubble: (text: string) => void;
   /** Immediate sponsorship broadcast to all peers currently in the same cube */
   sendSponsorEvent: (record: SponsorshipRecord) => void;
+  /** Immediate sponsorship/guestbook deletion broadcast to peers in the same cube */
+  sendSponsorDeleteEvent: (recordId: string, artistId: string) => void;
   /** Update live nickname in Presence & broadcast immediately without reconnecting */
   updateNickname: (nextNickname: string) => void;
   /** Whether this peer is currently confirmed online in Supabase Realtime Presence */
@@ -450,6 +473,7 @@ const AUTH_SYNC_CHANNEL_NAME = 'artpop-auth-sync';
 const pendingRoomTeardown = new Map<string, Promise<void>>();
 const activeRoomControllers = new Map<string, () => void>();
 const activeRoomSponsorSenders = new Map<string, (record: SponsorshipRecord) => void>();
+const activeRoomSponsorDeleteSenders = new Map<string, (recordId: string, artistId: string) => void>();
 
 function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): SponsorshipRecord | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -508,6 +532,24 @@ export function broadcastSponsorshipToRoom(artistId: string, record: Sponsorship
   }
 }
 
+export function broadcastSponsorshipDeleteToRoom(artistId: string, recordId: string): void {
+  if (typeof window === 'undefined' || !artistId || !recordId) return;
+  const resolvedAid = normalizeArtistUuid(artistId);
+  const roomId = `gallery:${resolvedAid}`;
+  const sender = activeRoomSponsorDeleteSenders.get(roomId);
+  if (sender) {
+    sender(recordId, resolvedAid);
+    return;
+  }
+  if ('BroadcastChannel' in window) {
+    try {
+      const tmpBc = new BroadcastChannel(`artpop-pos-${roomId}`);
+      tmpBc.postMessage({ type: 'sponsor_delete', peerId: 'direct', recordId, artistId: resolvedAid });
+      tmpBc.close();
+    } catch {}
+  }
+}
+
 export function createRealtimePositionSync(options: {
   roomId: string;
   peerId: string;
@@ -518,9 +560,10 @@ export function createRealtimePositionSync(options: {
   onPeerPosition: (payload: RealtimePeerPositionPayload) => void;
   onPeerChat?: (peerId: string, text: string) => void;
   onPeerSponsor?: (record: SponsorshipRecord) => void;
+  onPeerSponsorDelete?: (recordId: string, artistId: string) => void;
   onPeerLeave?: (peerId: string, userId?: string) => void;
 }): RealtimePositionController {
-  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerLeave } = options;
+  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerSponsorDelete, onPeerLeave } = options;
 
   // Synchronously dispose any stale controller on the same roomId so channels never stack on rapid navigation/remount
   const prevControllerDispose = activeRoomControllers.get(roomId);
@@ -535,6 +578,7 @@ export function createRealtimePositionSync(options: {
 
   let disposed = false;
   let leaveSent = false;
+  let softLeftForPageHide = false;
   let isSubscribed = false;
   let seqCounter = 0;
   let lastSentTime = 0;
@@ -783,6 +827,14 @@ export function createRealtimePositionSync(options: {
           const rec = normalizeBroadcastSponsorRecord(payload.record || payload, fallbackAid);
           if (rec) onPeerSponsor(rec);
         })
+        .on('broadcast', { event: 'sponsor_delete' }, ({ payload }) => {
+          if (disposed || !onPeerSponsorDelete || !payload) return;
+          if (payload.peerId && payload.peerId === peerId) return;
+          const recordId = String(payload.recordId || payload.id || '').trim();
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const targetAid = payload.artistId ? normalizeArtistUuid(String(payload.artistId)) : fallbackAid;
+          if (recordId && targetAid) onPeerSponsorDelete(recordId, targetAid);
+        })
         .on('broadcast', { event: 'leave' }, ({ payload }) => {
           if (disposed || !onPeerLeave) return;
           const leftPeerId = String(payload?.peerId || '');
@@ -945,6 +997,11 @@ export function createRealtimePositionSync(options: {
           const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
           const rec = normalizeBroadcastSponsorRecord(msg.record || msg.payload, fallbackAid);
           if (rec) onPeerSponsor(rec);
+        } else if (msg.type === 'sponsor_delete' && onPeerSponsorDelete) {
+          const recordId = String(msg.recordId || msg.id || '').trim();
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const targetAid = msg.artistId ? normalizeArtistUuid(String(msg.artistId)) : fallbackAid;
+          if (recordId && targetAid) onPeerSponsorDelete(recordId, targetAid);
         } else if (msg.type === 'leave' && onPeerLeave) {
           if (msg.peerId) activePresencePeers.delete(String(msg.peerId));
           onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
@@ -1094,6 +1151,21 @@ export function createRealtimePositionSync(options: {
     }
   };
 
+  const sendSponsorDeleteEvent = (recordId: string, artistId: string) => {
+    if (disposed || leaveSent || !recordId) return;
+    const resolvedAid = artistId ? normalizeArtistUuid(artistId) : '';
+    if (sbChannel && isSubscribed) {
+      sbChannel
+        .send({ type: 'broadcast', event: 'sponsor_delete', payload: { peerId, recordId, artistId: resolvedAid } })
+        .catch(() => {});
+    }
+    if (bcChannel) {
+      try {
+        bcChannel.postMessage({ type: 'sponsor_delete', peerId, recordId, artistId: resolvedAid });
+      } catch {}
+    }
+  };
+
   const updateNickname = (nextNickname: string) => {
     const clean = String(nextNickname || '').trim() || '관람객';
     if (disposed || leaveSent || clean === currentNickname) return;
@@ -1117,9 +1189,15 @@ export function createRealtimePositionSync(options: {
     }
   };
 
-  const leaveNow = () => {
-    if (leaveSent) return;
-    leaveSent = true;
+  const leaveNowInternal = (recoverable = false) => {
+    if (leaveSent && !recoverable) return;
+    if (recoverable && softLeftForPageHide) return;
+    if (recoverable) {
+      softLeftForPageHide = true;
+    } else {
+      leaveSent = true;
+      softLeftForPageHide = false;
+    }
     isSubscribed = false;
     if (pendingTimer) {
       clearTimeout(pendingTimer);
@@ -1164,6 +1242,8 @@ export function createRealtimePositionSync(options: {
     }
   };
 
+  const leaveNow = () => leaveNowInternal(false);
+
   // NOTE: 멈춘 아바타는 Presence로만 접속 상태를 유지하며 주기적 좌표 하트비트를 전송하지 않습니다.
 
   const handleForceLeave = (ev: Event) => {
@@ -1173,14 +1253,26 @@ export function createRealtimePositionSync(options: {
       leaveNow();
     }
   };
-  const handlePageExit = () => {
-    leaveNow();
+  // iOS Safari / Android Chrome은 앱 전환·백그라운드 진입 시 pagehide를 발생시키므로
+  // 복구 가능한 일시 퇴장으로 처리해 pageshow / visibilitychange 복귀 시 즉시 재연결합니다.
+  const handlePageHide = () => {
+    leaveNowInternal(true);
+  };
+  const handleBeforeUnload = () => {
+    leaveNowInternal(false);
   };
   const handleReconnectOrResume = () => {
     if (disposed || leaveSent) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (sbChannel && isSubscribed) {
+    ensureRealtimeSocketConnected();
+    if (softLeftForPageHide) {
+      softLeftForPageHide = false;
+      void startSupabaseChannel();
+      return;
+    }
+    if (sbChannel && isSubscribed && isRealtimeChannelHealthy(sbChannel)) {
       syncPeersFromPresenceState(sbChannel);
+      trackCurrentPresence(sbChannel);
       if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
         transmitNow(
           {
@@ -1189,31 +1281,37 @@ export function createRealtimePositionSync(options: {
             z: lastSentZ,
             vx: lastSentMoving ? lastSentVx : 0,
             vz: lastSentMoving ? lastSentVz : 0,
+            jy: lastSentJy,
+            air: lastSentAir,
+            jseq: lastSentJseq,
             angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
             isMoving: lastSentMoving,
           },
           { includeMeta: true }
         );
       }
-    } else if (sbChannel && !isSubscribed) {
-      // 네트워크 전환·절전 복귀 중 joining 상태로 고착된 채널은 정리 후 재연결
-      const stuckCh = sbChannel;
+    } else if (sbChannel) {
+      // 모바일 절전·Wi-Fi↔LTE 전환으로 죽었거나 joining 상태에 고착된 채널 정리 후 즉시 재연결
+      const deadCh = sbChannel;
       sbChannel = null;
-      supabase?.removeChannel(stuckCh).catch(() => {}).finally(() => {
+      isSubscribed = false;
+      supabase?.removeChannel(deadCh).catch(() => {}).finally(() => {
         if (!disposed && !leaveSent && !sbChannel) {
           void startSupabaseChannel();
         }
       });
-    } else if (!sbChannel) {
+    } else {
       void startSupabaseChannel();
     }
   };
 
   if (typeof window !== 'undefined') {
     window.addEventListener('artpop-force-leave', handleForceLeave);
-    window.addEventListener('pagehide', handlePageExit);
-    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handleReconnectOrResume);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('online', handleReconnectOrResume);
+    window.addEventListener('focus', handleReconnectOrResume);
     document.addEventListener('visibilitychange', handleReconnectOrResume);
   }
 
@@ -1226,11 +1324,16 @@ export function createRealtimePositionSync(options: {
     if (activeRoomSponsorSenders.get(roomId) === sendSponsorEvent) {
       activeRoomSponsorSenders.delete(roomId);
     }
+    if (activeRoomSponsorDeleteSenders.get(roomId) === sendSponsorDeleteEvent) {
+      activeRoomSponsorDeleteSenders.delete(roomId);
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('artpop-force-leave', handleForceLeave);
-      window.removeEventListener('pagehide', handlePageExit);
-      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handleReconnectOrResume);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('online', handleReconnectOrResume);
+      window.removeEventListener('focus', handleReconnectOrResume);
       document.removeEventListener('visibilitychange', handleReconnectOrResume);
     }
     leaveNow();
@@ -1250,11 +1353,13 @@ export function createRealtimePositionSync(options: {
 
   activeRoomControllers.set(roomId, dispose);
   activeRoomSponsorSenders.set(roomId, sendSponsorEvent);
+  activeRoomSponsorDeleteSenders.set(roomId, sendSponsorDeleteEvent);
 
   return {
     sendPositionThrottled,
     sendChatBubble,
     sendSponsorEvent,
+    sendSponsorDeleteEvent,
     updateNickname,
     isPeerPresent: (targetPeerId: string) => activePresencePeers.has(targetPeerId),
     leaveNow,
@@ -2838,6 +2943,43 @@ export async function deleteProfileFromSupabase(
   }
 }
 
+export async function adjustProfileCurrencyDeltaInSupabase(
+  username: string,
+  isArtist: boolean,
+  delta: { coinsDelta?: number; diamondsDelta?: number }
+): Promise<{ ok: boolean; coins?: number; diamonds?: number }> {
+  if (!supabase || !username) return { ok: false };
+  const tableName = isArtist ? 'artists' : 'profiles';
+  try {
+    const { data, error } = await supabase
+      .from(tableName)
+      .select('coins, diamonds')
+      .eq('user_id', username)
+      .maybeSingle();
+    if (error || !data) return { ok: false };
+    const patch: Record<string, number> = {};
+    let nextCoins: number | undefined;
+    let nextDiamonds: number | undefined;
+    if (typeof delta.coinsDelta === 'number' && delta.coinsDelta !== 0) {
+      nextCoins = Math.max(0, Number(data.coins ?? 0) + delta.coinsDelta);
+      patch.coins = nextCoins;
+    }
+    if (typeof delta.diamondsDelta === 'number' && delta.diamondsDelta !== 0) {
+      nextDiamonds = Math.max(0, Number(data.diamonds ?? 100) + delta.diamondsDelta);
+      patch.diamonds = nextDiamonds;
+    }
+    if (Object.keys(patch).length === 0) return { ok: true };
+    const { error: updErr } = await supabase.from(tableName).update(patch).eq('user_id', username);
+    if (updErr) {
+      console.warn('Supabase currency delta update error:', updErr.message);
+      return { ok: false };
+    }
+    return { ok: true, coins: nextCoins, diamonds: nextDiamonds };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function subscribeProfileRealtime(
   username: string,
   onProfileChange: (profile: UserProfile) => void,
@@ -2851,10 +2993,11 @@ export function subscribeProfileRealtime(
   let lastResumeFetchAt = 0;
   const tableName = isArtist ? 'artists' : 'profiles';
 
-  const catchUpFetch = () => {
+  const catchUpFetch = (force = false) => {
     if (disposed) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const now = Date.now();
-    if (now - lastResumeFetchAt < 4000) return;
+    if (!force && now - lastResumeFetchAt < 3500) return;
     lastResumeFetchAt = now;
     fetchSingleProfileFromSupabase(username, isArtist)
       .then((fresh) => {
@@ -2865,6 +3008,10 @@ export function subscribeProfileRealtime(
 
   const connect = () => {
     if (disposed || !supabase) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     if (activeChannel) {
       const prev = activeChannel;
       activeChannel = null;
@@ -2910,9 +3057,10 @@ export function subscribeProfileRealtime(
             if (reconnectTimer) clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch) {
+              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+                ensureRealtimeSocketConnected();
                 connect();
-                catchUpFetch();
+                catchUpFetch(true);
               }
             }, 2500);
           }
@@ -2921,21 +3069,31 @@ export function subscribeProfileRealtime(
     } catch {}
   };
 
-  const handleResume = () => {
+  const handleResume = (ev?: Event) => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    catchUpFetch();
-    if (!activeChannel) connect();
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+    ensureRealtimeSocketConnected();
+    if (!isRealtimeChannelHealthy(activeChannel)) {
+      connect();
+      catchUpFetch(true);
+      return;
+    }
+    catchUpFetch(isPriorityWake);
   };
 
   connect();
   window.addEventListener('online', handleResume);
+  window.addEventListener('pageshow', handleResume);
+  window.addEventListener('focus', handleResume);
   document.addEventListener('visibilitychange', handleResume);
 
   return () => {
     disposed = true;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     window.removeEventListener('online', handleResume);
+    window.removeEventListener('pageshow', handleResume);
+    window.removeEventListener('focus', handleResume);
     document.removeEventListener('visibilitychange', handleResume);
     if (activeChannel) {
       const prev = activeChannel;
@@ -4060,6 +4218,9 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
                 const updatedPool = pool.map((a) => (a.id === rowId ? { ...a, visitorCount: nextVisitors } : a));
                 lastArtistsFetchResult = updatedPool;
                 saveArtistsToStorage(updatedPool);
+                try {
+                  window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+                } catch {}
               }
               return;
             }
@@ -4071,12 +4232,17 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
           if (disposed) return;
           const row = (payload.new || payload.old || {}) as Record<string, any>;
           if (payload.eventType === 'UPDATE' && payload.new && typeof payload.new === 'object') {
-            if (!row.cube_id) return;
-            const cubeId = normalizeArtistUuid(String(row.cube_id));
             const pool = lastArtistsFetchResult || getStoredArtists();
-            const cached = pool.find((a) => a.id === cubeId);
-            if (cached && !hasProfileCubeVisualChanged(cached, row)) {
-              return;
+            if (!row.cube_id) {
+              const rowUid = String(row.user_id || '').trim();
+              const hadUserCube = Boolean(rowUid && pool.some((a) => a.isUserRoom && a.userId === rowUid));
+              if (!hadUserCube) return;
+            } else {
+              const cubeId = normalizeArtistUuid(String(row.cube_id));
+              const cached = pool.find((a) => a.id === cubeId);
+              if (cached && !hasProfileCubeVisualChanged(cached, row)) {
+                return;
+              }
             }
           } else if (payload.eventType === 'INSERT' && !row.cube_id) {
             return;
@@ -4089,7 +4255,8 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
             if (reconnectTimer) clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch) {
+              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+                ensureRealtimeSocketConnected();
                 connect();
                 triggerDebounced();
               }
@@ -4100,19 +4267,25 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
     } catch {}
   };
 
-  const handleResume = () => {
+  const handleResume = (ev?: Event) => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+    ensureRealtimeSocketConnected();
+    const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (now - lastResumeAt < 4000) return;
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 3500) return;
     lastResumeAt = now;
     lastArtistsFetchAt = 0;
+    if (unhealthy) connect();
     onChange();
-    if (!activeChannel) connect();
   };
 
   connect();
   window.addEventListener('online', handleResume);
+  window.addEventListener('pageshow', handleResume);
+  window.addEventListener('focus', handleResume);
   document.addEventListener('visibilitychange', handleResume);
 
   return () => {
@@ -4120,6 +4293,8 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
     if (debounceTimer) clearTimeout(debounceTimer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     window.removeEventListener('online', handleResume);
+    window.removeEventListener('pageshow', handleResume);
+    window.removeEventListener('focus', handleResume);
     document.removeEventListener('visibilitychange', handleResume);
     if (activeChannel) {
       const prev = activeChannel;
@@ -4135,6 +4310,7 @@ export function subscribeGalleryRealtime(
     onArtistOrArtworkChange: () => void;
     onSponsorshipChange: () => void;
     onSponsorshipInserted?: (record: SponsorshipRecord) => void;
+    onSponsorshipDeleted?: (recordId: string) => void;
     hasArtworkId?: (artworkId: string) => boolean;
     hasSponsorshipId?: (recordId: string) => boolean;
   }
@@ -4284,6 +4460,10 @@ export function subscribeGalleryRealtime(
               try {
                 callbacks.onSponsorshipInserted(rowToSponsorship(newRow));
               } catch {}
+            } else if (payload.eventType === 'DELETE' && oldRow && oldRow.id && callbacks.onSponsorshipDeleted) {
+              try {
+                callbacks.onSponsorshipDeleted(String(oldRow.id));
+              } catch {}
             }
             triggerSponsor();
           }
@@ -4291,7 +4471,7 @@ export function subscribeGalleryRealtime(
         .subscribe((status) => {
           if (disposed || activeChannel !== ch) return;
           if (status === 'SUBSCRIBED') {
-            // 초기 핸드셰이크 구간 또는 재연결 직후 누락된 후원 기록을 즉시 캐치업
+            // 초기 핸드셰이크 구간 또는 재연결 직후 누락된 후원·작품·인테리어 기록을 즉시 캐치업
             if (hasSubscribedOnce) {
               triggerArtist();
             }
@@ -4301,7 +4481,8 @@ export function subscribeGalleryRealtime(
             if (reconnectTimer) clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch) {
+              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+                ensureRealtimeSocketConnected();
                 connect();
                 triggerArtist();
                 triggerSponsor();
@@ -4313,27 +4494,40 @@ export function subscribeGalleryRealtime(
     } catch {}
   };
 
-  const handleResume = () => {
+  const handleResume = (ev?: Event) => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+    ensureRealtimeSocketConnected();
+    const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (now - lastResumeAt < 4000) return;
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 3500) return;
     lastResumeAt = now;
     memorySingleArtistCache.delete(resolvedArtistId);
     lastArtistsFetchAt = 0;
+    if (unhealthy) connect();
     callbacks.onArtistOrArtworkChange();
     callbacks.onSponsorshipChange();
-    if (!activeChannel) connect();
   };
 
   connect();
-  // 모바일/방화벽 환경에서 WebSocket이 무음 정지되더라도 후원 아이템이 자동 반영되도록 15초 가시성 기반 안전 동기화
+  // 모바일/방화벽 환경에서 WebSocket이 무음 정지되더라도 자동 복구하고 후원·작품·큐브설정을 안전 동기화
   safetySyncInterval = setInterval(() => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!isRealtimeChannelHealthy(activeChannel)) {
+      ensureRealtimeSocketConnected();
+      connect();
+      memorySingleArtistCache.delete(resolvedArtistId);
+      callbacks.onArtistOrArtworkChange();
+    }
     callbacks.onSponsorshipChange();
   }, 15000);
   window.addEventListener('online', handleResume);
+  window.addEventListener('pageshow', handleResume);
+  window.addEventListener('focus', handleResume);
   document.addEventListener('visibilitychange', handleResume);
 
   return () => {
@@ -4343,6 +4537,8 @@ export function subscribeGalleryRealtime(
     if (reconnectTimer) clearTimeout(reconnectTimer);
     if (safetySyncInterval) clearInterval(safetySyncInterval);
     window.removeEventListener('online', handleResume);
+    window.removeEventListener('pageshow', handleResume);
+    window.removeEventListener('focus', handleResume);
     document.removeEventListener('visibilitychange', handleResume);
     if (activeChannel) {
       const prev = activeChannel;
@@ -4783,6 +4979,9 @@ export async function deleteSponsorshipRecord(
         }
       }
     } catch {}
+    // Broadcast deletion immediately so other PC/Mobile tabs remove it without 15s resurrection
+    broadcastSponsorshipDeleteToRoom(resolvedArtistId, recordId);
+    notifyGlobalSponsorshipChanged();
   }
   return { ok: true };
 }
@@ -4882,18 +5081,33 @@ export const addSponsorshipRecord = async (
           }
         }),
       ];
-      if (updatedArtworkCountObj && artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
+      if (artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
+        // Read latest server sponsorship_count JSONB first so we NEVER lose concurrent counts
+        // or clobber _frameStyle / _wallY edited from another device!
         tasks.push(
-          Promise.resolve(
-            dbClient
-              .from('artworks')
-              .update({ sponsorship_count: updatedArtworkCountObj })
-              .eq('id', artworkId)
-          )
-            .then(({ error: cntErr }) => {
+          (async () => {
+            try {
+              const { data: freshAw, error: fetchErr } = await dbClient
+                .from('artworks')
+                .select('sponsorship_count')
+                .eq('id', artworkId)
+                .maybeSingle();
+              if (fetchErr) return;
+              const fallbackCounts = updatedArtworkCountObj as Record<string, any> | null;
+              const baseJson: Record<string, any> =
+                freshAw && freshAw.sponsorship_count && typeof freshAw.sponsorship_count === 'object'
+                  ? { ...(freshAw.sponsorship_count as Record<string, any>) }
+                  : fallbackCounts
+                    ? { ...fallbackCounts }
+                    : {};
+              baseJson[itemType] = Number(baseJson[itemType] || 0) + 1;
+              const { error: cntErr } = await dbClient
+                .from('artworks')
+                .update({ sponsorship_count: baseJson })
+                .eq('id', artworkId);
               if (cntErr) console.warn('Supabase artwork sponsorship_count update error:', cntErr.message);
-            })
-            .catch(() => {})
+            } catch {}
+          })()
         );
       }
       await Promise.allSettled(tasks);
@@ -4938,34 +5152,52 @@ export const incrementVisitorCount = (artistId: string) => {
   const resolvedArtistId = normalizeArtistUuid(artistId);
   if (visitedGalleriesInSession.has(resolvedArtistId)) return;
   visitedGalleriesInSession.add(resolvedArtistId);
-  let nextCount: number | null = null;
   let isUserRoomTarget = false;
   const artists = getStoredArtists();
   const updated = artists.map((art) => {
     if (art.id === resolvedArtistId) {
       isUserRoomTarget = Boolean(art.isUserRoom);
-      nextCount = (art.visitorCount || 0) + 1;
-      return { ...art, visitorCount: nextCount };
+      return { ...art, visitorCount: (art.visitorCount || 0) + 1 };
     }
     return art;
   });
   saveArtistsToStorage(updated);
 
-  if (supabase && nextCount !== null && !isUserRoomTarget) {
-    supabase
-      .from('artists')
-      .update({ visitor_count: nextCount })
-      .eq('id', resolvedArtistId)
-      .then(({ error }) => {
-        if (error) console.warn('Supabase visitor_count update error:', error.message);
-      });
+  if (supabase && !isUserRoomTarget) {
+    // Read authoritative visitor_count from Supabase before incrementing so waking mobile never clobbers PC visits
+    // and direct URL entries with an empty local cache still increment properly!
+    const dbClient = supabase;
+    (async () => {
+      try {
+        const { data, error } = await dbClient
+          .from('artists')
+          .select('visitor_count')
+          .eq('id', resolvedArtistId)
+          .maybeSingle();
+        if (error || !data) return;
+        const authoritativeNext = Math.max(0, Number(data.visitor_count ?? 0)) + 1;
+        const { error: updErr } = await dbClient
+          .from('artists')
+          .update({ visitor_count: authoritativeNext })
+          .eq('id', resolvedArtistId);
+        if (updErr) console.warn('Supabase visitor_count update error:', updErr.message);
+      } catch {}
+    })();
   }
 };
+
+// Ensure even non-logged-in mobile/PC sessions flush queued offline sponsorships when network returns
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void flushUnsyncedSponsorshipsQueue();
+  });
+}
 
 // ================= GLOBAL ONLINE PRESENCE (실시간 로그인 접속 상태) =================
 export interface OnlineMemberPresence {
   userId: string;
   artistId?: string;
+  activeCubeId?: string;
   nickname: string;
   isArtist: boolean;
   sessionKey: string;
@@ -4975,11 +5207,42 @@ const GLOBAL_ONLINE_CHANNEL_NAME = 'artpop-global-online';
 let globalOnlineChannel: RealtimeChannel | null = null;
 let globalOnlineSessionKey = '';
 let globalOnlineCurrentMember: { userId: string; artistId?: string; nickname: string; isArtist: boolean } | null = null;
+let globalOnlineActiveCubeId: string | null = null;
 let globalOnlineMembers: OnlineMemberPresence[] = [];
 let globalOnlineReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let globalOnlineAuthBc: BroadcastChannel | null = null;
 let globalOnlineUnloadBound = false;
 const globalOnlineListeners = new Set<(members: OnlineMemberPresence[]) => void>();
+
+export function setGlobalOnlineActiveCube(artistId: string | null): void {
+  const nextCubeId = artistId ? normalizeArtistUuid(artistId) : null;
+  if (globalOnlineActiveCubeId === nextCubeId) return;
+  globalOnlineActiveCubeId = nextCubeId;
+  if (globalOnlineChannel && globalOnlineChannelSubscribed && globalOnlineCurrentMember) {
+    const cur = globalOnlineCurrentMember;
+    globalOnlineChannel
+      .track({
+        userId: cur.userId,
+        artistId: cur.artistId || '',
+        activeCubeId: globalOnlineActiveCubeId || '',
+        nickname: cur.nickname,
+        isArtist: cur.isArtist,
+        onlineAt: Date.now(),
+      })
+      .catch(() => {});
+    rebuildGlobalOnlineMembersFromChannel(globalOnlineChannel);
+  }
+}
+
+export function getActiveLiveCubeIdsFromPresence(): Set<string> {
+  const ids = new Set<string>();
+  for (let i = 0; i < globalOnlineMembers.length; i++) {
+    const m = globalOnlineMembers[i];
+    if (m.activeCubeId) ids.add(normalizeArtistUuid(m.activeCubeId));
+  }
+  if (globalOnlineActiveCubeId) ids.add(globalOnlineActiveCubeId);
+  return ids;
+}
 
 function notifyGlobalOnlineListeners() {
   const snapshot = [...globalOnlineMembers];
@@ -5005,13 +5268,22 @@ function rebuildGlobalOnlineMembersFromChannel(ch: RealtimeChannel | null) {
         const userId = String(latest.userId || '').trim();
         const nickname = String(latest.nickname || '').trim();
         const artistId = latest.artistId ? normalizeArtistUuid(String(latest.artistId)) : '';
+        const activeCubeId = latest.activeCubeId ? normalizeArtistUuid(String(latest.activeCubeId)) : '';
         if (!userId && !nickname) return;
         const dedupKey = userId ? `u:${userId.toLowerCase()}` : `k:${key}`;
-        if (seenKeys.has(dedupKey)) return;
+        if (seenKeys.has(dedupKey)) {
+          // If the same user has 2 devices (PC + Mobile) and one is inside their cube, preserve activeCubeId!
+          if (activeCubeId) {
+            const existing = nextList.find((m) => `u:${m.userId.toLowerCase()}` === dedupKey);
+            if (existing && !existing.activeCubeId) existing.activeCubeId = activeCubeId;
+          }
+          return;
+        }
         seenKeys.add(dedupKey);
         nextList.push({
           userId,
           artistId: artistId || undefined,
+          activeCubeId: activeCubeId || undefined,
           nickname: nickname || userId,
           isArtist: Boolean(latest.isArtist),
           sessionKey: key,
@@ -5025,14 +5297,18 @@ function rebuildGlobalOnlineMembersFromChannel(ch: RealtimeChannel | null) {
       nextList.push({
         userId: globalOnlineCurrentMember.userId,
         artistId: globalOnlineCurrentMember.artistId,
+        activeCubeId: globalOnlineActiveCubeId || undefined,
         nickname: globalOnlineCurrentMember.nickname,
         isArtist: globalOnlineCurrentMember.isArtist,
         sessionKey: globalOnlineSessionKey || selfDedup,
       });
+    } else if (globalOnlineActiveCubeId) {
+      const existing = nextList.find((m) => `u:${m.userId.toLowerCase()}` === selfDedup);
+      if (existing && !existing.activeCubeId) existing.activeCubeId = globalOnlineActiveCubeId;
     }
   }
   const nextSig = nextList
-    .map((m) => `${m.userId.toLowerCase()}:${m.nickname}:${m.artistId || ''}`)
+    .map((m) => `${m.userId.toLowerCase()}:${m.nickname}:${m.artistId || ''}:${m.activeCubeId || ''}`)
     .sort()
     .join('|');
   globalOnlineMembers = nextList;
@@ -5053,6 +5329,7 @@ function handleGlobalOnlineUnload() {
 export function stopGlobalOnlinePresence(): void {
   const prevUserId = globalOnlineCurrentMember?.userId || '';
   globalOnlineCurrentMember = null;
+  globalOnlineActiveCubeId = null;
   if (globalOnlineReconnectTimer) {
     clearTimeout(globalOnlineReconnectTimer);
     globalOnlineReconnectTimer = null;
@@ -5066,6 +5343,8 @@ export function stopGlobalOnlinePresence(): void {
   if (typeof window !== 'undefined' && globalOnlineUnloadBound) {
     window.removeEventListener('beforeunload', handleGlobalOnlineUnload);
     window.removeEventListener('pagehide', handleGlobalOnlineUnload);
+    window.removeEventListener('pageshow', handleGlobalOnlineResume);
+    window.removeEventListener('focus', handleGlobalOnlineResume);
     window.removeEventListener('online', handleGlobalOnlineResume);
     document.removeEventListener('visibilitychange', handleGlobalOnlineResume);
     globalOnlineUnloadBound = false;
@@ -5104,20 +5383,34 @@ function handleGlobalOnlineResume() {
   if (typeof document !== 'undefined' && document.hidden) return;
   void flushUnsyncedSponsorshipsQueue();
   if (!globalOnlineCurrentMember || !supabase) return;
-  if (globalOnlineChannel && globalOnlineChannelSubscribed) {
+  ensureRealtimeSocketConnected();
+  if (globalOnlineChannel && globalOnlineChannelSubscribed && isRealtimeChannelHealthy(globalOnlineChannel)) {
     const cur = globalOnlineCurrentMember;
     globalOnlineChannel
       .track({
         userId: cur.userId,
         artistId: cur.artistId || '',
+        activeCubeId: globalOnlineActiveCubeId || '',
         nickname: cur.nickname,
         isArtist: cur.isArtist,
         onlineAt: Date.now(),
       })
       .catch(() => {});
     rebuildGlobalOnlineMembersFromChannel(globalOnlineChannel);
-  } else if (!globalOnlineChannel && !globalOnlineConnectInFlight && globalOnlineConnectFn) {
-    globalOnlineConnectFn();
+  } else if (!globalOnlineConnectInFlight && globalOnlineConnectFn) {
+    // Recover dead/stuck channel after mobile sleep, pagehide/pageshow, or Wi-Fi <-> LTE handoff
+    const staleCh = globalOnlineChannel;
+    globalOnlineChannel = null;
+    globalOnlineChannelSubscribed = false;
+    if (staleCh) {
+      supabase.removeChannel(staleCh).catch(() => {}).finally(() => {
+        if (globalOnlineCurrentMember && !globalOnlineChannel && globalOnlineConnectFn) {
+          globalOnlineConnectFn();
+        }
+      });
+    } else {
+      globalOnlineConnectFn();
+    }
   }
 }
 
@@ -5144,6 +5437,8 @@ export function startGlobalOnlinePresence(member: {
   if (!globalOnlineUnloadBound) {
     window.addEventListener('beforeunload', handleGlobalOnlineUnload);
     window.addEventListener('pagehide', handleGlobalOnlineUnload);
+    window.addEventListener('pageshow', handleGlobalOnlineResume);
+    window.addEventListener('focus', handleGlobalOnlineResume);
     window.addEventListener('online', handleGlobalOnlineResume);
     document.addEventListener('visibilitychange', handleGlobalOnlineResume);
     globalOnlineUnloadBound = true;
@@ -5168,13 +5463,14 @@ export function startGlobalOnlinePresence(member: {
     return () => {};
   }
 
-  // 이미 같은 계정으로 구독 완료된 채널이 열려 있으면 트랙 payload만 최신화
-  if (globalOnlineChannel && prevUserId === cleanUserId) {
+  // 이미 같은 계정으로 구독 완료된 건강한 채널이 열려 있으면 트랙 payload만 최신화
+  if (globalOnlineChannel && prevUserId === cleanUserId && isRealtimeChannelHealthy(globalOnlineChannel)) {
     if (globalOnlineChannelSubscribed) {
       globalOnlineChannel
         .track({
           userId: nextMember.userId,
           artistId: nextMember.artistId || '',
+          activeCubeId: globalOnlineActiveCubeId || '',
           nickname: nextMember.nickname,
           isArtist: nextMember.isArtist,
           onlineAt: Date.now(),
@@ -5223,11 +5519,12 @@ export function startGlobalOnlinePresence(member: {
           if (globalOnlineChannel !== ch || !globalOnlineCurrentMember) return;
           if (status === 'SUBSCRIBED') {
             globalOnlineChannelSubscribed = true;
-            // 연결 도중 닉네임·artistId가 바뀌었을 수 있으므로 항상 최신 globalOnlineCurrentMember를 트랙
+            // 연결 도중 닉네임·artistId·activeCubeId가 바뀌었을 수 있으므로 항상 최신 상태를 트랙
             const latest = globalOnlineCurrentMember;
             ch.track({
               userId: latest.userId,
               artistId: latest.artistId || '',
+              activeCubeId: globalOnlineActiveCubeId || '',
               nickname: latest.nickname,
               isArtist: latest.isArtist,
               onlineAt: Date.now(),
@@ -5239,9 +5536,11 @@ export function startGlobalOnlinePresence(member: {
             globalOnlineReconnectTimer = setTimeout(() => {
               globalOnlineReconnectTimer = null;
               if (!globalOnlineCurrentMember || globalOnlineChannel !== ch) return;
+              if (typeof document !== 'undefined' && document.hidden) return;
               globalOnlineChannel = null;
               supabase?.removeChannel(ch).catch(() => {}).finally(() => {
                 if (globalOnlineCurrentMember && !globalOnlineChannel) {
+                  ensureRealtimeSocketConnected();
                   void connect();
                 }
               });
@@ -5620,6 +5919,9 @@ export function subscribeUserFollowsRealtime(
       if (!disposed && remote) {
         saveStoredUserSocialLists(uid, remote);
         onSync(remote);
+        try {
+          window.dispatchEvent(new CustomEvent('oag-follows-updated'));
+        } catch {}
       }
     }, 300);
   };
@@ -5686,7 +5988,8 @@ export function subscribeUserFollowsRealtime(
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
-            if (!disposed && activeChannel === ch) {
+            if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+              ensureRealtimeSocketConnected();
               connect();
               refresh();
             }
@@ -5697,18 +6000,24 @@ export function subscribeUserFollowsRealtime(
     } catch {}
   };
 
-  const handleResume = () => {
+  const handleResume = (ev?: Event) => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+    ensureRealtimeSocketConnected();
+    const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (now - lastResumeAt < 5000) return;
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 4000) return;
     lastResumeAt = now;
+    if (unhealthy) connect();
     refresh();
-    if (!activeChannel) connect();
   };
 
   connect();
   window.addEventListener('online', handleResume);
+  window.addEventListener('pageshow', handleResume);
+  window.addEventListener('focus', handleResume);
   document.addEventListener('visibilitychange', handleResume);
 
   return () => {
@@ -5716,6 +6025,8 @@ export function subscribeUserFollowsRealtime(
     if (timer) clearTimeout(timer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     window.removeEventListener('online', handleResume);
+    window.removeEventListener('pageshow', handleResume);
+    window.removeEventListener('focus', handleResume);
     document.removeEventListener('visibilitychange', handleResume);
     if (activeChannel) {
       const prev = activeChannel;
@@ -6201,6 +6512,8 @@ export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => vo
   let disposed = false;
   let activeChannel: RealtimeChannel | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastResumeAt = 0;
   let bc: BroadcastChannel | null = null;
 
   const triggerDebounced = () => {
@@ -6217,7 +6530,11 @@ export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => vo
     if (detail && detail.itemType === 'guestbook') return;
     triggerDebounced();
   };
+  const onArtistsUpdated = () => {
+    triggerDebounced();
+  };
   window.addEventListener('oag-sponsorships-changed', onLocalEvent);
+  window.addEventListener('oag-artists-updated', onArtistsUpdated);
 
   try {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -6229,7 +6546,17 @@ export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => vo
     }
   } catch {}
 
-  if (supabase) {
+  const connect = () => {
+    if (disposed || !supabase) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (activeChannel) {
+      const prev = activeChannel;
+      activeChannel = null;
+      supabase.removeChannel(prev).catch(() => {});
+    }
     try {
       const ch = supabase
         .channel(nextUniqueChannelName('artpop-monthly-ranking-live'))
@@ -6243,17 +6570,57 @@ export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => vo
           if (disposed) return;
           triggerDebounced();
         })
-        .subscribe();
+        .subscribe((status) => {
+          if (disposed || activeChannel !== ch) return;
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+                ensureRealtimeSocketConnected();
+                connect();
+                triggerDebounced();
+              }
+            }, 2500);
+          }
+        });
       activeChannel = ch;
     } catch {}
-  }
+  };
+
+  const handleResume = (ev?: Event) => {
+    if (disposed) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+    ensureRealtimeSocketConnected();
+    const unhealthy = !isRealtimeChannelHealthy(activeChannel);
+    const now = Date.now();
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 4000) return;
+    lastResumeAt = now;
+    if (unhealthy) connect();
+    triggerDebounced();
+  };
+
+  connect();
+  window.addEventListener('online', handleResume);
+  window.addEventListener('pageshow', handleResume);
+  document.addEventListener('visibilitychange', handleResume);
 
   return () => {
     disposed = true;
     window.removeEventListener('oag-sponsorships-changed', onLocalEvent);
+    window.removeEventListener('oag-artists-updated', onArtistsUpdated);
+    window.removeEventListener('online', handleResume);
+    window.removeEventListener('pageshow', handleResume);
+    document.removeEventListener('visibilitychange', handleResume);
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
     if (bc) {
       try {

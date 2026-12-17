@@ -297,6 +297,44 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     };
   }, [isOpen, targetArtistId, initialTab, user?.id, user?.artistId, user?.isArtist]);
 
+  // Keep open Studio modal live-synced when PC/Mobile updates artworks, cubeDecor, or ownedItems via Realtime
+  useEffect(() => {
+    if (!isOpen) return;
+    const resolvedId = targetArtistId || user?.artistId;
+    if (!resolvedId) return;
+    const syncLatestArtist = () => {
+      const latestProp =
+        currentArtistRef.current && currentArtistRef.current.id === resolvedId
+          ? currentArtistRef.current
+          : null;
+      const cachedSingle = getCachedSingleArtist(resolvedId);
+      const fromDir = getStoredArtists().find((a) => a.id === resolvedId) || null;
+      const source = latestProp || cachedSingle || fromDir;
+      if (!source) return;
+      setMyArtist((prev) => {
+        if (!prev || prev.id !== source.id) return source;
+        const mergedDecor = userRef.current?.cubeDecor || source.cubeDecor || prev.cubeDecor;
+        const nextArtworks =
+          Array.isArray(latestProp?.artworks) && latestProp.artworks.length >= 0
+            ? latestProp.artworks
+            : Array.isArray(cachedSingle?.artworks)
+            ? cachedSingle.artworks
+            : prev.artworks;
+        return {
+          ...prev,
+          ...source,
+          artworks: nextArtworks,
+          cubeDecor: mergedDecor,
+        };
+      });
+    };
+    syncLatestArtist();
+    window.addEventListener('oag-artists-updated', syncLatestArtist);
+    return () => {
+      window.removeEventListener('oag-artists-updated', syncLatestArtist);
+    };
+  }, [isOpen, targetArtistId, user?.artistId, user?.cubeDecor, currentArtist]);
+
   const isRegularCubeOwner = Boolean((myArtist && myArtist.isUserRoom) || !user?.isArtist);
 
   if (!isOpen) return null;
@@ -879,20 +917,23 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         artworks: [...myArtist.artworks, newArtwork],
       };
 
-      // 1. 반드시 Supabase DB에 작가(FK) 및 신규 작품(Storage URL) 데이터를 먼저 정상 저장
+      // 1. 반드시 Supabase DB에 신규 작품(Storage URL) 데이터를 먼저 정상 저장 (기존 작가 메타/인테리어 덮어쓰기 방지)
       let isSavedToSupabase = false;
       if (isSupabaseConfigured) {
-        const artistSaveRes = await upsertArtistMetaToSupabase(updated);
-        if (!artistSaveRes.ok) {
-          if (uploadedPublicUrl) {
-            await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+        let artworkSaveRes = await upsertArtworkToSupabase(newArtwork);
+        if (!artworkSaveRes.ok) {
+          const artistSaveRes = await upsertArtistMetaToSupabase(updated);
+          if (!artistSaveRes.ok) {
+            if (uploadedPublicUrl) {
+              await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
+            }
+            console.warn('Supabase 작가 정보 저장 실패:', artistSaveRes.error);
+            setNotice(null);
+            setErrorNotice(artistSaveRes.error || '작가 정보 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+            return;
           }
-          console.warn('Supabase 작가 정보 저장 실패:', artistSaveRes.error);
-          setNotice(null);
-          setErrorNotice(artistSaveRes.error || '작가 정보 저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
-          return;
+          artworkSaveRes = await upsertArtworkToSupabase(newArtwork);
         }
-        const artworkSaveRes = await upsertArtworkToSupabase(newArtwork);
         if (!artworkSaveRes.ok) {
           if (uploadedPublicUrl) {
             await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
@@ -1002,7 +1043,17 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     playSfx('click');
   };
 
-  const activeCubeDecor: CubeDecorConfig = normalizeCubeDecor(myArtist?.cubeDecor || user?.cubeDecor);
+  // Prefer live Realtime-synced user.cubeDecor over cached myArtist.cubeDecor, unioning ownedItems to prevent double-spend/clobber
+  const activeCubeDecor: CubeDecorConfig = normalizeCubeDecor({
+    ...(myArtist?.cubeDecor || {}),
+    ...(user?.cubeDecor || {}),
+    ownedItems: Array.from(
+      new Set([
+        ...(myArtist?.cubeDecor?.ownedItems || []),
+        ...(user?.cubeDecor?.ownedItems || []),
+      ])
+    ),
+  });
 
   const persistCubeDecorChange = (
     nextDecor: CubeDecorConfig,
@@ -1019,7 +1070,16 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       return;
     }
 
-    const normalized = normalizeCubeDecor(nextDecor);
+    const normalized = normalizeCubeDecor({
+      ...nextDecor,
+      ownedItems: Array.from(
+        new Set([
+          ...(user.cubeDecor?.ownedItems || []),
+          ...(myArtist.cubeDecor?.ownedItems || []),
+          ...(nextDecor.ownedItems || []),
+        ])
+      ),
+    });
     setPreviewDecor(null);
     setIsPreviewCollapsed(false);
     onPreviewCubeDecor?.(null);

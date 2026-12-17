@@ -47,6 +47,16 @@ export const Navbar: React.FC = React.memo(() => {
   const [isNoticeError, setIsNoticeError] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const closeMyPageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyMyPageFieldsRef = useRef<Set<'name' | 'nickname' | 'email' | 'phone'>>(new Set());
+
+  // Keep open MyPage modal synced live if the same account updates profile from another device (PC <-> Mobile)
+  useEffect(() => {
+    if (!isMyPageOpen || !user) return;
+    if (!dirtyMyPageFieldsRef.current.has('name')) setEditName(user.name);
+    if (!dirtyMyPageFieldsRef.current.has('nickname')) setEditNickname(user.nickname);
+    if (!dirtyMyPageFieldsRef.current.has('email')) setEditEmail(user.email);
+    if (!dirtyMyPageFieldsRef.current.has('phone')) setEditPhone(user.phone);
+  }, [isMyPageOpen, user?.name, user?.nickname, user?.email, user?.phone]);
 
   useEffect(() => {
     return () => {
@@ -76,6 +86,7 @@ export const Navbar: React.FC = React.memo(() => {
   const openMyPage = useCallback(() => {
     if (!user) return;
     playSfx('click');
+    dirtyMyPageFieldsRef.current.clear();
     setEditName(user.name);
     setEditNickname(user.nickname);
     setEditEmail(user.email);
@@ -513,7 +524,10 @@ export const Navbar: React.FC = React.memo(() => {
                     type="text"
                     required
                     value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
+                    onChange={(e) => {
+                      dirtyMyPageFieldsRef.current.add('name');
+                      setEditName(e.target.value);
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                   />
                 </div>
@@ -523,7 +537,10 @@ export const Navbar: React.FC = React.memo(() => {
                     type="text"
                     required
                     value={editNickname}
-                    onChange={(e) => setEditNickname(e.target.value)}
+                    onChange={(e) => {
+                      dirtyMyPageFieldsRef.current.add('nickname');
+                      setEditNickname(e.target.value);
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                   />
                 </div>
@@ -535,7 +552,10 @@ export const Navbar: React.FC = React.memo(() => {
                   type="email"
                   required
                   value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
+                  onChange={(e) => {
+                    dirtyMyPageFieldsRef.current.add('email');
+                    setEditEmail(e.target.value);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                 />
               </div>
@@ -546,7 +566,10 @@ export const Navbar: React.FC = React.memo(() => {
                   type="tel"
                   required
                   value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
+                  onChange={(e) => {
+                    dirtyMyPageFieldsRef.current.add('phone');
+                    setEditPhone(e.target.value);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none"
                 />
               </div>

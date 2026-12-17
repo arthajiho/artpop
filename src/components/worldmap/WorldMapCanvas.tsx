@@ -10,6 +10,7 @@ import {
   createRealtimePositionSync,
   fetchSingleArtistFromSupabase,
   fetchSponsorshipsPageFromSupabase,
+  getActiveLiveCubeIdsFromPresence,
   getStoredArtists,
   getStoredUserSocialLists,
   isMemberOnlineNow,
@@ -146,6 +147,7 @@ function getActiveOwnCubeIdsSet(): Set<string> {
 
 interface BuildingTagsProps {
   artists: Artist[];
+  liveCubeIdsKey: string;
   cottageDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
   cottageLiveDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
   dragDistRef: React.MutableRefObject<number>;
@@ -153,8 +155,16 @@ interface BuildingTagsProps {
 }
 
 const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
-  ({ artists, cottageDomRefs, cottageLiveDomRefs, dragDistRef, onEnterGallery }) => {
-    const activeCubeIds = getActiveOwnCubeIdsSet();
+  ({ artists, liveCubeIdsKey, cottageDomRefs, cottageLiveDomRefs, dragDistRef, onEnterGallery }) => {
+    const activeCubeIds = useMemo(() => {
+      const merged = getActiveOwnCubeIdsSet();
+      if (liveCubeIdsKey) {
+        liveCubeIdsKey.split(',').forEach((id) => {
+          if (id) merged.add(id);
+        });
+      }
+      return merged;
+    }, [liveCubeIdsKey]);
     return (
       <div className="relative w-full h-full pointer-events-none z-10">
         {artists.map((artist) => {
@@ -1217,6 +1227,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     [artists]
   );
 
+  const [webglRestoreSeq, setWebglRestoreSeq] = useState(0);
+  const [liveCubeIdsKey, setLiveCubeIdsKey] = useState(() =>
+    Array.from(getActiveLiveCubeIdsFromPresence()).sort().join(',')
+  );
+
+  // Sync WorldMap green LIVE badges in real time across PC & Mobile via global online Presence
+  useEffect(() => {
+    const syncFromPresence = () => {
+      const nextKey = Array.from(getActiveLiveCubeIdsFromPresence()).sort().join(',');
+      setLiveCubeIdsKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    syncFromPresence();
+    return subscribeGlobalOnlineMembers(syncFromPresence);
+  }, []);
+
   // Stable visual signatures so coins/diamonds/visitorCount/buildingName-HTML updates NEVER rebuild the 900-building 3D scene
   const villageVisualKey = useMemo(
     () =>
@@ -1556,7 +1581,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const onWebglContextLost = (ev: Event) => {
       ev.preventDefault();
     };
+    const onWebglContextRestored = () => {
+      if (!isSceneDisposed) {
+        setWebglRestoreSeq((s) => s + 1);
+      }
+    };
     renderer.domElement.addEventListener('webglcontextlost', onWebglContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onWebglContextRestored, false);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -2935,10 +2966,12 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       disposeObject3D(scene);
       charHitGeo.dispose();
       charHitMat.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onWebglContextRestored);
       renderer.dispose();
       container.innerHTML = '';
     };
-  }, [villageVisualKey, userVisualKey, playSfx]);
+  }, [villageVisualKey, userVisualKey, playSfx, webglRestoreSeq]);
 
   return (
     <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#cde2f2] select-none">
@@ -2976,6 +3009,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
         <MemoizedBuildingTags
           artists={villageArtists}
+          liveCubeIdsKey={liveCubeIdsKey}
           cottageDomRefs={cottageDomRefs}
           cottageLiveDomRefs={cottageLiveDomRefs}
           dragDistRef={dragDistRef}

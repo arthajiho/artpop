@@ -167,13 +167,13 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         userId: user.id,
         name: user.nickname || user.name || target.name,
         buildingName:
-          target.buildingName ||
           user.buildingName ||
+          target.buildingName ||
           `${user.nickname || user.name}의 ${user.isArtist ? '갤러리' : '큐브'}`,
         isUserRoom: !user.isArtist,
         isSelf: true,
-        bio: target.bio ?? user.bio ?? '',
-        statement: target.statement ?? user.statement ?? '방문을 환영합니다!',
+        bio: user.bio !== undefined ? user.bio : (target.bio ?? ''),
+        statement: user.statement !== undefined ? user.statement : (target.statement ?? '방문을 환영합니다!'),
         characterCustom: user.characterCustom || target.characterCustom || DEFAULT_CHAR_CUSTOM,
       };
       setResolvedTarget(syncedSelf);
@@ -439,9 +439,11 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       }
     };
     window.addEventListener('oag-friends-updated', onFriendsUpdated);
+    window.addEventListener('oag-follows-updated', onFriendsUpdated);
     return () => {
       cancelled = true;
       window.removeEventListener('oag-friends-updated', onFriendsUpdated);
+      window.removeEventListener('oag-follows-updated', onFriendsUpdated);
     };
   }, [displayTarget?.id, displayTarget?.userId, isSelf, user?.id, user?.artistId]);
 

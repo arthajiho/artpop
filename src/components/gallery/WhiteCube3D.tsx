@@ -77,6 +77,7 @@ interface WhiteCube3DProps {
   sponsorships: any[];
   onSelectSponsorProp: (prop: any) => void;
   onRealtimeSponsorReceived?: (record: SponsorshipRecord) => void;
+  onRealtimeSponsorDeleted?: (recordId: string, artistId: string) => void;
   onOpenGuestbook?: () => void;
   onExitGallery?: () => void;
   onOpenStatement?: () => void;
@@ -237,6 +238,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   sponsorships,
   onSelectSponsorProp,
   onRealtimeSponsorReceived,
+  onRealtimeSponsorDeleted,
   onOpenGuestbook,
   onExitGallery,
   onOpenStatement,
@@ -259,10 +261,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const GD = isPlaza ? 14.0 : 6.0;
   const GH = isPlaza ? 6.2 : isCafeCube ? 3.2 : 3.0;
 
+  const [webglRestoreSeq, setWebglRestoreSeq] = useState(0);
   const callbacksRef = useRef({
     onSelectArtwork,
     onSelectSponsorProp,
     onRealtimeSponsorReceived,
+    onRealtimeSponsorDeleted,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -276,6 +280,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onSelectArtwork,
       onSelectSponsorProp,
       onRealtimeSponsorReceived,
+      onRealtimeSponsorDeleted,
       onOpenGuestbook,
       onExitGallery,
       onOpenStatement,
@@ -288,6 +293,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onSelectArtwork,
     onSelectSponsorProp,
     onRealtimeSponsorReceived,
+    onRealtimeSponsorDeleted,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -538,7 +544,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const onWebglContextLost = (ev: Event) => {
       ev.preventDefault();
     };
+    const onWebglContextRestored = () => {
+      if (!isSceneDisposed) {
+        setWebglRestoreSeq((s) => s + 1);
+      }
+    };
     renderer.domElement.addEventListener('webglcontextlost', onWebglContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onWebglContextRestored, false);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -2313,6 +2325,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onPeerChat: handlePeerChat,
       onPeerSponsor: (rec) => {
         callbacksRef.current.onRealtimeSponsorReceived?.(rec);
+      },
+      onPeerSponsorDelete: (recordId, targetArtistId) => {
+        callbacksRef.current.onRealtimeSponsorDeleted?.(recordId, targetArtistId);
       },
       onPeerLeave: handlePeerLeave,
     });
@@ -4229,7 +4244,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         if (hit) {
           callbacksRef.current.playSfx('click');
           if (hit.type === 'artwork') {
-            callbacksRef.current.onSelectArtwork(hit.data);
+            const latestAw =
+              latestArtistRef.current?.artworks?.find((aw) => aw.id === hit.data?.id) || hit.data;
+            callbacksRef.current.onSelectArtwork(latestAw);
           } else if (hit.type === 'prop') {
             callbacksRef.current.onSelectSponsorProp(hit.data);
           } else if (hit.type === 'guestbook') {
@@ -4558,6 +4575,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       obstacleBoxes.length = staticObstacleCount;
       obstacleBoxes.push(...nextObstacles);
       syncPlacementVisuals();
+      markShadowDirty();
+      // Re-layout floor sponsor props if moved furniture now overlaps them (while keeping wall artworks untouched)
+      if (lastAppliedSponsorsKey && !isPlaza) {
+        const prevSponsorsKey = lastAppliedSponsorsKey;
+        lastAppliedSponsorsKey = '';
+        rebuildDynamicContent(
+          latestArtistRef.current,
+          latestSponsorshipsRef.current,
+          lastAppliedArtworksKey,
+          prevSponsorsKey
+        );
+      }
     };
 
     const isPositionBlocked = (nx: number, nz: number, curX: number, curZ: number): boolean => {
@@ -5068,11 +5097,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       disposeObject3D(scene);
       charHitGeo.dispose();
       charHitMat.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onWebglContextRestored);
       renderer.dispose();
       THREE.ColorManagement.enabled = true;
       container.innerHTML = '';
     };
-  }, [roomBaseVisualKey, userVisualKey]);
+  }, [roomBaseVisualKey, userVisualKey, webglRestoreSeq]);
 
   // Swap wallpaper (including skirting + 3D wainscoting) & floor in-place with ZERO WebGL teardown or artwork flicker!
   useEffect(() => {

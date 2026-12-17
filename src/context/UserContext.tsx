@@ -21,6 +21,7 @@ import {
   VILLAGE_PLAZA_UUID,
   upsertProfileInSupabase,
   updateProfileInSupabase,
+  adjustProfileCurrencyDeltaInSupabase,
   syncFollowNicknameInSupabase,
   ProfileUpdateResult,
   deleteProfileFromSupabase,
@@ -617,10 +618,26 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!prevUser) {
         return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
       }
-      const updatedUser = { ...prevUser, ...updated };
+      // Union-merge ownedItems when saving cubeDecor so a stale mobile modal never erases items purchased on PC
+      const normalizedUpdated: Partial<UserProfile> =
+        updated.cubeDecor !== undefined
+          ? {
+              ...updated,
+              cubeDecor: {
+                ...updated.cubeDecor,
+                ownedItems: Array.from(
+                  new Set([
+                    ...(prevUser.cubeDecor?.ownedItems || []),
+                    ...(updated.cubeDecor.ownedItems || []),
+                  ])
+                ),
+              },
+            }
+          : updated;
+      const updatedUser = { ...prevUser, ...normalizedUpdated };
       const supabasePatch: Partial<UserProfile> = {
-        ...updated,
-        ...(updated.characterCustom !== undefined || updated.cubeDecor !== undefined
+        ...normalizedUpdated,
+        ...(normalizedUpdated.characterCustom !== undefined || normalizedUpdated.cubeDecor !== undefined
           ? {
               characterCustom: updatedUser.characterCustom,
               cubeDecor: updatedUser.cubeDecor,
@@ -632,7 +649,23 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const commitLocalState = () => {
         // Re-merge against latest userRef.current so concurrent realtime updates (coins/diamonds/decor) during await are never clobbered
         const latestBase = userRef.current && userRef.current.id === prevUser.id ? userRef.current : prevUser;
-        const mergedUser: UserProfile = { ...latestBase, ...updated };
+        const mergedUser: UserProfile = {
+          ...latestBase,
+          ...normalizedUpdated,
+          ...(normalizedUpdated.cubeDecor !== undefined
+            ? {
+                cubeDecor: {
+                  ...normalizedUpdated.cubeDecor,
+                  ownedItems: Array.from(
+                    new Set([
+                      ...(latestBase.cubeDecor?.ownedItems || []),
+                      ...(normalizedUpdated.cubeDecor.ownedItems || []),
+                    ])
+                  ),
+                },
+              }
+            : {}),
+        };
         userRef.current = mergedUser;
         setUser(mergedUser);
         try {
@@ -874,22 +907,65 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   }, [broadcastCharacterLogout]);
 
-  const addCoins = useCallback(
-    (amount: number) => {
+  const applyCurrencyDelta = useCallback(
+    (delta: { coinsDelta?: number; diamondsDelta?: number }) => {
       const cur = userRef.current;
       if (!cur) return;
-      updateProfile({ coins: (cur.coins ?? 0) + amount });
+      const optimisticPatch: Partial<UserProfile> = {};
+      if (typeof delta.coinsDelta === 'number' && delta.coinsDelta !== 0) {
+        optimisticPatch.coins = Math.max(0, (cur.coins ?? 0) + delta.coinsDelta);
+      }
+      if (typeof delta.diamondsDelta === 'number' && delta.diamondsDelta !== 0) {
+        optimisticPatch.diamonds = Math.max(0, (cur.diamonds ?? 100) + delta.diamondsDelta);
+      }
+      if (Object.keys(optimisticPatch).length === 0) return;
+      const optimisticUser: UserProfile = { ...cur, ...optimisticPatch };
+      userRef.current = optimisticUser;
+      setUser(optimisticUser);
+      try {
+        sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(optimisticUser));
+      } catch {}
+      setUsers((prevUsers) => {
+        const nextUsers = prevUsers.map((u) => (u.id === cur.id ? optimisticUser : u));
+        try {
+          localStorage.setItem(USERS_DB_KEY, JSON.stringify(nextUsers));
+        } catch {}
+        return nextUsers;
+      });
+      // Commit against authoritative Supabase balance so concurrent PC + Mobile transactions never overwrite each other
+      adjustProfileCurrencyDeltaInSupabase(cur.id, Boolean(cur.isArtist), delta).then((res) => {
+        if (!res.ok) return;
+        const latest = userRef.current;
+        if (!latest || latest.id !== cur.id) return;
+        const serverPatch: Partial<UserProfile> = {};
+        if (typeof res.coins === 'number') serverPatch.coins = res.coins;
+        if (typeof res.diamonds === 'number') serverPatch.diamonds = res.diamonds;
+        if (Object.keys(serverPatch).length === 0) return;
+        const syncedUser: UserProfile = { ...latest, ...serverPatch };
+        userRef.current = syncedUser;
+        setUser(syncedUser);
+        try {
+          sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(syncedUser));
+        } catch {}
+      });
     },
-    [updateProfile]
+    []
+  );
+
+  const addCoins = useCallback(
+    (amount: number) => {
+      if (!amount) return;
+      applyCurrencyDelta({ coinsDelta: amount });
+    },
+    [applyCurrencyDelta]
   );
 
   const addDiamonds = useCallback(
     (amount: number) => {
-      const cur = userRef.current;
-      if (!cur) return;
-      updateProfile({ diamonds: (cur.diamonds ?? 100) + amount });
+      if (!amount) return;
+      applyCurrencyDelta({ diamondsDelta: amount });
     },
-    [updateProfile]
+    [applyCurrencyDelta]
   );
 
   const deductDiamonds = useCallback(
@@ -897,10 +973,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cur = userRef.current;
       const curDia = cur?.diamonds ?? 100;
       if (!cur || curDia < amount) return false;
-      updateProfile({ diamonds: curDia - amount });
+      applyCurrencyDelta({ diamondsDelta: -amount });
       return true;
     },
-    [updateProfile]
+    [applyCurrencyDelta]
   );
 
   const toggleSound = useCallback(() => {

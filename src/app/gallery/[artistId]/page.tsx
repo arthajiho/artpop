@@ -31,6 +31,7 @@ import {
   pickRandomRoomTarget,
   subscribeGalleryRealtime,
   subscribeWorldMapRealtime,
+  setGlobalOnlineActiveCube,
   normalizeArtistUuid,
   formatSponsorshipDisplayTime,
 } from '@/lib/supabase';
@@ -520,6 +521,7 @@ export default function GalleryPage() {
           (curUser.artistId === found.id || curUser.nickname === found.name || curUser.name === found.name)
       );
       if (enteredAsOwnArtistCube) {
+        setGlobalOnlineActiveCube(found.id);
         try {
           const raw = localStorage.getItem('oag_active_artist_cubes_v1');
           const list: string[] = raw ? JSON.parse(raw) : [];
@@ -528,6 +530,8 @@ export default function GalleryPage() {
             localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(list));
           }
         } catch {}
+      } else {
+        setGlobalOnlineActiveCube(null);
       }
     }
 
@@ -554,24 +558,47 @@ export default function GalleryPage() {
           preloadArtworkImages(liveFound.artworks);
         }
         setArtist(liveFound);
+        // Ensure LIVE presence badge activates even if room wasn't in local cache at mount
+        const curU = userRef.current;
+        if (
+          !liveFound.isUserRoom &&
+          !liveFound.isPlaza &&
+          !liveFound.isCafe &&
+          curU &&
+          (curU.artistId === liveFound.id || curU.nickname === liveFound.name || curU.name === liveFound.name)
+        ) {
+          setGlobalOnlineActiveCube(liveFound.id);
+        }
         return liveFound;
       })
       .catch(() => null);
 
+    const mergeFreshSponsorshipPage = (prev: SponsorshipRecord[], records: SponsorshipRecord[]): SponsorshipRecord[] => {
+      const now = Date.now();
+      const delMap = deletedSponsorIdsRef.current;
+      delMap.forEach((expAt, id) => {
+        if (now > expAt) delMap.delete(id);
+      });
+      const recMap = broadcastReceivedAtRef.current;
+      recMap.forEach((recvAt, id) => {
+        if (now - recvAt > 20000) recMap.delete(id);
+      });
+      const filteredRecords = records.filter((r) => !delMap.has(r.id));
+      const dbIds = new Set(filteredRecords.map((r) => r.id));
+      const recentLiveOnly = prev.filter((r) => {
+        if (dbIds.has(r.id) || delMap.has(r.id)) return false;
+        const localRecvAt = recMap.get(r.id);
+        if (typeof localRecvAt === 'number') return now - localRecvAt < 15000;
+        const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
+        return Number.isFinite(ts) && Math.abs(now - ts) < 15000;
+      });
+      return recentLiveOnly.length > 0 ? [...recentLiveOnly, ...filteredRecords] : filteredRecords;
+    };
+
     fetchSponsorshipsPageFromSupabase(artistId, { offset: 0, limit: SPONSORSHIP_PAGE_LIMIT })
       .then((liveSponsorPage) => {
         if (!active) return;
-        setSponsorships((prev) => {
-          const dbIds = new Set(liveSponsorPage.records.map((r) => r.id));
-          const recentLiveOnly = prev.filter((r) => {
-            if (dbIds.has(r.id)) return false;
-            const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
-            return Number.isFinite(ts) && Date.now() - ts < 15000;
-          });
-          return recentLiveOnly.length > 0
-            ? [...recentLiveOnly, ...liveSponsorPage.records]
-            : liveSponsorPage.records;
-        });
+        setSponsorships((prev) => mergeFreshSponsorshipPage(prev, liveSponsorPage.records));
         setHasMoreSponsorships(liveSponsorPage.hasMore);
         sponsorshipsNextOffsetRef.current = liveSponsorPage.nextOffset;
       })
@@ -605,6 +632,8 @@ export default function GalleryPage() {
 
     const mergeIncomingSponsorshipRecord = (incoming: SponsorshipRecord) => {
       if (!active || !incoming || !incoming.id) return;
+      deletedSponsorIdsRef.current.delete(incoming.id);
+      broadcastReceivedAtRef.current.set(incoming.id, Date.now());
       setSponsorships((prev) => {
         if (prev.some((r) => r.id === incoming.id)) return prev;
         const next = [incoming, ...prev];
@@ -616,25 +645,37 @@ export default function GalleryPage() {
       });
     };
 
+    const removeDeletedSponsorshipRecord = (recordId: string) => {
+      if (!active || !recordId) return;
+      deletedSponsorIdsRef.current.set(recordId, Date.now() + 20000);
+      broadcastReceivedAtRef.current.delete(recordId);
+      setSponsorships((prev) => prev.filter((r) => r.id !== recordId));
+      setSelectedProp((prev: any) => (prev && prev.id === recordId ? null : prev));
+    };
+
     const unsubRealtime = subscribeGalleryRealtime(artistId, {
       onArtistOrArtworkChange: async () => {
         // 해당 갤러리 1건 + 작품만 단건 조회 (전체 작가/작품 테이블 재조회 방지)
         const liveFound = await fetchSingleArtistFromSupabase(artistId);
         if (!active || !liveFound) return;
         setArtist(liveFound);
-        // 열려 있는 ArtworkModal의 후원 카운트/작품 정보도 실시간 동기화
+        // 열려 있는 ArtworkModal의 후원 카운트/작품 정보 실시간 동기화 (타 기기에서 삭제 시 즉시 닫기)
         setSelectedArtwork((prevAw) => {
           if (!prevAw) return null;
           const updatedAw = liveFound.artworks.find((aw) => aw.id === prevAw.id);
-          return updatedAw || prevAw;
+          return updatedAw || null;
         });
         setAllArtistsList((prev) =>
           prev.some((a) => a.id === liveFound.id)
             ? prev.map((a) => (a.id === liveFound.id ? liveFound : a))
             : [...prev, liveFound]
         );
+        try {
+          window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+        } catch {}
       },
       onSponsorshipInserted: mergeIncomingSponsorshipRecord,
+      onSponsorshipDeleted: removeDeletedSponsorshipRecord,
       onSponsorshipChange: async () => {
         const refreshLimit = Math.max(
           SPONSORSHIP_PAGE_LIMIT,
@@ -646,17 +687,7 @@ export default function GalleryPage() {
         });
         if (!active) return;
         setSponsorships((prev) => {
-          const dbIds = new Set(livePage.records.map((r) => r.id));
-          // 최근 15초 내 브로드캐스트로 먼저 도착한 레코드가 DB 복제 지연 중 사라지지 않도록 보존
-          const recentBroadcastOnly = prev.filter((r) => {
-            if (dbIds.has(r.id)) return false;
-            const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
-            return Number.isFinite(ts) && Date.now() - ts < 15000;
-          });
-          const merged =
-            recentBroadcastOnly.length > 0
-              ? [...recentBroadcastOnly, ...livePage.records]
-              : livePage.records;
+          const merged = mergeFreshSponsorshipPage(prev, livePage.records);
           // 동일 레코드 구성(ID 및 생성시각 포함)이면 기존 참조를 유지하여 불필요한 React 리렌더링 방지
           if (
             merged.length === prev.length &&
@@ -682,6 +713,7 @@ export default function GalleryPage() {
       active = false;
       if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
       unsubRealtime();
+      setGlobalOnlineActiveCube(null);
       const curUserOnLeave = userRef.current;
       const shouldClearActiveCube = Boolean(
         typeof window !== 'undefined' &&
@@ -716,6 +748,8 @@ export default function GalleryPage() {
       }
 
       if (createdRecord && createdRecord.id) {
+        deletedSponsorIdsRef.current.delete(createdRecord.id);
+        broadcastReceivedAtRef.current.set(createdRecord.id, Date.now());
         setSponsorships((prev) => {
           if (prev.some((r) => r.id === createdRecord.id)) return prev;
           return [createdRecord, ...prev];
@@ -732,11 +766,26 @@ export default function GalleryPage() {
     setSelectedProp(prop);
   }, []);
 
+  const deletedSponsorIdsRef = useRef<Map<string, number>>(new Map());
+  const broadcastReceivedAtRef = useRef<Map<string, number>>(new Map());
   const sponsorReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleRealtimeSponsorDeleted = useCallback((recordId: string, targetArtistId: string) => {
+    if (!recordId) return;
+    if (targetArtistId && activeArtistIdRef.current && normalizeArtistUuid(targetArtistId) !== normalizeArtistUuid(activeArtistIdRef.current)) {
+      return;
+    }
+    deletedSponsorIdsRef.current.set(recordId, Date.now() + 20000);
+    broadcastReceivedAtRef.current.delete(recordId);
+    setSponsorships((prev) => prev.filter((r) => r.id !== recordId));
+    setSelectedProp((prev: any) => (prev && prev.id === recordId ? null : prev));
+  }, []);
+
   const handleRealtimeSponsorReceived = useCallback(
     (incoming: SponsorshipRecord) => {
       if (!incoming || !incoming.id || !artistId) return;
       const reqArtistId = artistId;
+      deletedSponsorIdsRef.current.delete(incoming.id);
+      broadcastReceivedAtRef.current.set(incoming.id, Date.now());
       setSponsorships((prev) => {
         if (prev.some((r) => r.id === incoming.id)) return prev;
         const next = [incoming, ...prev];
@@ -758,15 +807,21 @@ export default function GalleryPage() {
           .then((page) => {
             if (activeArtistIdRef.current !== reqArtistId) return;
             setSponsorships((prev) => {
-              const dbIds = new Set(page.records.map((r) => r.id));
+              const now = Date.now();
+              const delMap = deletedSponsorIdsRef.current;
+              const recMap = broadcastReceivedAtRef.current;
+              const filteredRecords = page.records.filter((r) => !delMap.has(r.id));
+              const dbIds = new Set(filteredRecords.map((r) => r.id));
               const recentBroadcastOnly = prev.filter((r) => {
-                if (dbIds.has(r.id)) return false;
+                if (dbIds.has(r.id) || delMap.has(r.id)) return false;
+                const localRecvAt = recMap.get(r.id);
+                if (typeof localRecvAt === 'number') return now - localRecvAt < 15000;
                 const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
-                return Number.isFinite(ts) && Date.now() - ts < 15000;
+                return Number.isFinite(ts) && Math.abs(now - ts) < 15000;
               });
               return recentBroadcastOnly.length > 0
-                ? [...recentBroadcastOnly, ...page.records]
-                : page.records;
+                ? [...recentBroadcastOnly, ...filteredRecords]
+                : filteredRecords;
             });
             setHasMoreSponsorships(page.hasMore);
             sponsorshipsNextOffsetRef.current = page.nextOffset;
@@ -815,15 +870,21 @@ export default function GalleryPage() {
         .then((page) => {
           if (activeArtistIdRef.current !== reqArtistId) return;
           setSponsorships((prev) => {
-            const dbIds = new Set(page.records.map((r) => r.id));
+            const now = Date.now();
+            const delMap = deletedSponsorIdsRef.current;
+            const recMap = broadcastReceivedAtRef.current;
+            const filteredRecords = page.records.filter((r) => !delMap.has(r.id));
+            const dbIds = new Set(filteredRecords.map((r) => r.id));
             const recentBroadcastOnly = prev.filter((r) => {
-              if (dbIds.has(r.id)) return false;
+              if (dbIds.has(r.id) || delMap.has(r.id)) return false;
+              const localRecvAt = recMap.get(r.id);
+              if (typeof localRecvAt === 'number') return now - localRecvAt < 15000;
               const ts = Number(r.createdAtMs || (r.createdAtIso ? Date.parse(r.createdAtIso) : 0));
-              return Number.isFinite(ts) && Date.now() - ts < 15000;
+              return Number.isFinite(ts) && Math.abs(now - ts) < 15000;
             });
             return recentBroadcastOnly.length > 0
-              ? [...recentBroadcastOnly, ...page.records]
-              : page.records;
+              ? [...recentBroadcastOnly, ...filteredRecords]
+              : filteredRecords;
           });
           setHasMoreSponsorships(page.hasMore);
           sponsorshipsNextOffsetRef.current = page.nextOffset;
@@ -1120,7 +1181,18 @@ export default function GalleryPage() {
 
   const handleSaveDecorPlacement = useCallback(() => {
     if (!artist || !user || !placementDraftDecor) return;
-    const finalDecor = normalizeCubeDecor(placementDraftDecor);
+    // Merge ONLY placements onto the latest live cubeDecor so concurrent wallpaper/floor/ownedItems edits on PC are NEVER clobbered!
+    const latestBaseDecor = normalizeCubeDecor(user.cubeDecor || artist.cubeDecor);
+    const finalDecor = normalizeCubeDecor({
+      ...latestBaseDecor,
+      ownedItems: Array.from(
+        new Set([...(latestBaseDecor.ownedItems || []), ...(placementDraftDecor.ownedItems || [])])
+      ),
+      placements: {
+        ...(latestBaseDecor.placements || {}),
+        ...(placementDraftDecor.placements || {}),
+      },
+    });
     const updatedArtist: Artist = {
       ...artist,
       characterCustom: artist.characterCustom || user.characterCustom,
@@ -1407,15 +1479,17 @@ export default function GalleryPage() {
       };
 
       if (isSupabaseConfigured) {
-        if (artworkPlacementDraft.mode === 'create') {
+        let awRes = await upsertArtworkToSupabase(finalArtwork);
+        if (!awRes.ok && artworkPlacementDraft.mode === 'create') {
+          // Only ensure artist row exists if direct artwork insert fails (avoids clobbering newer PC metadata/decor on normal creates!)
           const metaRes = await upsertArtistMetaToSupabase(updatedArtist);
           if (!metaRes.ok) {
             if (uploadedPublicUrl) await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
             showPlacementToastMsg(metaRes.error || '작가 정보 저장에 실패했습니다.');
             return;
           }
+          awRes = await upsertArtworkToSupabase(finalArtwork);
         }
-        const awRes = await upsertArtworkToSupabase(finalArtwork);
         if (!awRes.ok) {
           if (uploadedPublicUrl) await deleteArtworkImageFromSupabaseStorage(uploadedPublicUrl);
           showPlacementToastMsg(awRes.error || '작품 저장에 실패했습니다.');
@@ -1585,6 +1659,7 @@ export default function GalleryPage() {
         sponsorships={sponsorships}
         onSelectSponsorProp={handleSelectSponsorProp}
         onRealtimeSponsorReceived={handleRealtimeSponsorReceived}
+        onRealtimeSponsorDeleted={handleRealtimeSponsorDeleted}
         onOpenGuestbook={handleOpenGuestbook}
         onExitGallery={handleExitGallery}
         onOpenStatement={handleOpenStatement}

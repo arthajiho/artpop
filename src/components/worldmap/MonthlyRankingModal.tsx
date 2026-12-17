@@ -44,16 +44,16 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
     };
   });
 
-  const loadRankings = useCallback(async () => {
+  const loadRankings = useCallback(async (silent = false) => {
     const seq = ++loadSeqRef.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const result = await fetchMonthlyRankingsFromSupabase(artistsRef.current);
       if (loadSeqRef.current === seq) {
         setRankings(result);
       }
     } finally {
-      if (loadSeqRef.current === seq) {
+      if (loadSeqRef.current === seq && !silent) {
         setLoading(false);
       }
     }
@@ -61,12 +61,12 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
 
   useEffect(() => {
     if (!isOpen) return;
-    loadRankings();
+    loadRankings(false);
     const unsubRealtime = subscribeMonthlyRankingsRealtime(() => {
-      loadRankings();
+      loadRankings(true);
     });
     const onArtistsUpdated = () => {
-      loadRankings();
+      loadRankings(true);
     };
     window.addEventListener('oag-artists-updated', onArtistsUpdated);
     return () => {
