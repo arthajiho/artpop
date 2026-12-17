@@ -89,6 +89,9 @@ export default function LoginPage() {
     router.prefetch('/worldmap');
     fetchArtistsFromSupabase().catch(() => {});
     const warm3D = () => {
+      import('@/components/worldmap/build3DCharacterRig')
+        .then((m) => m.preloadFemaleChibiGlb())
+        .catch(() => {});
       import('@/lib/seoulTerrain')
         .then((m) => m.preloadSeoulWorldAssets())
         .catch(() => {});

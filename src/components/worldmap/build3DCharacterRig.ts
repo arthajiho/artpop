@@ -1,10 +1,286 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CharacterCustom, UserProfile } from '@/types';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinnedObject } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { CharacterCustom, CharacterSkinColor, UserProfile } from '@/types';
 import {
   CHAR_SKIN_PRESETS,
   DEFAULT_CHAR_CUSTOM,
 } from '@/lib/defaultCharCustom';
+import { getSharedGalleryDracoLoader } from '@/lib/galleryInteriorV2';
+
+// Session-cached Draco-compressed female chibi base model (ARTPOP_Chibi_Base_V3.glb, 27KB, 23 bones, vertex colors)
+const FEMALE_CHIBI_GLB_URL = '/models/ARTPOP_Chibi_Base_V3.glb';
+const FEMALE_CHIBI_TARGET_HEIGHT = 0.60;
+
+interface FemaleChibiGlbTemplate {
+  root: THREE.Group;
+  scale: number;
+  yOffset: number;
+  linearGeo: THREE.BufferGeometry;
+  srgbGeo: THREE.BufferGeometry;
+  baseRoughness: number;
+  baseMetalness: number;
+}
+
+let cachedFemaleChibiTemplate: FemaleChibiGlbTemplate | null = null;
+let femaleChibiLoadPromise: Promise<FemaleChibiGlbTemplate | null> | null = null;
+const cachedFemaleChibiMaterials = new Map<string, THREE.MeshStandardMaterial>();
+const _tmpBoneDeltaQuat = new THREE.Quaternion();
+const _tmpParentWorldQuat = new THREE.Quaternion();
+
+const FEMALE_CHIBI_SKIN_TINTS: Record<CharacterSkinColor, number> = {
+  cream: 0xffffff,
+  peach: 0xffeae6,
+  warm: 0xebd0ba,
+  tan: 0xc69775,
+};
+
+function linearToSrgbChannel(c: number): number {
+  const clamped = Math.max(0, Math.min(1, c));
+  return clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+}
+
+function buildSrgbVertexColorGeometry(srcGeo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const cloned = new THREE.BufferGeometry();
+  if (srcGeo.index) cloned.setIndex(srcGeo.index);
+  for (const attrName of Object.keys(srcGeo.attributes)) {
+    if (attrName !== 'color') {
+      cloned.setAttribute(attrName, srcGeo.attributes[attrName]);
+    }
+  }
+  const srcCol = srcGeo.attributes.color;
+  if (srcCol) {
+    const itemSize = srcCol.itemSize;
+    const count = srcCol.count;
+    const out = new Uint8Array(count * itemSize);
+    for (let i = 0; i < count; i++) {
+      out[i * itemSize] = Math.round(linearToSrgbChannel(srcCol.getX(i)) * 255);
+      if (itemSize > 1) out[i * itemSize + 1] = Math.round(linearToSrgbChannel(srcCol.getY(i)) * 255);
+      if (itemSize > 2) out[i * itemSize + 2] = Math.round(linearToSrgbChannel(srcCol.getZ(i)) * 255);
+      if (itemSize > 3) out[i * itemSize + 3] = Math.round(Math.max(0, Math.min(1, srcCol.getW(i))) * 255);
+    }
+    cloned.setAttribute('color', new THREE.BufferAttribute(out, itemSize, true));
+  }
+  cloned.boundingBox = srcGeo.boundingBox ? srcGeo.boundingBox.clone() : null;
+  cloned.boundingSphere = srcGeo.boundingSphere ? srcGeo.boundingSphere.clone() : null;
+  cloned.userData.shared = true;
+  return cloned;
+}
+
+function getFemaleChibiMaterial(
+  tpl: FemaleChibiGlbTemplate,
+  isLinearOutput: boolean,
+  skinColor: CharacterSkinColor
+): THREE.MeshStandardMaterial {
+  const safeSkin: CharacterSkinColor = skinColor in FEMALE_CHIBI_SKIN_TINTS ? skinColor : 'cream';
+  const key = `${isLinearOutput ? 'lin' : 'srgb'}:${safeSkin}`;
+  const existing = cachedFemaleChibiMaterials.get(key);
+  if (existing) return existing;
+  const prevCm = THREE.ColorManagement.enabled;
+  THREE.ColorManagement.enabled = !isLinearOutput;
+  const mat = new THREE.MeshStandardMaterial({
+    color: FEMALE_CHIBI_SKIN_TINTS[safeSkin],
+    vertexColors: true,
+    roughness: tpl.baseRoughness,
+    metalness: tpl.baseMetalness,
+    side: THREE.DoubleSide,
+  });
+  THREE.ColorManagement.enabled = prevCm;
+  mat.userData.shared = true;
+  cachedFemaleChibiMaterials.set(key, mat);
+  return mat;
+}
+
+export function loadFemaleChibiGlbTemplate(): Promise<FemaleChibiGlbTemplate | null> {
+  if (cachedFemaleChibiTemplate) return Promise.resolve(cachedFemaleChibiTemplate);
+  if (femaleChibiLoadPromise) return femaleChibiLoadPromise;
+  if (typeof window === 'undefined') return Promise.resolve(null);
+
+  femaleChibiLoadPromise = new Promise<FemaleChibiGlbTemplate | null>((resolve) => {
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(getSharedGalleryDracoLoader());
+    loader.load(
+      FEMALE_CHIBI_GLB_URL,
+      (gltf) => {
+        try {
+          const root = gltf.scene;
+          root.updateMatrixWorld(true);
+          let primaryMesh: THREE.SkinnedMesh | THREE.Mesh | null = null;
+          root.traverse((obj) => {
+            const m = obj as THREE.SkinnedMesh;
+            if (!primaryMesh && (m.isSkinnedMesh || (obj as THREE.Mesh).isMesh)) {
+              primaryMesh = m;
+            }
+          });
+          if (!primaryMesh) {
+            femaleChibiLoadPromise = null;
+            resolve(null);
+            return;
+          }
+          const foundMesh = primaryMesh as THREE.SkinnedMesh | THREE.Mesh;
+          const linearGeo = foundMesh.geometry;
+          linearGeo.computeBoundingBox();
+          linearGeo.computeBoundingSphere();
+          linearGeo.userData.shared = true;
+
+          const box = new THREE.Box3().setFromObject(root);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          const rawHeight = Number.isFinite(size.y) && size.y > 0.05 ? size.y : 1.5;
+          const scale = FEMALE_CHIBI_TARGET_HEIGHT / rawHeight;
+          const yOffset = Number.isFinite(box.min.y) ? -box.min.y * scale : 0;
+
+          const origMat = (Array.isArray(foundMesh.material) ? foundMesh.material[0] : foundMesh.material) as
+            | THREE.MeshStandardMaterial
+            | undefined;
+          const baseRoughness = typeof origMat?.roughness === 'number' ? origMat.roughness : 0.72;
+          const baseMetalness = typeof origMat?.metalness === 'number' ? origMat.metalness : 0;
+          if (origMat) origMat.userData.shared = true;
+
+          const srgbGeo = buildSrgbVertexColorGeometry(linearGeo);
+          const tpl: FemaleChibiGlbTemplate = {
+            root,
+            scale,
+            yOffset,
+            linearGeo,
+            srgbGeo,
+            baseRoughness,
+            baseMetalness,
+          };
+          cachedFemaleChibiTemplate = tpl;
+          resolve(tpl);
+        } catch {
+          femaleChibiLoadPromise = null;
+          resolve(null);
+        }
+      },
+      undefined,
+      () => {
+        femaleChibiLoadPromise = null;
+        resolve(null);
+      }
+    );
+  });
+  return femaleChibiLoadPromise;
+}
+
+export function preloadFemaleChibiGlb(): void {
+  void loadFemaleChibiGlbTemplate();
+}
+
+interface DrivenBoneEntry {
+  bone: THREE.Object3D;
+  restQuat: THREE.Quaternion;
+  axisInParent: THREE.Vector3;
+}
+
+function createDrivenBoneEntry(
+  root: THREE.Object3D,
+  boneName: string,
+  charAxis: THREE.Vector3
+): DrivenBoneEntry | null {
+  const bone = root.getObjectByName(boneName);
+  if (!bone || !bone.parent) return null;
+  bone.parent.getWorldQuaternion(_tmpParentWorldQuat);
+  const axisInParent = charAxis.clone().applyQuaternion(_tmpParentWorldQuat.clone().invert()).normalize();
+  return {
+    bone,
+    restQuat: bone.quaternion.clone(),
+    axisInParent,
+  };
+}
+
+function applyDrivenBoneAngle(entry: DrivenBoneEntry | null, angle: number): void {
+  if (!entry) return;
+  _tmpBoneDeltaQuat.setFromAxisAngle(entry.axisInParent, angle);
+  entry.bone.quaternion.copy(_tmpBoneDeltaQuat).multiply(entry.restQuat);
+}
+
+function mountFemaleChibiGlbInstance(
+  tpl: FemaleChibiGlbTemplate,
+  targetParent: THREE.Group,
+  isLinearOutput: boolean,
+  skinColor: CharacterSkinColor,
+  driveTargets: {
+    head: THREE.Group;
+    leftArm: THREE.Group;
+    rightArm: THREE.Group;
+    leftLeg: THREE.Group;
+    rightLeg: THREE.Group;
+  }
+): void {
+  const cloned = cloneSkinnedObject(tpl.root) as THREE.Group;
+  cloned.scale.setScalar(tpl.scale);
+  cloned.position.set(0, tpl.yOffset, 0);
+  cloned.updateMatrixWorld(true);
+
+  const charAxisX = new THREE.Vector3(1, 0, 0);
+  const charAxisZ = new THREE.Vector3(0, 0, 1);
+  const bUpperArmL = createDrivenBoneEntry(cloned, 'upper_arm_L', charAxisX);
+  const bForearmL = createDrivenBoneEntry(cloned, 'forearm_L', charAxisX);
+  const bUpperArmR = createDrivenBoneEntry(cloned, 'upper_arm_R', charAxisX);
+  const bForearmR = createDrivenBoneEntry(cloned, 'forearm_R', charAxisX);
+  const bThighL = createDrivenBoneEntry(cloned, 'thigh_L', charAxisX);
+  const bShinL = createDrivenBoneEntry(cloned, 'shin_L', charAxisX);
+  const bThighR = createDrivenBoneEntry(cloned, 'thigh_R', charAxisX);
+  const bShinR = createDrivenBoneEntry(cloned, 'shin_R', charAxisX);
+  const bHead = createDrivenBoneEntry(cloned, 'head', charAxisZ);
+
+  const mat = getFemaleChibiMaterial(tpl, isLinearOutput, skinColor);
+  let lastLa = Number.NaN;
+  let lastRa = Number.NaN;
+  let lastLl = Number.NaN;
+  let lastRl = Number.NaN;
+  let lastHz = Number.NaN;
+
+  cloned.traverse((obj) => {
+    const m = obj as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh || (obj as THREE.Mesh).isMesh) {
+      m.geometry = isLinearOutput ? tpl.srgbGeo : tpl.linearGeo;
+      m.material = mat;
+      m.frustumCulled = false;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      if (m.isSkinnedMesh) {
+        m.onBeforeRender = () => {
+          const la = driveTargets.leftArm.rotation.x;
+          const ra = driveTargets.rightArm.rotation.x;
+          const ll = driveTargets.leftLeg.rotation.x;
+          const rl = driveTargets.rightLeg.rotation.x;
+          const hz = driveTargets.head.rotation.z;
+          if (
+            Math.abs(la - lastLa) < 1e-4 &&
+            Math.abs(ra - lastRa) < 1e-4 &&
+            Math.abs(ll - lastLl) < 1e-4 &&
+            Math.abs(rl - lastRl) < 1e-4 &&
+            Math.abs(hz - lastHz) < 1e-4
+          ) {
+            return;
+          }
+          lastLa = la;
+          lastRa = ra;
+          lastLl = ll;
+          lastRl = rl;
+          lastHz = hz;
+
+          applyDrivenBoneAngle(bUpperArmL, la);
+          applyDrivenBoneAngle(bForearmL, Math.min(0, la * 0.32));
+          applyDrivenBoneAngle(bUpperArmR, ra);
+          applyDrivenBoneAngle(bForearmR, Math.min(0, ra * 0.32));
+          applyDrivenBoneAngle(bThighL, ll);
+          applyDrivenBoneAngle(bShinL, Math.max(0, ll * 0.42));
+          applyDrivenBoneAngle(bThighR, rl);
+          applyDrivenBoneAngle(bShinR, Math.max(0, rl * 0.42));
+          applyDrivenBoneAngle(bHead, hz);
+          cloned.updateMatrixWorld(true);
+        };
+      }
+    }
+  });
+
+  targetParent.add(cloned);
+}
 
 // Module-level 2D canvas, shared Texture & Material caches (eliminates ~3.5MB VRAM & 7 GPU uploads per peer spawn!)
 let cachedShadowCanvas: HTMLCanvasElement | null = null;
@@ -1019,6 +1295,8 @@ export function build3DCharacterRig(
   const characterGroup = new THREE.Group();
   const isGuestMannequin = !user;
   const isMaleChar = activeCharCustom.gender === 'male';
+  const isFemaleGlb = !isGuestMannequin && !isMaleChar;
+  const isLinearOutputAtBuild = !THREE.ColorManagement.enabled;
   const geoPack = getSharedAvatarGeoPack(isGuestMannequin, isMaleChar);
 
   if (!cachedShadowMat) {
@@ -1036,192 +1314,236 @@ export function build3DCharacterRig(
   const girlBodyRoot = new THREE.Group();
   characterGroup.add(girlBodyRoot);
 
-  if (isGuestMannequin) {
-    if (!cachedMannequinMat) {
-      cachedMannequinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 });
-      cachedMannequinMat.userData.shared = true;
-    }
-    if (!cachedMannequinJointMat) {
-      cachedMannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
-      cachedMannequinJointMat.userData.shared = true;
-    }
-  }
-  const mannequinMat = isGuestMannequin ? cachedMannequinMat : null;
-  const mannequinJointMat = isGuestMannequin ? cachedMannequinJointMat : null;
+  let isRigDisposed = false;
+  let girlHeadGroup: THREE.Group;
+  let leftArmGroup: THREE.Group;
+  let rightArmGroup: THREE.Group;
+  let leftLegGroup: THREE.Group;
+  let rightLegGroup: THREE.Group;
 
-  const create3DShadedSkinTexture = (skinP: (typeof CHAR_SKIN_PRESETS)['cream']): THREE.CanvasTexture => {
-    const skinKey = `${skinP.top}:${skinP.mid}:${skinP.bot}`;
-    const existingSkinTex = cachedSkinTextures.get(skinKey);
-    if (existingSkinTex) return existingSkinTex;
-    const existingSkinCv = cachedSkinCanvases.get(skinKey);
-    if (existingSkinCv) {
-      const tex = markSharedCanvasTex(existingSkinCv);
+  const populateProceduralAvatarMeshes = (
+    headGroup: THREE.Group,
+    lArm: THREE.Group,
+    rArm: THREE.Group,
+    lLeg: THREE.Group,
+    rLeg: THREE.Group
+  ) => {
+    if (isGuestMannequin) {
+      if (!cachedMannequinMat) {
+        cachedMannequinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.05 });
+        cachedMannequinMat.userData.shared = true;
+      }
+      if (!cachedMannequinJointMat) {
+        cachedMannequinJointMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.08 });
+        cachedMannequinJointMat.userData.shared = true;
+      }
+    }
+    const mannequinMat = isGuestMannequin ? cachedMannequinMat : null;
+    const mannequinJointMat = isGuestMannequin ? cachedMannequinJointMat : null;
+
+    const create3DShadedSkinTexture = (skinP: (typeof CHAR_SKIN_PRESETS)['cream']): THREE.CanvasTexture => {
+      const skinKey = `${skinP.top}:${skinP.mid}:${skinP.bot}`;
+      const existingSkinTex = cachedSkinTextures.get(skinKey);
+      if (existingSkinTex) return existingSkinTex;
+      const existingSkinCv = cachedSkinCanvases.get(skinKey);
+      if (existingSkinCv) {
+        const tex = markSharedCanvasTex(existingSkinCv);
+        cachedSkinTextures.set(skinKey, tex);
+        return tex;
+      }
+      const cv = document.createElement('canvas');
+      cv.width = 256;
+      cv.height = 256;
+      const ctx = cv.getContext('2d')!;
+      const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+      vGrad.addColorStop(0, skinP.top);
+      vGrad.addColorStop(0.55, skinP.mid);
+      vGrad.addColorStop(1, skinP.bot);
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      const rGrad = ctx.createRadialGradient(128, 110, 14, 128, 128, 148);
+      rGrad.addColorStop(0, skinP.top);
+      rGrad.addColorStop(0.58, skinP.mid);
+      rGrad.addColorStop(1, skinP.bot);
+      ctx.fillStyle = rGrad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      cachedSkinCanvases.set(skinKey, cv);
+      const tex = markSharedCanvasTex(cv);
       cachedSkinTextures.set(skinKey, tex);
       return tex;
+    };
+
+    const skinKey = `${activeSkinPreset.top}:${activeSkinPreset.mid}:${activeSkinPreset.bot}`;
+    let skinMat: THREE.Material;
+    if (isGuestMannequin) {
+      skinMat = mannequinMat!;
+    } else {
+      let cachedSm = cachedSkinMaterials.get(skinKey);
+      if (!cachedSm) {
+        cachedSm = new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
+        cachedSm.userData.shared = true;
+        cachedSkinMaterials.set(skinKey, cachedSm);
+      }
+      skinMat = cachedSm;
     }
-    const cv = document.createElement('canvas');
-    cv.width = 256;
-    cv.height = 256;
-    const ctx = cv.getContext('2d')!;
-    // Base vertical 3D gradient (highlight top -> mid base -> shadow bottom)
-    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
-    vGrad.addColorStop(0, skinP.top);
-    vGrad.addColorStop(0.55, skinP.mid);
-    vGrad.addColorStop(1, skinP.bot);
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, 256, 256);
 
-    // Cylindrical 3D radial highlight in center so limbs & neck have smooth 3D volume without white blowout
-    const rGrad = ctx.createRadialGradient(128, 110, 14, 128, 128, 148);
-    rGrad.addColorStop(0, skinP.top);
-    rGrad.addColorStop(0.58, skinP.mid);
-    rGrad.addColorStop(1, skinP.bot);
-    ctx.fillStyle = rGrad;
-    ctx.fillRect(0, 0, 256, 256);
+    const faceKey = `${activeCharCustom?.gender || 'female'}:${activeCharCustom?.skinColor || 'cream'}:${activeCharCustom?.eyeShape || 'lucid'}`;
+    let faceMat: THREE.Material;
+    if (isGuestMannequin) {
+      faceMat = mannequinMat!;
+    } else {
+      let cachedFm = cachedFaceMaterials.get(faceKey);
+      if (!cachedFm) {
+        cachedFm = new THREE.MeshBasicMaterial({ map: createDetailed3DFaceTexture(activeCharCustom) });
+        cachedFm.userData.shared = true;
+        cachedFaceMaterials.set(faceKey, cachedFm);
+      }
+      faceMat = cachedFm;
+    }
 
-    cachedSkinCanvases.set(skinKey, cv);
-    const tex = markSharedCanvasTex(cv);
-    cachedSkinTextures.set(skinKey, tex);
-    return tex;
+    let hairMat: THREE.Material | null = null;
+    if (!isGuestMannequin) {
+      if (!cachedHairMat) {
+        cachedHairMat = new THREE.MeshStandardMaterial({
+          map: createHairTexture(),
+          roughness: 0.52,
+          metalness: 0.04,
+          side: THREE.DoubleSide,
+        });
+        cachedHairMat.userData.shared = true;
+      }
+      hairMat = cachedHairMat;
+    }
+
+    if (!isGuestMannequin && !cachedWhiteMat) {
+      cachedWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
+      cachedWhiteMat.userData.shared = true;
+    }
+    const whiteMat = isGuestMannequin ? mannequinMat! : cachedWhiteMat!;
+
+    if (!isGuestMannequin && !cachedShirtMat) {
+      cachedShirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
+      cachedShirtMat.userData.shared = true;
+    }
+    const shirtMat = isGuestMannequin ? mannequinMat! : cachedShirtMat!;
+
+    if (!isGuestMannequin && !cachedShirtCollarMat) {
+      cachedShirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
+      cachedShirtCollarMat.userData.shared = true;
+    }
+    const shirtCollarMat = isGuestMannequin ? mannequinJointMat! : cachedShirtCollarMat!;
+
+    if (!isGuestMannequin && !cachedShortsMat) {
+      cachedShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
+      cachedShortsMat.userData.shared = true;
+    }
+    const blackShortsMat = isGuestMannequin ? mannequinMat! : cachedShortsMat!;
+
+    if (!isGuestMannequin && !cachedShortsCuffMat) {
+      cachedShortsCuffMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 });
+      cachedShortsCuffMat.userData.shared = true;
+    }
+    const shortsCuffMat = isGuestMannequin ? null : cachedShortsCuffMat!;
+
+    headGroup.add(new THREE.Mesh(geoPack.head, faceMat));
+    headGroup.add(new THREE.Mesh(geoPack.headSkin, isGuestMannequin ? mannequinJointMat! : skinMat));
+    if (!isGuestMannequin && geoPack.headEarInner) {
+      let earInnerMat = cachedEarInnerMaterials.get(activeSkinPreset.bot);
+      if (!earInnerMat) {
+        earInnerMat = new THREE.MeshBasicMaterial({ color: activeSkinPreset.bot });
+        earInnerMat.userData.shared = true;
+        cachedEarInnerMaterials.set(activeSkinPreset.bot, earInnerMat);
+      }
+      headGroup.add(new THREE.Mesh(geoPack.headEarInner, earInnerMat));
+    }
+    if (!isGuestMannequin && geoPack.hair && hairMat) {
+      headGroup.add(new THREE.Mesh(geoPack.hair, hairMat));
+    }
+
+    girlBodyRoot.add(new THREE.Mesh(geoPack.torso, shirtMat));
+    girlBodyRoot.add(new THREE.Mesh(geoPack.shoulderBridge, whiteMat));
+    girlBodyRoot.add(new THREE.Mesh(geoPack.collarRing, shirtCollarMat));
+
+    const attachArmMeshes = (armPivot: THREE.Group, side: number) => {
+      armPivot.add(new THREE.Mesh(geoPack.armUpper, whiteMat));
+      if (!isGuestMannequin && geoPack.armHem) {
+        armPivot.add(new THREE.Mesh(geoPack.armHem, shirtCollarMat));
+      }
+      armPivot.add(new THREE.Mesh(side > 0 ? geoPack.armSkinLeft : geoPack.armSkinRight, skinMat));
+    };
+    attachArmMeshes(lArm, 1);
+    attachArmMeshes(rArm, -1);
+
+    girlBodyRoot.add(new THREE.Mesh(geoPack.shortsWaist, blackShortsMat));
+
+    const attachLegMeshes = (legPivot: THREE.Group, side: number) => {
+      legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legUpperLeft : geoPack.legUpperRight, blackShortsMat));
+      if (!isGuestMannequin && geoPack.legCuff && shortsCuffMat) {
+        legPivot.add(new THREE.Mesh(geoPack.legCuff, shortsCuffMat));
+      }
+      legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legSkinLeft : geoPack.legSkinRight, skinMat));
+    };
+    attachLegMeshes(lLeg, 1);
+    attachLegMeshes(rLeg, -1);
   };
 
-  const skinKey = `${activeSkinPreset.top}:${activeSkinPreset.mid}:${activeSkinPreset.bot}`;
-  let skinMat: THREE.Material;
-  if (isGuestMannequin) {
-    skinMat = mannequinMat!;
-  } else {
-    let cachedSm = cachedSkinMaterials.get(skinKey);
-    if (!cachedSm) {
-      cachedSm = new THREE.MeshBasicMaterial({ map: create3DShadedSkinTexture(activeSkinPreset) });
-      cachedSm.userData.shared = true;
-      cachedSkinMaterials.set(skinKey, cachedSm);
-    }
-    skinMat = cachedSm;
-  }
-
-  const faceKey = `${activeCharCustom?.gender || 'female'}:${activeCharCustom?.skinColor || 'cream'}:${activeCharCustom?.eyeShape || 'lucid'}`;
-  let faceMat: THREE.Material;
-  if (isGuestMannequin) {
-    faceMat = mannequinMat!;
-  } else {
-    let cachedFm = cachedFaceMaterials.get(faceKey);
-    if (!cachedFm) {
-      cachedFm = new THREE.MeshBasicMaterial({ map: createDetailed3DFaceTexture(activeCharCustom) });
-      cachedFm.userData.shared = true;
-      cachedFaceMaterials.set(faceKey, cachedFm);
-    }
-    faceMat = cachedFm;
-  }
-
-  let hairMat: THREE.Material | null = null;
-  if (!isGuestMannequin) {
-    if (!cachedHairMat) {
-      cachedHairMat = new THREE.MeshStandardMaterial({
-        map: createHairTexture(),
-        roughness: 0.52,
-        metalness: 0.04,
-        side: THREE.DoubleSide,
-      });
-      cachedHairMat.userData.shared = true;
-    }
-    hairMat = cachedHairMat;
-  }
-
-  if (!isGuestMannequin && !cachedWhiteMat) {
-    cachedWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
-    cachedWhiteMat.userData.shared = true;
-  }
-  const whiteMat = isGuestMannequin ? mannequinMat! : cachedWhiteMat!;
-
-  if (!isGuestMannequin && !cachedShirtMat) {
-    cachedShirtMat = new THREE.MeshStandardMaterial({ map: createShirtTexture(), roughness: 0.65 });
-    cachedShirtMat.userData.shared = true;
-  }
-  const shirtMat = isGuestMannequin ? mannequinMat! : cachedShirtMat!;
-
-  if (!isGuestMannequin && !cachedShirtCollarMat) {
-    cachedShirtCollarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
-    cachedShirtCollarMat.userData.shared = true;
-  }
-  const shirtCollarMat = isGuestMannequin ? mannequinJointMat! : cachedShirtCollarMat!;
-
-  if (!isGuestMannequin && !cachedShortsMat) {
-    cachedShortsMat = new THREE.MeshStandardMaterial({ map: createShortsTexture(), roughness: 0.78 });
-    cachedShortsMat.userData.shared = true;
-  }
-  const blackShortsMat = isGuestMannequin ? mannequinMat! : cachedShortsMat!;
-
-  if (!isGuestMannequin && !cachedShortsCuffMat) {
-    cachedShortsCuffMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.82 });
-    cachedShortsCuffMat.userData.shared = true;
-  }
-  const shortsCuffMat = isGuestMannequin ? null : cachedShortsCuffMat!;
-
-  // 1. 3D Chibi Head Group (Merged & Cached Geometries -> ~4 draw calls instead of 34!)
-  const girlHeadGroup = new THREE.Group();
+  girlHeadGroup = new THREE.Group();
   girlHeadGroup.position.set(0, 0.326, 0);
   girlHeadGroup.scale.set(1.16, 1.13, 1.13);
   girlBodyRoot.add(girlHeadGroup);
 
-  girlHeadGroup.add(new THREE.Mesh(geoPack.head, faceMat));
-  girlHeadGroup.add(new THREE.Mesh(geoPack.headSkin, isGuestMannequin ? mannequinJointMat! : skinMat));
-  if (!isGuestMannequin && geoPack.headEarInner) {
-    let earInnerMat = cachedEarInnerMaterials.get(activeSkinPreset.bot);
-    if (!earInnerMat) {
-      earInnerMat = new THREE.MeshBasicMaterial({ color: activeSkinPreset.bot });
-      earInnerMat.userData.shared = true;
-      cachedEarInnerMaterials.set(activeSkinPreset.bot, earInnerMat);
+  leftArmGroup = new THREE.Group();
+  leftArmGroup.position.set(isMaleChar ? 0.065 : 0.06, 0.308, 0);
+  leftArmGroup.rotation.z = 0.11;
+  girlBodyRoot.add(leftArmGroup);
+
+  rightArmGroup = new THREE.Group();
+  rightArmGroup.position.set(-(isMaleChar ? 0.065 : 0.06), 0.308, 0);
+  rightArmGroup.rotation.z = -0.11;
+  girlBodyRoot.add(rightArmGroup);
+
+  leftLegGroup = new THREE.Group();
+  leftLegGroup.position.set(0.032, 0.148, 0);
+  girlBodyRoot.add(leftLegGroup);
+
+  rightLegGroup = new THREE.Group();
+  rightLegGroup.position.set(-0.032, 0.148, 0);
+  girlBodyRoot.add(rightLegGroup);
+
+  if (isFemaleGlb) {
+    const femaleGlbSlot = new THREE.Group();
+    girlBodyRoot.add(femaleGlbSlot);
+    const driveTargets = {
+      head: girlHeadGroup,
+      leftArm: leftArmGroup,
+      rightArm: rightArmGroup,
+      leftLeg: leftLegGroup,
+      rightLeg: rightLegGroup,
+    };
+    const skinKey = activeCharCustom.skinColor || 'cream';
+    if (cachedFemaleChibiTemplate) {
+      mountFemaleChibiGlbInstance(
+        cachedFemaleChibiTemplate,
+        femaleGlbSlot,
+        isLinearOutputAtBuild,
+        skinKey,
+        driveTargets
+      );
+    } else {
+      loadFemaleChibiGlbTemplate().then((tpl) => {
+        if (isRigDisposed || !femaleGlbSlot.parent) return;
+        if (tpl) {
+          mountFemaleChibiGlbInstance(tpl, femaleGlbSlot, isLinearOutputAtBuild, skinKey, driveTargets);
+        } else {
+          populateProceduralAvatarMeshes(girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup);
+        }
+      });
     }
-    girlHeadGroup.add(new THREE.Mesh(geoPack.headEarInner, earInnerMat));
+  } else {
+    populateProceduralAvatarMeshes(girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup);
   }
-  if (!isGuestMannequin && geoPack.hair && hairMat) {
-    girlHeadGroup.add(new THREE.Mesh(geoPack.hair, hairMat));
-  }
-
-  // 2. Torso, Shoulder Bridge, Collar, Shorts Waistband (Shared cached geometries)
-  girlBodyRoot.add(new THREE.Mesh(geoPack.torso, shirtMat));
-  girlBodyRoot.add(new THREE.Mesh(geoPack.shoulderBridge, whiteMat));
-  girlBodyRoot.add(new THREE.Mesh(geoPack.collarRing, shirtCollarMat));
-
-  // 3. Articulated 3D Left & Right Arms (Merged per material -> 2~3 draw calls per arm instead of 6!)
-  const createArm = (side: number): THREE.Group => {
-    const armPivot = new THREE.Group();
-    armPivot.position.set(side * (isMaleChar ? 0.065 : 0.06), 0.308, 0);
-    armPivot.rotation.z = side * 0.11;
-
-    armPivot.add(new THREE.Mesh(geoPack.armUpper, whiteMat));
-    if (!isGuestMannequin && geoPack.armHem) {
-      armPivot.add(new THREE.Mesh(geoPack.armHem, shirtCollarMat));
-    }
-    armPivot.add(new THREE.Mesh(side > 0 ? geoPack.armSkinLeft : geoPack.armSkinRight, skinMat));
-
-    girlBodyRoot.add(armPivot);
-    return armPivot;
-  };
-
-  const leftArmGroup = createArm(1);
-  const rightArmGroup = createArm(-1);
-
-  // 4. Lower Garment / Pelvis Waistband
-  girlBodyRoot.add(new THREE.Mesh(geoPack.shortsWaist, blackShortsMat));
-
-  // 5. Articulated 3D Legs (Merged per material -> 2~3 draw calls per leg instead of 11!)
-  const createLeg = (side: number): THREE.Group => {
-    const legPivot = new THREE.Group();
-    legPivot.position.set(side * 0.032, 0.148, 0);
-
-    legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legUpperLeft : geoPack.legUpperRight, blackShortsMat));
-    if (!isGuestMannequin && geoPack.legCuff && shortsCuffMat) {
-      legPivot.add(new THREE.Mesh(geoPack.legCuff, shortsCuffMat));
-    }
-    legPivot.add(new THREE.Mesh(side > 0 ? geoPack.legSkinLeft : geoPack.legSkinRight, skinMat));
-
-    girlBodyRoot.add(legPivot);
-    return legPivot;
-  };
-
-  const leftLegGroup = createLeg(1);
-  const rightLegGroup = createLeg(-1);
 
     // Nametag above head (without emoticon; supports live zero-flicker updateNameTag)
     const isSelfRig = Boolean(options?.isSelf);
@@ -1385,5 +1707,5 @@ export function build3DCharacterRig(
   characterGroup.scale.setScalar(scaleFactor);
   tagMesh.scale.setScalar(1.3);
   charSpeechBubbleMesh.scale.setScalar(1.4);
-  return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, charSpeechBubbleMesh, updateNameTag, showSpeechBubble, disposeSpeechTimer: () => { if (speechTimer) clearTimeout(speechTimer); } };
+  return { characterGroup, girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh, charSpeechBubbleMesh, updateNameTag, showSpeechBubble, disposeSpeechTimer: () => { isRigDisposed = true; if (speechTimer) clearTimeout(speechTimer); } };
 }

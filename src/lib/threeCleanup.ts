@@ -32,6 +32,10 @@ export function disposeObject3D(root: THREE.Object3D): void {
     if (inst.isInstancedMesh && typeof inst.dispose === 'function') {
       inst.dispose();
     }
+    const skinned = obj as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh && skinned.skeleton && typeof skinned.skeleton.dispose === 'function') {
+      skinned.skeleton.dispose();
+    }
     const light = obj as THREE.Light;
     if (light.isLight && light.shadow && light.shadow.map) {
       light.shadow.map.dispose();
