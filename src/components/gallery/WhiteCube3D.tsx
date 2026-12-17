@@ -449,6 +449,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   latestArtworksKeyRef.current = artworksVisualKey;
   const latestSponsorsKeyRef = useRef(sponsorshipsVisualKey);
   latestSponsorsKeyRef.current = sponsorshipsVisualKey;
+  const latestUserRef = useRef(user);
+  latestUserRef.current = user;
   const userVisualKey = useMemo(
     () =>
       user
@@ -458,19 +460,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         : 'logged_out',
     [user?.id, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
   );
-
-  // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
-  useEffect(() => {
-    const nextNick = isGuest ? '관람객' : (user?.nickname || user?.name || '관람객');
-    selfTagUpdaterRef.current?.(nextNick);
-    realtimeSyncRef.current?.updateNickname(nextNick);
-    if (selfProfileTargetRef.current && user) {
-      selfProfileTargetRef.current.name = nextNick;
-      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
-      if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
-      if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
-    }
-  }, [user?.nickname, user?.name, user?.buildingName, user?.bio, user?.statement, isGuest]);
 
   useEffect(() => {
     if (chatMessage?.text) {
@@ -2045,6 +2034,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     shCtx.fillStyle = shGrad;
     shCtx.fillRect(0, 0, 128, 64);
 
+    const activeSelfUser = latestUserRef.current || user;
+    const resolvedSelfNick = activeSelfUser
+      ? String(activeSelfUser.nickname || activeSelfUser.name || activeSelfUser.id || '').trim() || '회원'
+      : '관람객';
+
     const {
       characterGroup,
       girlBodyRoot,
@@ -2059,12 +2053,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       updateNameTag,
       showSpeechBubble,
       disposeSpeechTimer,
-    } = build3DCharacterRig(user, 1.0);
+    } = build3DCharacterRig(activeSelfUser, 1.0, { isSelf: true });
     if (isCustomCube) {
       applySrgbToCubeTextures(characterGroup);
     }
     showSpeechBubbleRef.current = showSpeechBubble;
     selfTagUpdaterRef.current = updateNameTag;
+    if (activeSelfUser) {
+      updateNameTag(resolvedSelfNick);
+    }
     characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     characterGroup.rotation.y = charPosRef.current.angle;
     scene.add(characterGroup);
@@ -2120,6 +2117,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // 로그아웃/오프라인 상태인 방 주인 NPC는 생성하지 않고 실제 접속 중인 캐릭터만 실시간 동기화로 표시
     interface RemotePeerRigEntry {
       userId?: string;
+      isGuest: boolean;
       nickname: string;
       charCustomSig: string;
       profileTarget: CharacterProfileTarget;
@@ -2142,6 +2140,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const maybeUpgradePeerRig = (peer: RemotePeerRigEntry, payload: RealtimePeerPositionPayload) => {
+      if (peer.isGuest && !payload.userId) return;
       if (!payload.characterCustom) return;
       const nextSig = JSON.stringify(payload.characterCustom);
       if (!nextSig || nextSig === peer.charCustomSig) return;
@@ -2171,6 +2170,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       nextRig.characterGroup.position.set(posX, posY, posZ);
       nextRig.characterGroup.rotation.y = rotY;
       scene.add(nextRig.characterGroup);
+      peer.isGuest = false;
       peer.profileTarget.characterCustom = payload.characterCustom;
       peer.hitBox = registerGalleryCharacterClick(nextRig.characterGroup, peer.profileTarget);
       peer.rig = nextRig;
@@ -2180,7 +2180,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
       if (!payload?.peerId) return;
       if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
-      if (user?.id && payload.userId && payload.userId === user.id) return;
+      if (
+        activeSelfUser?.id &&
+        ((payload.userId && payload.userId === activeSelfUser.id) ||
+          payload.peerId.startsWith(`${activeSelfUser.id}-peer-`))
+      ) {
+        return;
+      }
 
       const nowPerf = performance.now();
       let peer = remotePeers.get(payload.peerId);
@@ -2205,16 +2211,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             }
           });
         }
-        const fakeProfile = {
-          id: payload.userId || payload.peerId,
-          name: payload.nickname,
-          nickname: payload.nickname,
-          email: '',
-          phone: '',
-          coins: 0,
-          characterCustom: payload.characterCustom,
-          createdAt: '',
-        };
+        const isGuestPeer =
+          !payload.userId &&
+          (payload.peerId.startsWith('guest-') || !payload.nickname || payload.nickname === '관람객');
+        const fakeProfile = isGuestPeer
+          ? null
+          : {
+              id: payload.userId || payload.peerId,
+              name: payload.nickname,
+              nickname: payload.nickname,
+              email: '',
+              phone: '',
+              coins: 0,
+              characterCustom: payload.characterCustom,
+              createdAt: '',
+            };
         const rig = build3DCharacterRig(fakeProfile, 1.0);
         if (isCustomCube) {
           applySrgbToCubeTextures(rig.characterGroup);
@@ -2224,6 +2235,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
         const isPeerGalleryOwner =
+          !isGuestPeer &&
           !artist.isCafe &&
           !artist.isPlaza &&
           Boolean(
@@ -2234,8 +2246,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const peerProfileTarget: CharacterProfileTarget = {
           id: isPeerGalleryOwner ? artist.id : payload.userId || payload.peerId,
           userId: payload.userId || (isPeerGalleryOwner ? artist.userId : undefined),
-          name: isPeerGalleryOwner ? artist.nickname || artist.name : payload.nickname,
-          buildingName: isPeerGalleryOwner ? artist.buildingName : `${payload.nickname}의 큐브`,
+          name: isPeerGalleryOwner ? artist.nickname || artist.name : payload.nickname || '관람객',
+          buildingName: isPeerGalleryOwner ? artist.buildingName : `${payload.nickname || '관람객'}의 큐브`,
           isUserRoom: isPeerGalleryOwner ? Boolean(artist.isUserRoom) : true,
           bio: isPeerGalleryOwner ? artist.bio : '',
           statement: isPeerGalleryOwner ? artist.statement : '방문을 환영합니다!',
@@ -2259,7 +2271,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         );
         peer = {
           userId: payload.userId,
-          nickname: payload.nickname || '관람객',
+          isGuest: isGuestPeer,
+          nickname: isGuestPeer ? '관람객' : payload.nickname || '관람객',
           charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
           profileTarget: peerProfileTarget,
           hitBox: peerHitBox,
@@ -2310,10 +2323,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     const resolvedRoomArtistId = normalizeArtistUuid(artist.id);
     const realtimeSync = createRealtimePositionSync({
       roomId: `gallery:${resolvedRoomArtistId}`,
-      peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
-      userId: user?.id,
-      nickname: user?.nickname || '관람객',
-      characterCustom: user?.characterCustom,
+      peerId: `${activeSelfUser?.id || 'guest'}-${peerSessionIdRef.current}`,
+      userId: activeSelfUser?.id,
+      nickname: resolvedSelfNick,
+      characterCustom: activeSelfUser?.characterCustom,
       initialPos: {
         x: charPosRef.current.x,
         y: 0,
@@ -4858,7 +4871,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       characterGroup.position.y = charFloorY;
       characterGroup.position.z = charPosRef.current.z;
       characterGroup.rotation.y = charPosRef.current.angle;
-      tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
+      tagMesh.visible = true;
+      tagMesh.position.y = (!activeSelfUser ? 0.65 : 0.74) + jumpY;
       tagMesh.rotation.y = cameraOrbitRef.current.yaw - charPosRef.current.angle;
       if (charSpeechBubbleMesh.visible) {
         const selfCubeBubbleMult = Math.max(1.0, Math.min(2.1, cameraOrbitRef.current.distance / 3.2));
@@ -4935,8 +4949,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
         const peerShadowScale = Math.max(0.55, 1 - peerJy * 0.85);
         peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
-        peer.rig.tagMesh.position.y = 0.72 + peerJy;
-        peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        const peerDx = peer.motion.curX - charPosRef.current.x;
+        const peerDz = peer.motion.curZ - charPosRef.current.z;
+        const isOverlappingGuest =
+          Boolean(activeSelfUser) && peer.isGuest && peerDx * peerDx + peerDz * peerDz < 0.28 * 0.28;
+        const showPeerTag = !isOverlappingGuest;
+        if (peer.rig.tagMesh.visible !== showPeerTag) {
+          peer.rig.tagMesh.visible = showPeerTag;
+        }
+        if (showPeerTag) {
+          peer.rig.tagMesh.position.y = (peer.isGuest ? 0.65 : 0.72) + peerJy;
+          peer.rig.tagMesh.rotation.y = cameraOrbitRef.current.yaw - peer.motion.curAngle;
+        }
         if (peer.rig.charSpeechBubbleMesh.visible) {
           const peerCubeDist = Math.hypot(
             camera.position.x - peer.motion.curX,
@@ -5104,6 +5128,33 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       container.innerHTML = '';
     };
   }, [roomBaseVisualKey, userVisualKey, webglRestoreSeq]);
+
+  // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
+  // Placed AFTER the main WebGL scene effect so cube transitions & WebGL restores ALWAYS sync the latest logged-in nickname
+  useEffect(() => {
+    const nextNick = user
+      ? String(user.nickname || user.name || user.id || '').trim() || '회원'
+      : '관람객';
+    selfTagUpdaterRef.current?.(nextNick);
+    realtimeSyncRef.current?.updateNickname(nextNick);
+    if (selfProfileTargetRef.current && user) {
+      selfProfileTargetRef.current.name = nextNick;
+      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
+      if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
+      if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
+    }
+  }, [
+    user?.id,
+    user?.nickname,
+    user?.name,
+    user?.buildingName,
+    user?.bio,
+    user?.statement,
+    isGuest,
+    roomBaseVisualKey,
+    userVisualKey,
+    webglRestoreSeq,
+  ]);
 
   // Swap wallpaper (including skirting + 3D wainscoting) & floor in-place with ZERO WebGL teardown or artwork flicker!
   useEffect(() => {

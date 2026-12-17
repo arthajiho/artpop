@@ -392,7 +392,11 @@ function getSharedAvatarGeoPack(isGuestMannequin: boolean, isMaleChar: boolean):
   return pack;
 }
 
-export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15) {
+export function build3DCharacterRig(
+  user: UserProfile | null,
+  scaleFactor = 1.15,
+  options?: { isSelf?: boolean }
+) {
   // Ground shadow under character & cat companion
   if (!cachedShadowCanvas) {
     const cv = document.createElement('canvas');
@@ -1220,7 +1224,11 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
   const rightLegGroup = createLeg(-1);
 
     // Nametag above head (without emoticon; supports live zero-flicker updateNameTag)
-    let activeNickname = isGuestMannequin ? '관람객' : (user?.nickname || user?.name || '관람객');
+    const isSelfRig = Boolean(options?.isSelf);
+    const fallbackLoggedNick = !isGuestMannequin
+      ? String(user?.nickname || user?.name || user?.id || '').trim() || '회원'
+      : '관람객';
+    let activeNickname = isGuestMannequin ? '관람객' : fallbackLoggedNick;
     const tagCanvas = document.createElement('canvas');
     tagCanvas.width = 256;
     tagCanvas.height = 64;
@@ -1228,9 +1236,10 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
     const tagTex = new THREE.CanvasTexture(tagCanvas);
 
     const updateNameTag = (nextNickname: string) => {
-      activeNickname = isGuestMannequin ? '관람객' : (String(nextNickname || '').trim() || '관람객');
+      const trimmed = String(nextNickname || '').trim();
+      activeNickname = isGuestMannequin ? '관람객' : (trimmed || activeNickname || fallbackLoggedNick);
       tagCtx.clearRect(0, 0, 256, 64);
-      tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
+      tagCtx.fillStyle = 'rgba(20, 16, 24, 0.86)';
       tagCtx.beginPath();
       tagCtx.roundRect(10, 10, 236, 44, 18);
       tagCtx.fill();
@@ -1241,16 +1250,27 @@ export function build3DCharacterRig(user: UserProfile | null, scaleFactor = 1.15
       tagCtx.font = 'bold 22px sans-serif';
       tagCtx.textAlign = 'center';
       tagCtx.textBaseline = 'middle';
-      tagCtx.fillText(activeNickname, 128, 32);
+      tagCtx.fillText(activeNickname, 128, 32, 212);
       tagTex.needsUpdate = true;
     };
     updateNameTag(activeNickname);
 
     const tagMesh = new THREE.Mesh(
       geoPack.tagPlane,
-      new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        map: tagTex,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthTest: !isSelfRig,
+        depthWrite: false,
+        toneMapped: false,
+      })
     );
-    tagMesh.position.set(0, isGuestMannequin ? 0.65 : 0.72, 0);
+    tagMesh.position.set(0, isGuestMannequin ? 0.65 : isSelfRig ? 0.74 : 0.72, 0);
+    tagMesh.renderOrder = isSelfRig ? 950 : 900;
+    if (isSelfRig) {
+      tagMesh.frustumCulled = false;
+    }
     characterGroup.add(tagMesh);
 
     // Overhead Speech Bubble (lazy-allocated 512x180 CanvasTexture ONLY on first chat message -> 0 VRAM wasted for silent peers!)

@@ -1253,6 +1253,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         .join('|'),
     [villageArtists]
   );
+  const latestUserRef = useRef(user);
+  latestUserRef.current = user;
   const userVisualKey = useMemo(
     () =>
       user
@@ -1262,19 +1264,6 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         : 'logged_out',
     [user?.id, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
   );
-
-  // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
-  useEffect(() => {
-    const nextNick = isGuest ? '관람객' : (user?.nickname || user?.name || '관람객');
-    selfTagUpdaterRef.current?.(nextNick);
-    realtimeSyncRef.current?.updateNickname(nextNick);
-    if (selfProfileTargetRef.current && user) {
-      selfProfileTargetRef.current.name = nextNick;
-      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
-      if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
-      if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
-    }
-  }, [user?.nickname, user?.name, user?.buildingName, user?.bio, user?.statement, isGuest]);
 
   const clampZoom = useCallback((z: number) => Math.max(0.32, Math.min(1.8, Number(z.toFixed(3)))), []);
 
@@ -1921,13 +1910,20 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       });
 
     // Build 3D Character & Calico Cat Companion
-    const charRig = build3DCharacterRig(user, 1.0);
+    const activeSelfUser = latestUserRef.current || user;
+    const resolvedSelfNick = activeSelfUser
+      ? String(activeSelfUser.nickname || activeSelfUser.name || activeSelfUser.id || '').trim() || '회원'
+      : '관람객';
+    const charRig = build3DCharacterRig(activeSelfUser, 1.0, { isSelf: true });
     applySrgbToObjectTextures(charRig.characterGroup);
     charRig.characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     charRig.characterGroup.rotation.y = charPosRef.current.angle;
     scene.add(charRig.characterGroup);
     showSpeechBubbleRef.current = charRig.showSpeechBubble;
     selfTagUpdaterRef.current = charRig.updateNameTag;
+    if (activeSelfUser) {
+      charRig.updateNameTag(resolvedSelfNick);
+    }
 
     // Spawn Clickable Other Characters (유저 및 작가 캐릭터) around the Village Plaza & Roads
     clickableCharMeshesRef.current = [];
@@ -1979,6 +1975,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     // Real-time multi-user position sync (65~95ms volatile Broadcast + Presence + 60fps Lerp Interpolation)
     interface RemotePeerRigEntry {
       userId?: string;
+      isGuest: boolean;
       nickname: string;
       charCustomSig: string;
       profileTarget: CharacterProfileTarget;
@@ -2001,6 +1998,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
 
     const maybeUpgradePeerRig = (peer: RemotePeerRigEntry, payload: RealtimePeerPositionPayload) => {
+      if (peer.isGuest && !payload.userId) return;
       if (!payload.characterCustom) return;
       const nextSig = JSON.stringify(payload.characterCustom);
       if (!nextSig || nextSig === peer.charCustomSig) return;
@@ -2028,6 +2026,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       nextRig.characterGroup.position.set(posX, posY, posZ);
       nextRig.characterGroup.rotation.y = rotY;
       scene.add(nextRig.characterGroup);
+      peer.isGuest = false;
       peer.profileTarget.characterCustom = payload.characterCustom;
       peer.hitBox = registerCharacterRigForClick(nextRig.characterGroup, peer.profileTarget);
       peer.rig = nextRig;
@@ -2037,7 +2036,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const handlePeerPosition = (payload: RealtimePeerPositionPayload) => {
       if (!payload?.peerId) return;
       if (payload.peerId.endsWith(`-${peerSessionIdRef.current}`)) return;
-      if (user?.id && payload.userId && payload.userId === user.id) return;
+      if (
+        activeSelfUser?.id &&
+        ((payload.userId && payload.userId === activeSelfUser.id) ||
+          payload.peerId.startsWith(`${activeSelfUser.id}-peer-`))
+      ) {
+        return;
+      }
 
       const nowPerf = performance.now();
       let peer = remotePeers.get(payload.peerId);
@@ -2063,33 +2068,40 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
             }
           });
         }
-        const fakeProfile = {
-          id: payload.userId || payload.peerId,
-          name: payload.nickname,
-          nickname: payload.nickname,
-          email: '',
-          phone: '',
-          coins: 0,
-          characterCustom: payload.characterCustom,
-          createdAt: '',
-        };
+        const isGuestPeer =
+          !payload.userId &&
+          (payload.peerId.startsWith('guest-') || !payload.nickname || payload.nickname === '관람객');
+        const fakeProfile = isGuestPeer
+          ? null
+          : {
+              id: payload.userId || payload.peerId,
+              name: payload.nickname,
+              nickname: payload.nickname,
+              email: '',
+              phone: '',
+              coins: 0,
+              characterCustom: payload.characterCustom,
+              createdAt: '',
+            };
         const rig = build3DCharacterRig(fakeProfile, 1.0);
         applySrgbToObjectTextures(rig.characterGroup);
         const peerY = Number.isFinite(payload.y) ? payload.y : 0;
         rig.characterGroup.position.set(payload.x, peerY, payload.z);
         rig.characterGroup.rotation.y = payload.angle;
         scene.add(rig.characterGroup);
-        const matchedPeerArt = artistsRef.current.find(
-          (a) =>
-            (payload.userId && a.userId === payload.userId) ||
-            a.nickname === payload.nickname ||
-            a.name === payload.nickname
-        );
+        const matchedPeerArt = isGuestPeer
+          ? undefined
+          : artistsRef.current.find(
+              (a) =>
+                (payload.userId && a.userId === payload.userId) ||
+                a.nickname === payload.nickname ||
+                a.name === payload.nickname
+            );
         const peerProfileTarget: CharacterProfileTarget = {
           id: matchedPeerArt?.id || payload.userId || payload.peerId,
           userId: payload.userId || matchedPeerArt?.userId,
-          name: matchedPeerArt?.nickname || matchedPeerArt?.name || payload.nickname,
-          buildingName: matchedPeerArt?.buildingName || `${payload.nickname}의 큐브`,
+          name: matchedPeerArt?.nickname || matchedPeerArt?.name || payload.nickname || '관람객',
+          buildingName: matchedPeerArt?.buildingName || `${payload.nickname || '관람객'}의 큐브`,
           isUserRoom: matchedPeerArt ? Boolean(matchedPeerArt.isUserRoom) : true,
           bio: matchedPeerArt?.bio || '',
           statement: matchedPeerArt?.statement || '방문을 환영합니다!',
@@ -2113,7 +2125,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         );
         peer = {
           userId: payload.userId,
-          nickname: payload.nickname || '관람객',
+          isGuest: isGuestPeer,
+          nickname: isGuestPeer ? '관람객' : payload.nickname || '관람객',
           charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
           profileTarget: peerProfileTarget,
           hitBox: peerHitBox,
@@ -2163,10 +2176,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
 
     const realtimeSync = createRealtimePositionSync({
       roomId: 'worldmap',
-      peerId: `${user?.id || 'guest'}-${peerSessionIdRef.current}`,
-      userId: user?.id,
-      nickname: user?.nickname || '관람객',
-      characterCustom: user?.characterCustom,
+      peerId: `${activeSelfUser?.id || 'guest'}-${peerSessionIdRef.current}`,
+      userId: activeSelfUser?.id,
+      nickname: resolvedSelfNick,
+      characterCustom: activeSelfUser?.characterCustom,
       initialPos: {
         x: charPosRef.current.x,
         y: 0,
@@ -2654,7 +2667,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       charRig.characterGroup.position.y = terrainY;
       charRig.characterGroup.position.z = cPos.z;
       charRig.characterGroup.rotation.y = cPos.angle;
-      charRig.tagMesh.position.y = (!user ? 0.65 : 0.72) + jumpY;
+      charRig.tagMesh.visible = true;
+      charRig.tagMesh.position.y = (!activeSelfUser ? 0.65 : 0.74) + jumpY;
       charRig.tagMesh.rotation.y = orbit.yaw - cPos.angle;
       if (charRig.charSpeechBubbleMesh.visible) {
         const selfBubbleScaleMult = Math.max(1.0, Math.min(2.65, orbit.distance / 5.2));
@@ -2729,12 +2743,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         const pdz = peer.motion.curZ - cPos.z;
         const peerDistSq = pdx * pdx + pdz * pdz;
 
-        const showTag = !isOverview && peerDistSq < PEER_TAG_CULL_R2;
+        const isOverlappingGuest =
+          Boolean(activeSelfUser) && peer.isGuest && peerDistSq < 0.28 * 0.28;
+        const showTag = !isOverview && peerDistSq < PEER_TAG_CULL_R2 && !isOverlappingGuest;
         if (peer.rig.tagMesh.visible !== showTag) {
           peer.rig.tagMesh.visible = showTag;
         }
         if (showTag) {
-          peer.rig.tagMesh.position.y = 0.72 + peerJy;
+          peer.rig.tagMesh.position.y = (peer.isGuest ? 0.65 : 0.72) + peerJy;
           peer.rig.tagMesh.rotation.y = orbit.yaw - peer.motion.curAngle;
         }
 
@@ -2972,6 +2988,33 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       container.innerHTML = '';
     };
   }, [villageVisualKey, userVisualKey, playSfx, webglRestoreSeq]);
+
+  // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
+  // Placed AFTER the main WebGL scene effect so WorldMap mounts & WebGL restores ALWAYS sync the latest logged-in nickname
+  useEffect(() => {
+    const nextNick = user
+      ? String(user.nickname || user.name || user.id || '').trim() || '회원'
+      : '관람객';
+    selfTagUpdaterRef.current?.(nextNick);
+    realtimeSyncRef.current?.updateNickname(nextNick);
+    if (selfProfileTargetRef.current && user) {
+      selfProfileTargetRef.current.name = nextNick;
+      if (user.buildingName !== undefined) selfProfileTargetRef.current.buildingName = user.buildingName;
+      if (user.bio !== undefined) selfProfileTargetRef.current.bio = user.bio;
+      if (user.statement !== undefined) selfProfileTargetRef.current.statement = user.statement;
+    }
+  }, [
+    user?.id,
+    user?.nickname,
+    user?.name,
+    user?.buildingName,
+    user?.bio,
+    user?.statement,
+    isGuest,
+    villageVisualKey,
+    userVisualKey,
+    webglRestoreSeq,
+  ]);
 
   return (
     <div className="relative w-full h-[calc(100vh-64px)] overflow-hidden bg-[#cde2f2] select-none">

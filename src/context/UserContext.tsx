@@ -186,9 +186,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
           setUser((prevCur) => {
             if (!prevCur || prevCur.id !== remoteMatch.id) return prevCur;
+            const safeRemoteNick = String(remoteMatch.nickname || '').trim();
+            const safePrevNick = String(prevCur.nickname || '').trim();
+            const preservedNick =
+              safeRemoteNick && (safeRemoteNick !== '관람객' || !safePrevNick || safePrevNick === '관람객')
+                ? safeRemoteNick
+                : safePrevNick || remoteMatch.name || prevCur.name || prevCur.id;
             const synced = {
               ...prevCur,
               ...remoteMatch,
+              nickname: preservedNick,
               artistField: remoteMatch.artistField ?? prevCur.artistField,
               snsLinks: remoteMatch.snsLinks ?? prevCur.snsLinks,
             };
@@ -261,9 +268,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (remoteProfile) => {
           const prev = userRef.current;
           if (!prev || prev.id !== remoteProfile.id) return;
+          const safeRemoteNick = String(remoteProfile.nickname || '').trim();
+          const safePrevNick = String(prev.nickname || '').trim();
+          const preservedNick =
+            safeRemoteNick && (safeRemoteNick !== '관람객' || !safePrevNick || safePrevNick === '관람객')
+              ? safeRemoteNick
+              : safePrevNick || remoteProfile.name || prev.name || prev.id;
           const next: UserProfile = {
             ...prev,
             ...remoteProfile,
+            nickname: preservedNick,
             artistField: remoteProfile.artistField ?? prev.artistField,
             snsLinks: remoteProfile.snsLinks ?? prev.snsLinks,
           };

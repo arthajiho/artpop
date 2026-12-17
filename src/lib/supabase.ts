@@ -696,7 +696,7 @@ export function createRealtimePositionSync(options: {
     const pId = String(rec?.peerId || key || '');
     if (!pId || pId === peerId) return null;
     const uId = rec?.userId ? String(rec.userId) : undefined;
-    if (userId && uId && uId === userId) return null;
+    if (userId && ((uId && uId === userId) || pId.startsWith(`${userId}-peer-`))) return null;
     const px = Number(rec?.x);
     const py = Number(rec?.y);
     const pz = Number(rec?.z);
@@ -1589,7 +1589,7 @@ function rowToProfile(row: Record<string, any>): UserProfile {
   return {
     id: String(row.user_id || row.id),
     name: String(row.name || row.nickname || ''),
-    nickname: String(row.nickname || row.user_id || '관람객'),
+    nickname: String(row.nickname || row.name || row.user_id || '관람객'),
     email: String(row.email || ''),
     phone: String(row.phone || ''),
     coins: typeof row.coins === 'number' ? row.coins : 2000,
@@ -1609,7 +1609,7 @@ function artistRowToProfile(row: Record<string, any>): UserProfile {
   return {
     id: String(row.user_id || row.id),
     name: String(row.name || row.nickname || ''),
-    nickname: String(row.nickname || row.user_id || '작가'),
+    nickname: String(row.nickname || row.name || row.user_id || '작가'),
     email: String(row.email || ''),
     phone: String(row.phone || ''),
     coins: typeof row.coins === 'number' ? row.coins : 2000,

@@ -2347,7 +2347,7 @@
         const pId = String((rec && rec.peerId) || key || '');
         if (!pId || pId === peerId) return null;
         const uId = rec && rec.userId ? String(rec.userId) : undefined;
-        if (userId && uId && uId === userId) return null;
+        if (userId && ((uId && uId === userId) || pId.startsWith(userId + '-peer-'))) return null;
         const px = Number(rec && rec.x);
         const py = Number(rec && rec.y);
         const pz = Number(rec && rec.z);
@@ -3480,7 +3480,7 @@
       return {
         id: String(row.user_id || row.username || row.id),
         name: String(row.name || row.nickname || ''),
-        nickname: String(row.nickname || row.user_id || row.username || '관람객'),
+        nickname: String(row.nickname || row.name || row.user_id || row.username || '관람객'),
         email: String(row.email || ''),
         phone: String(row.phone || ''),
         coins: typeof row.coins === 'number' ? row.coins : 2000,
@@ -3499,7 +3499,7 @@
       return {
         id: String(row.user_id || row.username || row.id),
         name: String(row.name || row.nickname || ''),
-        nickname: String(row.nickname || row.user_id || row.username || '작가'),
+        nickname: String(row.nickname || row.name || row.user_id || row.username || '작가'),
         email: String(row.email || ''),
         phone: String(row.phone || ''),
         coins: typeof row.coins === 'number' ? row.coins : 2000,
@@ -3922,19 +3922,25 @@
           if (artFallback) mapped = sbArtistMemberRowToUser(artFallback);
         }
         if (mapped) {
-          const prevNick = currentUser.nickname;
-          currentUser = { ...currentUser, ...mapped, pw: currentUser.pw };
+          const prevNick = String(currentUser.nickname || '').trim();
+          const remoteNick = String(mapped.nickname || '').trim();
+          const preservedNick =
+            remoteNick && (remoteNick !== '관람객' || !prevNick || prevNick === '관람객')
+              ? remoteNick
+              : (prevNick || mapped.name || currentUser.name || currentUser.id);
+          currentUser = { ...currentUser, ...mapped, nickname: preservedNick, pw: currentUser.pw };
           const idx = users.findIndex(u => u.id === currentUser.id);
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
           else users.push(currentUser);
           localStorage.setItem('art_users_v5', JSON.stringify(users));
           sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
           updateUserUI();
-          if (currentUser.nickname && currentUser.nickname !== prevNick) {
-            if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(currentUser.nickname);
-            if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(currentUser.nickname);
-            if (wmRealtimeSync && typeof wmRealtimeSync.updateNickname === 'function') wmRealtimeSync.updateNickname(currentUser.nickname);
-            if (gRealtimeSync && typeof gRealtimeSync.updateNickname === 'function') gRealtimeSync.updateNickname(currentUser.nickname);
+          const resolvedSelfNick = String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원';
+          if (resolvedSelfNick && resolvedSelfNick !== prevNick) {
+            if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(resolvedSelfNick);
+            if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(resolvedSelfNick);
+            if (wmRealtimeSync && typeof wmRealtimeSync.updateNickname === 'function') wmRealtimeSync.updateNickname(resolvedSelfNick);
+            if (gRealtimeSync && typeof gRealtimeSync.updateNickname === 'function') gRealtimeSync.updateNickname(resolvedSelfNick);
             if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
           }
           if (typeof syncOpenSelfModalsHtml === 'function') syncOpenSelfModalsHtml();
@@ -5864,8 +5870,13 @@
         };
         const applySelfRealtimeUserPatch = (syncedPatch) => {
           if (!currentUser || !syncedPatch) return;
-          const prevNick = currentUser.nickname;
-          currentUser = { ...currentUser, ...syncedPatch, pw: currentUser.pw };
+          const prevNick = String(currentUser.nickname || '').trim();
+          const remoteNick = String(syncedPatch.nickname || '').trim();
+          const preservedNick =
+            remoteNick && (remoteNick !== '관람객' || !prevNick || prevNick === '관람객')
+              ? remoteNick
+              : (prevNick || syncedPatch.name || currentUser.name || currentUser.id);
+          currentUser = { ...currentUser, ...syncedPatch, nickname: preservedNick, pw: currentUser.pw };
           const idx = users.findIndex(u => u.id === currentUser.id);
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
           try { localStorage.setItem('art_users_v5', JSON.stringify(users)); } catch (e) {}
@@ -5879,14 +5890,15 @@
             }
           }
           updateUserUI();
-          if (currentUser.nickname && currentUser.nickname !== prevNick) {
-            if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(currentUser.nickname);
-            if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(currentUser.nickname);
+          const resolvedSelfNick = String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원';
+          if (resolvedSelfNick && resolvedSelfNick !== prevNick) {
+            if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(resolvedSelfNick);
+            if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(resolvedSelfNick);
             if (wmRealtimeSync && typeof wmRealtimeSync.updateNickname === 'function') {
-              wmRealtimeSync.updateNickname(currentUser.nickname);
+              wmRealtimeSync.updateNickname(resolvedSelfNick);
             }
             if (gRealtimeSync && typeof gRealtimeSync.updateNickname === 'function') {
-              gRealtimeSync.updateNickname(currentUser.nickname);
+              gRealtimeSync.updateNickname(resolvedSelfNick);
             }
             if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
           }
@@ -12954,7 +12966,10 @@
       }
 
       // Spawn 3D MapleStory Character & Calico Cat Companion on the Village Map (Same 1.0 Scale as Gallery!)
-      const wmCharRig = build3DMapleCharacterAndCatRig(1.0);
+      const wmResolvedSelfNick = currentUser
+        ? (String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원')
+        : '관람객';
+      const wmCharRig = build3DMapleCharacterAndCatRig(1.0, null, false, null, { isSelf: true });
       applySrgbToObjectTexturesHtml(wmCharRig.characterGroup);
       wmCharRig.characterGroup.position.set(wmCharPos.x, 0, wmCharPos.z);
       wmCharRig.characterGroup.rotation.y = wmCharPos.angle;
@@ -12963,6 +12978,9 @@
       wmSpeechTex = wmCharRig.speechTex;
       wmSpeechBubbleMesh = wmCharRig.speechBubbleMesh;
       wmSelfTagUpdaterFn = wmCharRig.updateNameTag || null;
+      if (currentUser && typeof wmSelfTagUpdaterFn === 'function') {
+        wmSelfTagUpdaterFn(wmResolvedSelfNick);
+      }
 
       // Register Clickable Characters (self + live synced remote players)
       wmClickableCharMeshes = [];
@@ -13001,10 +13019,18 @@
       const handleWmPeerPosition = (payload) => {
         if (wmScene !== scene || !payload || !payload.peerId) return;
         if (payload.peerId.endsWith('-' + SB_PEER_SESSION_ID)) return;
-        if (currentUser && currentUser.id && payload.userId && payload.userId === currentUser.id) return;
+        if (
+          currentUser &&
+          currentUser.id &&
+          ((payload.userId && payload.userId === currentUser.id) ||
+            payload.peerId.startsWith(currentUser.id + '-peer-'))
+        ) {
+          return;
+        }
         const nowPerf = performance.now();
         let peer = wmRemotePeers.get(payload.peerId);
         const maybeUpgradeWmPeerRig = (p, pl) => {
+          if (p.isGuest && !pl.userId) return;
           if (!pl.characterCustom) return;
           const nextSig = JSON.stringify(pl.characterCustom);
           if (!nextSig || nextSig === p.charCustomSig) return;
@@ -13023,6 +13049,7 @@
           nextHitBox.position.set(0, 0.45, 0);
           nextRig.characterGroup.add(nextHitBox);
           scene.add(nextRig.characterGroup);
+          p.isGuest = false;
           if (p.profileObj) p.profileObj.characterCustom = pl.characterCustom;
           wmClickableCharMeshes.push(nextHitBox);
           wmMeshToCharProfileMap.set(nextHitBox, p.profileObj);
@@ -13047,11 +13074,15 @@
               if (k !== payload.peerId && p.userId === payload.userId) removeWmPeerFromScene(k, p);
             });
           }
+          const isGuestPeer =
+            !payload.userId &&
+            (payload.peerId.startsWith('guest-') || !payload.nickname || payload.nickname === '관람객');
           const rig = build3DMapleCharacterAndCatRig(
             1.0,
-            payload.characterCustom || DEFAULT_PEER_CUSTOM,
+            isGuestPeer ? null : (payload.characterCustom || DEFAULT_PEER_CUSTOM),
             false,
-            payload.nickname || '관람객'
+            isGuestPeer ? '관람객' : (payload.nickname || '관람객'),
+            { forceGuest: isGuestPeer }
           );
           applySrgbToObjectTexturesHtml(rig.characterGroup);
           rig.characterGroup.position.set(payload.x, peerY, payload.z);
@@ -13060,12 +13091,14 @@
           hitBox.position.set(0, 0.45, 0);
           rig.characterGroup.add(hitBox);
           scene.add(rig.characterGroup);
-          const matchedArt = artists.find(
-            a =>
-              (payload.userId && a.userId === payload.userId) ||
-              a.nickname === payload.nickname ||
-              a.name === payload.nickname
-          );
+          const matchedArt = isGuestPeer
+            ? null
+            : artists.find(
+                a =>
+                  (payload.userId && a.userId === payload.userId) ||
+                  a.nickname === payload.nickname ||
+                  a.name === payload.nickname
+              );
           const peerProfileObj = matchedArt ? {
             ...matchedArt,
             name: matchedArt.nickname || matchedArt.name,
@@ -13100,7 +13133,8 @@
           );
           peer = {
             userId: payload.userId,
-            nickname: payload.nickname || '관람객',
+            isGuest: isGuestPeer,
+            nickname: isGuestPeer ? '관람객' : (payload.nickname || '관람객'),
             charCustomSig: payload.characterCustom ? JSON.stringify(payload.characterCustom) : '',
             profileObj: peerProfileObj,
             hitBox,
@@ -13156,7 +13190,9 @@
           roomId: 'worldmap',
           peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
           userId: currentUser?.id,
-          nickname: currentUser?.nickname || '관람객',
+          nickname: currentUser
+            ? (String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원')
+            : '관람객',
           characterCustom: currentUser?.characterCustom,
           initialPos: { x: wmCharPos.x, y: 0, z: wmCharPos.z, angle: wmCharPos.angle, isMoving: false },
           onPeerPosition: handleWmPeerPosition,
@@ -13365,7 +13401,8 @@
           wmCharRig.characterGroup.position.y = wmTerrainY;
           wmCharRig.characterGroup.position.z = wmCharPos.z;
           wmCharRig.characterGroup.rotation.y = wmCharPos.angle;
-          wmCharRig.tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + wmJumpY;
+          wmCharRig.tagMesh.visible = true;
+          wmCharRig.tagMesh.position.y = (!currentUser ? 0.65 : 0.74) + wmJumpY;
           wmCharRig.tagMesh.rotation.y = wmOrbit.yaw - wmCharPos.angle;
           if (wmSpeechBubbleMesh && wmSpeechBubbleMesh.visible) {
             const wmBubbleScaleMult = Math.max(1.0, Math.min(2.65, wmOrbit.distance / 5.2));
@@ -13439,10 +13476,12 @@
             const pdz = peer.motion.curZ - wmCharPos.z;
             const peerDistSq = pdx * pdx + pdz * pdz;
 
-            const showTag = !wmIsOverview && peerDistSq < WM_PEER_TAG_CULL_R2;
+            const isOverlappingGuest =
+              Boolean(currentUser) && peer.isGuest && peerDistSq < 0.28 * 0.28;
+            const showTag = !wmIsOverview && peerDistSq < WM_PEER_TAG_CULL_R2 && !isOverlappingGuest;
             if (peer.rig.tagMesh.visible !== showTag) peer.rig.tagMesh.visible = showTag;
             if (showTag) {
-              peer.rig.tagMesh.position.y = 0.72 + peerJy;
+              peer.rig.tagMesh.position.y = (peer.isGuest ? 0.65 : 0.72) + peerJy;
               peer.rig.tagMesh.rotation.y = wmOrbit.yaw - peer.motion.curAngle;
             }
 
@@ -14697,7 +14736,7 @@
       return pack;
     }
 
-    function build3DMapleCharacterAndCatRig(scaleFactor = 1.0, customOverride = null, isPreview = false, nicknameOverride = null) {
+    function build3DMapleCharacterAndCatRig(scaleFactor = 1.0, customOverride = null, isPreview = false, nicknameOverride = null, options = null) {
       if (!cachedRigShadowCanvas) {
         const sc = document.createElement('canvas');
         sc.width = 128; sc.height = 64;
@@ -15262,7 +15301,10 @@
       }
 
       const characterGroup = new THREE.Group();
-      const isGuestMannequin = !isPreview && !customOverride && !nicknameOverride && !currentUser;
+      const isSelfRig = Boolean(options && options.isSelf);
+      const isGuestMannequin =
+        Boolean(options && options.forceGuest) ||
+        (!isPreview && !customOverride && !nicknameOverride && !currentUser);
       const isMaleChar = activeCharCustom.gender === 'male';
       const geoPack = getSharedHtmlAvatarGeoPack(isGuestMannequin, isMaleChar);
 
@@ -15378,6 +15420,12 @@
       const rightLegGroup = createLeg3D(-1);
 
       // Nametag above head (without emoticon)
+      const fallbackSelfNick = currentUser
+        ? (String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원')
+        : '관람객';
+      let activeTagLabel = isGuestMannequin
+        ? '관람객'
+        : (String(nicknameOverride || '').trim() || fallbackSelfNick);
       const tagCanvas = document.createElement('canvas');
       tagCanvas.width = 256; tagCanvas.height = 64;
       const tagCtx = tagCanvas.getContext('2d');
@@ -15385,8 +15433,10 @@
       if (THREE.sRGBEncoding) tagTex.encoding = THREE.sRGBEncoding;
       const drawTagLabel = (labelText) => {
         if (!tagCtx) return;
+        const trimmed = String(labelText || '').trim();
+        activeTagLabel = isGuestMannequin ? '관람객' : (trimmed || activeTagLabel || fallbackSelfNick);
         tagCtx.clearRect(0, 0, 256, 64);
-        tagCtx.fillStyle = 'rgba(20, 16, 24, 0.84)';
+        tagCtx.fillStyle = 'rgba(20, 16, 24, 0.86)';
         tagCtx.beginPath();
         tagCtx.roundRect(10, 10, 236, 44, 18);
         tagCtx.fill();
@@ -15397,16 +15447,27 @@
         tagCtx.font = 'bold 22px sans-serif';
         tagCtx.textAlign = 'center';
         tagCtx.textBaseline = 'middle';
-        tagCtx.fillText(labelText || '관람객', 128, 32);
+        tagCtx.fillText(activeTagLabel, 128, 32, 212);
         tagTex.needsUpdate = true;
       };
-      drawTagLabel(nicknameOverride || (isGuestMannequin ? '관람객' : (currentUser?.nickname || '관람객')));
+      drawTagLabel(activeTagLabel);
 
       const tagMesh = new THREE.Mesh(
         geoPack.tagPlane,
-        new THREE.MeshBasicMaterial({ map: tagTex, transparent: true, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({
+          map: tagTex,
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthTest: !isSelfRig,
+          depthWrite: false,
+          toneMapped: false
+        })
       );
-      tagMesh.position.set(0, isGuestMannequin ? 0.65 : 0.72, 0);
+      tagMesh.position.set(0, isGuestMannequin ? 0.65 : (isSelfRig ? 0.74 : 0.72), 0);
+      tagMesh.renderOrder = isSelfRig ? 950 : 900;
+      if (isSelfRig) {
+        tagMesh.frustumCulled = false;
+      }
       characterGroup.add(tagMesh);
 
       const charSpeechCanvas = document.createElement('canvas');
@@ -18089,13 +18150,19 @@
       }
 
       // 6. BUILD TRUE 360° 3D CHIBI CHARACTER
-      const galleryRig = build3DMapleCharacterAndCatRig(1.0);
+      const gResolvedSelfNick = currentUser
+        ? (String(currentUser.nickname || currentUser.name || currentUser.id || '').trim() || '회원')
+        : '관람객';
+      const galleryRig = build3DMapleCharacterAndCatRig(1.0, null, false, null, { isSelf: true });
       if (isCustomCube) applySrgbToProceduralTreeHtml(galleryRig.characterGroup, true);
       characterGroup = galleryRig.characterGroup;
       charSpeechCanvas = galleryRig.speechCanvas;
       charSpeechTex = galleryRig.speechTex;
       charSpeechBubbleMesh = galleryRig.speechBubbleMesh;
       gSelfTagUpdaterFn = galleryRig.updateNameTag || null;
+      if (currentUser && typeof gSelfTagUpdaterFn === 'function') {
+        gSelfTagUpdaterFn(gResolvedSelfNick);
+      }
       const { girlBodyRoot, girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup, shadowMesh, tagMesh } = galleryRig;
       characterGroup.position.set(charPos.x, 0, charPos.z);
       characterGroup.rotation.y = charPos.angle;
@@ -18138,7 +18205,14 @@
       const handleGPeerPosition = (payload) => {
         if (gScene !== activeGallerySceneRef || !payload || !payload.peerId) return;
         if (payload.peerId.endsWith('-' + SB_PEER_SESSION_ID)) return;
-        if (currentUser && currentUser.id && payload.userId && payload.userId === currentUser.id) return;
+        if (
+          currentUser &&
+          currentUser.id &&
+          ((payload.userId && payload.userId === currentUser.id) ||
+            payload.peerId.startsWith(currentUser.id + '-peer-'))
+        ) {
+          return;
+        }
         const nowPerf = performance.now();
         let peer = gRemotePeers.get(payload.peerId);
         if (payload.fromPresence && peer) {
@@ -18159,11 +18233,15 @@
               if (k !== payload.peerId && p.userId === payload.userId) removeGPeerFromScene(k, p);
             });
           }
+          const isGuestPeer =
+            !payload.userId &&
+            (payload.peerId.startsWith('guest-') || !payload.nickname || payload.nickname === '관람객');
           const rig = build3DMapleCharacterAndCatRig(
             1.0,
-            payload.characterCustom || DEFAULT_G_PEER_CUSTOM,
+            isGuestPeer ? null : (payload.characterCustom || DEFAULT_G_PEER_CUSTOM),
             false,
-            payload.nickname || '관람객'
+            isGuestPeer ? '관람객' : (payload.nickname || '관람객'),
+            { forceGuest: isGuestPeer }
           );
           if (isCustomCube) applySrgbToProceduralTreeHtml(rig.characterGroup, true);
           rig.characterGroup.position.set(payload.x, peerY, payload.z);
@@ -18172,12 +18250,14 @@
           hitBox.position.set(0, 0.45, 0);
           rig.characterGroup.add(hitBox);
           activeGallerySceneRef.add(rig.characterGroup);
-          const matchedArt = artists.find(
-            a =>
-              (payload.userId && a.userId === payload.userId) ||
-              a.nickname === payload.nickname ||
-              a.name === payload.nickname
-          );
+          const matchedArt = isGuestPeer
+            ? null
+            : artists.find(
+                a =>
+                  (payload.userId && a.userId === payload.userId) ||
+                  a.nickname === payload.nickname ||
+                  a.name === payload.nickname
+              );
           const peerProfileObj = matchedArt ? {
             ...matchedArt,
             name: matchedArt.nickname || matchedArt.name,
@@ -18211,7 +18291,8 @@
           );
           peer = {
             userId: payload.userId,
-            nickname: payload.nickname || '관람객',
+            isGuest: isGuestPeer,
+            nickname: isGuestPeer ? '관람객' : (payload.nickname || '관람객'),
             profileObj: peerProfileObj,
             hitBox,
             rig,
@@ -18305,7 +18386,7 @@
         roomId: 'gallery:' + resolvedGalleryAid,
         peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
         userId: currentUser?.id,
-        nickname: currentUser?.nickname || '관람객',
+        nickname: gResolvedSelfNick,
         characterCustom: currentUser?.characterCustom,
         initialPos: { x: charPos.x, y: 0, z: charPos.z, angle: charPos.angle, isMoving: false },
         onPeerPosition: handleGPeerPosition,
@@ -19539,7 +19620,8 @@
         characterGroup.position.y = charFloorY;
         characterGroup.position.z = charPos.z;
         characterGroup.rotation.y = charPos.angle;
-        tagMesh.position.y = (!currentUser ? 0.65 : 0.72) + jumpY;
+        tagMesh.visible = true;
+        tagMesh.position.y = (!currentUser ? 0.65 : 0.74) + jumpY;
         tagMesh.rotation.y = cameraOrbit.yaw - charPos.angle;
         if (charSpeechBubbleMesh && charSpeechBubbleMesh.visible) {
           const gBubbleScaleMult = Math.max(1.0, Math.min(2.1, cameraOrbit.distance / 3.2));
@@ -19610,8 +19692,18 @@
           peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
           const pShadow = Math.max(0.55, 1 - peerJy * 0.85);
           peer.rig.shadowMesh.scale.set(pShadow, pShadow, 1);
-          peer.rig.tagMesh.position.y = 0.72 + peerJy;
-          peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
+          const peerDx = peer.motion.curX - charPos.x;
+          const peerDz = peer.motion.curZ - charPos.z;
+          const isOverlappingGuest =
+            Boolean(currentUser) && peer.isGuest && peerDx * peerDx + peerDz * peerDz < 0.28 * 0.28;
+          const showPeerTag = !isOverlappingGuest;
+          if (peer.rig.tagMesh.visible !== showPeerTag) {
+            peer.rig.tagMesh.visible = showPeerTag;
+          }
+          if (showPeerTag) {
+            peer.rig.tagMesh.position.y = (peer.isGuest ? 0.65 : 0.72) + peerJy;
+            peer.rig.tagMesh.rotation.y = cameraOrbit.yaw - peer.motion.curAngle;
+          }
           if (peer.rig.speechBubbleMesh && peer.rig.speechBubbleMesh.visible) {
             const gPeerCamDist = Math.hypot(
               gCamera.position.x - peer.motion.curX,
