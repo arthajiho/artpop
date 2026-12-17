@@ -2168,6 +2168,51 @@
       };
     }
 
+    function sbIsRealtimeChannelHealthy(ch) {
+      if (!ch || !sbClient) return false;
+      if (String(ch.state || '') !== 'joined') return false;
+      try {
+        if (sbClient.realtime && typeof sbClient.realtime.isConnected === 'function' && !sbClient.realtime.isConnected()) {
+          return false;
+        }
+      } catch (e) {}
+      return true;
+    }
+
+    function sbEnsureRealtimeSocketConnected() {
+      if (!sbClient) return;
+      try {
+        if (
+          sbClient.realtime &&
+          typeof sbClient.realtime.isConnected === 'function' &&
+          !sbClient.realtime.isConnected() &&
+          typeof sbClient.realtime.connect === 'function'
+        ) {
+          sbClient.realtime.connect();
+        }
+      } catch (e) {}
+    }
+
+    const sbActiveRoomSponsorDeleteSenders = new Map();
+
+    function sbBroadcastSponsorshipDeleteToRoom(artistId, recordId) {
+      if (!artistId || !recordId) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const roomId = 'gallery:' + resolvedAid;
+      const sender = sbActiveRoomSponsorDeleteSenders.get(roomId);
+      if (sender) {
+        sender(recordId, resolvedAid);
+        return;
+      }
+      if ('BroadcastChannel' in window) {
+        try {
+          const tmpBc = new BroadcastChannel('artpop-pos-' + roomId);
+          tmpBc.postMessage({ type: 'sponsor_delete', peerId: 'direct', recordId, artistId: resolvedAid });
+          tmpBc.close();
+        } catch (e) {}
+      }
+    }
+
     function sbBroadcastSponsorshipToRoom(artistId, prop) {
       if (!artistId || !prop) return;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
@@ -2196,6 +2241,7 @@
         onPeerPosition,
         onPeerChat,
         onPeerSponsor,
+        onPeerSponsorDelete,
         onPeerLeave
       } = options;
       const prevDispose = sbActiveRoomControllers.get(roomId);
@@ -2212,6 +2258,7 @@
 
       let disposed = false;
       let leaveSent = false;
+      let softLeftForPageHide = false;
       let isSubscribed = false;
       let seqCounter = 0;
       let lastSentTime = 0;
@@ -2410,6 +2457,14 @@
               const rec = sbNormalizeBroadcastSponsorHtml(payload.record || payload, fallbackAid);
               if (rec) onPeerSponsor(rec);
             })
+            .on('broadcast', { event: 'sponsor_delete' }, ({ payload }) => {
+              if (disposed || !onPeerSponsorDelete || !payload) return;
+              if (payload.peerId && payload.peerId === peerId) return;
+              const recId = String(payload.recordId || payload.id || '').trim();
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const targetAid = payload.artistId ? sbNormalizeArtistUuid(payload.artistId) : fallbackAid;
+              if (recId && targetAid) onPeerSponsorDelete(recId, targetAid);
+            })
             .on('broadcast', { event: 'leave' }, ({ payload }) => {
               if (disposed || !onPeerLeave) return;
               const leftPeerId = String((payload && payload.peerId) || '');
@@ -2564,6 +2619,12 @@
               const rec = sbNormalizeBroadcastSponsorHtml(msg.record || msg.payload, fallbackAid);
               if (rec) onPeerSponsor(rec);
             }
+            else if (msg.type === 'sponsor_delete' && onPeerSponsorDelete) {
+              const recId = String(msg.recordId || msg.id || '').trim();
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const targetAid = msg.artistId ? sbNormalizeArtistUuid(msg.artistId) : fallbackAid;
+              if (recId && targetAid) onPeerSponsorDelete(recId, targetAid);
+            }
             else if (msg.type === 'leave' && onPeerLeave) onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
           };
           try { bcChannel.postMessage({ type: 'hello', peerId }); } catch (e) {}
@@ -2709,9 +2770,15 @@
         }
       };
 
-      const leaveNow = () => {
-        if (leaveSent) return;
-        leaveSent = true;
+      const leaveNowInternal = (recoverable = false) => {
+        if (leaveSent && !recoverable) return;
+        if (recoverable && softLeftForPageHide) return;
+        if (recoverable) {
+          softLeftForPageHide = true;
+        } else {
+          leaveSent = true;
+          softLeftForPageHide = false;
+        }
         isSubscribed = false;
         if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
         if (joinReplyTimer) { clearTimeout(joinReplyTimer); joinReplyTimer = null; }
@@ -2741,17 +2808,39 @@
         }
       };
 
+      const leaveNow = () => leaveNowInternal(false);
+
+      const sendSponsorDeleteEvent = (recordId, targetAid) => {
+        if (disposed || leaveSent || !recordId) return;
+        const resolvedAid = targetAid ? sbNormalizeArtistUuid(targetAid) : '';
+        if (sbChannel && isSubscribed) {
+          sbChannel.send({ type: 'broadcast', event: 'sponsor_delete', payload: { peerId, recordId, artistId: resolvedAid } }).catch(() => {});
+        }
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'sponsor_delete', peerId, recordId, artistId: resolvedAid }); } catch (e) {}
+        }
+      };
+
       // NOTE: 멈춘 아바타는 Presence로만 접속 상태를 유지하며 주기적 좌표 하트비트를 전송하지 않습니다.
 
       const handleForceLeave = (ev) => {
         const forceUid = ev && ev.detail && ev.detail.userId ? String(ev.detail.userId) : '';
         if (!forceUid || !userId || forceUid === userId) leaveNow();
       };
-      const handlePageExit = () => leaveNow();
+      // 모바일(iOS Safari/Android Chrome) 백그라운드·앱 전환 시 pagehide 발생 -> 복구 가능 퇴장으로 처리해 복귀 시 즉시 재연결
+      const handlePageHide = () => leaveNowInternal(true);
+      const handleBeforeUnload = () => leaveNowInternal(false);
       const handleResume = () => {
         if (disposed || leaveSent || document.hidden) return;
-        if (sbChannel && isSubscribed) {
+        sbEnsureRealtimeSocketConnected();
+        if (softLeftForPageHide) {
+          softLeftForPageHide = false;
+          startSupabaseChannel();
+          return;
+        }
+        if (sbChannel && isSubscribed && sbIsRealtimeChannelHealthy(sbChannel)) {
           syncFromPresenceState(sbChannel);
+          trackCurrentPresence(sbChannel);
           if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
             transmitNow(
               {
@@ -2760,6 +2849,9 @@
                 z: lastSentZ,
                 vx: lastSentMoving ? lastSentVx : 0,
                 vz: lastSentMoving ? lastSentVz : 0,
+                jy: lastSentJy,
+                air: lastSentAir,
+                jseq: lastSentJseq,
                 angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
                 isMoving: lastSentMoving
               },
@@ -2785,9 +2877,11 @@
       };
 
       window.addEventListener('artpop-force-leave', handleForceLeave);
-      window.addEventListener('pagehide', handlePageExit);
-      window.addEventListener('beforeunload', handlePageExit);
+      window.addEventListener('pagehide', handlePageHide);
+      window.addEventListener('pageshow', handleResume);
+      window.addEventListener('beforeunload', handleBeforeUnload);
       window.addEventListener('online', handleResume);
+      window.addEventListener('focus', handleResume);
       document.addEventListener('visibilitychange', handleResume);
 
       const dispose = () => {
@@ -2799,10 +2893,15 @@
         if (sbActiveRoomSponsorSenders.get(roomId) === sendSponsorEvent) {
           sbActiveRoomSponsorSenders.delete(roomId);
         }
+        if (sbActiveRoomSponsorDeleteSenders.get(roomId) === sendSponsorDeleteEvent) {
+          sbActiveRoomSponsorDeleteSenders.delete(roomId);
+        }
         window.removeEventListener('artpop-force-leave', handleForceLeave);
-        window.removeEventListener('pagehide', handlePageExit);
-        window.removeEventListener('beforeunload', handlePageExit);
+        window.removeEventListener('pagehide', handlePageHide);
+        window.removeEventListener('pageshow', handleResume);
+        window.removeEventListener('beforeunload', handleBeforeUnload);
         window.removeEventListener('online', handleResume);
+        window.removeEventListener('focus', handleResume);
         document.removeEventListener('visibilitychange', handleResume);
         leaveNow();
         if (bcChannel) { try { bcChannel.close(); } catch (e) {} bcChannel = null; }
@@ -2811,11 +2910,13 @@
 
       sbActiveRoomControllers.set(roomId, dispose);
       sbActiveRoomSponsorSenders.set(roomId, sendSponsorEvent);
+      sbActiveRoomSponsorDeleteSenders.set(roomId, sendSponsorDeleteEvent);
 
       return {
         sendPositionThrottled,
         sendChatBubble,
         sendSponsorEvent,
+        sendSponsorDeleteEvent,
         updateNickname,
         isPeerPresent: (id) => activePresencePeers.has(id),
         leaveNow,
@@ -3660,6 +3761,12 @@
         visitors: Number(row.visitor_count ?? 0),
         bio: String(row.bio ?? ''),
         statement: String(row.statement ?? ''),
+        artistField: String(row.artist_field ?? ''),
+        snsLinks: {
+          instagram: String(row.instagram ?? ''),
+          youtube: String(row.youtube ?? ''),
+          homepage: String(row.homepage ?? '')
+        },
         artworks: awList
       };
     }
@@ -3815,6 +3922,7 @@
           if (artFallback) mapped = sbArtistMemberRowToUser(artFallback);
         }
         if (mapped) {
+          const prevNick = currentUser.nickname;
           currentUser = { ...currentUser, ...mapped, pw: currentUser.pw };
           const idx = users.findIndex(u => u.id === currentUser.id);
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
@@ -3822,6 +3930,14 @@
           localStorage.setItem('art_users_v5', JSON.stringify(users));
           sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
           updateUserUI();
+          if (currentUser.nickname && currentUser.nickname !== prevNick) {
+            if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(currentUser.nickname);
+            if (typeof gSelfTagUpdaterFn === 'function') gSelfTagUpdaterFn(currentUser.nickname);
+            if (wmRealtimeSync && typeof wmRealtimeSync.updateNickname === 'function') wmRealtimeSync.updateNickname(currentUser.nickname);
+            if (gRealtimeSync && typeof gRealtimeSync.updateNickname === 'function') gRealtimeSync.updateNickname(currentUser.nickname);
+            if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
+          }
+          if (typeof syncOpenSelfModalsHtml === 'function') syncOpenSelfModalsHtml();
         }
       } catch (e) {}
     }
@@ -4264,9 +4380,17 @@
           if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
             const refreshed = artists.find(a => a.id === currentArtist.id);
             if (refreshed) {
-              const prevPosterSig = `${currentArtist.name || ''}|${currentArtist.nickname || ''}|${currentArtist.buildingName || ''}|${currentArtist.bio || ''}`;
-              const nextPosterSig = `${refreshed.name || ''}|${refreshed.nickname || ''}|${refreshed.buildingName || ''}|${refreshed.bio || ''}`;
-              currentArtist = refreshed;
+              const prevPosterSig = `${currentArtist.name || ''}|${currentArtist.nickname || ''}|${currentArtist.buildingName || ''}|${currentArtist.bio || ''}|${currentArtist.statement || ''}`;
+              const nextPosterSig = `${refreshed.name || ''}|${refreshed.nickname || ''}|${refreshed.buildingName || ''}|${refreshed.bio || ''}|${refreshed.statement || ''}`;
+              // Preserve hydrated artworks from currentArtist when directory refresh omits artworks
+              const mergedRefreshed = {
+                ...refreshed,
+                artworks:
+                  Array.isArray(refreshed.artworks) && refreshed.artworks.length > 0
+                    ? refreshed.artworks
+                    : (Array.isArray(currentArtist.artworks) ? currentArtist.artworks : [])
+              };
+              currentArtist = mergedRefreshed;
               refreshGalleryHeaderAndStrip(currentArtist);
               if (prevPosterSig !== nextPosterSig && typeof gRedrawWallPosterFn === 'function') {
                 gRedrawWallPosterFn(currentArtist);
@@ -4690,14 +4814,21 @@
         return { ok: false, error: '임시 브라우저 blob URL은 DB에 저장할 수 없습니다.' };
       }
       try {
-        const { error: artistErr } = await sbUpsertArtistsSafe([sbArtistToRow(artistObj)]);
-        if (artistErr) {
-          console.warn('[ArtPop] artist upsert error:', artistErr.message);
-          return { ok: false, error: artistErr.message };
-        }
-        const { error: awErr } = await sbClient
+        // Insert/update artwork directly first so stale local artistObj NEVER clobbers PC's hide_from_world_map / plot_code / cubeDecor!
+        let { error: awErr } = await sbClient
           .from('artworks')
           .upsert([sbArtworkToRow(artistObj.id, aw)], { onConflict: 'id' });
+        if (awErr) {
+          const { error: artistErr } = await sbUpsertArtistsSafe([sbArtistToRow(artistObj)]);
+          if (artistErr) {
+            console.warn('[ArtPop] artist upsert error:', artistErr.message);
+            return { ok: false, error: artistErr.message };
+          }
+          const retry = await sbClient
+            .from('artworks')
+            .upsert([sbArtworkToRow(artistObj.id, aw)], { onConflict: 'id' });
+          awErr = retry.error;
+        }
         if (awErr) {
           console.warn('[ArtPop] artwork upsert error:', awErr.message);
           return { ok: false, error: awErr.message };
@@ -4899,7 +5030,7 @@
         if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
           const countEl = document.getElementById('guestbookCount');
           if (countEl) countEl.innerText = merged.length;
-          if (!document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+          if (!currentArtist.isPlaza && !document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
             renderGallerySponsoredProps();
           }
           if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
@@ -4938,6 +5069,8 @@
       }
       guestbookNextOffsetByArtist[resolvedAid] = Math.max(0, (guestbookNextOffsetByArtist[resolvedAid] || 1) - 1);
       saveSponsorshipsData(resolvedAid);
+      sbBroadcastSponsorshipDeleteToRoom(resolvedAid, recordId);
+      sbNotifyGlobalSponsorshipChangedHtml(resolvedAid, 'delete');
       return { ok: true };
     }
 
@@ -4973,11 +5106,22 @@
       if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === resolvedAid) {
         const countEl = document.getElementById('guestbookCount');
         if (countEl) countEl.innerText = sbGetMergedArtistSponsorships(resolvedAid).length;
-        if (norm.type !== 'guestbook' && !document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+        if (norm.type !== 'guestbook' && !currentArtist.isPlaza && !document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
           renderGallerySponsoredProps();
         }
         if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
           renderGuestbookPage(guestbookCurrentPage, true);
+        }
+        if (
+          norm.type !== 'guestbook' &&
+          currentSelectedArtwork &&
+          norm.artworkId &&
+          currentSelectedArtwork.id === norm.artworkId &&
+          !document.getElementById('modalArtwork')?.classList.contains('hidden')
+        ) {
+          if (!currentSelectedArtwork.sponsorships) currentSelectedArtwork.sponsorships = {};
+          currentSelectedArtwork.sponsorships[norm.type] = Number(currentSelectedArtwork.sponsorships[norm.type] || 0) + 1;
+          if (typeof updateModalCounts === 'function') updateModalCounts();
         }
       }
       return true;
@@ -4999,15 +5143,29 @@
           })
         ];
         if (updatedArtwork && updatedArtwork.id) {
-          const payloadCounts = {
-            ...(updatedArtwork.sponsorships || {}),
-            _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
-            ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
-          };
+          // Read latest server sponsorship_count JSONB before incrementing so concurrent counts & _frameStyle/_wallY are never clobbered
           tasks.push(
-            Promise.resolve(
-              sbClient.from('artworks').update({ sponsorship_count: payloadCounts }).eq('id', updatedArtwork.id)
-            ).catch(() => {})
+            (async () => {
+              try {
+                const { data: freshAw, error: fErr } = await sbClient
+                  .from('artworks')
+                  .select('sponsorship_count')
+                  .eq('id', updatedArtwork.id)
+                  .maybeSingle();
+                if (fErr) return;
+                const baseJson =
+                  freshAw && freshAw.sponsorship_count && typeof freshAw.sponsorship_count === 'object'
+                    ? { ...freshAw.sponsorship_count }
+                    : {
+                        ...(updatedArtwork.sponsorships || {}),
+                        _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
+                        ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
+                      };
+                const itemKey = String(prop.type || prop.itemType || 'bouquet').trim().toLowerCase();
+                baseJson[itemKey] = Number(baseJson[itemKey] || 0) + 1;
+                await sbClient.from('artworks').update({ sponsorship_count: baseJson }).eq('id', updatedArtwork.id);
+              } catch (e) {}
+            })()
           );
         }
         await Promise.allSettled(tasks);
@@ -5242,9 +5400,10 @@
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
               ? getGalleryArtworksKey(currentArtist.artworks)
               : null;
+          // Compare against actual applied 3D decor (gLastAppliedRoomDecor) so concurrent sbHydrateArtists(true) NEVER swallows 3D decor updates!
           const prevDecorKey =
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
-              ? JSON.stringify(currentArtist.cubeDecor || null)
+              ? JSON.stringify(gLastAppliedRoomDecor || currentArtist.cubeDecor || null)
               : null;
           const prevMetaKey =
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
@@ -5287,15 +5446,38 @@
               const latestAw = updated.artworks.find(aw => aw && aw.id === currentSelectedArtwork.id);
               if (latestAw) {
                 currentSelectedArtwork = latestAw;
+                const titleEl = document.getElementById('modalArtTitle');
+                const descEl = document.getElementById('modalArtDesc');
+                const imgEl = document.getElementById('modalArtImg');
+                if (titleEl) titleEl.innerText = latestAw.title || '';
+                if (descEl) descEl.innerText = latestAw.desc || latestAw.description || '';
+                if (imgEl && latestAw.imageUrl && imgEl.src !== latestAw.imageUrl) imgEl.src = latestAw.imageUrl;
                 if (typeof updateModalCounts === 'function') updateModalCounts();
+              } else {
+                // 타 기기에서 삭제된 작품이면 모달 즉시 닫기
+                if (typeof closeArtworkModal === 'function') closeArtworkModal();
+                document.getElementById('modalArtLightbox')?.classList.add('hidden');
               }
             }
             if (prevDecorKey !== nextDecorKey) {
               const onlyWallOrFloor =
                 typeof gApplyWallAndFloorFn === 'function' &&
                 isOnlyWallOrFloorDecorChangeHtml(gLastAppliedRoomDecor, currentArtist.cubeDecor);
+              const onlyPlacements =
+                typeof gApplyDecorPlacementsFn === 'function' &&
+                typeof isOnlyPlacementsDecorChangeHtml === 'function' &&
+                isOnlyPlacementsDecorChangeHtml(gLastAppliedRoomDecor, currentArtist.cubeDecor);
               if (onlyWallOrFloor) {
                 gApplyWallAndFloorFn(currentArtist.cubeDecor);
+                if (prevArtworksKey !== nextArtworksKey && typeof gRebuildArtworksFn === 'function') {
+                  gRebuildArtworksFn(currentArtist);
+                }
+                if (prevMetaKey !== nextMetaKey && typeof gRedrawWallPosterFn === 'function') {
+                  gRedrawWallPosterFn(currentArtist);
+                }
+              } else if (onlyPlacements) {
+                gApplyDecorPlacementsFn(currentArtist.cubeDecor);
+                gLastAppliedRoomDecor = sbNormalizeCubeDecor(currentArtist.cubeDecor);
                 if (prevArtworksKey !== nextArtworksKey && typeof gRebuildArtworksFn === 'function') {
                   gRebuildArtworksFn(currentArtist);
                 }
@@ -5309,10 +5491,18 @@
               if (prevArtworksKey !== nextArtworksKey && typeof gRebuildArtworksFn === 'function') {
                 gRebuildArtworksFn(currentArtist);
               }
-              if (prevMetaKey !== nextMetaKey && typeof gRedrawWallPosterFn === 'function') {
-                gRedrawWallPosterFn(currentArtist);
+              if (prevMetaKey !== nextMetaKey) {
+                if (typeof gRedrawWallPosterFn === 'function') gRedrawWallPosterFn(currentArtist);
+                if (typeof gRebuildArtworksFn === 'function') gRebuildArtworksFn(currentArtist);
               }
             }
+            if (prevMetaKey !== nextMetaKey && !document.getElementById('modalMonthlyRanking')?.classList.contains('hidden')) {
+              if (typeof scheduleMonthlyRankingRefreshHtml === 'function') scheduleMonthlyRankingRefreshHtml();
+            }
+          }
+          // Sync open Studio / Statement / Profile modals live when PC/Mobile modifies artworks or gallery info
+          if (typeof syncOpenArtistModalsHtml === 'function') {
+            syncOpenArtistModalsHtml(updated);
           }
           return updated;
         } catch (e) {
@@ -5505,23 +5695,112 @@
       sbStopRealtimeSubscriptions();
     }
 
-    function sbHandleRealtimeResume() {
+    function syncOpenSelfModalsHtml() {
+      if (!currentUser) return;
+      // 1) Keep open MyPage modal synced for fields not currently focused by user
+      const myPageEl = document.getElementById('modalMyPage');
+      if (myPageEl && !myPageEl.classList.contains('hidden')) {
+        const activeEl = document.activeElement;
+        const fields = [
+          ['myName', currentUser.name || ''],
+          ['myNickname', currentUser.nickname || ''],
+          ['myEmail', currentUser.email || ''],
+          ['myPhone', currentUser.phone || '']
+        ];
+        fields.forEach(([id, val]) => {
+          const el = document.getElementById(id);
+          if (el && el !== activeEl && el.value !== val) el.value = val;
+        });
+      }
+      // 2) Keep open Studio shop/storage synced with latest ownedItems & decor
+      const studioEl = document.getElementById('modalArtistStudio');
+      if (studioEl && !studioEl.classList.contains('hidden')) {
+        if (typeof renderCubeDecorShopHtml === 'function') renderCubeDecorShopHtml();
+        if (typeof renderCubeDecorStorageHtml === 'function') renderCubeDecorStorageHtml();
+      }
+      // 3) Keep open self CharacterProfile modal synced
+      const cpEl = document.getElementById('modalCharProfile');
+      if (cpEl && !cpEl.classList.contains('hidden') && currentCharProfileTarget && currentCharProfileTarget._isSelf) {
+        const nickEl = document.getElementById('cpName');
+        const bldEl = document.getElementById('cpBuildingName');
+        const bioEl = document.getElementById('cpBio');
+        const stmtEl = document.getElementById('cpStatement');
+        if (nickEl) nickEl.innerText = currentUser.nickname || currentUser.name || '';
+        if (bldEl && currentUser.buildingName) bldEl.innerText = currentUser.buildingName;
+        if (bioEl && currentUser.bio !== undefined) bioEl.innerText = currentUser.bio || '아직 등록된 프로필 소개가 없습니다.';
+        if (stmtEl && currentUser.statement !== undefined) stmtEl.innerText = currentUser.statement || '방문을 환영합니다!';
+      }
+    }
+
+    function syncOpenArtistModalsHtml(updatedArt) {
+      if (!updatedArt) return;
+      const studioEl = document.getElementById('modalArtistStudio');
+      if (
+        studioEl &&
+        !studioEl.classList.contains('hidden') &&
+        currentUser &&
+        currentUser.artistId &&
+        sbNormalizeArtistUuid(currentUser.artistId) === sbNormalizeArtistUuid(updatedArt.id)
+      ) {
+        if (typeof renderStudioArtworkList === 'function') renderStudioArtworkList();
+        if (typeof renderStudio4WallElevation === 'function') renderStudio4WallElevation();
+        if (typeof renderCubeDecorShopHtml === 'function') renderCubeDecorShopHtml();
+        if (typeof renderCubeDecorStorageHtml === 'function') renderCubeDecorStorageHtml();
+      }
+      const stmtModal = document.getElementById('modalStatement');
+      if (
+        stmtModal &&
+        !stmtModal.classList.contains('hidden') &&
+        currentArtist &&
+        sbNormalizeArtistUuid(currentArtist.id) === sbNormalizeArtistUuid(updatedArt.id)
+      ) {
+        const bioEl = document.getElementById('statementBio');
+        const textEl = document.getElementById('statementText');
+        if (bioEl) bioEl.innerText = updatedArt.bio || '';
+        if (textEl) textEl.innerText = updatedArt.statement || '';
+      }
+      const cpEl = document.getElementById('modalCharProfile');
+      if (
+        cpEl &&
+        !cpEl.classList.contains('hidden') &&
+        currentCharProfileTarget &&
+        sbNormalizeArtistUuid(currentCharProfileTarget.id || '') === sbNormalizeArtistUuid(updatedArt.id)
+      ) {
+        const nickEl = document.getElementById('cpName');
+        const bldEl = document.getElementById('cpBuildingName');
+        const bioEl = document.getElementById('cpBio');
+        const stmtEl = document.getElementById('cpStatement');
+        if (nickEl) nickEl.innerText = updatedArt.nickname || updatedArt.name || '';
+        if (bldEl && updatedArt.buildingName) bldEl.innerText = updatedArt.buildingName;
+        if (bioEl) bioEl.innerText = updatedArt.bio || '아직 등록된 프로필 소개가 없습니다.';
+        if (stmtEl) stmtEl.innerText = updatedArt.statement || '방문을 환영합니다!';
+      }
+    }
+
+    function sbHandleRealtimeResume(ev) {
       if (!sbClient || document.hidden) return;
-      if (!sbMainRealtimeChannel || !sbMainRealtimeSubscribed) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      sbEnsureRealtimeSocketConnected();
+      if (typeof sbFlushUnsyncedSponsorships === 'function') sbFlushUnsyncedSponsorships();
+      if (!sbMainRealtimeChannel || !sbMainRealtimeSubscribed || !sbIsRealtimeChannelHealthy(sbMainRealtimeChannel)) {
         sbStartRealtimeSubscriptions();
       }
       if (typeof sbHydrateProfiles === 'function') sbHydrateProfiles();
-      if (typeof sbHydrateArtists === 'function') sbHydrateArtists(true);
       if (currentUser && typeof sbHydrateUserFollows === 'function') sbHydrateUserFollows();
       if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
         const curAid = sbNormalizeArtistUuid(currentArtist.id);
         sbSingleArtistCache.delete(curAid);
-        sbHydrateSingleArtist(curAid);
+        // Hydrate active cube first so concurrent directory refresh never masks decor/meta diffs
+        sbHydrateSingleArtist(curAid).finally(() => {
+          if (typeof sbHydrateArtists === 'function') sbHydrateArtists(true);
+        });
         const refreshLimit = Math.max(
           SB_SPONSORSHIP_PAGE_LIMIT,
           guestbookNextOffsetByArtist[curAid] || SB_SPONSORSHIP_PAGE_LIMIT
         );
         sbHydrateSponsorships(curAid, { offset: 0, limit: refreshLimit });
+      } else if (typeof sbHydrateArtists === 'function') {
+        sbHydrateArtists(true);
       }
     }
 
@@ -5532,9 +5811,8 @@
         if (!sbRealtimeLifecycleBound) {
           sbRealtimeLifecycleBound = true;
           window.addEventListener('online', sbHandleRealtimeResume);
-          window.addEventListener('pageshow', (ev) => {
-            if (ev && ev.persisted) sbHandleRealtimeResume();
-          });
+          window.addEventListener('pageshow', sbHandleRealtimeResume);
+          window.addEventListener('focus', sbHandleRealtimeResume);
           document.addEventListener('visibilitychange', () => {
             if (!document.hidden) sbHandleRealtimeResume();
           });
@@ -5592,6 +5870,14 @@
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
           try { localStorage.setItem('art_users_v5', JSON.stringify(users)); } catch (e) {}
           try { sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser)); } catch (e) {}
+          // Immediately sync myArt.cubeDecor in artists[] so Studio Shop/Storage never sees a stale window
+          if (currentUser.artistId && currentUser.cubeDecor) {
+            const myAid = sbNormalizeArtistUuid(currentUser.artistId);
+            const myArtIdx = artists.findIndex(a => sbNormalizeArtistUuid(a.id) === myAid);
+            if (myArtIdx >= 0) {
+              artists[myArtIdx] = { ...artists[myArtIdx], cubeDecor: currentUser.cubeDecor };
+            }
+          }
           updateUserUI();
           if (currentUser.nickname && currentUser.nickname !== prevNick) {
             if (typeof wmSelfTagUpdaterFn === 'function') wmSelfTagUpdaterFn(currentUser.nickname);
@@ -5604,6 +5890,7 @@
             }
             if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
           }
+          if (typeof syncOpenSelfModalsHtml === 'function') syncOpenSelfModalsHtml();
         };
 
         const channelName = 'artpop-html-live-' + (++sbMainRealtimeSeq);
@@ -5702,7 +5989,16 @@
             // 큐브 외부에 있을 때도 작품 변경 시 단건 캐시를 무효화해 재입장 시 최신 작품 보장
             if (aid) sbSingleArtistCache.delete(aid);
             else if (payload.eventType === 'DELETE') sbSingleArtistCache.clear();
-            // 작품 등록·수정·삭제는 해당 갤러리에 입장 중인 경우에만 그 1곳의 작품만 단건 조회
+            // 월드맵에서 스튜디오 모달이 열려 있을 때도 본인 작품 변경을 즉시 반영
+            const studioOpen = !document.getElementById('modalArtistStudio')?.classList.contains('hidden');
+            if (
+              studioOpen &&
+              currentUser?.artistId &&
+              (!aid || sbNormalizeArtistUuid(currentUser.artistId) === aid)
+            ) {
+              scheduleSingleArtistSync(sbNormalizeArtistUuid(currentUser.artistId));
+            }
+            // 작품 등록·수정·삭제는 해당 갤러리에 입장 중인 경우 그 1곳의 작품만 단건 조회
             if (!currentArtist || document.getElementById('viewGallery')?.classList.contains('hidden')) return;
             const curAid = sbNormalizeArtistUuid(currentArtist.id);
             if (aid) {
@@ -5799,6 +6095,19 @@
         }
         sbRealtimeSafetyInterval = setInterval(() => {
           if (document.hidden) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          if (!sbIsRealtimeChannelHealthy(sbMainRealtimeChannel)) {
+            sbEnsureRealtimeSocketConnected();
+            sbStartRealtimeSubscriptions();
+            if (typeof sbHydrateProfiles === 'function') sbHydrateProfiles();
+            if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+              const curAid = sbNormalizeArtistUuid(currentArtist.id);
+              sbSingleArtistCache.delete(curAid);
+              sbHydrateSingleArtist(curAid);
+            } else if (typeof sbHydrateArtists === 'function') {
+              sbHydrateArtists(true);
+            }
+          }
           if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
             const curAid = sbNormalizeArtistUuid(currentArtist.id);
             const refreshLimit = Math.max(
@@ -5811,7 +6120,7 @@
       } catch (e) {}
     }
 
-    window.addEventListener('pagehide', sbHandlePageLeaveCleanup);
+    // 모바일 백그라운드 진입 시 pagehide로 메인 Realtime 채널을 영구 종료하지 않도록 beforeunload에서만 정리
     window.addEventListener('beforeunload', sbHandlePageLeaveCleanup);
 
     window.onload = () => {
@@ -8336,19 +8645,64 @@
       }
     }
 
+    function sbAdjustCurrencyDeltaHtml(delta) {
+      if (!currentUser || !delta) return;
+      const uid = currentUser.id;
+      const isArtistAcc = Boolean(currentUser.isArtist);
+      if (typeof delta.coinsDelta === 'number' && delta.coinsDelta !== 0) {
+        currentUser.coins = Math.max(0, (currentUser.coins ?? 0) + delta.coinsDelta);
+      }
+      if (typeof delta.diamondsDelta === 'number' && delta.diamondsDelta !== 0) {
+        currentUser.diamonds = Math.max(0, (currentUser.diamonds ?? 100) + delta.diamondsDelta);
+      }
+      sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+      users = users.map(u => u.id === currentUser.id ? currentUser : u);
+      localStorage.setItem('art_users_v5', JSON.stringify(users));
+      updateUserUI();
+      if (!sbClient) return;
+      const tbl = isArtistAcc ? 'artists' : 'profiles';
+      sbClient
+        .from(tbl)
+        .select('coins, diamonds')
+        .eq('user_id', uid)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error || !data) {
+            sbUpsertProfile(currentUser);
+            return;
+          }
+          const patch = {};
+          if (typeof delta.coinsDelta === 'number' && delta.coinsDelta !== 0) {
+            patch.coins = Math.max(0, Number(data.coins ?? 0) + delta.coinsDelta);
+          }
+          if (typeof delta.diamondsDelta === 'number' && delta.diamondsDelta !== 0) {
+            patch.diamonds = Math.max(0, Number(data.diamonds ?? 100) + delta.diamondsDelta);
+          }
+          if (Object.keys(patch).length === 0) return;
+          sbClient
+            .from(tbl)
+            .update(patch)
+            .eq('user_id', uid)
+            .then(({ error: uErr }) => {
+              if (uErr || !currentUser || currentUser.id !== uid) return;
+              if (typeof patch.coins === 'number') currentUser.coins = patch.coins;
+              if (typeof patch.diamonds === 'number') currentUser.diamonds = patch.diamonds;
+              sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser));
+              updateUserUI();
+            });
+        })
+        .catch(() => {});
+    }
+
     function addCoins(amount) {
       if (!currentUser) return;
-      currentUser.coins += amount;
-      saveCurrentUserData();
-      updateUserUI();
+      sbAdjustCurrencyDeltaHtml({ coinsDelta: amount });
       playTone('gift');
     }
 
     function addDiamonds(amount) {
       if (!currentUser) return;
-      currentUser.diamonds = (currentUser.diamonds ?? 100) + amount;
-      saveCurrentUserData();
-      updateUserUI();
+      sbAdjustCurrencyDeltaHtml({ diamondsDelta: amount });
       playTone('gift');
     }
 
@@ -8747,6 +9101,9 @@
     }
 
     function setArtistActiveInOwnCube(artId, isActive) {
+      if (typeof sbSetGlobalOnlineActiveCube === 'function') {
+        sbSetGlobalOnlineActiveCube(isActive ? artId : null);
+      }
       try {
         const raw = localStorage.getItem('oag_active_artist_cubes_v1');
         const list = raw ? JSON.parse(raw) : [];
@@ -13660,6 +14017,7 @@
           target.x = clampedX;
           target.y = clampedY;
           saveArtistsData();
+          if (typeof sbUpsertArtist === 'function') sbUpsertArtist(target);
           isRelocatingBuildingOnMap = false;
           document.getElementById('mapRelocateBanner').classList.add('hidden');
           renderCottageBuildings();
@@ -13695,6 +14053,17 @@
       if (JSON.stringify(a.interior || []) !== JSON.stringify(b.interior || [])) return false;
       if (JSON.stringify(a.props || []) !== JSON.stringify(b.props || [])) return false;
       if (JSON.stringify(a.placements || {}) !== JSON.stringify(b.placements || {})) return false;
+      return true;
+    }
+    function isOnlyPlacementsDecorChangeHtml(prevRaw, nextRaw) {
+      if (!prevRaw || !nextRaw) return false;
+      const a = sbNormalizeCubeDecor(prevRaw);
+      const b = sbNormalizeCubeDecor(nextRaw);
+      if (a.wallpaper !== b.wallpaper) return false;
+      if (a.floor !== b.floor) return false;
+      if (a.lighting !== b.lighting) return false;
+      if (JSON.stringify(a.interior || []) !== JSON.stringify(b.interior || [])) return false;
+      if (JSON.stringify(a.props || []) !== JSON.stringify(b.props || [])) return false;
       return true;
     }
     let gSelfTagUpdaterFn = null;
@@ -14022,7 +14391,18 @@
         currentArtist.visitors++;
         saveArtistsData();
         if (sbClient && !currentArtist.isUserRoom) {
-          sbClient.from('artists').update({ visitor_count: currentArtist.visitors }).eq('id', sbNormalizeArtistUuid(currentArtist.id)).then(() => {});
+          const visitAid = sbNormalizeArtistUuid(currentArtist.id);
+          sbClient
+            .from('artists')
+            .select('visitor_count')
+            .eq('id', visitAid)
+            .maybeSingle()
+            .then(({ data }) => {
+              if (!data) return;
+              const authNext = Math.max(0, Number(data.visitor_count ?? 0)) + 1;
+              sbClient.from('artists').update({ visitor_count: authNext }).eq('id', visitAid).then(() => {});
+            })
+            .catch(() => {});
         }
       }
       if (sbClient) {
@@ -17902,6 +18282,25 @@
         }, 950);
       };
 
+      const handleGPeerSponsorDelete = (recordId, targetAid) => {
+        if (!recordId) return;
+        const normAid = targetAid ? sbNormalizeArtistUuid(targetAid) : resolvedGalleryAid;
+        if (normAid !== resolvedGalleryAid) return;
+        sbMarkSponsorshipSynced(resolvedGalleryAid, recordId);
+        if (Array.isArray(sponsorships[resolvedGalleryAid])) {
+          sponsorships[resolvedGalleryAid] = sponsorships[resolvedGalleryAid].filter(r => r && r.id !== recordId);
+        }
+        saveSponsorshipsData(resolvedGalleryAid);
+        const countEl = document.getElementById('guestbookCount');
+        if (countEl) countEl.innerText = sbGetMergedArtistSponsorships(resolvedGalleryAid).length;
+        if (!isPlaza && !document.getElementById('viewGallery')?.classList.contains('hidden') && gScene) {
+          renderGallerySponsoredProps(true);
+        }
+        if (!document.getElementById('modalGuestbook')?.classList.contains('hidden')) {
+          renderGuestbookPage(guestbookCurrentPage, true);
+        }
+      };
+
       gRealtimeSync = createSbRealtimePositionSync({
         roomId: 'gallery:' + resolvedGalleryAid,
         peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
@@ -17912,6 +18311,7 @@
         onPeerPosition: handleGPeerPosition,
         onPeerChat: handleGPeerChat,
         onPeerSponsor: handleGPeerSponsor,
+        onPeerSponsorDelete: handleGPeerSponsorDelete,
         onPeerLeave: handleGPeerLeave
       });
 
@@ -18954,6 +19354,7 @@
         obstacleBoxes.push(...nextObs);
         if (typeof gSyncDecorPlacementVisualsFn === 'function') gSyncDecorPlacementVisualsFn();
         markGalleryShadowDirty();
+        if (!isPlaza) renderGallerySponsoredProps(true);
       };
 
       function isPositionBlocked(nx, nz, curX, curZ) {
@@ -19204,7 +19605,7 @@
           peer.curX = peer.motion.curX;
           peer.curZ = peer.motion.curZ;
           const peerJy = peer.motion.curJy;
-          const peerAir = peer.motion.isAirborne;
+          const peerAir = Boolean(peer.motion.curAirborne);
           peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
           peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
           const pShadow = Math.max(0.55, 1 - peerJy * 0.85);
@@ -20000,7 +20401,9 @@
           )
           .join(',') +
         '|' +
-        (Array.isArray(gDecorObstacles) ? gDecorObstacles.length : 0);
+        (Array.isArray(gDecorObstacles)
+          ? gDecorObstacles.map(b => `${b.minX.toFixed(2)},${b.maxX.toFixed(2)},${b.minZ.toFixed(2)},${b.maxZ.toFixed(2)}`).join(';')
+          : '');
 
       if (!force && gLastSponsoredPropsScene === gScene && gLastSponsoredPropsSig === nextPropsSig) {
         return;
@@ -23905,13 +24308,21 @@
             const userId = String(latest.userId || '').trim();
             const nickname = String(latest.nickname || '').trim();
             const artistId = latest.artistId ? sbNormalizeArtistUuid(latest.artistId) : '';
+            const activeCubeId = latest.activeCubeId ? sbNormalizeArtistUuid(latest.activeCubeId) : '';
             if (!userId && !nickname) return;
             const dedup = userId ? 'u:' + userId.toLowerCase() : 'k:' + key;
-            if (seen.has(dedup)) return;
+            if (seen.has(dedup)) {
+              if (activeCubeId) {
+                const ex = nextList.find(m => ('u:' + String(m.userId || '').toLowerCase()) === dedup);
+                if (ex && !ex.activeCubeId) ex.activeCubeId = activeCubeId;
+              }
+              return;
+            }
             seen.add(dedup);
             nextList.push({
               userId,
               artistId: artistId || undefined,
+              activeCubeId: activeCubeId || undefined,
               nickname: nickname || userId,
               isArtist: Boolean(latest.isArtist)
             });
@@ -23921,19 +24332,49 @@
       if (sbGlobalOnlineCurrentUser?.userId) {
         const selfKey = 'u:' + sbGlobalOnlineCurrentUser.userId.toLowerCase();
         if (!seen.has(selfKey)) {
-          nextList.push({ ...sbGlobalOnlineCurrentUser });
+          nextList.push({ ...sbGlobalOnlineCurrentUser, activeCubeId: sbGlobalOnlineActiveCubeId || undefined });
+        } else if (sbGlobalOnlineActiveCubeId) {
+          const ex = nextList.find(m => ('u:' + String(m.userId || '').toLowerCase()) === selfKey);
+          if (ex && !ex.activeCubeId) ex.activeCubeId = sbGlobalOnlineActiveCubeId;
         }
       }
-      const nextSig = nextList.map(m => (m.userId || '').toLowerCase() + ':' + (m.nickname || '') + ':' + (m.artistId || '')).sort().join('|');
+      ACTIVE_IN_CUBE_ARTIST_IDS.clear();
+      nextList.forEach(m => {
+        if (m.activeCubeId) ACTIVE_IN_CUBE_ARTIST_IDS.add(m.activeCubeId);
+      });
+      if (sbGlobalOnlineActiveCubeId) ACTIVE_IN_CUBE_ARTIST_IDS.add(sbGlobalOnlineActiveCubeId);
+      const nextSig = nextList.map(m => (m.userId || '').toLowerCase() + ':' + (m.nickname || '') + ':' + (m.artistId || '') + ':' + (m.activeCubeId || '')).sort().join('|');
       sbGlobalOnlineMembers = nextList;
       if (nextSig !== sbLastGlobalOnlineSig) {
         sbLastGlobalOnlineSig = nextSig;
         refreshLiveBadgesUI();
+        if (!document.getElementById('viewWorldMap')?.classList.contains('hidden') && typeof renderCottageBuildings === 'function') {
+          renderCottageBuildings();
+        }
       }
     }
 
     let sbGlobalOnlineSubscribed = false;
     let sbGlobalOnlineResumeBound = false;
+    let sbGlobalOnlineActiveCubeId = null;
+
+    function sbSetGlobalOnlineActiveCube(artistId) {
+      const nextCube = artistId ? sbNormalizeArtistUuid(artistId) : null;
+      if (sbGlobalOnlineActiveCubeId === nextCube) return;
+      sbGlobalOnlineActiveCubeId = nextCube;
+      if (sbGlobalOnlineChannel && sbGlobalOnlineSubscribed && sbGlobalOnlineCurrentUser) {
+        const latest = sbGlobalOnlineCurrentUser;
+        sbGlobalOnlineChannel.track({
+          userId: latest.userId,
+          artistId: latest.artistId || '',
+          activeCubeId: sbGlobalOnlineActiveCubeId || '',
+          nickname: latest.nickname,
+          isArtist: latest.isArtist,
+          onlineAt: Date.now()
+        }).catch(() => {});
+        sbRebuildGlobalOnlineMembers(sbGlobalOnlineChannel);
+      }
+    }
 
     function sbHandleGlobalOnlineUnload() {
       if (sbGlobalOnlineChannel) {
@@ -23943,11 +24384,13 @@
 
     function sbHandleGlobalOnlineResume() {
       if (!sbClient || !sbGlobalOnlineCurrentUser || document.hidden) return;
-      if (sbGlobalOnlineChannel && sbGlobalOnlineSubscribed) {
+      sbEnsureRealtimeSocketConnected();
+      if (sbGlobalOnlineChannel && sbGlobalOnlineSubscribed && sbIsRealtimeChannelHealthy(sbGlobalOnlineChannel)) {
         const latest = sbGlobalOnlineCurrentUser;
         sbGlobalOnlineChannel.track({
           userId: latest.userId,
           artistId: latest.artistId || '',
+          activeCubeId: sbGlobalOnlineActiveCubeId || '',
           nickname: latest.nickname,
           isArtist: latest.isArtist,
           onlineAt: Date.now()
@@ -23973,6 +24416,7 @@
     function sbStopGlobalOnlinePresence() {
       const prevUid = sbGlobalOnlineCurrentUser?.userId || '';
       sbGlobalOnlineCurrentUser = null;
+      sbGlobalOnlineActiveCubeId = null;
       sbGlobalOnlineSubscribed = false;
       if (sbGlobalOnlineReconnectTimer) {
         clearTimeout(sbGlobalOnlineReconnectTimer);
@@ -23989,6 +24433,8 @@
       }
       if (sbGlobalOnlineResumeBound) {
         window.removeEventListener('online', sbHandleGlobalOnlineResume);
+        window.removeEventListener('pageshow', sbHandleGlobalOnlineResume);
+        window.removeEventListener('focus', sbHandleGlobalOnlineResume);
         document.removeEventListener('visibilitychange', sbHandleGlobalOnlineResume);
         sbGlobalOnlineResumeBound = false;
       }
@@ -24035,6 +24481,8 @@
       }
       if (!sbGlobalOnlineResumeBound) {
         window.addEventListener('online', sbHandleGlobalOnlineResume);
+        window.addEventListener('pageshow', sbHandleGlobalOnlineResume);
+        window.addEventListener('focus', sbHandleGlobalOnlineResume);
         document.addEventListener('visibilitychange', sbHandleGlobalOnlineResume);
         sbGlobalOnlineResumeBound = true;
       }
@@ -24054,7 +24502,7 @@
         sbRebuildGlobalOnlineMembers(null);
         return;
       }
-      if (sbGlobalOnlineChannel && sbGlobalOnlineSubscribed && prevUid === cleanUid) {
+      if (sbGlobalOnlineChannel && sbGlobalOnlineSubscribed && prevUid === cleanUid && sbIsRealtimeChannelHealthy(sbGlobalOnlineChannel)) {
         const metaChanged =
           !prevInfo ||
           prevInfo.artistId !== nextInfo.artistId ||
@@ -24064,6 +24512,7 @@
           sbGlobalOnlineChannel.track({
             userId: nextInfo.userId,
             artistId: nextInfo.artistId || '',
+            activeCubeId: sbGlobalOnlineActiveCubeId || '',
             nickname: nextInfo.nickname,
             isArtist: nextInfo.isArtist,
             onlineAt: Date.now()
@@ -24106,6 +24555,7 @@
             ch.track({
               userId: latestInfo.userId,
               artistId: latestInfo.artistId || '',
+              activeCubeId: sbGlobalOnlineActiveCubeId || '',
               nickname: latestInfo.nickname,
               isArtist: latestInfo.isArtist,
               onlineAt: Date.now()
@@ -24116,9 +24566,10 @@
             if (sbGlobalOnlineReconnectTimer) clearTimeout(sbGlobalOnlineReconnectTimer);
             sbGlobalOnlineReconnectTimer = setTimeout(() => {
               sbGlobalOnlineReconnectTimer = null;
-              if (!sbGlobalOnlineCurrentUser || sbGlobalOnlineChannel !== ch) return;
+              if (!sbGlobalOnlineCurrentUser || sbGlobalOnlineChannel !== ch || document.hidden) return;
               try { sbClient.removeChannel(ch); } catch (e) {}
               sbGlobalOnlineChannel = null;
+              sbEnsureRealtimeSocketConnected();
               connectGlobalOnline();
             }, 2500);
           }
@@ -24261,6 +24712,10 @@
           const fing = document.getElementById('cpFollowingCount');
           if (fers) fers.innerText = `${social.followers.length}명`;
           if (fing) fing.innerText = `${social.following.length}명`;
+          const socialWrap = document.getElementById('cpSocialListWrap');
+          if (socialWrap && !socialWrap.classList.contains('hidden') && typeof renderCharProfileSocialList === 'function') {
+            renderCharProfileSocialList();
+          }
         }
       }
     }

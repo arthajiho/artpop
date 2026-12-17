@@ -1521,6 +1521,13 @@ BEGIN
   END IF;
 END $$;
 
+-- DELETE 실시간 이벤트에서도 user_id/artist_id/cube_id가 누락되지 않도록 REPLICA IDENTITY FULL 활성화
+ALTER TABLE public.profiles REPLICA IDENTITY FULL;
+ALTER TABLE public.artists REPLICA IDENTITY FULL;
+ALTER TABLE public.artworks REPLICA IDENTITY FULL;
+ALTER TABLE public.sponsorships REPLICA IDENTITY FULL;
+ALTER TABLE public.follows REPLICA IDENTITY FULL;
+
 -- 1회성 마이그레이션 헬퍼 함수 정리
 DROP FUNCTION IF EXISTS public.artpop_legacy_id_to_uuid(TEXT);
 
