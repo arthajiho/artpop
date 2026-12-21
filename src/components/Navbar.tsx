@@ -145,49 +145,57 @@ export const Navbar: React.FC = React.memo(() => {
       }
     }
     if (targetCubeId) {
-      if (!allArtists.some((a) => a.id === targetCubeId)) {
-        // 캐시가 아직 로딩되지 않았을 때 기존 DB의 cubeDecor/theme_color를 덮어쓰지 않도록 서버 단건 조회 우선 확인
-        const isReg = !user.isArtist;
-        const remoteExisting = isSupabaseConfigured
-          ? await fetchSingleArtistFromSupabase(targetCubeId).catch(() => null)
-          : null;
-        if (!remoteExisting) {
-          const createdRoom = {
-            id: targetCubeId,
-            userId: user.id,
-            name: user.nickname || user.name,
-            nickname: user.nickname,
-            avatar: isReg ? '🏠' : '🎨',
-            bio: user.bio || '',
-            statement: user.statement || '방문을 환영합니다!',
-            characterCustom: user.characterCustom,
-            cubeDecor: user.cubeDecor,
-            themeColor: 'auto',
-            buildingType: 'atelier1',
-            buildingName: user.buildingName || `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
-            isUserRoom: isReg,
-            hideFromWorldMap: true,
-            coordinates: { x: 52, y: 62 },
-            visitorCount: 1,
-            artworks: [],
-          };
-          saveArtistsToStorage([...allArtists, createdRoom]);
-          if (!isReg) {
-            upsertArtistToSupabase(createdRoom);
-          }
-        }
-      }
+      const hasCachedRoom = allArtists.some((a) => a.id === targetCubeId);
       setIsStudioOpen(false);
       setIsMyPageOpen(false);
       setIsMyProfileOpen(false);
       if (pathname === `/gallery/${targetCubeId}`) {
         return;
       }
-      if (isSupabaseConfigured) {
-        fetchSingleArtistFromSupabase(targetCubeId).catch(() => {});
-      }
       preloadCubeCoreAssets();
       playSfx('enter');
+      if (!hasCachedRoom) {
+        const isReg = !user.isArtist;
+        const fallbackRoom = {
+          id: targetCubeId,
+          userId: user.id,
+          name: user.nickname || user.name,
+          nickname: user.nickname,
+          avatar: isReg ? '🏠' : '🎨',
+          bio: user.bio || '',
+          statement: user.statement || '방문을 환영합니다!',
+          characterCustom: user.characterCustom,
+          cubeDecor: user.cubeDecor,
+          themeColor: 'auto',
+          buildingType: 'atelier1',
+          buildingName: user.buildingName || `${user.nickname || user.name}의 ${isReg ? '큐브' : '갤러리'}`,
+          isUserRoom: isReg,
+          hideFromWorldMap: true,
+          coordinates: { x: 52, y: 62 },
+          visitorCount: 1,
+          artworks: [],
+        };
+        if (isSupabaseConfigured) {
+          // 네트워크 대기로 클릭이 멈추지 않도록 즉시 이동하고, 서버에 없을 때만 백그라운드에서 생성
+          fetchSingleArtistFromSupabase(targetCubeId)
+            .then((remoteExisting) => {
+              if (!remoteExisting) {
+                const latest = getStoredArtists();
+                if (!latest.some((a) => a.id === targetCubeId)) {
+                  saveArtistsToStorage([...latest, fallbackRoom]);
+                }
+                if (!isReg) {
+                  upsertArtistToSupabase(fallbackRoom);
+                }
+              }
+            })
+            .catch(() => {});
+        } else {
+          saveArtistsToStorage([...allArtists, fallbackRoom]);
+        }
+      } else if (isSupabaseConfigured) {
+        fetchSingleArtistFromSupabase(targetCubeId).catch(() => {});
+      }
       router.push(`/gallery/${targetCubeId}`);
       return;
     }

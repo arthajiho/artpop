@@ -909,19 +909,26 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
+                disabled={isSubmittingAuth}
                 onClick={async () => {
-                  if (await validateBasicSignupInfo()) {
-                    playSfx('click');
-                    setSignupStep('character');
+                  if (isSubmittingAuth) return;
+                  setIsSubmittingAuth(true);
+                  try {
+                    if (await validateBasicSignupInfo()) {
+                      playSfx('click');
+                      setSignupStep('character');
+                    }
+                  } finally {
+                    setIsSubmittingAuth(false);
                   }
                 }}
                 className={`flex-1 py-2 rounded-lg transition-all ${
                   signupStep === 'character'
                     ? 'bg-[#7c4f24] text-white shadow-xs'
                     : 'text-[#8c735e] hover:text-[#4a3525]'
-                }`}
+                } disabled:opacity-60`}
               >
-                2. 캐릭터 선택
+                {isSubmittingAuth && signupStep === 'info' ? '확인 중...' : '2. 캐릭터 선택'}
               </button>
             </div>
 
@@ -1120,33 +1127,47 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
+                disabled={isSubmittingAuth}
                 onClick={async () => {
-                  if (await validateBasicArtistInfo()) {
-                    playSfx('click');
-                    setArtistSignupStep('character');
+                  if (isSubmittingAuth) return;
+                  setIsSubmittingAuth(true);
+                  try {
+                    if (await validateBasicArtistInfo()) {
+                      playSfx('click');
+                      setArtistSignupStep('character');
+                    }
+                  } finally {
+                    setIsSubmittingAuth(false);
                   }
                 }}
                 className={`flex-1 py-2 rounded-lg transition-all ${
                   artistSignupStep === 'character'
                     ? 'bg-[#7c4f24] text-white shadow-xs'
                     : 'text-[#8c735e] hover:text-[#4a3525]'
-                }`}
+                } disabled:opacity-60`}
               >
-                2. 캐릭터 선택
+                {isSubmittingAuth && artistSignupStep === 'info' ? '확인 중...' : '2. 캐릭터 선택'}
               </button>
               <button
                 type="button"
+                disabled={isSubmittingAuth}
                 onClick={async () => {
-                  if (await validateBasicArtistInfo()) {
-                    playSfx('click');
-                    setArtistSignupStep('apply');
+                  if (isSubmittingAuth) return;
+                  setIsSubmittingAuth(true);
+                  try {
+                    if (await validateBasicArtistInfo()) {
+                      playSfx('click');
+                      setArtistSignupStep('apply');
+                    }
+                  } finally {
+                    setIsSubmittingAuth(false);
                   }
                 }}
                 className={`flex-1 py-2 rounded-lg transition-all ${
                   artistSignupStep === 'apply'
                     ? 'bg-[#7c4f24] text-white shadow-xs'
                     : 'text-[#8c735e] hover:text-[#4a3525]'
-                }`}
+                } disabled:opacity-60`}
               >
                 3. 작가 등록
               </button>

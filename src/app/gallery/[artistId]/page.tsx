@@ -324,8 +324,16 @@ export default function GalleryPage() {
   const rawArtistId = params?.artistId as string;
   const artistId = rawArtistId ? normalizeArtistUuid(rawArtistId) : '';
 
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [allArtistsList, setAllArtistsList] = useState<Artist[]>([]);
+  const [allArtistsList, setAllArtistsList] = useState<Artist[]>(() =>
+    typeof window !== 'undefined' ? getStoredArtists() : []
+  );
+  const [artist, setArtist] = useState<Artist | null>(() => {
+    if (typeof window === 'undefined' || !artistId) return null;
+    const cachedSingle = getCachedSingleArtist(artistId);
+    if (cachedSingle) return cachedSingle;
+    const stored = getStoredArtists();
+    return stored.find((a) => a.id === artistId || normalizeArtistUuid(a.id) === artistId) || null;
+  });
   const [selectedArtwork, setSelectedArtwork] = useState<Artwork | null>(null);
   const [isRoomGiftOpen, setIsRoomGiftOpen] = useState(false);
   const [selectedProp, setSelectedProp] = useState<any | null>(null);
@@ -345,7 +353,9 @@ export default function GalleryPage() {
   const [artworkCameraFocusSeq, setArtworkCameraFocusSeq] = useState(0);
   const [isSavingArtworkPlacement, setIsSavingArtworkPlacement] = useState(false);
   const [selectedCharProfile, setSelectedCharProfile] = useState<CharacterProfileTarget | null>(null);
-  const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>([]);
+  const [sponsorships, setSponsorships] = useState<SponsorshipRecord[]>(() =>
+    typeof window !== 'undefined' && artistId ? getStoredSponsorships(artistId) : []
+  );
   const [hasMoreSponsorships, setHasMoreSponsorships] = useState(false);
   const [isLoadingMoreSponsorships, setIsLoadingMoreSponsorships] = useState(false);
   const sponsorshipsNextOffsetRef = useRef(0);
@@ -544,6 +554,15 @@ export default function GalleryPage() {
         ? found.id
         : '';
 
+    // Pre-warm the 122KB ArtistStudioModal chunk during idle time when the owner enters their own cube
+    let studioPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
+    if (enteredOwnerId) {
+      studioPrewarmTimer = setTimeout(() => {
+        if (!active) return;
+        import('@/components/artist/ArtistStudioModal').catch(() => {});
+      }, 650);
+    }
+
     // Hydrate single room, sponsorships, and global directory INDEPENDENTLY in parallel
     // so artworks appear the instant single-room query resolves (never blocked by directory or sponsorships!)
     sponsorshipsNextOffsetRef.current = 0;
@@ -711,6 +730,7 @@ export default function GalleryPage() {
 
     return () => {
       active = false;
+      if (studioPrewarmTimer) clearTimeout(studioPrewarmTimer);
       if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
       unsubRealtime();
       setGlobalOnlineActiveCube(null);

@@ -162,15 +162,28 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         }
         return;
       }
-      const target = artists.find((a) => a.id === resolvedId || normalizeArtistUuid(a.id) === normalizeArtistUuid(resolvedId));
+      const normResolvedId = normalizeArtistUuid(resolvedId);
+      const target = artists.find((a) => a.id === resolvedId || normalizeArtistUuid(a.id) === normResolvedId);
       if (target) {
         onEnterGallery(target);
         return;
       }
-      const hydrated = await fetchSingleArtistFromSupabase(resolvedId);
-      if (hydrated) {
-        onEnterGallery(hydrated);
-      }
+      // 네트워크 대기 없이 즉시 해당 큐브로 이동하며 백그라운드에서 단건 프리페치 시작
+      fetchSingleArtistFromSupabase(normResolvedId).catch(() => {});
+      onEnterGallery({
+        id: normResolvedId,
+        name: '큐브',
+        nickname: '큐브',
+        avatar: '🏠',
+        bio: '',
+        statement: '',
+        themeColor: 'auto',
+        buildingType: 'atelier1',
+        buildingName: '큐브',
+        coordinates: { x: 50, y: 50 },
+        visitorCount: 0,
+        artworks: [],
+      });
     };
 
     const searchResults = useMemo(() => {

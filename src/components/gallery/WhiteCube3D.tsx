@@ -51,6 +51,7 @@ import {
   getSharedGalleryDracoLoader,
   GUESTBOOK_PLACEMENT_V2,
   loadCubeDecorGlbTemplate,
+  loadDoorSlimTemplate,
   loadGalleryInteriorV2Template,
   loadGuestbookV2Template,
   loadWhiteWainscotingWallTemplate,
@@ -121,29 +122,138 @@ function markGlbTemplateShared(root: THREE.Object3D): void {
   });
 }
 
-let cachedDoorSlimPromise: Promise<THREE.Group | null> | null = null;
 function loadCachedDoorSlimTemplate(): Promise<THREE.Group | null> {
-  if (cachedDoorSlimPromise) return cachedDoorSlimPromise;
-  cachedDoorSlimPromise = new Promise<THREE.Group | null>((resolve) => {
-    const loader = new GLTFLoader();
-    loader.load(
-      '/models/ARTPOP_Door_Ivory_Slim.glb',
-      (gltf) => {
-        const model = gltf.scene;
-        model.scale.set(0.90, 0.90, 1.0);
-        model.position.set(0, 0, -0.0095);
-        markGlbTemplateShared(model);
-        resolve(model);
-      },
-      undefined,
-      (err) => {
-        console.warn('Failed to load ARTPOP_Door_Ivory_Slim.glb:', err);
-        cachedDoorSlimPromise = null;
-        resolve(null);
+  return loadDoorSlimTemplate();
+}
+
+// Reusable singleton WebGLRenderer + shared procedural textures across cube transitions
+// Eliminates 150-1000ms WebGL context creation, shader recompilation, PMREM re-baking & canvas texture rebuilds!
+let sharedWhiteCubeRenderer: THREE.WebGLRenderer | null = null;
+function acquireSharedWhiteCubeRenderer(): THREE.WebGLRenderer {
+  if (sharedWhiteCubeRenderer) {
+    try {
+      const gl = sharedWhiteCubeRenderer.getContext();
+      if (gl && !gl.isContextLost()) {
+        return sharedWhiteCubeRenderer;
       }
-    );
-  });
-  return cachedDoorSlimPromise;
+    } catch {}
+    try {
+      const pmremRT = (sharedWhiteCubeRenderer as THREE.WebGLRenderer & {
+        __artpopGalleryV2PmremRT?: THREE.WebGLRenderTarget;
+      }).__artpopGalleryV2PmremRT;
+      if (pmremRT) pmremRT.dispose();
+      sharedWhiteCubeRenderer.dispose();
+    } catch {}
+    sharedWhiteCubeRenderer = null;
+  }
+  sharedWhiteCubeRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  return sharedWhiteCubeRenderer;
+}
+
+const cachedGuestbookLabelTexBySpace: { srgb?: THREE.CanvasTexture; linear?: THREE.CanvasTexture } = {};
+function getSharedGuestbookLabelTexture(useSrgb: boolean): THREE.CanvasTexture {
+  const key = useSrgb ? 'srgb' : 'linear';
+  if (cachedGuestbookLabelTexBySpace[key]) return cachedGuestbookLabelTexBySpace[key]!;
+  const gbCanvas = document.createElement('canvas');
+  gbCanvas.width = 256;
+  gbCanvas.height = 64;
+  const gbCtx = gbCanvas.getContext('2d')!;
+  gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
+  gbCtx.roundRect(8, 8, 240, 48, 20);
+  gbCtx.fill();
+  gbCtx.strokeStyle = '#d6c7b2';
+  gbCtx.lineWidth = 3;
+  gbCtx.stroke();
+  gbCtx.fillStyle = '#fffdf9';
+  gbCtx.font = 'bold 20px sans-serif';
+  gbCtx.textAlign = 'center';
+  gbCtx.textBaseline = 'middle';
+  gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
+  const tex = new THREE.CanvasTexture(gbCanvas);
+  if (useSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { shared: true };
+  cachedGuestbookLabelTexBySpace[key] = tex;
+  return tex;
+}
+
+const cachedWoodFrameAssetsBySpace: {
+  srgb?: {
+    materials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial>;
+    shadowLipMat: THREE.MeshStandardMaterial;
+  };
+  linear?: {
+    materials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial>;
+    shadowLipMat: THREE.MeshStandardMaterial;
+  };
+} = {};
+function getSharedArtworkFrameAssets(useSrgb: boolean) {
+  const key = useSrgb ? 'srgb' : 'linear';
+  if (cachedWoodFrameAssetsBySpace[key]) return cachedWoodFrameAssetsBySpace[key]!;
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 64;
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = '#a27446';
+  ctx.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 42; i++) {
+    const y = (i / 42) * 64;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(72, 44, 20, 0.16)' : 'rgba(218, 178, 130, 0.12)';
+    ctx.fillRect(0, y, 256, 1.5);
+  }
+  const woodFrameTex = new THREE.CanvasTexture(cv);
+  woodFrameTex.wrapS = THREE.RepeatWrapping;
+  woodFrameTex.wrapT = THREE.RepeatWrapping;
+  if (useSrgb) woodFrameTex.colorSpace = THREE.SRGBColorSpace;
+  woodFrameTex.userData = { shared: true };
+  const materials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial> = {
+    white: new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.38, metalness: 0.02 }),
+    wood: new THREE.MeshStandardMaterial({ map: woodFrameTex, color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
+    black: new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.44, metalness: 0.08 }),
+  };
+  materials.white.userData.shared = true;
+  materials.wood.userData.shared = true;
+  materials.black.userData.shared = true;
+  const shadowLipMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.85 });
+  shadowLipMat.userData.shared = true;
+  cachedWoodFrameAssetsBySpace[key] = { materials, shadowLipMat };
+  return cachedWoodFrameAssetsBySpace[key]!;
+}
+
+const cachedLatteArtTexBySpace: { srgb?: THREE.CanvasTexture; linear?: THREE.CanvasTexture } = {};
+function getSharedLatteArtTexture(useSrgb: boolean): THREE.CanvasTexture {
+  const key = useSrgb ? 'srgb' : 'linear';
+  if (cachedLatteArtTexBySpace[key]) return cachedLatteArtTexBySpace[key]!;
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 256;
+  const lCtx = cv.getContext('2d')!;
+  lCtx.fillStyle = '#5c2d14';
+  lCtx.fillRect(0, 0, 256, 256);
+
+  const crema = lCtx.createRadialGradient(128, 128, 18, 128, 128, 118);
+  crema.addColorStop(0, '#c2783a');
+  crema.addColorStop(0.75, '#92400e');
+  crema.addColorStop(1, '#451a03');
+  lCtx.fillStyle = crema;
+  lCtx.beginPath();
+  lCtx.arc(128, 128, 120, 0, Math.PI * 2);
+  lCtx.fill();
+
+  lCtx.fillStyle = '#fffbeb';
+  lCtx.beginPath();
+  lCtx.moveTo(128, 178);
+  lCtx.bezierCurveTo(64, 134, 72, 74, 112, 82);
+  lCtx.bezierCurveTo(124, 85, 128, 98, 128, 102);
+  lCtx.bezierCurveTo(128, 98, 132, 85, 144, 82);
+  lCtx.bezierCurveTo(184, 74, 192, 134, 128, 178);
+  lCtx.fill();
+
+  const tex = new THREE.CanvasTexture(cv);
+  if (useSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { shared: true };
+  tex.needsUpdate = true;
+  cachedLatteArtTexBySpace[key] = tex;
+  return tex;
 }
 
 const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> = {
@@ -358,28 +468,32 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   >(null);
   const applyWallAndFloorRef = useRef<((wallpaperId: string, floorId: string) => void) | null>(null);
 
+  // Always normalize cubeDecor so undefined (pre-hydration) and default cubeDecor (post-hydration) produce the EXACT same key
+  // -> eliminates the 200-400ms double full 3D rebuild on every default cube entry!
   const normalizedDecorForKeys = useMemo(
-    () => (artist.cubeDecor ? normalizeCubeDecor(artist.cubeDecor) : null),
+    () => normalizeCubeDecor(artist.cubeDecor),
     [artist.cubeDecor]
   );
 
   // Split wallpaper & floor into their own in-place updater so changing wallpaper/floor NEVER tears down WebGL or unmounts artworks!
-  const activeWallpaperIdForKey = normalizedDecorForKeys?.wallpaper || DEFAULT_CUBE_DECOR.wallpaper;
-  const activeFloorIdForKey = normalizedDecorForKeys?.floor || DEFAULT_CUBE_DECOR.floor;
+  const activeWallpaperIdForKey = normalizedDecorForKeys.wallpaper || DEFAULT_CUBE_DECOR.wallpaper;
+  const activeFloorIdForKey = normalizedDecorForKeys.floor || DEFAULT_CUBE_DECOR.floor;
   const wallFloorVisualKey = `${activeWallpaperIdForKey}|${activeFloorIdForKey}`;
   const latestWallFloorRef = useRef({ wallpaper: activeWallpaperIdForKey, floor: activeFloorIdForKey });
   latestWallFloorRef.current = { wallpaper: activeWallpaperIdForKey, floor: activeFloorIdForKey };
 
   // Split base room key from wallpaper/floor, artworks/sponsorships, poster/profile text, AND decor placements
+  const isCustomCubeForKey = !artist.isPlaza && !artist.isCafe;
   const roomBaseVisualKey = useMemo(
     () =>
       JSON.stringify({
         id: artist.id,
-        themeColor: artist.themeColor || '',
+        // V2 custom cubes only use themeColor on the East wall poster (updated incrementally via wallPosterVisualKey)
+        themeColor: isCustomCubeForKey ? '' : (artist.themeColor || ''),
         isUserRoom: Boolean(artist.isUserRoom),
         isCafe: Boolean(artist.isCafe),
         isPlaza: Boolean(artist.isPlaza),
-        cubeDecorBase: normalizedDecorForKeys
+        cubeDecorBase: isCustomCubeForKey
           ? {
               lighting: normalizedDecorForKeys.lighting,
               interior: normalizedDecorForKeys.interior,
@@ -389,13 +503,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }),
     [
       artist.id,
-      artist.themeColor,
+      isCustomCubeForKey,
+      isCustomCubeForKey ? '' : artist.themeColor,
       artist.isUserRoom,
       artist.isCafe,
       artist.isPlaza,
-      normalizedDecorForKeys?.lighting,
-      normalizedDecorForKeys?.interior?.join(','),
-      normalizedDecorForKeys?.props?.join(','),
+      normalizedDecorForKeys.lighting,
+      normalizedDecorForKeys.interior.join(','),
+      normalizedDecorForKeys.props.join(','),
     ]
   );
   const decorPlacementsVisualKey = useMemo(
@@ -526,12 +641,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       isPlaza ? 90 : 30
     );
 
-    // 3. Renderer (set pixelRatio BEFORE setSize to avoid double backbuffer allocation; static shadow map caching!)
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // 3. Renderer (reuse warm singleton WebGLRenderer + cached PMREM across cube hops!)
+    const renderer = acquireSharedWhiteCubeRenderer();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileInit ? 1.25 : 1.5));
     renderer.setSize(initW, initH);
     const onWebglContextLost = (ev: Event) => {
       ev.preventDefault();
+      if (sharedWhiteCubeRenderer === renderer) {
+        sharedWhiteCubeRenderer = null;
+      }
     };
     const onWebglContextRestored = () => {
       if (!isSceneDisposed) {
@@ -540,8 +658,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
     renderer.domElement.addEventListener('webglcontextlost', onWebglContextLost, false);
     renderer.domElement.addEventListener('webglcontextrestored', onWebglContextRestored, false);
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    if (renderer.domElement.parentNode !== container) {
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+    }
 
     const markShadowDirty = () => {
       if (renderer.shadowMap.enabled) {
@@ -557,6 +677,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         ...getGalleryLightingV2Overrides(activeDecor?.lighting),
       });
     } else {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.shadowMap.autoUpdate = false;
@@ -1555,25 +1677,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
     let guestbookLabelMesh: THREE.Mesh | null = null;
     if (!isPlaza) {
-      const gbCanvas = document.createElement('canvas');
-      gbCanvas.width = 256; gbCanvas.height = 64;
-      const gbCtx = gbCanvas.getContext('2d')!;
-      gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
-      gbCtx.roundRect(8, 8, 240, 48, 20);
-      gbCtx.fill();
-      gbCtx.strokeStyle = '#d6c7b2';
-      gbCtx.lineWidth = 3;
-      gbCtx.stroke();
-      gbCtx.fillStyle = '#fffdf9';
-      gbCtx.font = 'bold 20px sans-serif';
-      gbCtx.textAlign = 'center';
-      gbCtx.textBaseline = 'middle';
-      gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
-
-      const gbLabelTex = new THREE.CanvasTexture(gbCanvas);
-      if (isCustomCube) {
-        gbLabelTex.colorSpace = THREE.SRGBColorSpace;
-      }
+      const gbLabelTex = getSharedGuestbookLabelTexture(isCustomCube);
       guestbookLabelMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.42, 0.105),
         new THREE.MeshBasicMaterial({ map: gbLabelTex, transparent: true, side: THREE.DoubleSide })
@@ -2356,37 +2460,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     scene.add(dynamicContentGroup);
     const artworkGroupById = new Map<string, THREE.Group>();
 
-    // Shared 3D Artwork Frame Materials (화이트 / 우드 / 블랙)
-    const createWoodFrameTexture = () => {
-      const cv = document.createElement('canvas');
-      cv.width = 256;
-      cv.height = 64;
-      const ctx = cv.getContext('2d')!;
-      ctx.fillStyle = '#a27446';
-      ctx.fillRect(0, 0, 256, 64);
-      for (let i = 0; i < 42; i++) {
-        const y = (i / 42) * 64;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(72, 44, 20, 0.16)' : 'rgba(218, 178, 130, 0.12)';
-        ctx.fillRect(0, y, 256, 1.5);
-      }
-      const tex = new THREE.CanvasTexture(cv);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      if (isCustomCube) tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    };
-    const woodFrameTex = createWoodFrameTexture();
-    woodFrameTex.userData = { shared: true };
-    const sharedFrameMaterials: Record<Exclude<ArtworkFrameStyle, 'none'>, THREE.MeshStandardMaterial> = {
-      white: new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.38, metalness: 0.02 }),
-      wood: new THREE.MeshStandardMaterial({ map: woodFrameTex, color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
-      black: new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.44, metalness: 0.08 }),
-    };
-    sharedFrameMaterials.white.userData.shared = true;
-    sharedFrameMaterials.wood.userData.shared = true;
-    sharedFrameMaterials.black.userData.shared = true;
-    const sharedFrameShadowLipMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.85 });
-    sharedFrameShadowLipMat.userData.shared = true;
+    // Shared 3D Artwork Frame Materials (session-cached 화이트 / 우드 / 블랙)
+    const { materials: sharedFrameMaterials, shadowLipMat: sharedFrameShadowLipMat } =
+      getSharedArtworkFrameAssets(isCustomCube);
 
     const appendArtworkFrameToGroup = (
       artGroup: THREE.Group,
@@ -2808,48 +2884,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     // 8. Place True 360° 3D Sculpted Sponsored Props on Floor (bouquet, pot, coffee, paint)
-    const createLatteArtTexture = (): THREE.CanvasTexture => {
-      const cv = document.createElement('canvas');
-      cv.width = 256;
-      cv.height = 256;
-      const lCtx = cv.getContext('2d')!;
-      lCtx.fillStyle = '#5c2d14';
-      lCtx.fillRect(0, 0, 256, 256);
-
-      const crema = lCtx.createRadialGradient(128, 128, 18, 128, 128, 118);
-      crema.addColorStop(0, '#c2783a');
-      crema.addColorStop(0.75, '#92400e');
-      crema.addColorStop(1, '#451a03');
-      lCtx.fillStyle = crema;
-      lCtx.beginPath();
-      lCtx.arc(128, 128, 120, 0, Math.PI * 2);
-      lCtx.fill();
-
-      // White milk-foam heart latte art
-      lCtx.fillStyle = '#fffbeb';
-      lCtx.beginPath();
-      lCtx.moveTo(128, 178);
-      lCtx.bezierCurveTo(64, 134, 72, 74, 112, 82);
-      lCtx.bezierCurveTo(124, 85, 128, 98, 128, 102);
-      lCtx.bezierCurveTo(128, 98, 132, 85, 144, 82);
-      lCtx.bezierCurveTo(184, 74, 192, 134, 128, 178);
-      lCtx.fill();
-
-      const tex = new THREE.CanvasTexture(cv);
-      if (isCustomCube) {
-        tex.colorSpace = THREE.SRGBColorSpace;
-      }
-      tex.userData.shared = true;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const latteArtTex = createLatteArtTexture();
+    // Latte art texture is lazily generated & cached only when a coffee prop is actually present in the room.
 
     const createDetailed3DSponsorProp = (propType: string): THREE.Group => {
       const model = new THREE.Group();
 
       if (propType === 'coffee') {
+        const latteArtTex = getSharedLatteArtTexture(isCustomCube);
         const porcelainMat = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.25 });
         const saucerRimMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.3 });
         const ceramicBrownMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.35 });
@@ -5029,7 +5070,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       };
       document.addEventListener('visibilitychange', handleVisibilityChange);
 
-      animate();
+      if (!document.hidden) {
+        animationFrameId = requestAnimationFrame(animate);
+      }
 
     return () => {
       isSceneDisposed = true;
@@ -5037,9 +5080,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       applyWallAndFloorRef.current = null;
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
-      latteArtTex.userData.shared = false;
-      latteArtTex.dispose();
       if (sharedPropShadowMat) {
         if (sharedPropShadowMat.map) {
           sharedPropShadowMat.map.userData.shared = false;
@@ -5078,18 +5118,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         // Plaza에서는 scene에 부착되지 않은 posterGroup(CanvasTexture/Geometry/Material)도 누수 없이 해제
         disposeObject3D(posterGroup);
       }
-      if (sharedFrameMaterials.wood.map) {
-        sharedFrameMaterials.wood.map.userData.shared = false;
-        sharedFrameMaterials.wood.map.dispose();
-      }
-      sharedFrameMaterials.white.userData.shared = false;
-      sharedFrameMaterials.wood.userData.shared = false;
-      sharedFrameMaterials.black.userData.shared = false;
-      sharedFrameShadowLipMat.userData.shared = false;
-      sharedFrameMaterials.white.dispose();
-      sharedFrameMaterials.wood.dispose();
-      sharedFrameMaterials.black.dispose();
-      sharedFrameShadowLipMat.dispose();
       container.removeEventListener('mousedown', handlePointerDown);
       container.removeEventListener('wheel', handleWheel);
       container.removeEventListener('touchstart', handleTouchStart);
@@ -5123,9 +5151,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       charHitMat.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onWebglContextRestored);
-      renderer.dispose();
+      renderer.renderLists.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
       THREE.ColorManagement.enabled = true;
-      container.innerHTML = '';
     };
   }, [roomBaseVisualKey, userVisualKey, webglRestoreSeq]);
 

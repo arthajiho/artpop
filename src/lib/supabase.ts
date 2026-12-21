@@ -3194,9 +3194,59 @@ export const getStoredArtists = (): Artist[] => {
   return INITIAL_ARTISTS;
 };
 
+let pendingArtistsPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingArtistsToPersist: Artist[] | null = null;
+let pendingSponsorshipsPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSponsorshipsToPersist: { map: Record<string, SponsorshipRecord[]>; priorityArtistId?: string } | null = null;
+let storageFlushListenersBound = false;
+
+function persistArtistsNow(artists: Artist[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    // When Supabase is active, strip large Base64 data URLs before persisting to localStorage
+    // so directory cache never hits the 5MB browser quota and always stays fast & fresh.
+    const toPersist = isSupabaseConfigured ? stripHeavyDataUrlsForStorage(artists) : artists;
+    localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(toPersist));
+  } catch {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(stripHeavyDataUrlsForStorage(artists)));
+    } catch (e) {
+      console.error('Failed to save artists to localStorage', e);
+    }
+  }
+}
+
+function flushPendingStorageWrites(): void {
+  if (pendingArtistsPersistTimer !== null) {
+    clearTimeout(pendingArtistsPersistTimer);
+    pendingArtistsPersistTimer = null;
+  }
+  if (pendingArtistsToPersist) {
+    const snap = pendingArtistsToPersist;
+    pendingArtistsToPersist = null;
+    persistArtistsNow(snap);
+  }
+  if (pendingSponsorshipsPersistTimer !== null) {
+    clearTimeout(pendingSponsorshipsPersistTimer);
+    pendingSponsorshipsPersistTimer = null;
+  }
+  if (pendingSponsorshipsToPersist) {
+    const snap = pendingSponsorshipsToPersist;
+    pendingSponsorshipsToPersist = null;
+    persistPrunedSponsorshipsNow(snap.map, snap.priorityArtistId);
+  }
+}
+
+function ensureStorageFlushListeners(): void {
+  if (storageFlushListenersBound || typeof window === 'undefined') return;
+  storageFlushListenersBound = true;
+  window.addEventListener('pagehide', flushPendingStorageWrites);
+  window.addEventListener('beforeunload', flushPendingStorageWrites);
+}
+
 export const saveArtistsToStorage = (
   artists: Artist[],
-  options?: { exactArtworkArtistId?: string }
+  options?: { exactArtworkArtistId?: string; immediate?: boolean }
 ) => {
   if (typeof window === 'undefined') return;
   const exactAid = options?.exactArtworkArtistId ? normalizeArtistUuid(options.exactArtworkArtistId) : '';
@@ -3224,18 +3274,26 @@ export const saveArtistsToStorage = (
   if (lastArtistsFetchResult) {
     lastArtistsFetchResult = artists;
   }
-  try {
-    // When Supabase is active, strip large Base64 data URLs before persisting to localStorage
-    // so directory cache never hits the 5MB browser quota and always stays fast & fresh.
-    const toPersist = isSupabaseConfigured ? stripHeavyDataUrlsForStorage(artists) : artists;
-    localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(toPersist));
-  } catch {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ARTISTS, JSON.stringify(stripHeavyDataUrlsForStorage(artists)));
-    } catch (e) {
-      console.error('Failed to save artists to localStorage', e);
+  if (options?.immediate) {
+    if (pendingArtistsPersistTimer !== null) {
+      clearTimeout(pendingArtistsPersistTimer);
+      pendingArtistsPersistTimer = null;
     }
+    pendingArtistsToPersist = null;
+    persistArtistsNow(artists);
+    return;
   }
+  ensureStorageFlushListeners();
+  pendingArtistsToPersist = artists;
+  if (pendingArtistsPersistTimer !== null) {
+    clearTimeout(pendingArtistsPersistTimer);
+  }
+  pendingArtistsPersistTimer = setTimeout(() => {
+    pendingArtistsPersistTimer = null;
+    const snap = pendingArtistsToPersist;
+    pendingArtistsToPersist = null;
+    if (snap) persistArtistsNow(snap);
+  }, 150);
 };
 
 let inFlightArtistsFetch: Promise<Artist[]> | null = null;
@@ -3397,19 +3455,17 @@ export async function pickRandomRoomTarget(options: {
   let all = Array.isArray(currentList) && currentList.length > 0 ? currentList : getStoredArtists();
   let matching = filterPool(all);
 
-  // 로컬 캐시가 비어있거나 1개 이하이거나 오래된 경우 Supabase 최신 목록을 확보하여 항상 전체 방 풀에서 랜덤 선택
+  // 이미 캐시에 충분한 방(2개 이상)이 있으면 네트워크 대기 없이 즉시 이동하고 백그라운드에서 최신 목록 갱신
   const isStale = Date.now() - lastArtistsFetchAt > 20000;
-  if (supabase && (matching.length <= 1 || isStale)) {
-    if (matching.length <= 1) {
-      lastArtistsFetchAt = 0; // force bypass short cache when pool seems tiny
-    }
+  if (supabase && matching.length <= 1) {
+    lastArtistsFetchAt = 0; // force bypass short cache when pool seems tiny
     const fresh = await fetchArtistsFromSupabase(false);
     if (fresh.length > 0) {
       all = fresh;
       matching = filterPool(all);
     }
-  } else if (supabase) {
-    // Keep pool warm in background for subsequent random hops
+  } else if (supabase && isStale) {
+    // Keep pool fresh in background without stalling random room click
     fetchArtistsFromSupabase(false).catch(() => {});
   }
 
@@ -4551,8 +4607,29 @@ export function subscribeGalleryRealtime(
 // ================= SPONSORSHIPS & GUESTBOOK =================
 const MAX_CACHED_SPONSORSHIP_GALLERIES = 80;
 const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 1000;
+let memorySponsorshipsMap: Record<string, SponsorshipRecord[]> | null = null;
+const inFlightSponsorshipPageFetches = new Map<string, Promise<SponsorshipPageResult>>();
 
-function writePrunedSponsorshipsCache(
+function getMemorySponsorshipsMap(): Record<string, SponsorshipRecord[]> {
+  if (memorySponsorshipsMap) return memorySponsorshipsMap;
+  if (typeof window === 'undefined') return { ...INITIAL_SPONSORSHIPS };
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        memorySponsorshipsMap = parsed;
+        return memorySponsorshipsMap!;
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to parse saved sponsorships', e);
+  }
+  memorySponsorshipsMap = { ...INITIAL_SPONSORSHIPS };
+  return memorySponsorshipsMap;
+}
+
+function persistPrunedSponsorshipsNow(
   all: Record<string, SponsorshipRecord[]>,
   priorityArtistId?: string
 ): void {
@@ -4599,27 +4676,35 @@ function writePrunedSponsorshipsCache(
   }
 }
 
+function writePrunedSponsorshipsCache(
+  all: Record<string, SponsorshipRecord[]>,
+  priorityArtistId?: string
+): void {
+  if (typeof window === 'undefined') return;
+  memorySponsorshipsMap = all;
+  ensureStorageFlushListeners();
+  pendingSponsorshipsToPersist = { map: all, priorityArtistId };
+  if (pendingSponsorshipsPersistTimer !== null) {
+    clearTimeout(pendingSponsorshipsPersistTimer);
+  }
+  pendingSponsorshipsPersistTimer = setTimeout(() => {
+    pendingSponsorshipsPersistTimer = null;
+    const snap = pendingSponsorshipsToPersist;
+    pendingSponsorshipsToPersist = null;
+    if (snap) persistPrunedSponsorshipsNow(snap.map, snap.priorityArtistId);
+  }, 150);
+}
+
 export const getStoredSponsorships = (artistId: string): SponsorshipRecord[] => {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   if (typeof window === 'undefined') return INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
-  let cached: SponsorshipRecord[] = [];
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      cached =
-        parsed[resolvedArtistId] ||
-        parsed[artistId] ||
-        INITIAL_SPONSORSHIPS[resolvedArtistId] ||
-        INITIAL_SPONSORSHIPS[artistId] ||
-        [];
-    } else {
-      cached = INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
-    }
-  } catch (e) {
-    console.warn('Failed to parse saved sponsorships', e);
-    cached = INITIAL_SPONSORSHIPS[resolvedArtistId] || INITIAL_SPONSORSHIPS[artistId] || [];
-  }
+  const allMap = getMemorySponsorshipsMap();
+  const cached: SponsorshipRecord[] =
+    allMap[resolvedArtistId] ||
+    allMap[artistId] ||
+    INITIAL_SPONSORSHIPS[resolvedArtistId] ||
+    INITIAL_SPONSORSHIPS[artistId] ||
+    [];
   const unsynced = resolvedArtistId ? readUnsyncedSponsorshipsMap()[resolvedArtistId] || [] : [];
   if (unsynced.length === 0) return cached;
   const seen = new Set(cached.map((r) => r.id));
@@ -4811,6 +4896,11 @@ export async function fetchSponsorshipsPageFromSupabase(
   };
 
   if (!supabase || !resolvedArtistId) return buildLocalPage();
+  const dedupeKey = `${resolvedArtistId}:${safeOffset}:${safeLimit}`;
+  const existingInFlight = inFlightSponsorshipPageFetches.get(dedupeKey);
+  if (existingInFlight) return existingInFlight;
+
+  const runFetch = (async (): Promise<SponsorshipPageResult> => {
   try {
     if (safeOffset === 0) {
       // Wait for any in-flight sponsorship inserts on this room so quick room switches never read stale DB state
@@ -4901,8 +4991,7 @@ export async function fetchSponsorshipsPageFromSupabase(
 
       if (typeof window !== 'undefined') {
         try {
-          const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-          const all = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
+          const all = getMemorySponsorshipsMap();
           all[resolvedArtistId] = records;
           writePrunedSponsorshipsCache(all, resolvedArtistId);
         } catch {}
@@ -4917,8 +5006,7 @@ export async function fetchSponsorshipsPageFromSupabase(
     // 페이지 2 이상 로드 시 기존 로컬 캐시에 중복 없이 추가
     if (typeof window !== 'undefined' && dbRecords.length > 0) {
       try {
-        const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-        const all = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
+        const all = getMemorySponsorshipsMap();
         const existing: SponsorshipRecord[] = Array.isArray(all[resolvedArtistId]) ? all[resolvedArtistId] : [];
         const existingIds = new Set(existing.map((r) => r.id));
         const appended = [...existing, ...dbRecords.filter((r) => !existingIds.has(r.id))].sort((a, b) => {
@@ -4938,7 +5026,13 @@ export async function fetchSponsorshipsPageFromSupabase(
     };
   } catch {
     return buildLocalPage();
+  } finally {
+    inFlightSponsorshipPageFetches.delete(dedupeKey);
   }
+  })();
+
+  inFlightSponsorshipPageFetches.set(dedupeKey, runFetch);
+  return runFetch;
 }
 
 export async function deleteSponsorshipRecord(
@@ -4970,15 +5064,13 @@ export async function deleteSponsorshipRecord(
   if (typeof window !== 'undefined') {
     markSponsorshipSynced(resolvedArtistId, recordId);
     try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-      if (saved) {
-        const all = JSON.parse(saved);
-        if (Array.isArray(all[resolvedArtistId])) {
-          all[resolvedArtistId] = all[resolvedArtistId].filter((r: SponsorshipRecord) => r.id !== recordId);
-          writePrunedSponsorshipsCache(all, resolvedArtistId);
-        }
+      const all = getMemorySponsorshipsMap();
+      if (Array.isArray(all[resolvedArtistId])) {
+        all[resolvedArtistId] = all[resolvedArtistId].filter((r: SponsorshipRecord) => r.id !== recordId);
+        writePrunedSponsorshipsCache(all, resolvedArtistId);
       }
     } catch {}
+    monthlyRankingsCacheAt = 0;
     // Broadcast deletion immediately so other PC/Mobile tabs remove it without 15s resurrection
     broadcastSponsorshipDeleteToRoom(resolvedArtistId, recordId);
     notifyGlobalSponsorshipChanged();
@@ -5023,9 +5115,11 @@ export const addSponsorshipRecord = async (
   let updatedArtworkCountObj: (Artwork['sponsorshipCount'] & { _frameStyle?: string; _wallY?: number }) | null = null;
   if (typeof window !== 'undefined') {
     markSponsorshipUnsynced(resolvedArtistId, newRecord);
+    if (itemType !== 'guestbook') {
+      monthlyRankingsCacheAt = 0;
+    }
     try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-      const allSponsorships = saved ? JSON.parse(saved) : { ...INITIAL_SPONSORSHIPS };
+      const allSponsorships = getMemorySponsorshipsMap();
       if (!allSponsorships[resolvedArtistId]) {
         allSponsorships[resolvedArtistId] = [];
       }
@@ -6073,9 +6167,27 @@ export interface MonthlyRankingsResult {
   sponsors: MonthlySponsorRankEntry[];
 }
 
+let monthlyRankingsCache: MonthlyRankingsResult | null = null;
+let monthlyRankingsCacheAt = 0;
+let inFlightMonthlyRankingsFetch: Promise<MonthlyRankingsResult> | null = null;
+const MONTHLY_RANKINGS_CACHE_MS = 30000;
+
+export function getCachedMonthlyRankings(): MonthlyRankingsResult | null {
+  return monthlyRankingsCache;
+}
+
 export async function fetchMonthlyRankingsFromSupabase(
-  knownArtists: Artist[] = []
+  knownArtists: Artist[] = [],
+  force = false
 ): Promise<MonthlyRankingsResult> {
+  if (!force && monthlyRankingsCache && Date.now() - monthlyRankingsCacheAt < MONTHLY_RANKINGS_CACHE_MS) {
+    return monthlyRankingsCache;
+  }
+  if (!force && inFlightMonthlyRankingsFetch) {
+    return inFlightMonthlyRankingsFetch;
+  }
+
+  const runRankingFetch = (async (): Promise<MonthlyRankingsResult> => {
   const now = new Date();
   const year = now.getFullYear();
   const monthIdx = now.getMonth();
@@ -6157,8 +6269,7 @@ export async function fetchMonthlyRankingsFromSupabase(
   if (typeof window !== 'undefined') {
     try {
       if (!fetchedFromSupabase) {
-        const localMapRaw = localStorage.getItem(STORAGE_KEYS.SPONSORSHIPS);
-        if (localMapRaw) ingestLocalMap(JSON.parse(localMapRaw));
+        ingestLocalMap(getMemorySponsorshipsMap());
       }
       ingestLocalMap(readUnsyncedSponsorshipsMap());
     } catch {}
@@ -6242,11 +6353,24 @@ export async function fetchMonthlyRankingsFromSupabase(
     .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
     .slice(0, 5);
 
-  return {
+  const result: MonthlyRankingsResult = {
     monthLabel,
     artists: rankedArtists,
     sponsors: rankedSponsors,
   };
+  monthlyRankingsCache = result;
+  monthlyRankingsCacheAt = Date.now();
+  return result;
+  })();
+
+  inFlightMonthlyRankingsFetch = runRankingFetch;
+  try {
+    return await runRankingFetch;
+  } finally {
+    if (inFlightMonthlyRankingsFetch === runRankingFetch) {
+      inFlightMonthlyRankingsFetch = null;
+    }
+  }
 }
 
 // ================= ACCOUNT RECOVERY (아이디 찾기 / 비밀번호 재설정) =================

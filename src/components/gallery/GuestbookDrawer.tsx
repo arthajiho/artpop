@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { SponsorshipRecord } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { addSponsorshipRecord, deleteSponsorshipRecord, formatSponsorshipDisplayTime } from '@/lib/supabase';
@@ -172,12 +172,21 @@ const GuestbookWriteForm: React.FC<GuestbookWriteFormProps> = React.memo(
       : !isPlaza && !isCafe
       ? 'artistCube'
       : null;
-    const rewardStats = user ? getGuestbookRewardStats(writerKey) : { userCube: 0, artistCube: 0 };
+    const [rewardVersion, setRewardVersion] = useState(0);
+    const rewardStats = useMemo(
+      () => (user ? getGuestbookRewardStats(writerKey) : { userCube: 0, artistCube: 0 }),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [user?.id, writerKey, resetSignal, rewardVersion]
+    );
     const currentCategoryEarned = rewardCategory ? rewardStats[rewardCategory] : 0;
     const currentCategoryMax =
       rewardCategory === 'userCube' ? GUESTBOOK_REWARD_MAX_USER_CUBE : GUESTBOOK_REWARD_MAX_ARTIST_CUBE;
     const currentCategoryLabel = rewardCategory === 'userCube' ? '유저 큐브' : '작가 큐브';
-    const alreadyWroteToday = hasWrittenGuestbookToday(writerKey, artistId);
+    const alreadyWroteToday = useMemo(
+      () => hasWrittenGuestbookToday(writerKey, artistId),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [writerKey, artistId, resetSignal, rewardVersion]
+    );
 
     const handleWriteGuestbook = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -218,6 +227,7 @@ const GuestbookWriteForm: React.FC<GuestbookWriteFormProps> = React.memo(
             noticeText = `방명록이 등록되었습니다! (${currentCategoryLabel} 오늘 포인트 한도 ${res.max.toLocaleString()}P 달성 · 내일 리셋)`;
           }
         }
+        setRewardVersion((v) => v + 1);
         playSfx('gift');
         setNoteInput('');
         setDailyNotice(noticeText);

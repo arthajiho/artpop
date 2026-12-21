@@ -15,6 +15,7 @@ import {
   getStoredUserSocialLists,
   isMemberOnlineNow,
   isTargetInFollowingList,
+  normalizeArtistUuid,
   PeerMotionState,
   pickRandomRoomTarget,
   pushPeerMotionSnapshot,
@@ -455,17 +456,29 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
       setFriendsData(res.lists);
     };
 
-    const handleVisitFriend = async (friendId: string) => {
-      const target = artists.find((a) => a.id === friendId);
+    const handleVisitFriend = (friendId: string) => {
+      const normFriendId = normalizeArtistUuid(friendId);
+      const target = artists.find((a) => a.id === friendId || normalizeArtistUuid(a.id) === normFriendId);
       setIsFriendsOpen(false);
       if (target) {
         onEnterGallery(target);
         return;
       }
-      const hydrated = await fetchSingleArtistFromSupabase(friendId);
-      if (hydrated) {
-        onEnterGallery(hydrated);
-      }
+      fetchSingleArtistFromSupabase(normFriendId).catch(() => {});
+      onEnterGallery({
+        id: normFriendId,
+        name: '큐브',
+        nickname: '큐브',
+        avatar: '🏠',
+        bio: '',
+        statement: '',
+        themeColor: 'auto',
+        buildingType: 'atelier1',
+        buildingName: '큐브',
+        coordinates: { x: 50, y: 50 },
+        visitorCount: 0,
+        artworks: [],
+      });
     };
 
     const searchResults = useMemo(() => {

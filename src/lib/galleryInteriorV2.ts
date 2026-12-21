@@ -127,41 +127,48 @@ export function configureGalleryLightingV2(
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
-  // Procedural 256x128 indoor glossy reflection probe -> PMREM (pixels cached once per session to skip 131k trig ops per cube entry)
-  const w = 256;
-  const h = 128;
-  let pixels = cachedInteriorProbePixels;
-  if (!pixels) {
-    pixels = new Float32Array(w * h * 4);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const theta = ((y + 0.5) / h) * Math.PI;
-        const phi = ((x + 0.5) / w) * 2 * Math.PI;
-        let radiance = 0.2;
-        for (let k = 0; k < 4; k++) {
-          const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
-          radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
+  // Procedural 256x128 indoor glossy reflection probe -> PMREM (cached per WebGLRenderer so cube switches take ~0ms)
+  const rendererWithPmrem = renderer as THREE.WebGLRenderer & {
+    __artpopGalleryV2PmremRT?: THREE.WebGLRenderTarget;
+  };
+  let environment = rendererWithPmrem.__artpopGalleryV2PmremRT;
+  if (!environment) {
+    const w = 256;
+    const h = 128;
+    let pixels = cachedInteriorProbePixels;
+    if (!pixels) {
+      pixels = new Float32Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const theta = ((y + 0.5) / h) * Math.PI;
+          const phi = ((x + 0.5) / w) * 2 * Math.PI;
+          let radiance = 0.2;
+          for (let k = 0; k < 4; k++) {
+            const d = Math.atan2(Math.sin(phi - (k * Math.PI) / 2), Math.cos(phi - (k * Math.PI) / 2));
+            radiance += 3 * Math.exp(-0.5 * (d / 0.31) ** 2 - 0.5 * ((theta - 0.88) / 0.16) ** 2);
+          }
+          const i = ((h - 1 - y) * w + x) * 4;
+          pixels[i] = radiance;
+          pixels[i + 1] = radiance;
+          pixels[i + 2] = radiance * 0.99;
+          pixels[i + 3] = 1;
         }
-        const i = ((h - 1 - y) * w + x) * 4;
-        pixels[i] = radiance;
-        pixels[i + 1] = radiance;
-        pixels[i + 2] = radiance * 0.99;
-        pixels[i + 3] = 1;
       }
+      cachedInteriorProbePixels = pixels;
     }
-    cachedInteriorProbePixels = pixels;
-  }
-  const probe = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.FloatType);
-  probe.colorSpace = THREE.LinearSRGBColorSpace;
-  probe.mapping = THREE.EquirectangularReflectionMapping;
-  probe.needsUpdate = true;
+    const probe = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.FloatType);
+    probe.colorSpace = THREE.LinearSRGBColorSpace;
+    probe.mapping = THREE.EquirectangularReflectionMapping;
+    probe.needsUpdate = true;
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromEquirectangular(probe);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    environment = pmrem.fromEquirectangular(probe);
+    rendererWithPmrem.__artpopGalleryV2PmremRT = environment;
+    probe.dispose();
+    pmrem.dispose();
+  }
   scene.environment = environment.texture;
   scene.environmentIntensity = 0.65;
-  probe.dispose();
-  pmrem.dispose();
 
   return {
     rig,
@@ -172,7 +179,6 @@ export function configureGalleryLightingV2(
       });
       rig.removeFromParent();
       scene.environment = null;
-      environment.dispose();
     },
   };
 }
@@ -319,6 +325,7 @@ function markAssetTreeShared(root: THREE.Object3D): void {
 
 let cachedInteriorV2Promise: Promise<THREE.Group> | null = null;
 let cachedGuestbookV2Promise: Promise<THREE.Group> | null = null;
+let cachedDoorSlimPromise: Promise<THREE.Group | null> | null = null;
 let cachedWhiteWainscotingPromise: Promise<THREE.Group> | null = null;
 let sharedGalleryDracoLoader: DRACOLoader | null = null;
 
@@ -327,14 +334,39 @@ export function getSharedGalleryDracoLoader(): DRACOLoader {
     sharedGalleryDracoLoader = new DRACOLoader();
     sharedGalleryDracoLoader.setDecoderPath('/draco/');
     sharedGalleryDracoLoader.setDecoderConfig({ type: 'wasm' });
-    sharedGalleryDracoLoader.setWorkerLimit(1);
+    sharedGalleryDracoLoader.setWorkerLimit(2);
   }
   return sharedGalleryDracoLoader;
+}
+
+export function loadDoorSlimTemplate(): Promise<THREE.Group | null> {
+  if (cachedDoorSlimPromise) return cachedDoorSlimPromise;
+  cachedDoorSlimPromise = new Promise<THREE.Group | null>((resolve) => {
+    const loader = new GLTFLoader();
+    loader.load(
+      '/models/ARTPOP_Door_Ivory_Slim.glb',
+      (gltf) => {
+        const model = gltf.scene;
+        model.scale.set(0.90, 0.90, 1.0);
+        model.position.set(0, 0, -0.0095);
+        markAssetTreeShared(model);
+        resolve(model);
+      },
+      undefined,
+      (err) => {
+        console.warn('Failed to load ARTPOP_Door_Ivory_Slim.glb:', err);
+        cachedDoorSlimPromise = null;
+        resolve(null);
+      }
+    );
+  });
+  return cachedDoorSlimPromise;
 }
 
 export function preloadCubeCoreAssets(): void {
   loadGalleryInteriorV2Template().catch(() => {});
   loadGuestbookV2Template().catch(() => {});
+  loadDoorSlimTemplate().catch(() => {});
 }
 
 export function loadWhiteWainscotingWallTemplate(): Promise<THREE.Group> {

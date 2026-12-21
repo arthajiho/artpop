@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Artist } from '@/types';
 import {
   fetchMonthlyRankingsFromSupabase,
+  getCachedMonthlyRankings,
   MonthlyArtistRankEntry,
   MonthlyRankingsResult,
   subscribeMonthlyRankingsRealtime,
@@ -36,6 +37,8 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
   artistsRef.current = artists;
   const loadSeqRef = useRef(0);
   const [rankings, setRankings] = useState<MonthlyRankingsResult>(() => {
+    const cached = getCachedMonthlyRankings();
+    if (cached) return cached;
     const now = new Date();
     return {
       monthLabel: `${now.getFullYear()}년 ${now.getMonth() + 1}월`,
@@ -44,11 +47,11 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
     };
   });
 
-  const loadRankings = useCallback(async (silent = false) => {
+  const loadRankings = useCallback(async (silent = false, force = false) => {
     const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
-      const result = await fetchMonthlyRankingsFromSupabase(artistsRef.current);
+      const result = await fetchMonthlyRankingsFromSupabase(artistsRef.current, force);
       if (loadSeqRef.current === seq) {
         setRankings(result);
       }
@@ -61,12 +64,18 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
 
   useEffect(() => {
     if (!isOpen) return;
-    loadRankings(false);
+    const cached = getCachedMonthlyRankings();
+    if (cached) {
+      setRankings(cached);
+      loadRankings(true, false);
+    } else {
+      loadRankings(false, false);
+    }
     const unsubRealtime = subscribeMonthlyRankingsRealtime(() => {
-      loadRankings(true);
+      loadRankings(true, true);
     });
     const onArtistsUpdated = () => {
-      loadRankings(true);
+      loadRankings(true, false);
     };
     window.addEventListener('oag-artists-updated', onArtistsUpdated);
     return () => {
@@ -100,7 +109,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-fadeIn pointer-events-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -121,7 +130,7 @@ export const MonthlyRankingModal: React.FC<MonthlyRankingModalProps> = React.mem
               type="button"
               onClick={() => {
                 playSfx('click');
-                loadRankings();
+                loadRankings(false, true);
               }}
               title="새로고침"
               className="p-1.5 rounded-lg text-[#7c4f24] hover:bg-black/5 text-xs font-bold"

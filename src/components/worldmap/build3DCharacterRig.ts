@@ -1557,9 +1557,13 @@ export function build3DCharacterRig(
     const tagCtx = tagCanvas.getContext('2d')!;
     const tagTex = new THREE.CanvasTexture(tagCanvas);
 
+    let lastRenderedName = '';
     const updateNameTag = (nextNickname: string) => {
       const trimmed = String(nextNickname || '').trim();
-      activeNickname = isGuestMannequin ? '관람객' : (trimmed || activeNickname || fallbackLoggedNick);
+      const resolved = isGuestMannequin ? '관람객' : (trimmed || activeNickname || fallbackLoggedNick);
+      activeNickname = resolved;
+      if (lastRenderedName === resolved) return;
+      lastRenderedName = resolved;
       tagCtx.clearRect(0, 0, 256, 64);
       tagCtx.fillStyle = 'rgba(20, 16, 24, 0.86)';
       tagCtx.beginPath();

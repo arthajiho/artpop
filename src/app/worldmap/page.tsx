@@ -19,7 +19,6 @@ export default function WorldMapPage() {
   const [artists, setArtists] = useState<Artist[]>(() =>
     typeof window !== 'undefined' ? getStoredArtists() : INITIAL_ARTISTS
   );
-  const [mounted, setMounted] = useState(false);
 
   // 인터넷 창을 닫고 다시 열었을 때(세션 만료) 로그인 창으로 이동
   useEffect(() => {
@@ -31,7 +30,6 @@ export default function WorldMapPage() {
   useEffect(() => {
     if (!isAuthReady || !hasSession) return;
     let active = true;
-    setMounted(true);
     const cached = getStoredArtists();
     const buildSig = (list: Artist[]) =>
       list
@@ -82,7 +80,7 @@ export default function WorldMapPage() {
     };
   }, [isAuthReady, hasSession, router]);
 
-  if (!isAuthReady || !hasSession || !mounted) {
+  if (!isAuthReady || !hasSession) {
     return (
       <div className="w-full h-screen bg-[#d8ab6b] flex items-center justify-center text-[#4a3525] font-semibold text-sm">
         월드맵 로딩 중...

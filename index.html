@@ -5410,10 +5410,10 @@
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
               ? getGalleryArtworksKey(currentArtist.artworks)
               : null;
-          // Compare against actual applied 3D decor (gLastAppliedRoomDecor) so concurrent sbHydrateArtists(true) NEVER swallows 3D decor updates!
+          // Compare normalized decor against actual applied 3D decor (gLastAppliedRoomDecor) so undefined vs default cubeDecor NEVER triggers a duplicate full 3D rebuild!
           const prevDecorKey =
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
-              ? JSON.stringify(gLastAppliedRoomDecor || currentArtist.cubeDecor || null)
+              ? JSON.stringify(sbNormalizeCubeDecor(gLastAppliedRoomDecor || currentArtist.cubeDecor))
               : null;
           const prevMetaKey =
             currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id
@@ -5436,7 +5436,7 @@
 
           if (currentArtist && sbNormalizeArtistUuid(currentArtist.id) === updated.id && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
             const nextArtworksKey = getGalleryArtworksKey(updated.artworks);
-            const nextDecorKey = JSON.stringify(updated.cubeDecor || null);
+            const nextDecorKey = JSON.stringify(sbNormalizeCubeDecor(updated.cubeDecor));
             const nextMetaKey = JSON.stringify([
               updated.name || '',
               updated.nickname || '',
@@ -7291,7 +7291,23 @@
           }
           return false;
         }
-        const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false });
+        const tabCharBtn = document.getElementById('suStepTabChar');
+        if (window.__artpopCheckingVisitorStep) return false;
+        window.__artpopCheckingVisitorStep = true;
+        if (tabCharBtn) {
+          tabCharBtn.disabled = true;
+          tabCharBtn.innerText = '확인 중...';
+        }
+        let dupErr = null;
+        try {
+          dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: false });
+        } finally {
+          window.__artpopCheckingVisitorStep = false;
+          if (tabCharBtn) {
+            tabCharBtn.disabled = false;
+            tabCharBtn.innerText = '2. 캐릭터 선택';
+          }
+        }
         if (dupErr) {
           if (errBox) {
             errBox.innerText = dupErr;
@@ -7371,7 +7387,32 @@
           }
           return false;
         }
-        const dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true });
+        const tabCharBtn = document.getElementById('artSuStepTabChar');
+        const tabApplyBtn = document.getElementById('artSuStepTabApply');
+        if (window.__artpopCheckingArtistStep) return false;
+        window.__artpopCheckingArtistStep = true;
+        if (tabCharBtn) {
+          tabCharBtn.disabled = true;
+          if (step === 'character') tabCharBtn.innerText = '확인 중...';
+        }
+        if (tabApplyBtn) {
+          tabApplyBtn.disabled = true;
+          if (step === 'apply') tabApplyBtn.innerText = '확인 중...';
+        }
+        let dupErr = null;
+        try {
+          dupErr = await checkSignupDuplicates({ id, nickname, phone, isArtist: true });
+        } finally {
+          window.__artpopCheckingArtistStep = false;
+          if (tabCharBtn) {
+            tabCharBtn.disabled = false;
+            tabCharBtn.innerText = '2. 캐릭터 선택';
+          }
+          if (tabApplyBtn) {
+            tabApplyBtn.disabled = false;
+            tabApplyBtn.innerText = '3. 작가 등록';
+          }
+        }
         if (dupErr) {
           if (errBox) {
             errBox.innerText = dupErr;
@@ -8498,20 +8539,12 @@
       goToWorldMap();
     }
 
-    function saveArtistsData() {
-      const currentIds = new Set();
-      (artists || []).forEach((a) => {
-        if (!a || !a.id) return;
-        currentIds.add(a.id);
-        if ((Array.isArray(a.artworks) && a.artworks.length > 0) || sbSingleArtistCache.has(a.id)) {
-          sbSetSingleArtistCache(a.id, a);
-        }
-      });
-      Array.from(sbSingleArtistCache.keys()).forEach((cachedId) => {
-        if (!currentIds.has(cachedId)) {
-          sbSingleArtistCache.delete(cachedId);
-        }
-      });
+    let htmlArtistsPersistTimer = null;
+    let htmlSponsorshipsPersistTimer = null;
+    let htmlSponsorshipsPriorityId = null;
+    let htmlStorageFlushBound = false;
+
+    function persistArtistsDataNowHtml() {
       try {
         const toPersist = sbClient ? stripHeavyDataUrlsForHtmlStorage(artists) : artists;
         localStorage.setItem('art_artists_v10', JSON.stringify(toPersist));
@@ -8524,7 +8557,7 @@
       }
     }
 
-    function saveSponsorshipsData(priorityArtistId) {
+    function persistSponsorshipsDataNowHtml(priorityArtistId) {
       const writeWithLimits = (maxRooms, maxPerRoom) => {
         const resolvedPriority = priorityArtistId ? sbNormalizeArtistUuid(priorityArtistId) : null;
         const keys = Object.keys(sponsorships || {});
@@ -8562,6 +8595,62 @@
           console.warn('[ArtPop] Failed to save sponsorships cache:', e2);
         }
       }
+    }
+
+    function flushPendingHtmlStorageWrites() {
+      if (htmlArtistsPersistTimer !== null) {
+        clearTimeout(htmlArtistsPersistTimer);
+        htmlArtistsPersistTimer = null;
+        persistArtistsDataNowHtml();
+      }
+      if (htmlSponsorshipsPersistTimer !== null) {
+        clearTimeout(htmlSponsorshipsPersistTimer);
+        htmlSponsorshipsPersistTimer = null;
+        const prio = htmlSponsorshipsPriorityId;
+        htmlSponsorshipsPriorityId = null;
+        persistSponsorshipsDataNowHtml(prio);
+      }
+    }
+
+    function ensureHtmlStorageFlushListeners() {
+      if (htmlStorageFlushBound) return;
+      htmlStorageFlushBound = true;
+      window.addEventListener('pagehide', flushPendingHtmlStorageWrites);
+      window.addEventListener('beforeunload', flushPendingHtmlStorageWrites);
+    }
+
+    function saveArtistsData() {
+      const currentIds = new Set();
+      (artists || []).forEach((a) => {
+        if (!a || !a.id) return;
+        currentIds.add(a.id);
+        if ((Array.isArray(a.artworks) && a.artworks.length > 0) || sbSingleArtistCache.has(a.id)) {
+          sbSetSingleArtistCache(a.id, a);
+        }
+      });
+      Array.from(sbSingleArtistCache.keys()).forEach((cachedId) => {
+        if (!currentIds.has(cachedId)) {
+          sbSingleArtistCache.delete(cachedId);
+        }
+      });
+      ensureHtmlStorageFlushListeners();
+      if (htmlArtistsPersistTimer !== null) clearTimeout(htmlArtistsPersistTimer);
+      htmlArtistsPersistTimer = setTimeout(() => {
+        htmlArtistsPersistTimer = null;
+        persistArtistsDataNowHtml();
+      }, 150);
+    }
+
+    function saveSponsorshipsData(priorityArtistId) {
+      ensureHtmlStorageFlushListeners();
+      if (priorityArtistId) htmlSponsorshipsPriorityId = priorityArtistId;
+      if (htmlSponsorshipsPersistTimer !== null) clearTimeout(htmlSponsorshipsPersistTimer);
+      htmlSponsorshipsPersistTimer = setTimeout(() => {
+        htmlSponsorshipsPersistTimer = null;
+        const prio = htmlSponsorshipsPriorityId;
+        htmlSponsorshipsPriorityId = null;
+        persistSponsorshipsDataNowHtml(prio);
+      }, 150);
     }
 
     function handleTopNavStudioClick() {
@@ -13782,10 +13871,10 @@
     async function enterRandomUserRoom() {
       let userRooms = artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe);
       const isStale = Date.now() - sbLastArtistsFetchAt > 20000;
-      if (sbClient && (userRooms.length <= 1 || isStale)) {
-        await sbHydrateArtists(userRooms.length <= 1);
+      if (sbClient && userRooms.length <= 1) {
+        await sbHydrateArtists(true);
         userRooms = artists.filter(a => Boolean(a.isUserRoom) && !a.isPlaza && !a.isCafe);
-      } else if (sbClient) {
+      } else if (sbClient && isStale) {
         sbHydrateArtists(false);
       }
       const picked = pickRandomRoomHtml('user');
@@ -13799,10 +13888,10 @@
     async function enterRandomArtistRoom() {
       let artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== SB_BUBBLE_GALLERY_UUID);
       const isStale = Date.now() - sbLastArtistsFetchAt > 20000;
-      if (sbClient && (artistRooms.length <= 1 || isStale)) {
-        await sbHydrateArtists(artistRooms.length <= 1);
+      if (sbClient && artistRooms.length <= 1) {
+        await sbHydrateArtists(true);
         artistRooms = artists.filter(a => !a.isUserRoom && !a.isPlaza && !a.isCafe && !a.isGrand && a.id !== SB_BUBBLE_GALLERY_UUID);
-      } else if (sbClient) {
+      } else if (sbClient && isStale) {
         sbHydrateArtists(false);
       }
       const picked = pickRandomRoomHtml('artist');
@@ -14089,7 +14178,6 @@
     let gApplyWallAndFloorFn = null;
     let gLastAppliedRoomDecor = null;
     function isOnlyWallOrFloorDecorChangeHtml(prevRaw, nextRaw) {
-      if (!prevRaw || !nextRaw) return false;
       const a = sbNormalizeCubeDecor(prevRaw);
       const b = sbNormalizeCubeDecor(nextRaw);
       if (a.lighting !== b.lighting) return false;
@@ -14099,7 +14187,6 @@
       return true;
     }
     function isOnlyPlacementsDecorChangeHtml(prevRaw, nextRaw) {
-      if (!prevRaw || !nextRaw) return false;
       const a = sbNormalizeCubeDecor(prevRaw);
       const b = sbNormalizeCubeDecor(nextRaw);
       if (a.wallpaper !== b.wallpaper) return false;
@@ -16564,9 +16651,57 @@
       return p;
     }
 
+    function loadCachedDoorSlimTemplateHtml() {
+      if (window.__ARTPOP_DOOR_SLIM_TEMPLATE__) return Promise.resolve(window.__ARTPOP_DOOR_SLIM_TEMPLATE__);
+      if (window.__ARTPOP_DOOR_SLIM_PROMISE__) return window.__ARTPOP_DOOR_SLIM_PROMISE__;
+      if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader !== 'function') return Promise.resolve(null);
+      window.__ARTPOP_DOOR_SLIM_PROMISE__ = new Promise((resolve, reject) => {
+        const finishDoor = (gltf) => {
+          const tpl = gltf.scene;
+          // 1.02m x 2.413m -> 0.918m x 2.172m (fits V2 East skirting gap [-2.38, -1.32] cleanly!)
+          tpl.scale.set(0.90, 0.90, 1.0);
+          // Rear contact plane is local glTF Z=0; place 0.5mm flush against Wall_East (inner face x = 3.00)
+          tpl.position.set(0, 0, -0.0095);
+          markGalleryV2SharedHtml(tpl);
+          window.__ARTPOP_DOOR_SLIM_TEMPLATE__ = tpl;
+          resolve(tpl);
+        };
+        const failDoor = (err) => {
+          window.__ARTPOP_DOOR_SLIM_PROMISE__ = null;
+          reject(err);
+        };
+        const doorLoader = new THREE.GLTFLoader();
+        const isFileProto = typeof location !== 'undefined' && location.protocol === 'file:';
+        const firstUrl = isFileProto ? './public/models/ARTPOP_Door_Ivory_Slim.glb' : '/models/ARTPOP_Door_Ivory_Slim.glb';
+        const secondUrl = isFileProto ? '/models/ARTPOP_Door_Ivory_Slim.glb' : './public/models/ARTPOP_Door_Ivory_Slim.glb';
+        const loadIvoryDoorFromUrl = () => {
+          doorLoader.load(
+            firstUrl,
+            finishDoor,
+            undefined,
+            () => doorLoader.load(secondUrl, finishDoor, undefined, failDoor)
+          );
+        };
+        if (typeof window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__ === 'string' && window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__.length > 0) {
+          try {
+            const binStr = atob(window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+            doorLoader.parse(bytes.buffer, '', finishDoor, loadIvoryDoorFromUrl);
+          } catch (e) {
+            loadIvoryDoorFromUrl();
+          }
+        } else {
+          loadIvoryDoorFromUrl();
+        }
+      });
+      return window.__ARTPOP_DOOR_SLIM_PROMISE__;
+    }
+
     function preloadCubeCoreAssetsHtml(rawDecor) {
       loadGalleryInteriorV2TemplateHtml().catch(() => {});
       loadGuestbookV2TemplateHtml().catch(() => {});
+      loadCachedDoorSlimTemplateHtml().catch(() => {});
       if (rawDecor && typeof sbNormalizeCubeDecor === 'function') {
         const d = sbNormalizeCubeDecor(rawDecor);
         if (d.wallpaper === 'wall_wainscoting_white') {
@@ -16575,10 +16710,10 @@
         if (d.lighting === 'light_track_black') {
           loadCubeDecorGlbTemplateHtml('light_track_black').catch(() => {});
         }
-        if (Array.isArray(d.furniture)) {
-          for (let i = 0; i < d.furniture.length; i++) {
-            if (CUBE_DECOR_GLB_SPECS_HTML[d.furniture[i]]) {
-              loadCubeDecorGlbTemplateHtml(d.furniture[i]).catch(() => {});
+        if (Array.isArray(d.interior)) {
+          for (let i = 0; i < d.interior.length; i++) {
+            if (CUBE_DECOR_GLB_SPECS_HTML[d.interior[i]]) {
+              loadCubeDecorGlbTemplateHtml(d.interior[i]).catch(() => {});
             }
           }
         }
@@ -17989,23 +18124,29 @@
       const pbY = isPlaza ? 0.08 : isCustomCube ? GUESTBOOK_PLACEMENT_V2_HTML.position[1] : 0;
       const pbZ = isPlaza ? 1.85 : isCustomCube ? GUESTBOOK_PLACEMENT_V2_HTML.position[2] : 0;
 
-      const gbCanvas = document.createElement('canvas');
-      gbCanvas.width = 256; gbCanvas.height = 64;
-      const gbCtx = gbCanvas.getContext('2d');
-      gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
-      gbCtx.roundRect(8, 8, 240, 48, 20);
-      gbCtx.fill();
-      gbCtx.strokeStyle = '#d6c7b2';
-      gbCtx.lineWidth = 3;
-      gbCtx.stroke();
-      gbCtx.fillStyle = '#fffdf9';
-      gbCtx.font = 'bold 20px sans-serif';
-      gbCtx.textAlign = 'center';
-      gbCtx.textBaseline = 'middle';
-      gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
-
-      const gbLabelTex = new THREE.CanvasTexture(gbCanvas);
-      if (isCustomCube) gbLabelTex.encoding = THREE.sRGBEncoding;
+      const gbTexKey = isCustomCube ? 'srgb' : 'linear';
+      window.__ARTPOP_GB_LABEL_TEX__ = window.__ARTPOP_GB_LABEL_TEX__ || {};
+      let gbLabelTex = window.__ARTPOP_GB_LABEL_TEX__[gbTexKey];
+      if (!gbLabelTex) {
+        const gbCanvas = document.createElement('canvas');
+        gbCanvas.width = 256; gbCanvas.height = 64;
+        const gbCtx = gbCanvas.getContext('2d');
+        gbCtx.fillStyle = 'rgba(42, 34, 28, 0.86)';
+        gbCtx.roundRect(8, 8, 240, 48, 20);
+        gbCtx.fill();
+        gbCtx.strokeStyle = '#d6c7b2';
+        gbCtx.lineWidth = 3;
+        gbCtx.stroke();
+        gbCtx.fillStyle = '#fffdf9';
+        gbCtx.font = 'bold 20px sans-serif';
+        gbCtx.textAlign = 'center';
+        gbCtx.textBaseline = 'middle';
+        gbCtx.fillText('📖 방명록 노트 (클릭)', 128, 32);
+        gbLabelTex = new THREE.CanvasTexture(gbCanvas);
+        if (isCustomCube) gbLabelTex.encoding = THREE.sRGBEncoding;
+        gbLabelTex.userData = { shared: true };
+        window.__ARTPOP_GB_LABEL_TEX__[gbTexKey] = gbLabelTex;
+      }
       guestbookLabelMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.42, 0.105),
         new THREE.MeshBasicMaterial({ map: gbLabelTex, transparent: true, side: THREE.DoubleSide })
@@ -18199,49 +18340,6 @@
               clickableMeshes.push({ mesh: child, type: 'door', data: null });
             }
           });
-        };
-
-        const loadCachedDoorSlimTemplateHtml = () => {
-          if (window.__ARTPOP_DOOR_SLIM_TEMPLATE__) return Promise.resolve(window.__ARTPOP_DOOR_SLIM_TEMPLATE__);
-          if (window.__ARTPOP_DOOR_SLIM_PROMISE__) return window.__ARTPOP_DOOR_SLIM_PROMISE__;
-          window.__ARTPOP_DOOR_SLIM_PROMISE__ = new Promise((resolve, reject) => {
-            const finishDoor = (gltf) => {
-              const tpl = gltf.scene;
-              // 1.02m x 2.413m -> 0.918m x 2.172m (fits V2 East skirting gap [-2.38, -1.32] cleanly!)
-              tpl.scale.set(0.90, 0.90, 1.0);
-              // Rear contact plane is local glTF Z=0; place 0.5mm flush against Wall_East (inner face x = 3.00)
-              tpl.position.set(0, 0, -0.0095);
-              markGalleryV2SharedHtml(tpl);
-              window.__ARTPOP_DOOR_SLIM_TEMPLATE__ = tpl;
-              resolve(tpl);
-            };
-            const failDoor = (err) => {
-              window.__ARTPOP_DOOR_SLIM_PROMISE__ = null;
-              reject(err);
-            };
-            const doorLoader = new THREE.GLTFLoader();
-            const loadIvoryDoorFromUrl = () => {
-              doorLoader.load(
-                './public/models/ARTPOP_Door_Ivory_Slim.glb',
-                finishDoor,
-                undefined,
-                () => doorLoader.load('/models/ARTPOP_Door_Ivory_Slim.glb', finishDoor, undefined, failDoor)
-              );
-            };
-            if (typeof window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__ === 'string' && window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__.length > 0) {
-              try {
-                const binStr = atob(window.__ARTPOP_DOOR_IVORY_SLIM_GLB_B64__);
-                const bytes = new Uint8Array(binStr.length);
-                for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                doorLoader.parse(bytes.buffer, '', finishDoor, loadIvoryDoorFromUrl);
-              } catch (e) {
-                loadIvoryDoorFromUrl();
-              }
-            } else {
-              loadIvoryDoorFromUrl();
-            }
-          });
-          return window.__ARTPOP_DOOR_SLIM_PROMISE__;
         };
 
         loadCachedDoorSlimTemplateHtml().then(mountCachedDoorTemplate).catch(onIvoryDoorError);
@@ -18716,7 +18814,10 @@
       let gArtworkGen = 0;
       let gArtworkPreviewGen = 0;
 
-      const buildWoodFrameTexHtml = () => {
+      const frameAssetKey = isCustomCube ? 'srgb' : 'linear';
+      window.__ARTPOP_FRAME_ASSETS__ = window.__ARTPOP_FRAME_ASSETS__ || {};
+      let cachedFramePack = window.__ARTPOP_FRAME_ASSETS__[frameAssetKey];
+      if (!cachedFramePack) {
         const wCv = document.createElement('canvas');
         wCv.width = 256;
         wCv.height = 256;
@@ -18735,57 +18836,48 @@
             }
           }
         }
-        const tex = new THREE.CanvasTexture(wCv);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
-        tex.userData.shared = true;
-        return tex;
-      };
-
-      const gFrameWoodTex = buildWoodFrameTexHtml();
-      const gSharedFrameMaterials = {
-        white: new THREE.MeshStandardMaterial({
-          color: isCustomCube ? new THREE.Color(0xf6f4ef).convertSRGBToLinear() : 0xf6f4ef,
-          roughness: 0.44,
-          metalness: 0.04
-        }),
-        wood: new THREE.MeshStandardMaterial({
-          map: gFrameWoodTex,
-          color: isCustomCube ? new THREE.Color(0xe9d3b8).convertSRGBToLinear() : 0xe9d3b8,
-          roughness: 0.56,
-          metalness: 0.03
-        }),
-        black: new THREE.MeshStandardMaterial({
-          color: isCustomCube ? new THREE.Color(0x1d1e21).convertSRGBToLinear() : 0x1d1e21,
-          roughness: 0.36,
-          metalness: 0.12
-        })
-      };
-      const gFrameRecessGapMat = new THREE.MeshStandardMaterial({
-        color: isCustomCube ? new THREE.Color(0x262422).convertSRGBToLinear() : 0x262422,
-        roughness: 0.85,
-        metalness: 0.0
-      });
-      gSharedFrameMaterials.white.userData.shared = true;
-      gSharedFrameMaterials.wood.userData.shared = true;
-      gSharedFrameMaterials.black.userData.shared = true;
-      gFrameRecessGapMat.userData.shared = true;
+        const gFrameWoodTex = new THREE.CanvasTexture(wCv);
+        gFrameWoodTex.wrapS = THREE.RepeatWrapping;
+        gFrameWoodTex.wrapT = THREE.RepeatWrapping;
+        if (isCustomCube) gFrameWoodTex.encoding = THREE.sRGBEncoding;
+        gFrameWoodTex.userData.shared = true;
+        const materials = {
+          white: new THREE.MeshStandardMaterial({
+            color: isCustomCube ? new THREE.Color(0xf6f4ef).convertSRGBToLinear() : 0xf6f4ef,
+            roughness: 0.44,
+            metalness: 0.04
+          }),
+          wood: new THREE.MeshStandardMaterial({
+            map: gFrameWoodTex,
+            color: isCustomCube ? new THREE.Color(0xe9d3b8).convertSRGBToLinear() : 0xe9d3b8,
+            roughness: 0.56,
+            metalness: 0.03
+          }),
+          black: new THREE.MeshStandardMaterial({
+            color: isCustomCube ? new THREE.Color(0x1d1e21).convertSRGBToLinear() : 0x1d1e21,
+            roughness: 0.36,
+            metalness: 0.12
+          })
+        };
+        const recessGapMat = new THREE.MeshStandardMaterial({
+          color: isCustomCube ? new THREE.Color(0x262422).convertSRGBToLinear() : 0x262422,
+          roughness: 0.85,
+          metalness: 0.0
+        });
+        materials.white.userData.shared = true;
+        materials.wood.userData.shared = true;
+        materials.black.userData.shared = true;
+        recessGapMat.userData.shared = true;
+        cachedFramePack = { materials, recessGapMat };
+        window.__ARTPOP_FRAME_ASSETS__[frameAssetKey] = cachedFramePack;
+      }
+      const gSharedFrameMaterials = cachedFramePack.materials;
+      const gFrameRecessGapMat = cachedFramePack.recessGapMat;
       gCleanupSharedFn = () => {
         gPeerHitGeo.userData.shared = false;
         gPeerHitMat.userData.shared = false;
-        gFrameWoodTex.userData.shared = false;
-        gSharedFrameMaterials.white.userData.shared = false;
-        gSharedFrameMaterials.wood.userData.shared = false;
-        gSharedFrameMaterials.black.userData.shared = false;
-        gFrameRecessGapMat.userData.shared = false;
         try { gPeerHitGeo.dispose(); } catch (e) {}
         try { gPeerHitMat.dispose(); } catch (e) {}
-        try { gFrameWoodTex.dispose(); } catch (e) {}
-        try { gSharedFrameMaterials.white.dispose(); } catch (e) {}
-        try { gSharedFrameMaterials.wood.dispose(); } catch (e) {}
-        try { gSharedFrameMaterials.black.dispose(); } catch (e) {}
-        try { gFrameRecessGapMat.dispose(); } catch (e) {}
       };
 
       const appendArtworkFrameToGroupHtml = (targetGroup, artW, artH, canvasDepth, rawFrameStyle) => {
@@ -22317,9 +22409,8 @@
             footerBtn.innerText = '내 3D 큐브 입장하기 ➔';
             footerBtn.onclick = () => studioEnterMyGallery();
           }
-          renderCubeDecorShopHtml();
-          renderCubeDecorStorageHtml();
-          switchStudioTab(initialTab === 'location' ? 'location' : 'shop');
+          const userTargetTab = initialTab === 'location' ? 'location' : 'shop';
+          switchStudioTab(userTargetTab);
         } else {
           const isArtworksMode = initialTab === 'artworks';
           if (!preserveArtworkDraft) {
@@ -22370,18 +22461,23 @@
               footerBtn.onclick = () => studioEnterMyGallery();
             }
           }
-          renderStudioArtworkList();
-          renderStudio4WallElevation();
-          renderCubeDecorShopHtml();
-          renderCubeDecorStorageHtml();
-          switchStudioTab(isArtworksMode ? 'artworks' : (initialTab === 'location' ? 'location' : 'shop'));
+          const artistTargetTab = isArtworksMode ? 'artworks' : (initialTab === 'location' ? 'location' : 'shop');
+          if (artistTargetTab === 'artworks') {
+            renderStudioArtworkList();
+            renderStudio4WallElevation();
+          }
+          switchStudioTab(artistTargetTab);
           if (sbClient && myArt.id) {
             sbHydrateSingleArtist(myArt.id).then((fresh) => {
               if (!fresh || document.getElementById('modalArtistStudio')?.classList.contains('hidden')) return;
-              renderStudioArtworkList();
-              renderStudio4WallElevation();
-              renderCubeDecorShopHtml();
-              renderCubeDecorStorageHtml();
+              if (!document.getElementById('studioTabArtworks')?.classList.contains('hidden')) {
+                renderStudioArtworkList();
+                renderStudio4WallElevation();
+              } else if (!document.getElementById('studioTabShop')?.classList.contains('hidden')) {
+                renderCubeDecorShopHtml();
+              } else if (!document.getElementById('studioTabLocation')?.classList.contains('hidden')) {
+                renderCubeDecorStorageHtml();
+              }
             });
           }
         }
@@ -25288,12 +25384,26 @@
       return { monthLabel, artists: rankedArtists, sponsors: rankedSponsors };
     }
 
+    let monthlyRankingLastFetchedAt = 0;
+
     function openMonthlyRankingModal() {
       playTone('click');
       const modal = document.getElementById('modalMonthlyRanking');
       if (!modal) return;
       modal.classList.remove('hidden');
-      refreshMonthlyRankingModal();
+      const hasCached = Boolean(
+        monthlyRankingLastFetchedAt > 0 &&
+        monthlyRankingData &&
+        (Array.isArray(monthlyRankingData.artists) || Array.isArray(monthlyRankingData.sponsors))
+      );
+      if (hasCached) {
+        renderMonthlyRankingBody();
+        if (Date.now() - monthlyRankingLastFetchedAt > 30000) {
+          refreshMonthlyRankingModal(true);
+        }
+      } else {
+        refreshMonthlyRankingModal(false);
+      }
     }
 
     function closeMonthlyRankingModal() {
@@ -25332,6 +25442,7 @@
         `;
       }
       monthlyRankingData = await sbFetchMonthlyRankings();
+      monthlyRankingLastFetchedAt = Date.now();
       if (titleEl && monthlyRankingData.monthLabel) {
         titleEl.innerText = `${monthlyRankingData.monthLabel} 랭킹`;
       }
@@ -25506,7 +25617,7 @@
       }
       sbHydrateUserFollows();
       activeFriendsTab = 'followers';
-      switchFriendsTab('followers');
+      switchFriendsTab('followers', true);
       panel.classList.remove('hidden');
       panel.classList.add('flex');
     }
@@ -25520,8 +25631,8 @@
       }
     }
 
-    function switchFriendsTab(tab) {
-      playTone('click');
+    function switchFriendsTab(tab, silentSound = false) {
+      if (!silentSound) playTone('click');
       activeFriendsTab = tab;
       const btnFollowers = document.getElementById('friendsTabBtnFollowers');
       const btnFollowing = document.getElementById('friendsTabBtnFollowing');
@@ -25656,8 +25767,23 @@
         return;
       }
 
+      const followingKeySet = new Set();
+      for (let fi = 0; fi < followingList.length; fi++) {
+        const f = followingList[fi];
+        if (!f) continue;
+        const fid = String(f.id || '').trim().toLowerCase();
+        const fuid = String(f.userId || '').trim().toLowerCase();
+        if (fid) followingKeySet.add(fid);
+        if (fuid) followingKeySet.add(fuid);
+      }
+
       listEl.innerHTML = items.map(item => {
-        const followingNow = isFollowingFriend(item);
+        const tid = String(item?.id || '').trim().toLowerCase();
+        const tuid = String(item?.userId || '').trim().toLowerCase();
+        const followingNow = Boolean(
+          (tid && tid !== '__self__' && followingKeySet.has(tid)) ||
+          (tuid && followingKeySet.has(tuid))
+        );
         const isOnlineNow = isFriendOnline(item);
         const badgeText = item.isUserRoom ? '유저' : '작가';
         const badgeCls = item.isUserRoom
@@ -25765,7 +25891,7 @@
       } catch (e) {
         return null;
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(116, 148, false);
       if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
 
@@ -25784,15 +25910,17 @@
       scene.add(holder);
 
       const clock = new THREE.Clock();
-      charProfile3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null, animId: null, startLoop: null, stopLoop: null };
+      charProfile3DState = { canvasEl, renderer, scene, camera, holder, activeRig: null, animId: null, lastFrameMs: 0, startLoop: null, stopLoop: null };
 
-      function animateCharProfile3D() {
+      function animateCharProfile3D(nowMs) {
         if (!charProfile3DState || !charProfile3DState.canvasEl.isConnected || document.getElementById('modalCharProfile')?.classList.contains('hidden')) {
           if (charProfile3DState) charProfile3DState.animId = null;
           return;
         }
         charProfile3DState.animId = requestAnimationFrame(animateCharProfile3D);
         if (document.hidden) return;
+        if (typeof nowMs === 'number' && nowMs - (charProfile3DState.lastFrameMs || 0) < 50) return;
+        charProfile3DState.lastFrameMs = typeof nowMs === 'number' ? nowMs : performance.now();
         const t = clock.getElapsedTime();
         if (charProfile3DState.activeRig) {
           charProfile3DState.activeRig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
@@ -26056,6 +26184,7 @@
 
       // characterCustom이 이미 있으면 즉시 표시하고, 없으면 DB에서 실제 캐릭터를 받아온 뒤 그려 잘못된 캐릭터 깜빡임 방지
       const hasImmediateCustom = Boolean(baseTarget.characterCustom);
+      const initialCustomKey = hasImmediateCustom ? JSON.stringify(baseTarget.characterCustom) : '';
       applyCharProfileModalUI(baseTarget, false, hasImmediateCustom || !sbClient);
       hydrateProfileSocialCounts(baseTarget, false);
 
@@ -26076,8 +26205,12 @@
               statement: dbProfile.statement,
               characterCustom: dbProfile.characterCustom || baseTarget.characterCustom
             };
-            applyCharProfileModalUI(merged, false, true);
-            hydrateProfileSocialCounts(merged, false);
+            const nextCustomKey = merged.characterCustom ? JSON.stringify(merged.characterCustom) : '';
+            const needRigRender = !hasImmediateCustom || (nextCustomKey !== initialCustomKey);
+            applyCharProfileModalUI(merged, false, needRigRender);
+            if (merged.id !== baseTarget.id || merged.userId !== baseTarget.userId) {
+              hydrateProfileSocialCounts(merged, false);
+            }
           } else if (!hasImmediateCustom) {
             applyCharProfileModalUI(baseTarget, false, true);
           }
@@ -26304,7 +26437,10 @@
 
     function closeCharProfileModal() {
       playTone('click');
-      if (typeof disposeCharProfile3DState === 'function') disposeCharProfile3DState();
+      // Keep warm WebGLRenderer alive across opens (only pause rAF loop -> 0ms reopen!)
+      if (charProfile3DState && typeof charProfile3DState.stopLoop === 'function') {
+        charProfile3DState.stopLoop();
+      }
       document.getElementById('modalCharProfile').classList.add('hidden');
     }
   </script>

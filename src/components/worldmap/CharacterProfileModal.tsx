@@ -303,37 +303,132 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     custom: previewCustomCfg,
   };
 
+  const previewGlStateRef = useRef<{
+    canvas: HTMLCanvasElement;
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    rig: ReturnType<typeof build3DCharacterRig> | null;
+    animId: number;
+    clock: THREE.Clock;
+    lastFrameMs: number;
+  } | null>(null);
+
+  // Create/dispose WebGLRenderer only when modal opens/closes (never rebuild WebGL context on person switch!)
   useEffect(() => {
-    if (!shouldRender3DPreview) return;
+    if (!shouldRender3DPreview) {
+      const st = previewGlStateRef.current;
+      if (st) {
+        if (st.animId) cancelAnimationFrame(st.animId);
+        st.rig?.disposeSpeechTimer();
+        disposeObject3D(st.scene);
+        st.renderer.dispose();
+        previewGlStateRef.current = null;
+      }
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const { id: previewId, name: previewName, custom: customCfg } = previewMetaRef.current;
-    let renderer: THREE.WebGLRenderer | null = null;
-    let scene: THREE.Scene | null = null;
-    let rig: ReturnType<typeof build3DCharacterRig> | null = null;
-    let animId = 0;
+    let st = previewGlStateRef.current;
+    if (!st || st.canvas !== canvas) {
+      if (st) {
+        if (st.animId) cancelAnimationFrame(st.animId);
+        st.rig?.disposeSpeechTimer();
+        disposeObject3D(st.scene);
+        st.renderer.dispose();
+        previewGlStateRef.current = null;
+      }
+      const prevColorMgmt = THREE.ColorManagement.enabled;
+      try {
+        THREE.ColorManagement.enabled = false;
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(116, 148, false);
+        renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xfffaf3);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.75 * Math.PI));
+        const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58 * Math.PI);
+        dirLight.position.set(1.8, 3.2, 2.8);
+        scene.add(dirLight);
+
+        const camera = new THREE.PerspectiveCamera(28, 116 / 148, 0.1, 10);
+        camera.position.set(0, 0.34, 1.44);
+        camera.lookAt(0, 0.305, 0);
+
+        st = {
+          canvas,
+          renderer,
+          scene,
+          camera,
+          rig: null,
+          animId: 0,
+          clock: new THREE.Clock(),
+          lastFrameMs: 0,
+        };
+        previewGlStateRef.current = st;
+
+        const animate = (nowMs: number) => {
+          const cur = previewGlStateRef.current;
+          if (!cur) return;
+          cur.animId = requestAnimationFrame(animate);
+          if (document.hidden) return;
+          // Cap profile preview to ~20fps so it never competes with background 60fps WorldMap/Cube WebGL
+          if (nowMs - cur.lastFrameMs < 50) return;
+          cur.lastFrameMs = nowMs;
+          const t = cur.clock.getElapsedTime();
+          if (cur.rig) {
+            cur.rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
+            cur.rig.leftArmGroup.rotation.z = 0.11;
+            cur.rig.rightArmGroup.rotation.z = -0.11;
+          }
+          cur.renderer.render(cur.scene, cur.camera);
+        };
+        st.animId = requestAnimationFrame(animate);
+      } catch {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          drawCharacterIllustration(ctx, canvas.width, canvas.height, previewMetaRef.current.custom, {
+            withBackdrop: true,
+            walkPhase: 0,
+          });
+        }
+      } finally {
+        THREE.ColorManagement.enabled = prevColorMgmt;
+      }
+    }
+
+    return () => {
+      // Only dispose when shouldRender3DPreview flips to false or component unmounts
+      const cur = previewGlStateRef.current;
+      if (cur && (!canvasRef.current || cur.canvas !== canvasRef.current)) {
+        if (cur.animId) cancelAnimationFrame(cur.animId);
+        cur.rig?.disposeSpeechTimer();
+        disposeObject3D(cur.scene);
+        cur.renderer.dispose();
+        previewGlStateRef.current = null;
+      }
+    };
+  }, [shouldRender3DPreview]);
+
+  // Swap only the lightweight 3D character rig when switching profiles (reuses warm WebGLRenderer!)
+  useEffect(() => {
+    if (!shouldRender3DPreview) return;
+    const st = previewGlStateRef.current;
+    if (!st) return;
+    const { id: previewId, name: previewName, custom: customCfg } = previewMetaRef.current;
+    if (st.rig) {
+      st.rig.disposeSpeechTimer();
+      st.scene.remove(st.rig.characterGroup);
+      disposeObject3D(st.rig.characterGroup);
+      st.rig = null;
+    }
     const prevColorMgmt = THREE.ColorManagement.enabled;
     try {
       THREE.ColorManagement.enabled = false;
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(116, 148, false);
-      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-
-      scene = new THREE.Scene();
-      scene.background = new THREE.Color(0xfffaf3);
-      scene.add(new THREE.AmbientLight(0xffffff, 0.75 * Math.PI));
-      const dirLight = new THREE.DirectionalLight(0xfffdf8, 0.58 * Math.PI);
-      dirLight.position.set(1.8, 3.2, 2.8);
-      scene.add(dirLight);
-
-      const camera = new THREE.PerspectiveCamera(28, 116 / 148, 0.1, 10);
-      camera.position.set(0, 0.34, 1.44);
-      camera.lookAt(0, 0.305, 0);
-
-      rig = build3DCharacterRig(
+      const rig = build3DCharacterRig(
         {
           id: previewId,
           name: previewName,
@@ -348,40 +443,27 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       );
       rig.tagMesh.visible = false;
       rig.characterGroup.rotation.y = -0.16;
-      scene.add(rig.characterGroup);
+      st.scene.add(rig.characterGroup);
+      st.rig = rig;
+      st.lastFrameMs = 0;
+      st.renderer.render(st.scene, st.camera);
+    } finally {
       THREE.ColorManagement.enabled = prevColorMgmt;
-
-      const clock = new THREE.Clock();
-      const animate = () => {
-        animId = requestAnimationFrame(animate);
-        if (document.hidden) return;
-        const t = clock.getElapsedTime();
-        if (rig) {
-          rig.girlBodyRoot.position.y = Math.sin(t * 2.2) * 0.004;
-          rig.leftArmGroup.rotation.z = 0.11;
-          rig.rightArmGroup.rotation.z = -0.11;
-        }
-        if (scene) renderer?.render(scene, camera);
-      };
-      animate();
-    } catch {
-      THREE.ColorManagement.enabled = prevColorMgmt;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        drawCharacterIllustration(ctx, canvas.width, canvas.height, customCfg, {
-          withBackdrop: true,
-          walkPhase: 0,
-        });
-      }
     }
-
-    return () => {
-      if (animId) cancelAnimationFrame(animId);
-      rig?.disposeSpeechTimer();
-      if (scene) disposeObject3D(scene);
-      renderer?.dispose();
-    };
   }, [shouldRender3DPreview, previewCustomKey]);
+
+  useEffect(() => {
+    return () => {
+      const cur = previewGlStateRef.current;
+      if (cur) {
+        if (cur.animId) cancelAnimationFrame(cur.animId);
+        cur.rig?.disposeSpeechTimer();
+        disposeObject3D(cur.scene);
+        cur.renderer.dispose();
+        previewGlStateRef.current = null;
+      }
+    };
+  }, []);
 
   const computedIsFollowing = Boolean(
     displayTarget &&
