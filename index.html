@@ -129,8 +129,8 @@
       <div id="loginCardBox" class="relative w-full max-w-md bg-white rounded-3xl p-7 sm:p-9 shadow-xl border border-[#e8ded1] animate-fadeIn text-stone-900 my-auto">
         <!-- Header -->
         <div class="text-center mb-6">
-          <div class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#fef3c7] text-[#92400e] text-xs font-bold mb-3 border border-[#fde68a]">
-            🍂 Autumn Cottage Art Gallery
+          <div id="loginHeaderBadge" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#fef3c7] text-[#92400e] text-xs font-bold mb-3 border border-[#fde68a]">
+            ART POP
           </div>
           <h1 class="text-2xl sm:text-3xl font-bold text-[#4a3525] tracking-tight" id="loginHeaderTitle">
             ART POP 로그인
@@ -237,7 +237,7 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" inputmode="tel" maxlength="13" id="suPhone" required placeholder="010-1234-5678 또는 01012345678"
+              <input type="tel" inputmode="tel" maxlength="13" id="suPhone" required placeholder="010-1234-5678"
                 oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
@@ -342,7 +342,7 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1">핸드폰번호</label>
-              <input type="tel" inputmode="tel" maxlength="13" id="artSuPhone" required placeholder="010-1234-5678 또는 01012345678"
+              <input type="tel" inputmode="tel" maxlength="13" id="artSuPhone" required placeholder="010-1234-5678"
                 oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                 class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900" />
             </div>
@@ -501,7 +501,7 @@
 
             <div>
               <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
-              <input type="tel" inputmode="tel" maxlength="13" id="findIdPhone" required placeholder="010-1234-5678 또는 01012345678"
+              <input type="tel" inputmode="tel" maxlength="13" id="findIdPhone" required placeholder="010-1234-5678"
                 oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                 class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
             </div>
@@ -531,7 +531,7 @@
 
               <div>
                 <label class="block text-xs font-semibold text-[#5c4330] mb-1.5">핸드폰번호</label>
-                <input type="tel" inputmode="tel" maxlength="13" id="findPwPhone" required placeholder="010-1234-5678 또는 01012345678"
+                <input type="tel" inputmode="tel" maxlength="13" id="findPwPhone" required placeholder="010-1234-5678"
                   oninput="this.value = this.value.replace(/[^0-9-]/g, '').slice(0, 13)"
                   class="w-full text-sm px-4 py-3 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] focus:bg-white outline-none text-stone-900 transition-all" />
               </div>
@@ -584,8 +584,7 @@
         <div id="bottomAuthArtistBar" class="mt-6 pt-4 border-t border-[#efe6d8]">
           <button type="button" id="tabBtnArtistSignup" onclick="switchAuthTab('artist_signup')"
             class="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-500/60 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold transition-all flex items-center justify-between cursor-pointer">
-            <span class="flex items-center gap-2">
-              <span class="text-base">🎨</span>
+            <span class="flex items-center">
               <span>작가로 작품을 전시하고 싶으신가요?</span>
             </span>
             <span class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px]">작가등록</span>
@@ -599,14 +598,8 @@
       </div>
     </section>
 
-    <!-- GLOBAL ALWAYS-VISIBLE TOP-RIGHT HUD (Ranking, Search, Random User/Artist Rooms, Friends List) -->
+    <!-- GLOBAL ALWAYS-VISIBLE TOP-RIGHT HUD (Search, Random User/Artist Rooms, Friends List, Screen Capture) -->
     <div id="globalRightNavHud" class="hidden absolute top-4 right-6 z-30 flex-col items-end gap-2 pointer-events-auto select-none">
-      <button type="button" id="btnGlobalRanking" onclick="event.stopPropagation(); openMonthlyRankingModal()" class="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-white text-xs font-bold shadow-sm active:scale-95 border border-amber-300/60">
-        <span>🏆</span>
-        <span>랭킹</span>
-        <span class="text-[10px] font-medium text-amber-100">· 이달의 작가 / 후원자</span>
-      </button>
-
       <div class="relative w-64 sm:w-72">
         <div class="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
           <span class="text-stone-400 text-sm">🔍</span>
@@ -649,6 +642,11 @@
 
         <div id="friendsListContainer" class="flex-1 overflow-y-auto p-3 space-y-2 text-xs"></div>
       </div>
+
+      <button id="btnScreenCapture" type="button" onclick="event.stopPropagation(); captureArtpopScreenHtml()" class="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#fffdf9] hover:bg-[#f5efe6] text-[#4a3525] text-xs font-bold shadow-sm border border-[#dfd2be] active:scale-95">
+        <span>📸</span>
+        <span>화면 캡쳐</span>
+      </button>
     </div>
 
     <!-- 2. VIEW: ARTPOP SEOUL 3D ROADMAP (서울 전체 지형 V1 + 건물 배치 V3) -->
@@ -984,21 +982,40 @@
         </button>
       </form>
 
-      <!-- 회원탈퇴 확인 모달 -->
+      <!-- 회원탈퇴 확인 모달 (2단계: 확인 -> 비밀번호 입력) -->
       <div id="modalWithdrawConfirm" class="hidden fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/55 animate-fadeIn">
         <div class="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center">
-          <h4 class="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
-          <p class="text-[11px] text-[#7c6552] leading-relaxed mb-5">
-            탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
-          </p>
-          <div class="flex gap-2.5">
-            <button type="button" id="btnConfirmWithdraw" onclick="confirmWithdrawAccount()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">
-              예, 탈퇴하기
-            </button>
-            <button type="button" onclick="closeWithdrawConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">
-              취소
-            </button>
+          <div id="withdrawStepConfirm">
+            <h4 class="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
+            <p class="text-[11px] text-[#7c6552] leading-relaxed mb-5">
+              탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
+            </p>
+            <div class="flex gap-2.5">
+              <button type="button" onclick="proceedWithdrawPasswordStep()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">
+                예, 탈퇴하기
+              </button>
+              <button type="button" onclick="closeWithdrawConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">
+                취소
+              </button>
+            </div>
           </div>
+          <form id="withdrawStepPassword" onsubmit="confirmWithdrawAccount(event)" class="hidden">
+            <h4 class="text-base font-bold text-[#4a3525] mb-1.5">비밀번호 확인</h4>
+            <p class="text-[11px] text-[#7c6552] leading-relaxed mb-4">
+              회원탈퇴를 진행하려면 현재 비밀번호를 입력해주세요.
+            </p>
+            <input type="password" id="withdrawPwInput" placeholder="현재 비밀번호 입력"
+              class="w-full px-3.5 py-2.5 mb-3 rounded-xl bg-white border border-[#d8c7b3] focus:border-rose-500 outline-none text-xs text-stone-900" />
+            <div id="withdrawPwError" class="hidden mb-3 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] text-left"></div>
+            <div class="flex gap-2.5">
+              <button type="submit" id="btnConfirmWithdraw" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold">
+                탈퇴 완료
+              </button>
+              <button type="button" onclick="closeWithdrawConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold">
+                취소
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
@@ -1006,7 +1023,7 @@
 
   <!-- 2. ARTWORK DETAIL & SPONSORSHIP MODAL -->
   <div id="modalArtwork" class="hidden fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-sm animate-fadeIn">
-    <div class="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-[#dfd4c5]">
+    <div class="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-y-auto md:overflow-hidden flex flex-col md:flex-row border border-[#dfd4c5]">
       <button onclick="closeArtworkModal()" class="absolute top-4 right-4 z-30 w-9 h-9 rounded-full bg-white text-stone-600 hover:text-black flex items-center justify-center shadow-md">✕</button>
 
       <!-- Left: Large Interactive Artwork Display with Zoom & Pan -->
@@ -1014,7 +1031,7 @@
         onwheel="handleModalArtWheel(event)"
         onmousedown="startModalArtPan(event)"
         ondblclick="toggleModalArtQuickZoom()"
-        class="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-4 sm:p-7 relative overflow-hidden min-h-[340px] md:min-h-[640px] select-none cursor-zoom-in">
+        class="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-3 sm:p-6 md:p-7 relative overflow-hidden min-h-[200px] sm:min-h-[260px] md:min-h-[640px] flex-shrink-0 select-none cursor-zoom-in">
         <!-- Floating Zoom & Detail Inspection Controls -->
         <div class="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold" onmousedown="event.stopPropagation()">
           <button type="button" onclick="stepModalArtZoom(-0.4)" title="축소" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors">➖</button>
@@ -1027,7 +1044,7 @@
 
         <div id="modalArtTransformWrap" style="transform: translate(0px, 0px) scale(1); transition: transform 0.14s ease-out;" class="relative flex items-center justify-center max-w-full max-h-full">
           <div class="relative shadow-2xl overflow-hidden bg-black">
-            <img id="modalArtImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none" />
+            <img id="modalArtImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="max-h-[30vh] sm:max-h-[42vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none" />
           </div>
         </div>
 
@@ -1040,7 +1057,7 @@
       </div>
 
       <!-- Right: Details & Sponsor System -->
-      <div class="md:w-[42%] lg:w-[40%] p-6 sm:p-7 flex flex-col justify-between overflow-y-auto max-h-[54vh] md:max-h-[94vh]">
+      <div class="md:w-[42%] lg:w-[40%] p-4 sm:p-6 md:p-7 flex flex-col justify-between md:overflow-y-auto md:max-h-[94vh]">
         <div>
           <div class="flex items-center gap-2 mb-2 text-xs font-semibold text-[#8c735e]">
             <span id="modalArtArtist">작가</span>
@@ -1117,7 +1134,7 @@
               로그인 없이 입장한 관람객은 작품 감상만 가능하며, 후원은 로그인 후 이용할 수 있습니다.
             </div>
 
-            <div class="grid grid-cols-3 gap-1.5 mb-2.5" id="sponsorItemsContainer">
+            <div class="grid grid-cols-4 gap-1.5 mb-2.5" id="sponsorItemsContainer">
               <!-- Rendered via JS -->
             </div>
 
@@ -1555,6 +1572,29 @@
   </div>
 
   <!-- MODAL: FRIENDS LIST moved inline under #btnWorldMapFriends inside #globalRightNavHud -->
+
+  <!-- SCREEN CAPTURE SHUTTER FLASH & PREVIEW MODAL -->
+  <div id="screenCaptureFlash" class="hidden fixed inset-0 z-[80] bg-white/75 pointer-events-none transition-opacity duration-150"></div>
+  <div id="modalScreenCapture" onclick="closeScreenCaptureModalHtml()" class="hidden fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/65 animate-fadeIn">
+    <div onclick="event.stopPropagation()" class="w-full max-w-lg bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#e3d2b9] overflow-hidden text-stone-900 flex flex-col">
+      <div class="px-5 py-3.5 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-[#4a3525]">화면 캡쳐 완료</h3>
+          <p class="text-[11px] text-[#8c735e]">이미지를 저장하거나 모바일에서는 사진을 길게 눌러 저장할 수 있습니다.</p>
+        </div>
+        <button type="button" onclick="closeScreenCaptureModalHtml()" class="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-black/5 text-sm leading-none">✕</button>
+      </div>
+      <div class="p-4 bg-[#1c1917] flex items-center justify-center">
+        <img id="screenCapturePreviewImg" src="" alt="ART POP 화면 캡쳐" class="max-h-[58vh] w-auto max-w-full rounded-xl shadow-lg object-contain select-auto" style="-webkit-touch-callout: default;" />
+      </div>
+      <div id="screenCaptureSaveToast" class="hidden px-5 pt-2.5 text-center text-xs font-semibold text-emerald-700">이미지가 저장되었습니다.</div>
+      <div class="p-4 flex items-center gap-2 bg-[#fcf9f3]">
+        <button type="button" onclick="downloadCapturedImageHtml()" class="flex-1 py-2.5 px-4 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold shadow-sm transition-all active:scale-95">이미지 저장</button>
+        <button type="button" id="btnShareCapturedImg" onclick="shareCapturedImageHtml()" class="hidden py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-sm transition-all active:scale-95">공유하기</button>
+        <button type="button" onclick="closeScreenCaptureModalHtml()" class="py-2.5 px-4 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-bold transition-all">닫기</button>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL: MONTHLY RANKINGS (이달의 작가 · 이달의 후원자) -->
   <div id="modalMonthlyRanking" onclick="closeMonthlyRankingModal()" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn">
@@ -6942,7 +6982,6 @@
         <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5 text-xs">
           <div class="flex items-center justify-between">
             <span class="font-bold text-[#4a3525]">내 캐릭터</span>
-            <span class="text-[10px] text-[#8c735e]">가입 즉시 3D 캐릭터 반영</span>
           </div>
           <div class="flex gap-3 items-start">
             <div class="flex flex-col items-center gap-1 flex-shrink-0">
@@ -7272,7 +7311,7 @@
         }
         if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -7367,7 +7406,7 @@
         }
         if (!PHONE_010_REGEX.test(phone)) {
           if (errBox) {
-            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
+            errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)';
             errBox.classList.remove('hidden');
           }
           return false;
@@ -7450,6 +7489,7 @@
     function switchAuthTab(tab) {
       playTone('click');
       const card = document.getElementById('loginCardBox');
+      const headerBadge = document.getElementById('loginHeaderBadge');
       const bottomBar = document.getElementById('bottomAuthArtistBar');
       const tabArtistBtn = document.getElementById('tabBtnArtistSignup');
       const backBtn = document.getElementById('btnBackToVisitorAuth');
@@ -7460,6 +7500,10 @@
       document.getElementById('formSignup').classList.add('hidden');
       document.getElementById('formArtistSignup').classList.add('hidden');
       if (recoveryPanel) recoveryPanel.classList.add('hidden');
+      if (headerBadge) {
+        headerBadge.innerText = 'ART POP';
+        headerBadge.classList.toggle('hidden', tab === 'login');
+      }
 
       if (tab === 'login') {
         if (card) { card.classList.remove('max-w-lg'); card.classList.add('max-w-md'); }
@@ -7972,7 +8016,7 @@
       const errBox = document.getElementById('artistSignupError');
 
       if (!PHONE_010_REGEX.test(phone)) {
-        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)';
         errBox.classList.remove('hidden');
         await switchArtistSignupStep('info');
         return;
@@ -8164,7 +8208,7 @@
       const errBox = document.getElementById('signupError');
 
       if (!PHONE_010_REGEX.test(phone)) {
-        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)';
+        errBox.innerText = '핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)';
         errBox.classList.remove('hidden');
         await switchVisitorSignupStep('info');
         return;
@@ -8892,25 +8936,112 @@
 
     function openWithdrawConfirmModal() {
       playTone('click');
+      document.getElementById('withdrawStepConfirm')?.classList.remove('hidden');
+      document.getElementById('withdrawStepPassword')?.classList.add('hidden');
+      const pwInput = document.getElementById('withdrawPwInput');
+      if (pwInput) pwInput.value = '';
+      const errEl = document.getElementById('withdrawPwError');
+      if (errEl) { errEl.innerText = ''; errEl.classList.add('hidden'); }
       document.getElementById('modalWithdrawConfirm')?.classList.remove('hidden');
+    }
+
+    function proceedWithdrawPasswordStep() {
+      playTone('click');
+      document.getElementById('withdrawStepConfirm')?.classList.add('hidden');
+      document.getElementById('withdrawStepPassword')?.classList.remove('hidden');
+      const pwInput = document.getElementById('withdrawPwInput');
+      if (pwInput) {
+        pwInput.value = '';
+        setTimeout(() => pwInput.focus(), 30);
+      }
+      const errEl = document.getElementById('withdrawPwError');
+      if (errEl) { errEl.innerText = ''; errEl.classList.add('hidden'); }
     }
 
     function closeWithdrawConfirmModal() {
       playTone('click');
       document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
+      document.getElementById('withdrawStepConfirm')?.classList.remove('hidden');
+      document.getElementById('withdrawStepPassword')?.classList.add('hidden');
+      const pwInput = document.getElementById('withdrawPwInput');
+      if (pwInput) pwInput.value = '';
+      const errEl = document.getElementById('withdrawPwError');
+      if (errEl) { errEl.innerText = ''; errEl.classList.add('hidden'); }
     }
 
-    async function confirmWithdrawAccount() {
-      if (!currentUser) return;
+    let isWithdrawingHtml = false;
+    async function confirmWithdrawAccount(ev) {
+      if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+      if (!currentUser || isWithdrawingHtml) return;
+      const pwInput = document.getElementById('withdrawPwInput');
+      const errEl = document.getElementById('withdrawPwError');
+      const enteredPw = (pwInput?.value || '').trim();
+      const showWithdrawErr = (msg) => {
+        if (errEl) {
+          errEl.innerText = msg;
+          errEl.classList.remove('hidden');
+        } else {
+          alert(msg);
+        }
+      };
+      if (!enteredPw) {
+        showWithdrawErr('비밀번호를 입력해주세요.');
+        return;
+      }
+      if (errEl) errEl.classList.add('hidden');
+
       const btn = document.getElementById('btnConfirmWithdraw');
+      isWithdrawingHtml = true;
       if (btn) {
         btn.disabled = true;
         btn.innerText = '처리 중...';
       }
       const targetId = currentUser.id;
       const targetIsArtist = Boolean(currentUser.isArtist);
-      const targetPw = currentUser.pw || '';
       const targetCubeId = currentUser.artistId ? sbNormalizeArtistUuid(currentUser.artistId) : '';
+
+      const resetWithdrawBtn = () => {
+        isWithdrawingHtml = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = '탈퇴 완료';
+        }
+      };
+
+      // Verify entered password before deleting account
+      try {
+        if (sbClient && targetId) {
+          const checkHash = await sbHashPassword(targetId, enteredPw);
+          const { data: rpcData, error: rpcErr } = await sbClient.rpc('artpop_verify_login', {
+            p_username: targetId,
+            p_password_hash: checkHash
+          });
+          if (!rpcErr) {
+            const authRes = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            if (!authRes || !authRes.ok) {
+              showWithdrawErr('비밀번호가 일치하지 않습니다.');
+              resetWithdrawBtn();
+              return;
+            }
+          } else if (currentUser.pw && enteredPw !== currentUser.pw) {
+            showWithdrawErr('비밀번호가 일치하지 않습니다.');
+            resetWithdrawBtn();
+            return;
+          }
+        } else if (currentUser.pw && enteredPw !== currentUser.pw) {
+          showWithdrawErr('비밀번호가 일치하지 않습니다.');
+          resetWithdrawBtn();
+          return;
+        }
+      } catch (verErr) {
+        if (currentUser.pw && enteredPw !== currentUser.pw) {
+          showWithdrawErr('비밀번호가 일치하지 않습니다.');
+          resetWithdrawBtn();
+          return;
+        }
+      }
+
+      const targetPw = enteredPw;
       try {
         if (sbClient && targetId) {
           if (targetIsArtist) {
@@ -8964,10 +9095,7 @@
       localStorage.setItem('art_users_v5', JSON.stringify(users));
       document.getElementById('modalWithdrawConfirm')?.classList.add('hidden');
       document.getElementById('modalMyPage')?.classList.add('hidden');
-      if (btn) {
-        btn.disabled = false;
-        btn.innerText = '예, 탈퇴하기';
-      }
+      resetWithdrawBtn();
       logout();
       alert('회원탈퇴가 완료되었습니다.');
     }
@@ -13780,6 +13908,11 @@
           wmRenderer.render(scene, camera);
         }
       }
+      window.__artpopWmCaptureFn = () => {
+        if (!wmRenderer || !scene || !camera) return '';
+        wmRenderer.render(scene, camera);
+        return wmRenderer.domElement.toDataURL('image/png');
+      };
       wmCleanupPeersFn = () => {
         Array.from(wmRemotePeers.entries()).forEach(([k, p]) => removeWmPeerFromScene(k, p));
       };
@@ -16458,10 +16591,99 @@
             ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
             : '/draco/'
         );
+        if (typeof draco.setDecoderConfig === 'function') {
+          draco.setDecoderConfig({ type: typeof WebAssembly === 'object' ? 'wasm' : 'js' });
+        }
         if (typeof draco.setWorkerLimit === 'function') draco.setWorkerLimit(2);
         window.__ARTPOP_SHARED_DRACO_HTML__ = draco;
       }
       return window.__ARTPOP_SHARED_DRACO_HTML__;
+    }
+
+    function getSharedGalleryJsDracoHtml() {
+      if (typeof THREE === 'undefined' || typeof THREE.DRACOLoader !== 'function') return null;
+      if (!window.__ARTPOP_SHARED_JS_DRACO_HTML__) {
+        const draco = new THREE.DRACOLoader();
+        draco.setDecoderPath(
+          window.location.protocol === 'file:'
+            ? 'https://www.gstatic.com/draco/versioned/decoders/1.4.1/'
+            : '/draco/'
+        );
+        if (typeof draco.setDecoderConfig === 'function') {
+          draco.setDecoderConfig({ type: 'js' });
+        }
+        if (typeof draco.setWorkerLimit === 'function') draco.setWorkerLimit(1);
+        window.__ARTPOP_SHARED_JS_DRACO_HTML__ = draco;
+      }
+      return window.__ARTPOP_SHARED_JS_DRACO_HTML__;
+    }
+
+    function dequantizeAttrToFloat32Html(attr) {
+      if (!attr) return null;
+      const isInterleaved = attr.isInterleavedBufferAttribute === true;
+      const isNonFloat32 = !(attr.array instanceof Float32Array);
+      if (!isInterleaved && !isNonFloat32) return null;
+      const itemSize = attr.itemSize;
+      const count = attr.count;
+      const out = new Float32Array(count * itemSize);
+      for (let i = 0; i < count; i++) {
+        const base = i * itemSize;
+        if (itemSize >= 1) out[base] = attr.getX(i);
+        if (itemSize >= 2) out[base + 1] = attr.getY(i);
+        if (itemSize >= 3) out[base + 2] = attr.getZ(i);
+        if (itemSize >= 4) out[base + 3] = attr.getW(i);
+      }
+      return new THREE.BufferAttribute(out, itemSize, false);
+    }
+
+    function normalizeSponsorGlbForMobileHtml(rawRoot) {
+      const visitedGeo = new Set();
+      rawRoot.traverse((ch) => {
+        if (!ch.isMesh) return;
+        if (ch.geometry && !visitedGeo.has(ch.geometry)) {
+          visitedGeo.add(ch.geometry);
+          const geo = ch.geometry;
+          let changed = false;
+          const posF32 = dequantizeAttrToFloat32Html(geo.getAttribute('position'));
+          if (posF32) {
+            geo.setAttribute('position', posF32);
+            changed = true;
+          }
+          const normF32 = dequantizeAttrToFloat32Html(geo.getAttribute('normal'));
+          if (normF32) {
+            geo.setAttribute('normal', normF32);
+            changed = true;
+          }
+          if (changed) {
+            geo.computeBoundingBox();
+            geo.computeBoundingSphere();
+          }
+        }
+        const convertMat = (m) => {
+          if (m && m.isMeshPhysicalMaterial) {
+            const std = new THREE.MeshStandardMaterial({
+              name: m.name,
+              color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+              vertexColors: Boolean(m.vertexColors),
+              roughness: typeof m.roughness === 'number' ? m.roughness : 0.82,
+              metalness: typeof m.metalness === 'number' ? m.metalness : 0.0,
+              map: m.map || null,
+              transparent: Boolean(m.transparent),
+              opacity: typeof m.opacity === 'number' ? m.opacity : 1,
+              side: m.side
+            });
+            try { m.dispose(); } catch (e) {}
+            return std;
+          }
+          return m;
+        };
+        if (Array.isArray(ch.material)) {
+          ch.material = ch.material.map(convertMat);
+        } else if (ch.material) {
+          ch.material = convertMat(ch.material);
+        }
+        ch.frustumCulled = false;
+      });
     }
 
     function loadGalleryV2GlbHelperHtml(glbFileName, dataJsPath, b64WindowKey, useDraco = false) {
@@ -21216,52 +21438,66 @@
               ? { file: 'Monstera_Optimized.glb', targetHeight: 0.544 }
               : { file: 'TeddyBear.glb', targetHeight: 0.46 };
 
-            const loader = new THREE.GLTFLoader();
-            const sharedDraco = getSharedGalleryDracoHtml();
-            if (sharedDraco) loader.setDRACOLoader(sharedDraco);
-
-            const p = new Promise((resolve) => {
-              const normalize = (gltf) => {
-                const rawRoot = gltf.scene;
-                rawRoot.updateMatrixWorld(true);
-                const box = new THREE.Box3().setFromObject(rawRoot);
-                const size = box.getSize(new THREE.Vector3());
-                const center = box.getCenter(new THREE.Vector3());
-                const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
-                const wrapper = new THREE.Group();
-                rawRoot.scale.multiplyScalar(scale);
-                rawRoot.position.set(
-                  rawRoot.position.x * scale - center.x * scale,
-                  rawRoot.position.y * scale - box.min.y * scale,
-                  rawRoot.position.z * scale - center.z * scale
-                );
-                rawRoot.traverse((ch) => {
-                  if (ch.isMesh) {
-                    if (ch.geometry) ch.geometry.userData.shared = true;
-                    const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
-                    let hasTrans = false;
-                    mats.forEach((m) => {
-                      if (!m) return;
-                      m.userData.shared = true;
-                      for (let ti = 0; ti < THREE_TEXTURE_SLOTS.length; ti++) {
-                        const tex = m[THREE_TEXTURE_SLOTS[ti]];
-                        if (tex) {
-                          if (!tex.userData) tex.userData = {};
-                          tex.userData.shared = true;
-                        }
+            const normalize = (gltf) => {
+              const rawRoot = gltf.scene;
+              normalizeSponsorGlbForMobileHtml(rawRoot);
+              rawRoot.updateMatrixWorld(true);
+              const box = new THREE.Box3().setFromObject(rawRoot);
+              const size = box.getSize(new THREE.Vector3());
+              const center = box.getCenter(new THREE.Vector3());
+              const rawScale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
+              const scale = Number.isFinite(rawScale) && rawScale > 0 && rawScale < 100 ? rawScale : 1;
+              const wrapper = new THREE.Group();
+              rawRoot.scale.multiplyScalar(scale);
+              rawRoot.position.set(
+                rawRoot.position.x * scale - center.x * scale,
+                rawRoot.position.y * scale - box.min.y * scale,
+                rawRoot.position.z * scale - center.z * scale
+              );
+              rawRoot.traverse((ch) => {
+                if (ch.isMesh) {
+                  if (ch.geometry) ch.geometry.userData.shared = true;
+                  const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+                  let hasTrans = false;
+                  mats.forEach((m) => {
+                    if (!m) return;
+                    m.userData.shared = true;
+                    for (let ti = 0; ti < THREE_TEXTURE_SLOTS.length; ti++) {
+                      const tex = m[THREE_TEXTURE_SLOTS[ti]];
+                      if (tex) {
+                        if (!tex.userData) tex.userData = {};
+                        tex.userData.shared = true;
                       }
-                      if (m.transparent) hasTrans = true;
-                    });
-                    ch.castShadow = !hasTrans;
-                    ch.receiveShadow = true;
-                  }
-                });
-                wrapper.add(rawRoot);
-                if (Array.isArray(window.__htmlSponsorGlbRoots)) {
-                  window.__htmlSponsorGlbRoots.push(wrapper);
+                    }
+                    if (m.transparent) hasTrans = true;
+                  });
+                  ch.castShadow = !hasTrans;
+                  ch.receiveShadow = true;
+                  ch.frustumCulled = false;
                 }
-                resolve(wrapper);
+              });
+              wrapper.add(rawRoot);
+              if (Array.isArray(window.__htmlSponsorGlbRoots)) {
+                window.__htmlSponsorGlbRoots.push(wrapper);
+              }
+              return wrapper;
+            };
+
+            const attemptSponsorLoadHtml = (useJsDraco) => new Promise((resolve) => {
+              let settled = false;
+              const finish = (res) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timeoutId);
+                resolve(res);
               };
+              const timeoutId = setTimeout(() => finish(null), 7000);
+              const onGltfOk = (gltf) => {
+                try { finish(normalize(gltf)); } catch (e) { finish(null); }
+              };
+              const loader = new THREE.GLTFLoader();
+              const sharedDraco = useJsDraco ? getSharedGalleryJsDracoHtml() : getSharedGalleryDracoHtml();
+              if (sharedDraco) loader.setDRACOLoader(sharedDraco);
 
               const b64 = window.__SPONSOR_GLB_B64__ && window.__SPONSOR_GLB_B64__[key];
               if (typeof b64 === 'string' && b64.length > 0) {
@@ -21269,20 +21505,25 @@
                   const binStr = atob(b64);
                   const bytes = new Uint8Array(binStr.length);
                   for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                  loader.parse(bytes.buffer, '', normalize, () => resolve(null));
+                  loader.parse(bytes.buffer, '', onGltfOk, () => finish(null));
                   return;
                 } catch (e) {}
               }
               if (window.location.protocol === 'file:') {
-                loader.load('./public/models/' + spec.file, normalize, undefined, () => resolve(null));
+                loader.load('./public/models/' + spec.file, onGltfOk, undefined, () => finish(null));
               } else {
                 loader.load(
                   '/models/' + spec.file,
-                  normalize,
+                  onGltfOk,
                   undefined,
-                  () => loader.load('./public/models/' + spec.file, normalize, undefined, () => resolve(null))
+                  () => loader.load('./public/models/' + spec.file, onGltfOk, undefined, () => finish(null))
                 );
               }
+            });
+
+            const p = attemptSponsorLoadHtml(false).then((firstRes) => {
+              if (firstRes) return firstRes;
+              return attemptSponsorLoadHtml(true);
             });
             window.__htmlSponsorGlbCache[key] = p;
             p.then((res) => {
@@ -21661,16 +21902,25 @@
 
     function renderSponsorOptions() {
       const box = document.getElementById('sponsorItemsContainer');
-      box.innerHTML = SPONSOR_ITEMS.map(item => `
+      box.innerHTML = SPONSOR_ITEMS.map(item => {
+        const shortLabel = item.name
+          .replace('응원 ', '')
+          .replace('축하의 ', '')
+          .replace('생명의 ', '')
+          .replace('따뜻한 ', '')
+          .replace('프리미엄 ', '')
+          .replace('축하 ', '')
+          .replace('포근한 ', '')
+          .replace(' 화분', '');
+        return `
         <button type="button" onclick="selectSponsorItem('${item.id}')"
-          class="flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${selectedSponsorItemId === item.id ? 'border-[#7c4f24] bg-[#7c4f24] text-[#fff9e6] shadow-sm' : 'border-[#e8ded1] bg-[#faf6f0] hover:bg-[#f5efe6] text-stone-800'}">
-          <span class="text-lg leading-none flex-shrink-0">${item.emoji}</span>
-          <div class="min-w-0 overflow-hidden">
-            <div class="text-[11px] font-bold truncate leading-tight">${item.name}</div>
-            <div class="text-[10px] font-mono leading-tight ${selectedSponsorItemId === item.id ? 'text-sky-200' : 'text-sky-700'}">💎 ${item.cost.toLocaleString()} D</div>
-          </div>
+          class="flex flex-col items-center justify-center gap-0.5 p-1.5 sm:p-2 rounded-xl border text-center transition-all ${selectedSponsorItemId === item.id ? 'border-[#7c4f24] bg-[#7c4f24] text-[#fff9e6] shadow-sm' : 'border-[#e8ded1] bg-[#faf6f0] hover:bg-[#f5efe6] text-stone-800'}">
+          <span class="text-lg leading-none">${item.emoji}</span>
+          <div class="text-[10px] sm:text-[11px] font-bold truncate w-full leading-tight">${shortLabel}</div>
+          <div class="text-[9px] sm:text-[10px] font-mono leading-tight ${selectedSponsorItemId === item.id ? 'text-sky-200' : 'text-sky-700'}">💎 ${item.cost.toLocaleString()}</div>
         </button>
-      `).join('');
+      `;
+      }).join('');
 
       const cur = SPONSOR_ITEMS.find(i => i.id === selectedSponsorItemId);
       document.getElementById('btnSubmitSponsor').innerHTML = `<span>${cur.emoji}</span> <span>${cur.name} 선물하기 (💎 ${cur.cost.toLocaleString()} D)</span>`;
@@ -26433,6 +26683,122 @@
         }
       }
       enterGallery(targetId);
+    }
+
+    // ================= SCREEN CAPTURE (우측 화면 캡쳐 기능) =================
+    let lastCapturedScreenHtml = null;
+
+    function dataUrlToBlobHtml(dataUrl) {
+      try {
+        const parts = String(dataUrl || '').split(',');
+        if (parts.length < 2) return null;
+        const mimeMatch = parts[0].match(/:(.*?);/);
+        const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+        const bin = atob(parts[1]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function triggerDownloadDataUrlHtml(dataUrl, filename) {
+      const blob = dataUrlToBlobHtml(dataUrl);
+      const link = document.createElement('a');
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } else {
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    }
+
+    function captureArtpopScreenHtml() {
+      playTone('click');
+      let dataUrl = '';
+      const isGalleryVisible = !document.getElementById('viewGallery')?.classList.contains('hidden');
+      const isWorldMapVisible = !document.getElementById('viewWorldMap')?.classList.contains('hidden');
+      let prefix = 'ARTPOP';
+      try {
+        if (isGalleryVisible && gRenderer && gScene && gCamera) {
+          prefix = 'ARTPOP_CUBE';
+          gRenderer.render(gScene, gCamera);
+          dataUrl = gRenderer.domElement.toDataURL('image/png');
+        } else if (isWorldMapVisible && typeof window.__artpopWmCaptureFn === 'function') {
+          prefix = 'ARTPOP_WORLD';
+          dataUrl = window.__artpopWmCaptureFn();
+        }
+      } catch (e) {
+        console.warn('[ArtPop] 3D capture failed:', e);
+      }
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        alert('화면을 캡쳐할 수 없습니다. 잠시 후 다시 시도해주세요.');
+        return;
+      }
+      const now = new Date();
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+      const filename = `${prefix}_${stamp}.png`;
+      lastCapturedScreenHtml = { dataUrl, filename };
+
+      const flash = document.getElementById('screenCaptureFlash');
+      if (flash) {
+        flash.classList.remove('hidden');
+        setTimeout(() => flash.classList.add('hidden'), 180);
+      }
+
+      triggerDownloadDataUrlHtml(dataUrl, filename);
+
+      const previewImg = document.getElementById('screenCapturePreviewImg');
+      if (previewImg) previewImg.src = dataUrl;
+      const shareBtn = document.getElementById('btnShareCapturedImg');
+      if (shareBtn) {
+        shareBtn.classList.toggle('hidden', typeof navigator === 'undefined' || typeof navigator.share !== 'function');
+      }
+      document.getElementById('screenCaptureSaveToast')?.classList.add('hidden');
+      document.getElementById('modalScreenCapture')?.classList.remove('hidden');
+    }
+
+    function downloadCapturedImageHtml() {
+      if (!lastCapturedScreenHtml) return;
+      playTone('click');
+      triggerDownloadDataUrlHtml(lastCapturedScreenHtml.dataUrl, lastCapturedScreenHtml.filename);
+      const toast = document.getElementById('screenCaptureSaveToast');
+      if (toast) {
+        toast.classList.remove('hidden');
+        setTimeout(() => toast.classList.add('hidden'), 2500);
+      }
+    }
+
+    async function shareCapturedImageHtml() {
+      if (!lastCapturedScreenHtml) return;
+      playTone('click');
+      try {
+        const blob = dataUrlToBlobHtml(lastCapturedScreenHtml.dataUrl);
+        if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          const file = new File([blob], lastCapturedScreenHtml.filename, { type: 'image/png' });
+          if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: 'ART POP 캡쳐', files: [file] });
+            return;
+          }
+        }
+      } catch (e) {}
+      downloadCapturedImageHtml();
+    }
+
+    function closeScreenCaptureModalHtml() {
+      playTone('click');
+      document.getElementById('modalScreenCapture')?.classList.add('hidden');
     }
 
     function closeCharProfileModal() {
