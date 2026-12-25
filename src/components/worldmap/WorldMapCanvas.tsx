@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Artist } from '@/types';
 import { useUser } from '@/context/UserContext';
 import {
+  BUBBLE_GALLERY_UUID,
   createPeerMotionState,
   createRealtimePositionSync,
   fetchSingleArtistFromSupabase,
@@ -503,15 +504,11 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
     const searchResults = useMemo(() => {
       const q = searchTerm.trim().toLowerCase();
       if (!q) return [];
-      const normCode = normalizeSeoulPlotCode(q);
-      return artists.filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.nickname.toLowerCase().includes(q) ||
-          a.buildingName.toLowerCase().includes(q) ||
-          a.bio.toLowerCase().includes(q) ||
-          (a.plotCode && (a.plotCode.toLowerCase().includes(q) || (normCode && a.plotCode === normCode)))
-      );
+      return artists.filter((a) => {
+        if (a.isPlaza || a.isCafe || a.isGrand || a.id === BUBBLE_GALLERY_UUID) return false;
+        const nick = (a.nickname || a.name || '').trim().toLowerCase();
+        return nick.includes(q);
+      });
     }, [artists, searchTerm]);
 
     const activeFriendsList =
@@ -528,7 +525,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
               <span className="text-stone-400 text-sm">🔍</span>
               <input
                 type="text"
-                placeholder="유저(닉네임) 또는 갤러리 검색..."
+                placeholder="닉네임 검색"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full text-xs bg-transparent outline-none text-stone-800"
@@ -547,7 +544,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
             {searchTerm.trim() && (
               <div className="absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9] rounded-2xl shadow-md border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs">
                 {searchResults.length === 0 ? (
-                  <div className="p-3 text-center text-stone-400">일치하는 유저나 갤러리가 없습니다.</div>
+                  <div className="p-3 text-center text-stone-400">일치하는 닉네임이 없습니다.</div>
                 ) : (
                   searchResults.map((res) => (
                     <button
@@ -561,33 +558,8 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                          <span>
-                            {res.isPlaza
-                              ? '⛲'
-                              : res.isCafe
-                              ? '☕'
-                              : res.isUserRoom
-                              ? '🏠'
-                              : res.isGrand
-                              ? '🏛️'
-                              : '🎨'}
-                          </span>
-                          <span>
-                            {res.isPlaza || res.isCafe ? res.name : res.nickname || res.name}
-                          </span>
-                          <span
-                            className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
-                              res.isPlaza
-                                ? 'bg-sky-200 text-sky-900'
-                                : res.isCafe
-                                ? 'bg-amber-200 text-amber-900'
-                                : res.isUserRoom
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {res.isPlaza ? '광장' : res.isCafe ? '카페' : res.isUserRoom ? '유저큐브' : '갤러리'}
-                          </span>
+                          <span>{res.isUserRoom ? '🏠' : '🎨'}</span>
+                          <span>{res.nickname || res.name}</span>
                           {res.plotCode && !res.isUserRoom && !res.isPlaza && (
                             <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-700 font-mono font-bold">
                               {res.plotCode}
@@ -710,15 +682,11 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
                             <span className="font-bold text-[11px] text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">
                               {item.name}
                             </span>
-                            <span
-                              className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 ${
-                                item.isUserRoom
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {item.isUserRoom ? '유저' : '작가'}
-                            </span>
+                            {!item.isUserRoom && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 bg-amber-100 text-amber-800">
+                                아티스트
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] text-[#8c735e] truncate mt-0.5">
                             {item.buildingName}

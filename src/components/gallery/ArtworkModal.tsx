@@ -347,22 +347,14 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                     />
                   </div>
                 ) : (
-                  <div
-                    className={`relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white ${
-                      resolvedMusicPlatform === 'youtube'
-                        ? 'bg-gradient-to-br from-red-500 via-red-600 to-red-900'
-                        : resolvedMusicPlatform === 'soundcloud'
-                        ? 'bg-gradient-to-br from-orange-400 via-orange-500 to-orange-800'
-                        : 'bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900'
-                    }`}
-                  >
-                    <span className="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase opacity-90">
+                  <div className="relative z-10 w-[40%] h-[40%] rounded-full border-2 border-stone-300/80 shadow-inner flex flex-col items-center justify-center px-3 text-center bg-gradient-to-br from-white via-[#f7f6f3] to-[#e6e4df] text-stone-900">
+                    <span className="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase text-stone-500">
                       ART POP LP
                     </span>
-                    <span className="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1">
+                    <span className="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1 text-stone-900">
                       {artwork?.title?.trim() || '무제'}
                     </span>
-                    <span className="text-[9px] sm:text-[10px] opacity-85 truncate max-w-full mt-0.5">
+                    <span className="text-[9px] sm:text-[10px] text-stone-600 truncate max-w-full mt-0.5">
                       {artist.nickname || artist.name}
                     </span>
                   </div>

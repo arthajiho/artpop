@@ -631,15 +631,13 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
               </div>
             </div>
             <div className="flex-1 min-w-0 space-y-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    isRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {isRoom ? '유저' : '작가'}
-                </span>
-              </div>
+              {!isRoom && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                    아티스트
+                  </span>
+                </div>
+              )}
               <div>
                 <div className="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
                 <div className="text-base font-bold text-[#4a3525] truncate">{displayTarget.name}</div>
@@ -794,15 +792,11 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                           <span className="font-bold text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">
                             {person.name}
                           </span>
-                          <span
-                            className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
-                              person.isUserRoom
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {person.isUserRoom ? '유저' : '작가'}
-                          </span>
+                          {!person.isUserRoom && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800">
+                              아티스트
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-[#8c735e] truncate">{person.buildingName}</div>
                       </button>

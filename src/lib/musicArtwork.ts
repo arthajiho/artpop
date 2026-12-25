@@ -247,7 +247,7 @@ export function drawLpVinylCanvas(
     ctx.lineWidth = Math.max(2, size * 0.005);
     ctx.stroke();
   } else {
-    // Default vintage studio gold/amber LP center label
+    // Default clean white studio LP center label
     const lblGrad = ctx.createRadialGradient(
       cx - labelR * 0.2,
       cy - labelR * 0.25,
@@ -256,19 +256,9 @@ export function drawLpVinylCanvas(
       cy,
       labelR
     );
-    if (opts?.platform === 'soundcloud') {
-      lblGrad.addColorStop(0, '#ffd4ad');
-      lblGrad.addColorStop(0.6, '#f97316');
-      lblGrad.addColorStop(1, '#c2410c');
-    } else if (opts?.platform === 'youtube') {
-      lblGrad.addColorStop(0, '#fecaca');
-      lblGrad.addColorStop(0.58, '#dc2626');
-      lblGrad.addColorStop(1, '#991b1b');
-    } else {
-      lblGrad.addColorStop(0, '#fde6b8');
-      lblGrad.addColorStop(0.62, '#d49449');
-      lblGrad.addColorStop(1, '#925420');
-    }
+    lblGrad.addColorStop(0, '#ffffff');
+    lblGrad.addColorStop(0.75, '#f6f5f2');
+    lblGrad.addColorStop(1, '#e4e2dd');
     ctx.beginPath();
     ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
     ctx.fillStyle = lblGrad;
@@ -277,12 +267,12 @@ export function drawLpVinylCanvas(
     // Inner decorative ring
     ctx.beginPath();
     ctx.arc(cx, cy, labelR * 0.87, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,250,240,0.62)';
+    ctx.strokeStyle = 'rgba(24,24,27,0.18)';
     ctx.lineWidth = Math.max(1.5, size * 0.003);
     ctx.stroke();
 
     // Label typography
-    ctx.fillStyle = '#fffaf0';
+    ctx.fillStyle = '#18181b';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `800 ${Math.round(size * 0.026)}px sans-serif`;
@@ -295,11 +285,11 @@ export function drawLpVinylCanvas(
     }
     const safeArtist = (opts?.artistName || '').trim();
     if (safeArtist) {
-      ctx.fillStyle = 'rgba(255,250,240,0.88)';
+      ctx.fillStyle = 'rgba(24,24,27,0.68)';
       ctx.font = `600 ${Math.round(size * 0.022)}px sans-serif`;
       ctx.fillText(safeArtist.slice(0, 16), cx, cy + labelR * 0.58);
     } else {
-      ctx.fillStyle = 'rgba(255,250,240,0.85)';
+      ctx.fillStyle = 'rgba(24,24,27,0.65)';
       ctx.font = `600 ${Math.round(size * 0.021)}px sans-serif`;
       ctx.fillText('33⅓ RPM • STEREO', cx, cy + labelR * 0.56);
     }

@@ -603,7 +603,7 @@
       <div class="relative w-64 sm:w-72">
         <div class="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
           <span class="text-stone-400 text-sm">🔍</span>
-          <input type="text" id="mapSearch" oninput="filterWorldMap()" placeholder="유저, 갤러리 또는 부지코드(A-001)..." class="text-xs w-full bg-transparent outline-none text-stone-800" />
+          <input type="text" id="mapSearch" oninput="filterWorldMap()" placeholder="닉네임 검색" class="text-xs w-full bg-transparent outline-none text-stone-800" />
           <button type="button" id="btnClearMapSearch" onclick="clearWorldMapSearch()" class="hidden text-[11px] text-stone-400 hover:text-stone-700">✕</button>
         </div>
         <div id="mapSearchDropdown" class="hidden absolute top-full right-0 mt-1.5 w-72 max-h-64 overflow-y-auto bg-[#fffdf9] rounded-2xl shadow-md border border-[#dfd2be] p-1.5 z-40 space-y-1 text-xs"></div>
@@ -1061,10 +1061,10 @@
             <div id="modalArtLpCoverWrap" class="hidden relative z-10 w-[62%] h-[62%] rounded-full overflow-hidden border-2 border-white/30 shadow-inner bg-black">
               <img id="modalArtLpCoverImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="w-full h-full object-cover" />
             </div>
-            <div id="modalArtLpDefaultLabel" class="relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900">
-              <span class="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase opacity-90">ART POP LP</span>
-              <span id="modalArtLpLabelTitle" class="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1">무제</span>
-              <span id="modalArtLpLabelArtist" class="text-[9px] sm:text-[10px] opacity-85 truncate max-w-full mt-0.5">작가</span>
+            <div id="modalArtLpDefaultLabel" class="relative z-10 w-[40%] h-[40%] rounded-full border-2 border-stone-300/80 shadow-inner flex flex-col items-center justify-center px-3 text-center bg-gradient-to-br from-white via-[#f7f6f3] to-[#e6e4df] text-stone-900">
+              <span class="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase text-stone-500">ART POP LP</span>
+              <span id="modalArtLpLabelTitle" class="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1 text-stone-900">무제</span>
+              <span id="modalArtLpLabelArtist" class="text-[9px] sm:text-[10px] text-stone-600 truncate max-w-full mt-0.5">작가</span>
             </div>
             <div class="absolute z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#181718] border border-white/35 flex items-center justify-center">
               <div class="w-2.5 h-2.5 rounded-full bg-[#f3efe8]"></div>
@@ -1699,8 +1699,8 @@
             </div>
           </div>
           <div class="flex-1 min-w-0 space-y-2">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span id="cpRoleBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">유저</span>
+            <div id="cpRoleBadgeWrap" class="hidden items-center gap-1.5 flex-wrap">
+              <span id="cpRoleBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">아티스트</span>
             </div>
             <div>
               <div class="text-[10px] text-[#8c735e] font-semibold">닉네임</div>
@@ -3953,30 +3953,20 @@
         ctx.stroke();
       } else {
         const lblGrad = ctx.createRadialGradient(cx - labelR * 0.2, cy - labelR * 0.25, labelR * 0.08, cx, cy, labelR);
-        if (opts && opts.platform === 'soundcloud') {
-          lblGrad.addColorStop(0, '#ffd4ad');
-          lblGrad.addColorStop(0.6, '#f97316');
-          lblGrad.addColorStop(1, '#c2410c');
-        } else if (opts && opts.platform === 'youtube') {
-          lblGrad.addColorStop(0, '#fecaca');
-          lblGrad.addColorStop(0.58, '#dc2626');
-          lblGrad.addColorStop(1, '#991b1b');
-        } else {
-          lblGrad.addColorStop(0, '#fde6b8');
-          lblGrad.addColorStop(0.62, '#d49449');
-          lblGrad.addColorStop(1, '#925420');
-        }
+        lblGrad.addColorStop(0, '#ffffff');
+        lblGrad.addColorStop(0.75, '#f6f5f2');
+        lblGrad.addColorStop(1, '#e4e2dd');
         ctx.beginPath();
         ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
         ctx.fillStyle = lblGrad;
         ctx.fill();
         ctx.beginPath();
         ctx.arc(cx, cy, labelR * 0.87, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255,250,240,0.62)';
+        ctx.strokeStyle = 'rgba(24,24,27,0.18)';
         ctx.lineWidth = Math.max(1.5, size * 0.003);
         ctx.stroke();
 
-        ctx.fillStyle = '#fffaf0';
+        ctx.fillStyle = '#18181b';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.font = `800 ${Math.round(size * 0.026)}px sans-serif`;
@@ -3987,7 +3977,7 @@
           ctx.fillText(safeTitle.slice(0, 14), cx, cy + labelR * 0.36);
         }
         const safeArtist = String((opts && opts.artistName) || '').trim();
-        ctx.fillStyle = 'rgba(255,250,240,0.88)';
+        ctx.fillStyle = 'rgba(24,24,27,0.68)';
         ctx.font = `600 ${Math.round(size * 0.022)}px sans-serif`;
         ctx.fillText(safeArtist ? safeArtist.slice(0, 16) : '33⅓ RPM • STEREO', cx, cy + labelR * 0.58);
       }
@@ -14476,34 +14466,27 @@
       const dropdown = document.getElementById('mapSearchDropdown');
       if (clearBtn) clearBtn.classList.toggle('hidden', !query);
 
-      const normPlotQuery = sbNormalizeSeoulPlotCode(query);
       const searchMatches = query
-        ? artists.filter(art =>
-            art.name.toLowerCase().includes(query) ||
-            (art.nickname || '').toLowerCase().includes(query) ||
-            art.buildingName.toLowerCase().includes(query) ||
-            (art.plotCode || '').toLowerCase().includes(query) ||
-            (normPlotQuery && art.plotCode === normPlotQuery) ||
-            (art.bio || '').toLowerCase().includes(query)
-          )
-        : artists;
+        ? artists.filter(art => {
+            if (art.isPlaza || art.isCafe || art.isGrand || art.id === SB_BUBBLE_GALLERY_UUID) return false;
+            const nick = String(art.nickname || art.name || '').trim().toLowerCase();
+            return nick.includes(query);
+          })
+        : [];
 
       if (dropdown) {
         if (query) {
           dropdown.classList.remove('hidden');
           dropdown.innerHTML = searchMatches.length === 0
-            ? '<div class="p-3 text-center text-stone-400">일치하는 유저나 갤러리가 없습니다.</div>'
+            ? '<div class="p-3 text-center text-stone-400">일치하는 닉네임이 없습니다.</div>'
             : searchMatches.map(art => `
                 <button type="button" onclick="event.stopPropagation(); clearWorldMapSearch(); enterGallery('${art.id}')"
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[#f3ead8] text-left">
                   <div class="min-w-0">
                     <div class="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                      <span>${art.isPlaza ? '⛲' : art.isCafe ? '☕' : art.isUserRoom ? '🏠' : art.isGrand ? '🏛️' : '🎨'}</span>
-                      <span>${art.isPlaza || art.isCafe ? art.name : (art.nickname || art.name)}</span>
-                      <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold ${art.isPlaza ? 'bg-sky-200 text-sky-900' : art.isCafe ? 'bg-amber-200 text-amber-900' : art.isUserRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                        ${art.isPlaza ? '광장' : art.isCafe ? '카페' : art.isUserRoom ? '유저큐브' : '갤러리'}
-                      </span>
-                      ${art.plotCode ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#f3ead8] text-[#6f4e25]">' + art.plotCode + '</span>' : ''}
+                      <span>${art.isUserRoom ? '🏠' : '🎨'}</span>
+                      <span>${art.nickname || art.name}</span>
+                      ${art.plotCode && !art.isUserRoom ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#f3ead8] text-[#6f4e25]">' + art.plotCode + '</span>' : ''}
                     </div>
                     <div class="text-[11px] text-[#8c735e] truncate">${art.buildingName}</div>
                   </div>
@@ -22556,13 +22539,7 @@
             lpCoverWrap?.classList.add('hidden');
             if (lpDefLabel) {
               lpDefLabel.classList.remove('hidden');
-              lpDefLabel.className = `relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white ${
-                resolvedPlatform === 'youtube'
-                  ? 'bg-gradient-to-br from-red-500 via-red-600 to-red-900'
-                  : resolvedPlatform === 'soundcloud'
-                  ? 'bg-gradient-to-br from-orange-400 via-orange-500 to-orange-800'
-                  : 'bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900'
-              }`;
+              lpDefLabel.className = 'relative z-10 w-[40%] h-[40%] rounded-full border-2 border-stone-300/80 shadow-inner flex flex-col items-center justify-center px-3 text-center bg-gradient-to-br from-white via-[#f7f6f3] to-[#e6e4df] text-stone-900';
             }
             if (lpTitleEl) lpTitleEl.innerText = cleanTitle || '무제';
             if (lpArtistEl) lpArtistEl.innerText = currentArtist.nickname || currentArtist.name || '작가';
@@ -26956,10 +26933,9 @@
           (tuid && followingKeySet.has(tuid))
         );
         const isOnlineNow = isFriendOnline(item);
-        const badgeText = item.isUserRoom ? '유저' : '작가';
-        const badgeCls = item.isUserRoom
-          ? 'bg-emerald-100 text-emerald-800'
-          : 'bg-amber-100 text-amber-800';
+        const roleBadgeHtml = item.isUserRoom
+          ? ''
+          : '<span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 bg-amber-100 text-amber-800">아티스트</span>';
         const liveIndicatorHtml = isOnlineNow
           ? `<div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[9px] font-bold">
                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
@@ -26971,7 +26947,7 @@
             <button type="button" onclick="openCharProfileById('${item.id}')" class="min-w-0 text-left group cursor-pointer flex-1">
               <div class="flex items-center gap-1">
                 <span class="font-bold text-[11px] text-[#4a3525] group-hover:text-[#7c4f24] group-hover:underline truncate">${item.name}</span>
-                <span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 ${badgeCls}">${badgeText}</span>
+                ${roleBadgeHtml}
               </div>
               <div class="text-[10px] text-[#8c735e] truncate mt-0.5">${item.buildingName}</div>
             </button>
@@ -27231,12 +27207,18 @@
 
       const isRoom = Boolean(profileObj.isUserRoom);
       const displayName = profileObj.nickname || profileObj.name || '관람객';
+      const roleBadgeWrap = document.getElementById('cpRoleBadgeWrap');
       const roleBadge = document.getElementById('cpRoleBadge');
+      if (roleBadgeWrap) {
+        roleBadgeWrap.classList.toggle('hidden', isRoom);
+        roleBadgeWrap.classList.toggle('flex', !isRoom);
+      }
       if (roleBadge) {
-        roleBadge.innerText = isRoom ? '유저' : '작가';
-        roleBadge.className = isRoom
-          ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800'
-          : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+        roleBadge.classList.toggle('hidden', isRoom);
+        if (!isRoom) {
+          roleBadge.innerText = '아티스트';
+          roleBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+        }
       }
       document.getElementById('cpNickname').innerText = displayName;
       document.getElementById('cpSpaceLabel').innerText = '큐브 이름';
@@ -27510,9 +27492,7 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
                   <span class="font-bold text-[#4a3525] truncate">${person.name}</span>
-                  <span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${person.isUserRoom ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                    ${person.isUserRoom ? '유저' : '작가'}
-                  </span>
+                  ${person.isUserRoom ? '' : '<span class="text-[9px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">아티스트</span>'}
                 </div>
                 <div class="text-[10px] text-[#8c735e] truncate">${person.buildingName}</div>
               </div>
