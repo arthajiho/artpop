@@ -32,6 +32,9 @@ export const Navbar: React.FC = React.memo(() => {
 
   const [isMyPageOpen, setIsMyPageOpen] = useState(false);
   const [isWithdrawConfirmOpen, setIsWithdrawConfirmOpen] = useState(false);
+  const [withdrawStep, setWithdrawStep] = useState<'confirm' | 'password'>('confirm');
+  const [withdrawPw, setWithdrawPw] = useState('');
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
   const [myProfileTarget, setMyProfileTarget] = useState<CharacterProfileTarget | null>(null);
@@ -621,6 +624,9 @@ export const Navbar: React.FC = React.memo(() => {
                   type="button"
                   onClick={() => {
                     playSfx('click');
+                    setWithdrawStep('confirm');
+                    setWithdrawPw('');
+                    setWithdrawError(null);
                     setIsWithdrawConfirmOpen(true);
                   }}
                   className="text-[11px] font-medium text-stone-400 hover:text-rose-600 underline underline-offset-2 transition-colors"
@@ -653,25 +659,59 @@ export const Navbar: React.FC = React.memo(() => {
             {isWithdrawConfirmOpen && (
               <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/55 animate-fadeIn">
                 <div className="w-full max-w-xs bg-[#fcf8f2] border border-[#e3d2b9] rounded-2xl p-6 shadow-2xl text-center">
-                  <h4 className="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
-                  <p className="text-[11px] text-[#7c6552] leading-relaxed mb-5">
-                    탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
-                  </p>
-                  <div className="flex gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isWithdrawing}
-                      onClick={async () => {
+                  {withdrawStep === 'confirm' ? (
+                    <>
+                      <h4 className="text-base font-bold text-[#4a3525] mb-2">회원탈퇴 하시겠습니까?</h4>
+                      <p className="text-[11px] text-[#7c6552] leading-relaxed mb-5">
+                        탈퇴 시 계정 정보가 삭제되며 복구할 수 없습니다.
+                      </p>
+                      <div className="flex gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('click');
+                            setWithdrawPw('');
+                            setWithdrawError(null);
+                            setWithdrawStep('password');
+                          }}
+                          className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                        >
+                          예, 탈퇴하기
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('click');
+                            setIsWithdrawConfirmOpen(false);
+                          }}
+                          className="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <form
+                      onSubmit={async (ev) => {
+                        ev.preventDefault();
                         if (isWithdrawing) return;
+                        const cleanPw = withdrawPw.trim();
+                        if (!cleanPw) {
+                          setWithdrawError('비밀번호를 입력해주세요.');
+                          return;
+                        }
+                        setWithdrawError(null);
                         setIsWithdrawing(true);
                         try {
                           playSfx('click');
-                          const res = await deleteAccount();
+                          const res = await deleteAccount(cleanPw);
                           if (!res.ok) {
-                            alert(res.error || '회원탈퇴 처리에 실패했습니다. 잠시 후 다시 시도해주세요.');
+                            setWithdrawError(res.error || '비밀번호가 일치하지 않거나 회원탈퇴 처리에 실패했습니다.');
                             return;
                           }
                           setIsWithdrawConfirmOpen(false);
+                          setWithdrawStep('confirm');
+                          setWithdrawPw('');
                           setIsMyPageOpen(false);
                           alert('회원탈퇴가 완료되었습니다.');
                           router.push('/');
@@ -679,22 +719,52 @@ export const Navbar: React.FC = React.memo(() => {
                           setIsWithdrawing(false);
                         }
                       }}
-                      className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold"
                     >
-                      {isWithdrawing ? '처리 중...' : '예, 탈퇴하기'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isWithdrawing}
-                      onClick={() => {
-                        playSfx('click');
-                        setIsWithdrawConfirmOpen(false);
-                      }}
-                      className="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold"
-                    >
-                      취소
-                    </button>
-                  </div>
+                      <h4 className="text-base font-bold text-[#4a3525] mb-1.5">비밀번호 확인</h4>
+                      <p className="text-[11px] text-[#7c6552] leading-relaxed mb-4">
+                        회원탈퇴를 진행하려면 현재 비밀번호를 입력해주세요.
+                      </p>
+                      <input
+                        type="password"
+                        autoFocus
+                        placeholder="현재 비밀번호 입력"
+                        value={withdrawPw}
+                        onChange={(ev) => {
+                          setWithdrawPw(ev.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        className="w-full px-3.5 py-2.5 mb-3 rounded-xl bg-white border border-[#d8c7b3] focus:border-rose-500 outline-none text-xs text-stone-900"
+                      />
+                      {withdrawError && (
+                        <div className="mb-3 p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] text-left">
+                          {withdrawError}
+                        </div>
+                      )}
+                      <div className="flex gap-2.5">
+                        <button
+                          type="submit"
+                          disabled={isWithdrawing}
+                          className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold"
+                        >
+                          {isWithdrawing ? '처리 중...' : '탈퇴 완료'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isWithdrawing}
+                          onClick={() => {
+                            playSfx('click');
+                            setIsWithdrawConfirmOpen(false);
+                            setWithdrawStep('confirm');
+                            setWithdrawPw('');
+                            setWithdrawError(null);
+                          }}
+                          className="flex-1 py-2.5 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#5e4736] text-xs font-semibold"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               </div>
             )}

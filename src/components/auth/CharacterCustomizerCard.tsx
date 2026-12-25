@@ -852,7 +852,6 @@ export const CharacterCustomizerCard: React.FC<Props> = ({ value, onChange, onSf
     <div className="p-3 rounded-2xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2.5 text-xs">
       <div className="flex items-center justify-between">
         <span className="font-bold text-[#4a3525]">내 캐릭터</span>
-        <span className="text-[10px] text-[#8c735e]">가입 즉시 3D 캐릭터 반영</span>
       </div>
 
       <div className="flex gap-3 items-start">

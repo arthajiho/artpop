@@ -328,15 +328,29 @@ let cachedGuestbookV2Promise: Promise<THREE.Group> | null = null;
 let cachedDoorSlimPromise: Promise<THREE.Group | null> | null = null;
 let cachedWhiteWainscotingPromise: Promise<THREE.Group> | null = null;
 let sharedGalleryDracoLoader: DRACOLoader | null = null;
+let sharedGalleryJsDracoLoader: DRACOLoader | null = null;
 
 export function getSharedGalleryDracoLoader(): DRACOLoader {
   if (!sharedGalleryDracoLoader) {
     sharedGalleryDracoLoader = new DRACOLoader();
     sharedGalleryDracoLoader.setDecoderPath('/draco/');
-    sharedGalleryDracoLoader.setDecoderConfig({ type: 'wasm' });
+    // Auto-select JS fallback if WebAssembly is restricted (e.g. iOS Lockdown Mode / in-app WebViews)
+    sharedGalleryDracoLoader.setDecoderConfig({
+      type: typeof WebAssembly === 'object' ? 'wasm' : 'js',
+    });
     sharedGalleryDracoLoader.setWorkerLimit(2);
   }
   return sharedGalleryDracoLoader;
+}
+
+export function getSharedGalleryJsDracoLoader(): DRACOLoader {
+  if (!sharedGalleryJsDracoLoader) {
+    sharedGalleryJsDracoLoader = new DRACOLoader();
+    sharedGalleryJsDracoLoader.setDecoderPath('/draco/');
+    sharedGalleryJsDracoLoader.setDecoderConfig({ type: 'js' });
+    sharedGalleryJsDracoLoader.setWorkerLimit(1);
+  }
+  return sharedGalleryJsDracoLoader;
 }
 
 export function loadDoorSlimTemplate(): Promise<THREE.Group | null> {

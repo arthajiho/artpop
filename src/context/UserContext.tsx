@@ -5,6 +5,7 @@ import { UserProfile } from '@/types';
 import { INITIAL_ARTISTS } from '@/lib/mockData';
 import {
   fetchSingleProfileFromSupabase,
+  verifyAccountPasswordInSupabase,
   loginProfileInSupabase,
   signupProfileInSupabase,
   checkSignupDuplicatesInSupabase,
@@ -56,7 +57,7 @@ interface UserContextType {
     options?: { currentPw?: string; requireRemoteSuccess?: boolean }
   ) => Promise<ProfileUpdateResult>;
   logout: () => void;
-  deleteAccount: () => Promise<{ ok: boolean; error?: string }>;
+  deleteAccount: (password: string) => Promise<{ ok: boolean; error?: string }>;
   addCoins: (amount: number) => void;
   deductDiamonds: (amount: number) => boolean;
   addDiamonds: (amount: number) => void;
@@ -865,14 +866,29 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   }, [broadcastCharacterLogout]);
 
-  const deleteAccount = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  const deleteAccount = useCallback(async (password: string): Promise<{ ok: boolean; error?: string }> => {
     const cur = userRef.current;
     const targetId = cur?.id;
     const targetIsArtist = Boolean(cur?.isArtist);
-    const targetPw = cur?.pw;
+    const cleanPw = String(password || '').trim();
     const targetCubeId = cur?.artistId ? normalizeArtistUuid(cur.artistId) : undefined;
     if (!targetId) return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
-    const remoteRes = await deleteProfileFromSupabase(targetId, targetIsArtist, targetPw, targetCubeId);
+    if (!cleanPw) return { ok: false, error: '비밀번호를 입력해주세요.' };
+
+    // Verify entered password before deleting account
+    if (isSupabaseConfigured) {
+      const pwStatus = await verifyAccountPasswordInSupabase(targetId, cleanPw);
+      if (pwStatus === 'invalid') {
+        return { ok: false, error: '비밀번호가 일치하지 않습니다.' };
+      }
+      if (pwStatus === 'unavailable' && cur?.pw && cleanPw !== cur.pw) {
+        return { ok: false, error: '비밀번호가 일치하지 않습니다.' };
+      }
+    } else if (cur?.pw && cleanPw !== cur.pw) {
+      return { ok: false, error: '비밀번호가 일치하지 않습니다.' };
+    }
+
+    const remoteRes = await deleteProfileFromSupabase(targetId, targetIsArtist, cleanPw, targetCubeId);
     if (!remoteRes.ok) {
       return remoteRes;
     }

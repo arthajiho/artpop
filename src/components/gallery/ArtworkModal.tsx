@@ -206,7 +206,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
     <>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 animate-fadeIn">
       {/* Modal Container */}
-      <div className="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-[#dfd4c5]">
+      <div className="relative w-[96vw] max-w-6xl max-h-[94vh] bg-white rounded-3xl shadow-2xl overflow-y-auto md:overflow-hidden flex flex-col md:flex-row border border-[#dfd4c5]">
         {/* Close Button */}
         <button
           onClick={() => {
@@ -228,7 +228,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
           style={{
             cursor: isPanningArt ? 'grabbing' : artZoom > 1.02 ? 'grab' : 'zoom-in',
           }}
-          className="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-4 sm:p-7 relative group overflow-hidden min-h-[340px] md:min-h-[640px] select-none"
+          className="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-3 sm:p-6 md:p-7 relative group overflow-hidden min-h-[200px] sm:min-h-[260px] md:min-h-[640px] flex-shrink-0 select-none"
         >
           <div className="absolute inset-0 bg-radial from-amber-500/10 via-transparent to-transparent opacity-80 pointer-events-none" />
 
@@ -305,7 +305,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                 crossOrigin="anonymous"
                 decoding="async"
                 draggable={false}
-                className="max-h-[48vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
+                className="max-h-[30vh] sm:max-h-[42vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
               />
             </div>
           </div>
@@ -321,7 +321,7 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
         </div>
 
         {/* Right Side: Details & Sponsorship Interactive Panel */}
-        <div className="md:w-[42%] lg:w-[40%] p-6 sm:p-7 flex flex-col justify-between overflow-y-auto max-h-[54vh] md:max-h-[94vh]">
+        <div className="md:w-[42%] lg:w-[40%] p-4 sm:p-6 md:p-7 flex flex-col justify-between md:overflow-y-auto md:max-h-[94vh]">
           <div>
             <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-[#8c735e]">
               <span>
@@ -425,34 +425,44 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                     </span>
                   </div>
 
-                  {/* Compact Item selection grid */}
-                  <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+                  {/* Compact 4x2 Item selection grid so all 8 items (incl. 곰인형 & 몬스테라) are immediately visible on mobile */}
+                  <div className="grid grid-cols-4 gap-1.5 mb-2.5">
                     {SPONSOR_ITEMS.map((item) => {
                       const isSelected = selectedItem === item.id;
+                      const shortLabel = item.name
+                        .replace('응원 ', '')
+                        .replace('축하의 ', '')
+                        .replace('생명의 ', '')
+                        .replace('따뜻한 ', '')
+                        .replace('프리미엄 ', '')
+                        .replace('축하 ', '')
+                        .replace('포근한 ', '')
+                        .replace(' 화분', '');
                       return (
                         <button
                           key={item.id}
+                          type="button"
                           onClick={() => {
                             playSfx('click');
                             setSelectedItem(item.id);
                             setErrorMessage(null);
                           }}
-                          className={`flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${
+                          className={`flex flex-col items-center justify-center gap-0.5 p-1.5 sm:p-2 rounded-xl border text-center transition-all ${
                             isSelected
                               ? 'border-[#7c4f24] bg-[#7c4f24] text-[#fff9e6] shadow-sm'
                               : 'border-[#e8ded1] bg-[#faf6f0] hover:bg-[#f5efe6] text-stone-800'
                           }`}
                         >
-                          <span className="text-lg leading-none flex-shrink-0">{item.emoji}</span>
-                          <div className="overflow-hidden min-w-0">
-                            <div className="text-[11px] font-bold truncate leading-tight">{item.name}</div>
-                            <div
-                              className={`text-[10px] font-mono leading-tight ${
-                                isSelected ? 'text-sky-200' : 'text-sky-700'
-                              }`}
-                            >
-                              💎 {item.cost.toLocaleString()} D
-                            </div>
+                          <span className="text-lg leading-none">{item.emoji}</span>
+                          <div className="text-[10px] sm:text-[11px] font-bold truncate w-full leading-tight">
+                            {shortLabel}
+                          </div>
+                          <div
+                            className={`text-[9px] sm:text-[10px] font-mono leading-tight ${
+                              isSelected ? 'text-sky-200' : 'text-sky-700'
+                            }`}
+                          >
+                            💎 {item.cost.toLocaleString()}
                           </div>
                         </button>
                       );

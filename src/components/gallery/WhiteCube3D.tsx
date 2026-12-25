@@ -49,6 +49,7 @@ import {
   GalleryLightingV2Handle,
   getGalleryLightingV2Overrides,
   getSharedGalleryDracoLoader,
+  getSharedGalleryJsDracoLoader,
   GUESTBOOK_PLACEMENT_V2,
   loadCubeDecorGlbTemplate,
   loadDoorSlimTemplate,
@@ -71,6 +72,7 @@ import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
+import { CAPTURE_CANVAS_EVENT, ArtpopCaptureEventDetail } from '@/lib/screenCapture';
 
 interface WhiteCube3DProps {
   artist: Artist;
@@ -262,58 +264,164 @@ const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> =
 };
 const cachedSponsorGlbPromises = new Map<string, Promise<THREE.Group | null>>();
 
+function dequantizeAttributeToFloat32(
+  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined
+): THREE.BufferAttribute | null {
+  if (!attr) return null;
+  const isInterleaved = (attr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true;
+  const isNonFloat32 = !(attr.array instanceof Float32Array);
+  if (!isInterleaved && !isNonFloat32) return null;
+  const itemSize = attr.itemSize;
+  const count = attr.count;
+  const out = new Float32Array(count * itemSize);
+  for (let i = 0; i < count; i++) {
+    const base = i * itemSize;
+    if (itemSize >= 1) out[base] = attr.getX(i);
+    if (itemSize >= 2) out[base + 1] = attr.getY(i);
+    if (itemSize >= 3) out[base + 2] = attr.getZ(i);
+    if (itemSize >= 4) out[base + 3] = attr.getW(i);
+  }
+  return new THREE.BufferAttribute(out, itemSize, false);
+}
+
+function normalizeSponsorGlbForMobile(rawRoot: THREE.Object3D): void {
+  const visitedGeo = new Set<THREE.BufferGeometry>();
+  rawRoot.traverse((child) => {
+    const m = child as THREE.Mesh;
+    if (!m.isMesh) return;
+    // 1) Dequantize KHR_mesh_quantization (INT16/INT8 interleaved attributes in TeddyBear.glb) to flat Float32Array
+    //    so Apple Metal / mobile ANGLE / Adreno / Mali drivers never drop unaligned vertex attributes
+    if (m.geometry && !visitedGeo.has(m.geometry)) {
+      visitedGeo.add(m.geometry);
+      const geo = m.geometry;
+      let changed = false;
+      const posF32 = dequantizeAttributeToFloat32(geo.getAttribute('position') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined);
+      if (posF32) {
+        geo.setAttribute('position', posF32);
+        changed = true;
+      }
+      const normF32 = dequantizeAttributeToFloat32(geo.getAttribute('normal') as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined);
+      if (normF32) {
+        geo.setAttribute('normal', normF32);
+        changed = true;
+      }
+      if (changed) {
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+      }
+    }
+
+    // 2) Downgrade MeshPhysicalMaterial (KHR_materials_specular in Monstera_Optimized.glb) to lightweight MeshStandardMaterial
+    //    so mobile GPUs with 4 RectAreaLights + 4 SpotLights + PMREM never exceed fragment shader uniform limits
+    const convertMat = (mat: THREE.Material): THREE.Material => {
+      if ((mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+        const phys = mat as THREE.MeshPhysicalMaterial;
+        const std = new THREE.MeshStandardMaterial({
+          name: phys.name,
+          color: phys.color ? phys.color.clone() : new THREE.Color(0xffffff),
+          vertexColors: Boolean(phys.vertexColors),
+          roughness: typeof phys.roughness === 'number' ? phys.roughness : 0.82,
+          metalness: typeof phys.metalness === 'number' ? phys.metalness : 0.0,
+          map: phys.map || null,
+          transparent: Boolean(phys.transparent),
+          opacity: typeof phys.opacity === 'number' ? phys.opacity : 1,
+          side: phys.side,
+        });
+        phys.dispose();
+        return std;
+      }
+      return mat;
+    };
+    if (Array.isArray(m.material)) {
+      m.material = m.material.map(convertMat);
+    } else if (m.material) {
+      m.material = convertMat(m.material);
+    }
+
+    // 3) Prevent false frustum culling on portrait mobile FOV
+    m.frustumCulled = false;
+  });
+}
+
 function loadCachedSponsorGlbTemplate(propType: string): Promise<THREE.Group | null> {
   const spec = SPONSOR_GLB_SPECS[propType];
   if (!spec) return Promise.resolve(null);
   const existing = cachedSponsorGlbPromises.get(propType);
   if (existing) return existing;
 
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(getSharedGalleryDracoLoader());
+  const finalizeLoadedScene = (rawRoot: THREE.Group): THREE.Group => {
+    normalizeSponsorGlbForMobile(rawRoot);
+    rawRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawRoot);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const rawScale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
+    const scale = Number.isFinite(rawScale) && rawScale > 0 && rawScale < 100 ? rawScale : 1;
 
-  const promise = new Promise<THREE.Group | null>((resolve) => {
-    loader.load(
-      spec.url,
-      (gltf) => {
-        const rawRoot = gltf.scene;
-        rawRoot.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(rawRoot);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        const scale = size.y > 0.0001 ? spec.targetHeight / size.y : 1;
-
-        const wrapper = new THREE.Group();
-        rawRoot.scale.multiplyScalar(scale);
-        rawRoot.position.set(
-          rawRoot.position.x * scale - center.x * scale,
-          rawRoot.position.y * scale - box.min.y * scale,
-          rawRoot.position.z * scale - center.z * scale
-        );
-        rawRoot.traverse((child) => {
-          const m = child as THREE.Mesh;
-          if (!m.isMesh) return;
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          let hasTransparent = false;
-          mats.forEach((mat) => {
-            if (!mat) return;
-            const stdMat = mat as THREE.MeshStandardMaterial;
-            if (stdMat.transparent || (typeof stdMat.opacity === 'number' && stdMat.opacity < 0.99)) {
-              hasTransparent = true;
-            }
-          });
-          m.castShadow = !hasTransparent;
-          m.receiveShadow = true;
-        });
-        markGlbTemplateShared(rawRoot);
-        wrapper.add(rawRoot);
-        resolve(wrapper);
-      },
-      undefined,
-      () => {
-        cachedSponsorGlbPromises.delete(propType);
-        resolve(null);
-      }
+    const wrapper = new THREE.Group();
+    rawRoot.scale.multiplyScalar(scale);
+    rawRoot.position.set(
+      rawRoot.position.x * scale - center.x * scale,
+      rawRoot.position.y * scale - box.min.y * scale,
+      rawRoot.position.z * scale - center.z * scale
     );
+    rawRoot.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      let hasTransparent = false;
+      mats.forEach((mat) => {
+        if (!mat) return;
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        if (stdMat.transparent || (typeof stdMat.opacity === 'number' && stdMat.opacity < 0.99)) {
+          hasTransparent = true;
+        }
+      });
+      m.castShadow = !hasTransparent;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+    });
+    markGlbTemplateShared(rawRoot);
+    wrapper.add(rawRoot);
+    return wrapper;
+  };
+
+  const attemptLoad = (useJsDracoFallback: boolean): Promise<THREE.Group | null> =>
+    new Promise<THREE.Group | null>((resolve) => {
+      let settled = false;
+      const finish = (res: THREE.Group | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        resolve(res);
+      };
+      // Safety timeout so restricted mobile WebViews where WASM Worker hangs never leave items invisible
+      const timeoutId = window.setTimeout(() => finish(null), 7000);
+      const loader = new GLTFLoader();
+      loader.setDRACOLoader(useJsDracoFallback ? getSharedGalleryJsDracoLoader() : getSharedGalleryDracoLoader());
+      loader.load(
+        spec.url,
+        (gltf) => {
+          try {
+            finish(finalizeLoadedScene(gltf.scene));
+          } catch {
+            finish(null);
+          }
+        },
+        undefined,
+        () => finish(null)
+      );
+    });
+
+  const promise = attemptLoad(false).then((firstRes) => {
+    if (firstRes) return firstRes;
+    // Retry once with pure-JS Draco decoder (handles iOS Lockdown Mode / mobile in-app WebView WASM failures)
+    return attemptLoad(true).then((secondRes) => {
+      if (!secondRes) {
+        cachedSponsorGlbPromises.delete(propType);
+      }
+      return secondRes;
+    });
   });
   cachedSponsorGlbPromises.set(propType, promise);
   return promise;
@@ -5056,6 +5164,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       };
       window.addEventListener('resize', handleResize);
 
+      const handleCaptureCanvas = (ev: Event) => {
+        if (isSceneDisposed) return;
+        const customEv = ev as CustomEvent<ArtpopCaptureEventDetail>;
+        if (!customEv.detail) return;
+        try {
+          renderer.render(scene, camera);
+          customEv.detail.dataUrl = renderer.domElement.toDataURL('image/png');
+        } catch {}
+      };
+      window.addEventListener(CAPTURE_CANVAS_EVENT, handleCaptureCanvas);
+
       const handleVisibilityChange = () => {
         if (isSceneDisposed) return;
         if (document.hidden) {
@@ -5080,6 +5199,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       applyWallAndFloorRef.current = null;
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener(CAPTURE_CANVAS_EVENT, handleCaptureCanvas);
       if (sharedPropShadowMat) {
         if (sharedPropShadowMat.map) {
           sharedPropShadowMat.map.userData.shared = false;

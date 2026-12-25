@@ -17,7 +17,12 @@ import {
   CharacterProfileModal,
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
-import { MonthlyRankingModal } from '@/components/worldmap/MonthlyRankingModal';
+import { ScreenCaptureModal } from '@/components/common/ScreenCaptureModal';
+import {
+  CapturedScreenResult,
+  requestArtpopScreenCapture,
+  triggerCapturedImageDownload,
+} from '@/lib/screenCapture';
 
 export interface FriendEntry {
   id: string;
@@ -53,8 +58,22 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
   }) => {
     const { user, playSfx } = useUser();
     const [searchTerm, setSearchTerm] = useState('');
-    const [isRankingOpen, setIsRankingOpen] = useState(false);
     const [isFriendsOpen, setIsFriendsOpen] = useState(false);
+    const [capturedScreen, setCapturedScreen] = useState<CapturedScreenResult | null>(null);
+    const [showCaptureFlash, setShowCaptureFlash] = useState(false);
+
+    const handleCaptureScreen = useCallback(() => {
+      playSfx('click');
+      const result = requestArtpopScreenCapture('ARTPOP_CUBE');
+      if (!result) {
+        alert('화면을 캡쳐할 수 없습니다. 잠시 후 다시 시도해주세요.');
+        return;
+      }
+      setShowCaptureFlash(true);
+      window.setTimeout(() => setShowCaptureFlash(false), 180);
+      triggerCapturedImageDownload(result.dataUrl, result.filename);
+      setCapturedScreen(result);
+    }, [playSfx]);
     const [friendsTab, setFriendsTab] = useState<'followers' | 'following'>('followers');
     const [friendsData, setFriendsData] = useState<{ followers: FriendEntry[]; following: FriendEntry[] }>(
       DEFAULT_FRIENDS_DATA
@@ -206,21 +225,10 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
 
     return (
       <>
+        {showCaptureFlash && (
+          <div className="fixed inset-0 z-[80] bg-white/75 pointer-events-none transition-opacity duration-150" />
+        )}
         <div className="flex flex-col items-end gap-2 pointer-events-auto ml-auto">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              playSfx('click');
-              setIsRankingOpen(true);
-            }}
-            className="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-white text-xs font-bold shadow-sm active:scale-95 border border-amber-300/60"
-          >
-            <span>🏆</span>
-            <span>랭킹</span>
-            <span className="text-[10px] font-medium text-amber-100">· 이달의 작가 / 후원자</span>
-          </button>
-
           <div className="relative w-64 sm:w-72">
             <div className="bg-[#fffdf9] px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd2be] flex items-center gap-2 w-full">
               <span className="text-stone-400 text-sm">🔍</span>
@@ -443,6 +451,18 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCaptureScreen();
+            }}
+            className="w-64 sm:w-72 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#fffdf9] hover:bg-[#f5efe6] text-[#4a3525] text-xs font-bold shadow-sm border border-[#dfd2be] active:scale-95"
+          >
+            <span>📸</span>
+            <span>화면 캡쳐</span>
+          </button>
         </div>
 
         {selectedCharProfile && (
@@ -478,81 +498,17 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
           }}
           onVisitSpace={(targetId) => {
             setSelectedCharProfile(null);
-            setIsRankingOpen(false);
             handleVisitFriend(targetId);
           }}
           onClose={() => setSelectedCharProfile(null)}
         />
         )}
 
-        {isRankingOpen && (
-        <MonthlyRankingModal
-          isOpen={isRankingOpen}
-          onClose={() => setIsRankingOpen(false)}
-          artists={artists}
-          onVisitArtist={(targetArtist) => onEnterGallery(targetArtist)}
-          onSelectArtistProfile={(entry) => {
-            const matched = entry.artist || artists.find((a) => a.id === entry.artistId);
-            if (matched) {
-              setSelectedCharProfile({
-                id: matched.id,
-                userId: matched.userId,
-                name: matched.nickname || matched.name,
-                buildingName: matched.buildingName,
-                isUserRoom: Boolean(matched.isUserRoom),
-                isSelf: Boolean(
-                  user &&
-                    (user.artistId === matched.id ||
-                      (matched.userId && user.id === matched.userId) ||
-                      user.nickname === matched.nickname ||
-                      user.nickname === matched.name)
-                ),
-                bio: matched.bio,
-                statement: matched.statement,
-                characterCustom: matched.characterCustom,
-              });
-            } else {
-              setSelectedCharProfile({
-                id: entry.artistId,
-                name: entry.name,
-                buildingName: entry.buildingName,
-                isUserRoom: false,
-                isSelf: Boolean(user && (user.artistId === entry.artistId || user.nickname === entry.name)),
-                bio: '',
-                statement: '방문을 환영합니다!',
-              });
-            }
-          }}
-          onSelectSponsorNickname={(nickname) => {
-            const matched = artists.find(
-              (a) => a.nickname === nickname || a.name === nickname
-            );
-            if (matched) {
-              setSelectedCharProfile({
-                id: matched.id,
-                userId: matched.userId,
-                name: matched.nickname || matched.name,
-                buildingName: matched.buildingName,
-                isUserRoom: Boolean(matched.isUserRoom),
-                isSelf: Boolean(user && (user.artistId === matched.id || user.nickname === nickname)),
-                bio: matched.bio,
-                statement: matched.statement,
-                characterCustom: matched.characterCustom,
-              });
-            } else {
-              setSelectedCharProfile({
-                id: nickname,
-                name: nickname,
-                buildingName: `${nickname}의 큐브`,
-                isUserRoom: true,
-                isSelf: Boolean(user && user.nickname === nickname),
-                bio: '',
-                statement: '방문을 환영합니다!',
-              });
-            }
-          }}
+        <ScreenCaptureModal
+          capture={capturedScreen}
+          onClose={() => setCapturedScreen(null)}
+          onSfxClick={() => playSfx('click')}
         />
-        )}
       </>
     );
   }

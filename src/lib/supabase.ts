@@ -2229,6 +2229,28 @@ export async function fetchSingleProfileFromSupabase(
   }
 }
 
+export async function verifyAccountPasswordInSupabase(
+  username: string,
+  pw: string
+): Promise<'ok' | 'invalid' | 'unavailable'> {
+  if (!supabase) return 'unavailable';
+  const cleanUser = String(username || '').trim();
+  const cleanPw = String(pw || '').trim();
+  if (!cleanUser || !cleanPw) return 'invalid';
+  try {
+    const expectedHash = await hashAccountPassword(cleanUser, cleanPw);
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('artpop_verify_login', {
+      p_username: cleanUser,
+      p_password_hash: expectedHash,
+    });
+    if (rpcErr) return 'unavailable';
+    const authResult = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    return authResult && authResult.ok ? 'ok' : 'invalid';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function loginProfileInSupabase(
   username: string,
   pw: string

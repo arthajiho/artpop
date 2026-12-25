@@ -254,7 +254,7 @@ export default function LoginPage() {
       return false;
     }
     if (!PHONE_010_REGEX.test(cleanPhone)) {
-      setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
+      setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)');
       return false;
     }
     if (suPw.trim() !== suPwConfirm.trim()) {
@@ -294,7 +294,7 @@ export default function LoginPage() {
     try {
       const cleanPhone = suPhone.replace(/\D/g, '');
       if (!PHONE_010_REGEX.test(cleanPhone)) {
-        setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
+        setSignupError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)');
         setSignupStep('info');
         return;
       }
@@ -340,7 +340,7 @@ export default function LoginPage() {
       return false;
     }
     if (!PHONE_010_REGEX.test(cleanPhone)) {
-      setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
+      setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)');
       return false;
     }
     if (artPw.trim() !== artPwConfirm.trim()) {
@@ -437,7 +437,7 @@ export default function LoginPage() {
       const cleanHomepage = artHomepage.trim();
 
       if (!PHONE_010_REGEX.test(cleanPhone)) {
-        setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678 또는 01012345678)');
+        setArtistError('핸드폰번호는 010을 포함하여 숫자 11자리로 입력해주세요. (예: 010-1234-5678)');
         setArtistSignupStep('info');
         return;
       }
@@ -531,9 +531,11 @@ export default function LoginPage() {
       >
         {/* Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#fef3c7] text-[#92400e] text-xs font-bold mb-3 border border-[#fde68a]">
-            🍂 Autumn Cottage Art Gallery
-          </div>
+          {activeTab !== 'login' && (
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#fef3c7] text-[#92400e] text-xs font-bold mb-3 border border-[#fde68a]">
+              ART POP
+            </div>
+          )}
           <h1 className="text-2xl sm:text-3xl font-bold text-[#4a3525] tracking-tight">
             {activeTab === 'login'
               ? 'ART POP 로그인'
@@ -1018,7 +1020,7 @@ export default function LoginPage() {
                     required
                     value={suPhone}
                     onChange={(e) => setSuPhone(e.target.value.replace(/[^0-9-]/g, '').slice(0, 13))}
-                    placeholder="010-1234-5678 또는 01012345678"
+                    placeholder="010-1234-5678"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -1259,7 +1261,7 @@ export default function LoginPage() {
                     required
                     value={artPhone}
                     onChange={(e) => setArtPhone(e.target.value.replace(/[^0-9-]/g, '').slice(0, 13))}
-                    placeholder="010-1234-5678 또는 01012345678"
+                    placeholder="010-1234-5678"
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] focus:border-[#7c4f24] outline-none text-stone-900"
                   />
                 </div>
@@ -1527,8 +1529,7 @@ export default function LoginPage() {
                 }}
                 className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-amber-500/60 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold transition-all flex items-center justify-between cursor-pointer"
               >
-                <span className="flex items-center gap-2">
-                  <span className="text-base">🎨</span>
+                <span className="flex items-center">
                   <span>작가로 작품을 전시하고 싶으신가요?</span>
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px]">
