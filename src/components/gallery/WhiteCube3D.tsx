@@ -68,10 +68,16 @@ import {
   preloadArtworkImages,
 } from '@/lib/artworkImageCache';
 import { clampArtworkWallY, resolveGalleryArtworkLayout } from '@/lib/artworkWallLayout';
+import {
+  getOrCreateSharedLpTexture,
+  isMusicArtworkItem,
+  parseMusicLink,
+} from '@/lib/musicArtwork';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
 import { DEFAULT_CHAR_CUSTOM } from '@/lib/defaultCharCustom';
 import { CharacterProfileTarget } from '@/components/worldmap/CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
+import { emitChatHistoryMessage } from '@/components/common/ChatBarWithHistory';
 import { CAPTURE_CANVAS_EVENT, ArtpopCaptureEventDetail } from '@/lib/screenCapture';
 
 interface WhiteCube3DProps {
@@ -634,11 +640,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     () =>
       JSON.stringify({
         artistLabel: artist.nickname || artist.name || '',
+        artistField: artist.artistField || '',
         artworks: (artist.artworks || []).map((aw) => ({
           id: aw.id,
           title: aw.title,
           medium: aw.medium,
           imageUrl: aw.imageUrl,
+          musicUrl: aw.musicUrl || '',
+          musicPlatform: aw.musicPlatform || '',
+          isMusicArtwork: Boolean(aw.isMusicArtwork),
           wall: aw.wall,
           wallPosition: aw.wallPosition,
           wallY: typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? Number(aw.wallY.toFixed(3)) : null,
@@ -647,7 +657,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           frameStyle: aw.frameStyle || 'none',
         })),
       }),
-    [artist.nickname, artist.name, artist.artworks]
+    [artist.nickname, artist.name, artist.artistField, artist.artworks]
   );
   const wallPosterVisualKey = `${artist.nickname || artist.name}|${artist.buildingName || ''}|${artist.bio || ''}|${artist.statement || ''}|${artist.themeColor || ''}|${(artist.artworks || []).length}`;
   const [sponsorExpiryTick, setSponsorExpiryTick] = useState(0);
@@ -2514,11 +2524,13 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
     };
 
-    const handlePeerChat = (peerId: string, text: string) => {
+    const handlePeerChat = (peerId: string, text: string, senderNickname?: string) => {
       const peer = remotePeers.get(peerId);
       if (peer) {
         peer.rig.showSpeechBubble(text);
       }
+      const displaySender = String(senderNickname || peer?.nickname || '관람객').trim() || '관람객';
+      emitChatHistoryMessage(`gallery:${normalizeArtistUuid(artist.id)}`, displaySender, text, false);
     };
 
     const handlePeerLeave = (leftPeerId: string, leftUserId?: string) => {
@@ -2681,7 +2693,8 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const safeWall: 'north' | 'south' | 'west' =
         aw.wall === 'south' || aw.wall === 'west' ? aw.wall : 'north';
       const frameStyle: ArtworkFrameStyle = aw.frameStyle || 'none';
-      const sig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${frameStyle}|${aw.imageUrl || ''}`;
+      const isMusicPreview = isMusicArtworkItem(aw, latestArtistRef.current);
+      const sig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${frameStyle}|${isMusicPreview ? 'lp' : 'art'}|${aw.imageUrl || ''}|${aw.musicUrl || ''}`;
 
       if (sig === artworkPreviewSignature && artworkPreviewGroup.userData.pickMesh) {
         // Restore pick mesh on re-entry for the same artwork so 2nd+ drags always work
@@ -2710,43 +2723,115 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         }
 
         const canvasDepth = 0.044;
-        const previewEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
-        const previewFaceMat = new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          map: getSharedWhitePlaceholderTexture(),
-          roughness: 0.42,
-        });
+        if (isMusicPreview) {
+          const lpRadius = Math.max(0.14, Math.min(artW, artH) * 0.48);
+          const lpDepth = 0.022;
+          const lpPlatform =
+            aw.musicPlatform || (aw.musicUrl ? parseMusicLink(aw.musicUrl).platform : undefined);
+          const lpLabelOpts = {
+            title: aw.title || '',
+            artistName: latestArtistRef.current.nickname || latestArtistRef.current.name || '',
+            platform: lpPlatform,
+          };
+          const defaultLpTex = getOrCreateSharedLpTexture(
+            `default:${lpPlatform || 'lp'}:${lpLabelOpts.title}:${lpLabelOpts.artistName}`,
+            null,
+            isCustomCube,
+            lpLabelOpts
+          );
+          const lpRimMat = new THREE.MeshStandardMaterial({
+            color: 0x161618,
+            roughness: 0.28,
+            metalness: 0.14,
+          });
+          const lpFaceMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: defaultLpTex,
+            roughness: 0.3,
+            metalness: 0.08,
+          });
+          const lpBaseZ = frameStyle !== 'none' ? canvasDepth + 0.004 : 0.004;
+          if (frameStyle !== 'none') {
+            const backMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.72 });
+            const backBox = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), backMat);
+            backBox.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+            artworkPreviewGroup.add(backBox);
+            appendArtworkFrameToGroup(artworkPreviewGroup, artW, artH, canvasDepth, frameStyle);
+          }
+          const lpBody = new THREE.Mesh(new THREE.CylinderGeometry(lpRadius, lpRadius, lpDepth, 48), lpRimMat);
+          lpBody.rotation.x = Math.PI / 2;
+          lpBody.position.set(0, 0, lpBaseZ + lpDepth * 0.5);
+          artworkPreviewGroup.add(lpBody);
 
-        if (aw.imageUrl) {
-          const loadUrl = aw.imageUrl;
-          const expectedSig = sig;
-          const cachedPreviewImg = getCachedArtworkImage(loadUrl);
-          if (cachedPreviewImg && cachedPreviewImg.complete && cachedPreviewImg.naturalWidth > 0) {
-            const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, cachedPreviewImg, isCustomCube);
-            artworkPreviewTex = sharedTex;
-            previewFaceMat.map = sharedTex;
-            previewFaceMat.needsUpdate = true;
-          } else {
-            loadArtworkImageDeduped(loadUrl, 'high').then((loadedImg) => {
-              if (!loadedImg || isSceneDisposed || artworkPreviewSignature !== expectedSig) return;
-              const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, loadedImg, isCustomCube);
+          const lpFace = new THREE.Mesh(new THREE.CircleGeometry(lpRadius * 0.992, 48), lpFaceMat);
+          lpFace.position.set(0, 0, lpBaseZ + lpDepth + 0.002);
+          artworkPreviewGroup.add(lpFace);
+          artworkPreviewPickMesh = lpFace;
+          artworkPreviewGroup.userData.pickMesh = lpFace;
+
+          if (aw.imageUrl) {
+            const loadUrl = aw.imageUrl;
+            const expectedSig = sig;
+            const applyPreviewLpCover = (imgEl: HTMLImageElement) => {
+              const coverTex = getOrCreateSharedLpTexture(
+                `cover:${loadUrl}`,
+                imgEl,
+                isCustomCube,
+                lpLabelOpts
+              );
+              artworkPreviewTex = coverTex;
+              lpFaceMat.map = coverTex;
+              lpFaceMat.needsUpdate = true;
+            };
+            const cachedPreviewImg = getCachedArtworkImage(loadUrl);
+            if (cachedPreviewImg && cachedPreviewImg.complete && cachedPreviewImg.naturalWidth > 0) {
+              applyPreviewLpCover(cachedPreviewImg);
+            } else {
+              loadArtworkImageDeduped(loadUrl, 'high').then((loadedImg) => {
+                if (!loadedImg || isSceneDisposed || artworkPreviewSignature !== expectedSig) return;
+                applyPreviewLpCover(loadedImg);
+              });
+            }
+          }
+        } else {
+          const previewEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.62 });
+          const previewFaceMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: getSharedWhitePlaceholderTexture(),
+            roughness: 0.42,
+          });
+
+          if (aw.imageUrl) {
+            const loadUrl = aw.imageUrl;
+            const expectedSig = sig;
+            const cachedPreviewImg = getCachedArtworkImage(loadUrl);
+            if (cachedPreviewImg && cachedPreviewImg.complete && cachedPreviewImg.naturalWidth > 0) {
+              const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, cachedPreviewImg, isCustomCube);
               artworkPreviewTex = sharedTex;
               previewFaceMat.map = sharedTex;
               previewFaceMat.needsUpdate = true;
-            });
+            } else {
+              loadArtworkImageDeduped(loadUrl, 'high').then((loadedImg) => {
+                if (!loadedImg || isSceneDisposed || artworkPreviewSignature !== expectedSig) return;
+                const sharedTex = getOrCreateSharedArtworkTexture(loadUrl, loadedImg, isCustomCube);
+                artworkPreviewTex = sharedTex;
+                previewFaceMat.map = sharedTex;
+                previewFaceMat.needsUpdate = true;
+              });
+            }
           }
+
+          const cMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(artW, artH, canvasDepth),
+            [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFaceMat, previewEdgeMat]
+          );
+          cMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+          artworkPreviewGroup.add(cMesh);
+          artworkPreviewPickMesh = cMesh;
+          artworkPreviewGroup.userData.pickMesh = cMesh;
+
+          appendArtworkFrameToGroup(artworkPreviewGroup, artW, artH, canvasDepth, frameStyle);
         }
-
-        const cMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(artW, artH, canvasDepth),
-          [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFaceMat, previewEdgeMat]
-        );
-        cMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
-        artworkPreviewGroup.add(cMesh);
-        artworkPreviewPickMesh = cMesh;
-        artworkPreviewGroup.userData.pickMesh = cMesh;
-
-        appendArtworkFrameToGroup(artworkPreviewGroup, artW, artH, canvasDepth, frameStyle);
 
         // Glowing placement outline frame (emerald = installable, rose = overlap/wall full)
         const extraPad = frameStyle === 'none' ? 0.045 : 0.095;
@@ -2932,54 +3017,159 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           artGroup.add(labelCard);
         }
 
-        // Subtle recessed shadow plate behind the protruding frameless canvas
-        const shadowPlate = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
-          canvasBackShadowMat
-        );
-        shadowPlate.position.set(0, 0, 0.004);
-        artGroup.add(shadowPlate);
+        const isLpMusicWork = isMusicArtworkItem(art, curArtist);
+        let clickableMesh: THREE.Mesh;
 
-        // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
-        // Start with shared 1x1 white placeholder map so Three.js compiles USE_MAP once (zero 18-light shader stutter on image arrival)
-        const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
-        const canvasMat = new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          map: getSharedWhitePlaceholderTexture(),
-          roughness: 0.42,
-        });
-        const applyImgToCanvas = (imgEl: HTMLImageElement) => {
-          const tex = getOrCreateSharedArtworkTexture(art.imageUrl, imgEl, isCustomCube);
-          canvasMat.map = tex;
-          canvasMat.needsUpdate = true;
-        };
-        const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
-        const cachedImg = getCachedArtworkImage(art.imageUrl);
-        if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
-          applyImgToCanvas(cachedImg);
-        } else {
-          loadArtworkImageDeduped(art.imageUrl, wallPrio).then((loadedImg) => {
-            if (!loadedImg || isSceneDisposed || myArtGen !== artworkBuildGen) return;
-            applyImgToCanvas(loadedImg);
+        if (isLpMusicWork) {
+          const lpRadius = Math.max(0.14, Math.min(artW, artH) * 0.48);
+          const lpDepth = 0.022;
+          const lpFrameStyle = art.frameStyle || 'none';
+          const lpBaseZ = lpFrameStyle !== 'none' ? canvasDepth + 0.004 : 0.004;
+          const lpPlatform =
+            art.musicPlatform || (art.musicUrl ? parseMusicLink(art.musicUrl).platform : undefined);
+          const lpLabelOpts = {
+            title: cleanTitle,
+            artistName: curArtist.nickname || curArtist.name || '',
+            platform: lpPlatform,
+          };
+
+          if (lpFrameStyle !== 'none') {
+            // Framed Vinyl Record Shadow-Box (화이트 / 우드 / 블랙)
+            const shadowPlate = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+              canvasBackShadowMat
+            );
+            shadowPlate.position.set(0, 0, 0.004);
+            artGroup.add(shadowPlate);
+
+            const matBacking = new THREE.Mesh(
+              new THREE.BoxGeometry(artW, artH, canvasDepth),
+              new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.72 })
+            );
+            matBacking.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+            matBacking.castShadow = true;
+            matBacking.receiveShadow = true;
+            artGroup.add(matBacking);
+            appendArtworkFrameToGroup(artGroup, artW, artH, canvasDepth, lpFrameStyle);
+          } else {
+            // Soft circular recessed wall shadow behind pure floating LP vinyl disc
+            const circShadow = new THREE.Mesh(
+              new THREE.CircleGeometry(lpRadius * 0.99, 40),
+              canvasBackShadowMat
+            );
+            circShadow.position.set(0, -0.008, 0.002);
+            artGroup.add(circShadow);
+          }
+
+          const defaultLpTex = getOrCreateSharedLpTexture(
+            `default:${lpPlatform || 'lp'}:${lpLabelOpts.title}:${lpLabelOpts.artistName}`,
+            null,
+            isCustomCube,
+            lpLabelOpts
+          );
+          const lpRimMat = new THREE.MeshStandardMaterial({
+            color: 0x161618,
+            roughness: 0.28,
+            metalness: 0.14,
           });
+          const lpFaceMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: defaultLpTex,
+            roughness: 0.3,
+            metalness: 0.08,
+          });
+
+          const lpBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(lpRadius, lpRadius, lpDepth, 48),
+            lpRimMat
+          );
+          lpBody.rotation.x = Math.PI / 2;
+          lpBody.position.set(0, 0, lpBaseZ + lpDepth * 0.5);
+          lpBody.castShadow = true;
+          lpBody.receiveShadow = true;
+          artGroup.add(lpBody);
+
+          const lpFace = new THREE.Mesh(
+            new THREE.CircleGeometry(lpRadius * 0.992, 48),
+            lpFaceMat
+          );
+          lpFace.position.set(0, 0, lpBaseZ + lpDepth + 0.002);
+          artGroup.add(lpFace);
+          clickableMesh = lpFace;
+
+          if (art.imageUrl && art.imageUrl.trim()) {
+            const applyLpCover = (imgEl: HTMLImageElement) => {
+              const coverTex = getOrCreateSharedLpTexture(
+                `cover:${art.imageUrl}`,
+                imgEl,
+                isCustomCube,
+                lpLabelOpts
+              );
+              lpFaceMat.map = coverTex;
+              lpFaceMat.needsUpdate = true;
+            };
+            const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
+            const cachedImg = getCachedArtworkImage(art.imageUrl);
+            if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+              applyLpCover(cachedImg);
+            } else {
+              loadArtworkImageDeduped(art.imageUrl, wallPrio).then((loadedImg) => {
+                if (!loadedImg || isSceneDisposed || myArtGen !== artworkBuildGen) return;
+                applyLpCover(loadedImg);
+              });
+            }
+          }
+        } else {
+          // Subtle recessed shadow plate behind the protruding frameless canvas
+          const shadowPlate = new THREE.Mesh(
+            new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+            canvasBackShadowMat
+          );
+          shadowPlate.position.set(0, 0, 0.004);
+          artGroup.add(shadowPlate);
+
+          // Frameless 3D Protruding Canvas Block (테두리 없이 벽에서 살짝 튀어나온 입체 캔버스)
+          // Start with shared 1x1 white placeholder map so Three.js compiles USE_MAP once (zero 18-light shader stutter on image arrival)
+          const canvasGeo = new THREE.BoxGeometry(artW, artH, canvasDepth);
+          const canvasMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: getSharedWhitePlaceholderTexture(),
+            roughness: 0.42,
+          });
+          const applyImgToCanvas = (imgEl: HTMLImageElement) => {
+            const tex = getOrCreateSharedArtworkTexture(art.imageUrl, imgEl, isCustomCube);
+            canvasMat.map = tex;
+            canvasMat.needsUpdate = true;
+          };
+          const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
+          const cachedImg = getCachedArtworkImage(art.imageUrl);
+          if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+            applyImgToCanvas(cachedImg);
+          } else if (art.imageUrl) {
+            loadArtworkImageDeduped(art.imageUrl, wallPrio).then((loadedImg) => {
+              if (!loadedImg || isSceneDisposed || myArtGen !== artworkBuildGen) return;
+              applyImgToCanvas(loadedImg);
+            });
+          }
+
+          const canvasMaterials = [
+            canvasEdgeMat, // +X right edge
+            canvasEdgeMat, // -X left edge
+            canvasEdgeMat, // +Y top edge
+            canvasEdgeMat, // -Y bottom edge
+            canvasMat,     // +Z front artwork face
+            canvasEdgeMat, // -Z back face
+          ];
+          const canvasMesh = new THREE.Mesh(canvasGeo, canvasMaterials);
+          canvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+          canvasMesh.castShadow = true;
+          canvasMesh.receiveShadow = true;
+          artGroup.add(canvasMesh);
+          clickableMesh = canvasMesh;
+
+          // Optional 3D gallery frame molding (없음 / 화이트 / 우드 / 블랙)
+          appendArtworkFrameToGroup(artGroup, artW, artH, canvasDepth, art.frameStyle || 'none');
         }
-
-        const canvasMaterials = [
-          canvasEdgeMat, // +X right edge
-          canvasEdgeMat, // -X left edge
-          canvasEdgeMat, // +Y top edge
-          canvasEdgeMat, // -Y bottom edge
-          canvasMat,     // +Z front artwork face
-          canvasEdgeMat, // -Z back face
-        ];
-        const canvasMesh = new THREE.Mesh(canvasGeo, canvasMaterials);
-        canvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.004);
-        canvasMesh.castShadow = true;
-        canvasMesh.receiveShadow = true;
-        artGroup.add(canvasMesh);
-
-        // Optional 3D gallery frame molding (없음 / 화이트 / 우드 / 블랙)
-        appendArtworkFrameToGroup(artGroup, artW, artH, canvasDepth, art.frameStyle || 'none');
 
         const activeDraft = artworkPlacementRef.current.draft;
         if (activeDraft && activeDraft.mode === 'edit' && activeDraft.artwork.id === art.id) {
@@ -2990,7 +3180,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         artworkContentGroup.add(artGroup);
 
         clickableObjectsRef.current.push({
-          mesh: canvasMesh,
+          mesh: clickableMesh,
           type: 'artwork',
           data: art,
         });

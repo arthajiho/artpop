@@ -692,7 +692,7 @@
       </div>
 
       <!-- Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad -->
-      <div id="wmMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[74px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
+      <div id="wmMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[124px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
         <div id="wmJoystickPad" role="application" aria-label="이동 조이스틱" style="touch-action: none;" class="relative w-28 h-28 rounded-full border-2 bg-[#fffaf2]/65 border-[#c7a57a]/90 flex items-center justify-center shadow-lg transition-colors">
           <div class="absolute inset-3 rounded-full border border-[#b59164]/35 pointer-events-none"></div>
           <span class="absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▲</span>
@@ -708,20 +708,25 @@
         </button>
       </div>
 
-      <!-- Bottom Center: Character Live Chat Input Bar on Village Roadmap -->
-      <form onsubmit="handleWorldMapChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
-        <span class="text-sm">💬</span>
-        <input type="text" id="worldMapChatInput" maxlength="40"
-          onkeydown="handleGalleryChatInputKeyDown(event)"
-          placeholder="대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)..."
-          class="flex-1 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
-        <button type="submit" id="worldMapChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95">
-          말하기
-        </button>
-      </form>
+      <!-- Bottom Center: 2-Row Chat History + Korean-Default Character Live Chat Input Bar on Village Roadmap -->
+      <div onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 min-w-[260px] z-30 flex flex-col gap-1.5">
+        <div id="worldMapChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
+          <div class="h-full flex items-center text-[11px] text-stone-400">지난 대화가 여기에 표시돼요</div>
+        </div>
+        <form onsubmit="handleWorldMapChatSubmit(event)" class="flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
+          <span class="text-sm">💬</span>
+          <input type="text" id="worldMapChatInput" lang="ko" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="ime-mode: active;" maxlength="40"
+            onkeydown="handleGalleryChatInputKeyDown(event)"
+            placeholder="한글로 대화를 입력해 보세요 (Enter)..."
+            class="flex-1 min-w-0 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
+          <button type="submit" id="worldMapChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95 flex-shrink-0">
+            말하기
+          </button>
+        </form>
+      </div>
 
       <!-- Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Landmarks + Artist's Own Cube if on roadmap) -->
-      <div class="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+      <div class="absolute bottom-[124px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
         <div class="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
           <div class="flex items-center justify-between mb-1 px-0.5 gap-1">
             <span class="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
@@ -862,7 +867,7 @@
       </div>
 
       <!-- Action Buttons on Bottom Left (마을 로드맵으로, 전시서문, 응원 방명록 탭 제거) -->
-      <div class="absolute bottom-[198px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
+      <div class="absolute bottom-[248px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
         <span id="btnStatementLabel" class="hidden" style="display: none !important;">전시 서문</span>
         <span id="guestbookCount" class="hidden" style="display: none !important;">0</span>
         <button id="btnGiftToRoomOwner" onclick="openRoomGiftModal()" class="hidden items-center gap-2 px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm active:scale-95">
@@ -872,7 +877,7 @@
       </div>
 
       <!-- Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad -->
-      <div id="gMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[74px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
+      <div id="gMobileJoystickZone" class="mobile-joystick-zone hidden absolute bottom-[124px] left-4 sm:bottom-6 sm:left-6 z-30 items-end gap-2.5 select-none" style="touch-action: none;" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()">
         <div id="gJoystickPad" role="application" aria-label="이동 조이스틱" style="touch-action: none;" class="relative w-28 h-28 rounded-full border-2 bg-[#fffaf2]/65 border-[#c7a57a]/90 flex items-center justify-center shadow-lg transition-colors">
           <div class="absolute inset-3 rounded-full border border-[#b59164]/35 pointer-events-none"></div>
           <span class="absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] text-[#7c4f24]/60 pointer-events-none leading-none">▲</span>
@@ -893,17 +898,22 @@
         <!-- Rendered via JS -->
       </div>
 
-      <!-- Bottom Center: Character Live Chat Input Bar -->
-      <form id="galleryChatBarForm" onsubmit="handleGalleryChatSubmit(event)" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
-        <span class="text-sm">💬</span>
-        <input type="text" id="galleryChatInput" maxlength="40"
-          onkeydown="handleGalleryChatInputKeyDown(event)"
-          placeholder="대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)..."
-          class="flex-1 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
-        <button type="submit" id="galleryChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95">
-          말하기
-        </button>
-      </form>
+      <!-- Bottom Center: 2-Row Chat History + Korean-Default Character Live Chat Input Bar -->
+      <div id="galleryChatBarForm" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 min-w-[260px] z-30 flex flex-col gap-1.5">
+        <div id="galleryChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
+          <div class="h-full flex items-center text-[11px] text-stone-400">지난 대화가 여기에 표시돼요</div>
+        </div>
+        <form onsubmit="handleGalleryChatSubmit(event)" class="flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
+          <span class="text-sm">💬</span>
+          <input type="text" id="galleryChatInput" lang="ko" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="ime-mode: active;" maxlength="40"
+            onkeydown="handleGalleryChatInputKeyDown(event)"
+            placeholder="한글로 대화를 입력해 보세요 (Enter)..."
+            class="flex-1 min-w-0 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
+          <button type="submit" id="galleryChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95 flex-shrink-0">
+            말하기
+          </button>
+        </form>
+      </div>
 
     </section>
 
@@ -1043,8 +1053,22 @@
         </div>
 
         <div id="modalArtTransformWrap" style="transform: translate(0px, 0px) scale(1); transition: transform 0.14s ease-out;" class="relative flex items-center justify-center max-w-full max-h-full">
-          <div class="relative shadow-2xl overflow-hidden bg-black">
+          <div id="modalArtCanvasWrap" class="relative shadow-2xl overflow-hidden bg-black">
             <img id="modalArtImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="max-h-[30vh] sm:max-h-[42vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none" />
+          </div>
+          <div id="modalArtLpWrap" class="hidden relative w-[220px] h-[220px] sm:w-[300px] sm:h-[300px] md:w-[420px] md:h-[420px] rounded-full shadow-2xl items-center justify-center overflow-hidden border-[3px] border-white/15 select-none pointer-events-none" style="background: repeating-radial-gradient(circle at center, #111113 0px, #111113 3px, #1f1f23 4px, #121215 6px);">
+            <div class="absolute inset-0 rounded-full pointer-events-none" style="background: conic-gradient(from -45deg, rgba(255,255,255,0.16) 0deg 35deg, transparent 55deg 180deg, rgba(255,255,255,0.12) 180deg 215deg, transparent 235deg 360deg);"></div>
+            <div id="modalArtLpCoverWrap" class="hidden relative z-10 w-[62%] h-[62%] rounded-full overflow-hidden border-2 border-white/30 shadow-inner bg-black">
+              <img id="modalArtLpCoverImg" src="" alt="" crossorigin="anonymous" decoding="async" draggable="false" class="w-full h-full object-cover" />
+            </div>
+            <div id="modalArtLpDefaultLabel" class="relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900">
+              <span class="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase opacity-90">ART POP LP</span>
+              <span id="modalArtLpLabelTitle" class="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1">무제</span>
+              <span id="modalArtLpLabelArtist" class="text-[9px] sm:text-[10px] opacity-85 truncate max-w-full mt-0.5">작가</span>
+            </div>
+            <div class="absolute z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#181718] border border-white/35 flex items-center justify-center">
+              <div class="w-2.5 h-2.5 rounded-full bg-[#f3efe8]"></div>
+            </div>
           </div>
         </div>
 
@@ -1066,6 +1090,18 @@
           </div>
           <h2 id="modalArtTitle" class="text-xl sm:text-2xl font-bold text-[#4a3525] tracking-tight mb-1">작품 제목</h2>
           <p id="modalArtMedium" class="text-xs text-stone-500 font-medium mb-4">Oil on canvas</p>
+
+          <div id="modalArtMusicLinkWrap" class="hidden mb-4 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span id="modalArtMusicBadge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-red-600">YouTube</span>
+              <span class="text-[10px] font-semibold text-[#8c735e]">음원 링크</span>
+            </div>
+            <a id="modalArtMusicCta" href="#" target="_blank" rel="noopener noreferrer" onclick="playTone('click')" class="w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 bg-red-600 hover:bg-red-700">
+              <span id="modalArtMusicCtaText">YouTube에서 음악 듣기</span>
+              <span>↗</span>
+            </a>
+            <a id="modalArtMusicRawLink" href="#" target="_blank" rel="noopener noreferrer" class="block text-[11px] text-[#6b5038] hover:text-[#4a3525] underline break-all"></a>
+          </div>
 
           <div id="modalArtDescWrap" class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
             <h4 id="modalArtDescHeading" class="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">작품 설명</h4>
@@ -1431,17 +1467,25 @@
                 <input type="text" id="stArtMedium" value="" placeholder="재료/기법" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
               </div>
               <div class="grid grid-cols-3 gap-2.5">
-                <input type="text" id="stArtYear" value="" placeholder="제작연도" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                <input type="text" id="stArtYear" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 4)" oncompositionend="sanitizeStudioDigitsInput(this, 4)" onpaste="handleStudioDigitsPaste(event, this, 4)" placeholder="제작연도" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                 <div class="relative">
-                  <input type="number" id="stArtWidthCm" required min="10" max="580" value="" oninput="renderStudio4WallElevation()" placeholder="가로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtWidthCm" inputmode="numeric" pattern="[0-9]*" maxlength="3" required value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" oncompositionend="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" onpaste="handleStudioDigitsPaste(event, this, 3, true)" placeholder="가로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">가로 cm*</span>
                 </div>
                 <div class="relative">
-                  <input type="number" id="stArtHeightCm" required min="10" max="280" value="" oninput="renderStudio4WallElevation()" placeholder="세로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtHeightCm" inputmode="numeric" pattern="[0-9]*" maxlength="3" required value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" oncompositionend="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" onpaste="handleStudioDigitsPaste(event, this, 3, true)" placeholder="세로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">세로 cm*</span>
                 </div>
               </div>
               <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
+              <div id="stArtMusicUrlWrap" class="hidden p-3 rounded-xl bg-[#f7f2ea] border border-[#dfd1bc] space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-[#4a3525] text-[11px]">음악 링크 (YouTube / SoundCloud) *</span>
+                  <span id="stArtMusicPlatformBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold text-white bg-red-600">YouTube 연결됨</span>
+                </div>
+                <input type="url" id="stArtMusicUrl" oninput="updateStudioMusicPlatformBadge()" placeholder="https://youtube.com/watch?v=... 또는 https://soundcloud.com/..." class="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24] text-xs" />
+                <p class="text-[10px] text-[#7b624d]">벽면에 기본 LP 음반으로 전시되며, 아래에 이미지를 등록하면 해당 이미지가 LP 중앙에 적용됩니다.</p>
+              </div>
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
                   <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; studioPendingWebpFile=null; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
@@ -1450,7 +1494,7 @@
                     <input type="file" id="stArtFile" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onchange="handleStudioArtFile(event)" class="hidden" />
                   </label>
                 </div>
-                <p class="text-[10px] text-[#8c735e]">JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)</p>
+                <p id="stArtImgHelperText" class="text-[10px] text-[#8c735e]">JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)</p>
               </div>
 
               <!-- Frame Style Selector (액자 설정: 없음/화이트/우드/블랙) -->
@@ -2533,7 +2577,7 @@
             .on('broadcast', { event: 'chat' }, ({ payload }) => {
               if (disposed) return;
               if (payload && payload.peerId && payload.peerId !== peerId && onPeerChat) {
-                onPeerChat(payload.peerId, String(payload.text || ''));
+                onPeerChat(payload.peerId, String(payload.text || ''), payload.nickname ? String(payload.nickname) : undefined);
               }
             })
             .on('broadcast', { event: 'sponsor' }, ({ payload }) => {
@@ -2706,7 +2750,7 @@
                 try { bcChannel.postMessage({ type: 'pos', peerId, userId: userId || '', payload }); } catch (e) {}
               }
             }
-            else if (msg.type === 'chat' && onPeerChat) onPeerChat(msg.peerId, String(msg.text || ''));
+            else if (msg.type === 'chat' && onPeerChat) onPeerChat(msg.peerId, String(msg.text || ''), msg.nickname ? String(msg.nickname) : undefined);
             else if (msg.type === 'sponsor' && onPeerSponsor) {
               const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
               const rec = sbNormalizeBroadcastSponsorHtml(msg.record || msg.payload, fallbackAid);
@@ -2806,10 +2850,10 @@
       const sendChatBubble = (text) => {
         if (disposed || leaveSent || !text) return;
         if (sbChannel && isSubscribed) {
-          sbChannel.send({ type: 'broadcast', event: 'chat', payload: { peerId, text } }).catch(() => {});
+          sbChannel.send({ type: 'broadcast', event: 'chat', payload: { peerId, nickname: currentNickname, text } }).catch(() => {});
         }
         if (bcChannel) {
-          try { bcChannel.postMessage({ type: 'chat', peerId, text }); } catch (e) {}
+          try { bcChannel.postMessage({ type: 'chat', peerId, nickname: currentNickname, text }); } catch (e) {}
         }
       };
 
@@ -3774,6 +3818,244 @@
       return 'none';
     }
 
+    function sbIsMusicArtistField(field) {
+      const f = String(field || '').trim();
+      return f === '가수' || f === '랩퍼' || f === '래퍼';
+    }
+
+    function sbIsMusicArtworkItem(aw, artistObj) {
+      if (!aw) return false;
+      return Boolean(
+        aw.isMusicArtwork ||
+        (aw.musicUrl && String(aw.musicUrl).trim().length > 0) ||
+        sbIsMusicArtistField(artistObj && artistObj.artistField)
+      );
+    }
+
+    function sbParseMusicLink(rawInput) {
+      const raw = String(rawInput || '').trim();
+      if (!raw) {
+        return { ok: false, url: '', error: '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 음악 링크를 입력해주세요.' };
+      }
+      const withProto = /^https?:\/\//i.test(raw) ? raw : ('https://' + raw);
+      let parsed;
+      try {
+        parsed = new URL(withProto);
+      } catch (e) {
+        return { ok: false, url: raw, error: '올바른 링크 주소 형식이 아닙니다. YouTube 또는 SoundCloud 주소를 입력해주세요.' };
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, url: raw, error: 'http 또는 https 형식의 YouTube / SoundCloud 링크만 등록할 수 있습니다.' };
+      }
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      if (host === 'youtu.be' || host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+        return { ok: true, url: parsed.toString(), platform: 'youtube', platformLabel: 'YouTube' };
+      }
+      if (host === 'soundcloud.com' || host === 'm.soundcloud.com' || host === 'on.soundcloud.com') {
+        return { ok: true, url: parsed.toString(), platform: 'soundcloud', platformLabel: 'SoundCloud' };
+      }
+      return { ok: false, url: raw, error: '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 링크만 등록할 수 있습니다.' };
+    }
+
+    function sbDrawLpVinylCanvas(canvas, coverImg, opts) {
+      const size = canvas.width;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const outerR = size * 0.485;
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = '#141210';
+      ctx.fillRect(0, 0, size, size);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.clip();
+
+      const baseGrad = ctx.createRadialGradient(cx, cy, outerR * 0.12, cx, cy, outerR);
+      baseGrad.addColorStop(0, '#222124');
+      baseGrad.addColorStop(0.55, '#141416');
+      baseGrad.addColorStop(0.92, '#0c0c0e');
+      baseGrad.addColorStop(1, '#262529');
+      ctx.fillStyle = baseGrad;
+      ctx.fillRect(0, 0, size, size);
+
+      const drawSheenWedge = (startDeg, endDeg, alpha) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((startDeg * Math.PI) / 180);
+        const spanRad = ((endDeg - startDeg) * Math.PI) / 180;
+        const sheenGrad = ctx.createRadialGradient(0, 0, outerR * 0.34, 0, 0, outerR);
+        sheenGrad.addColorStop(0, `rgba(255,255,255,${alpha * 0.35})`);
+        sheenGrad.addColorStop(0.5, `rgba(255,250,242,${alpha})`);
+        sheenGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, outerR, 0, spanRad);
+        ctx.closePath();
+        ctx.fillStyle = sheenGrad;
+        ctx.fill();
+        ctx.restore();
+      };
+      drawSheenWedge(-52, -16, 0.16);
+      drawSheenWedge(128, 164, 0.14);
+      drawSheenWedge(-40, -28, 0.12);
+      drawSheenWedge(140, 152, 0.10);
+
+      const hasCover = Boolean(coverImg && coverImg.complete && coverImg.naturalWidth > 0);
+      const labelR = hasCover ? outerR * 0.62 : outerR * 0.37;
+      const grooveStart = labelR + outerR * 0.035;
+      const grooveEnd = outerR * 0.965;
+      const grooveCount = hasCover ? 34 : 58;
+      for (let i = 0; i < grooveCount; i++) {
+        const t = i / Math.max(1, grooveCount - 1);
+        const r = grooveStart + t * (grooveEnd - grooveStart);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        const isTrackBreak = i > 4 && i < grooveCount - 4 && i % 14 === 0;
+        ctx.strokeStyle = isTrackBreak
+          ? 'rgba(255,255,255,0.12)'
+          : (i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.42)');
+        ctx.lineWidth = isTrackBreak ? Math.max(1.4, size * 0.0024) : Math.max(0.8, size * 0.0014);
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR - size * 0.006, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = Math.max(1.5, size * 0.005);
+      ctx.stroke();
+
+      if (hasCover && coverImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+        ctx.clip();
+        const nw = coverImg.naturalWidth || 1;
+        const nh = coverImg.naturalHeight || 1;
+        const diam = labelR * 2;
+        const scale = Math.max(diam / nw, diam / nh);
+        const dw = nw * scale;
+        const dh = nh * scale;
+        ctx.drawImage(coverImg, cx - dw * 0.5, cy - dh * 0.5, dw, dh);
+        const pressSheen = ctx.createLinearGradient(cx - labelR, cy - labelR, cx + labelR, cy + labelR);
+        pressSheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+        pressSheen.addColorStop(0.45, 'rgba(255,255,255,0)');
+        pressSheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+        ctx.fillStyle = pressSheen;
+        ctx.fillRect(cx - labelR, cy - labelR, diam, diam);
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = Math.max(2, size * 0.005);
+        ctx.stroke();
+      } else {
+        const lblGrad = ctx.createRadialGradient(cx - labelR * 0.2, cy - labelR * 0.25, labelR * 0.08, cx, cy, labelR);
+        if (opts && opts.platform === 'soundcloud') {
+          lblGrad.addColorStop(0, '#ffd4ad');
+          lblGrad.addColorStop(0.6, '#f97316');
+          lblGrad.addColorStop(1, '#c2410c');
+        } else if (opts && opts.platform === 'youtube') {
+          lblGrad.addColorStop(0, '#fecaca');
+          lblGrad.addColorStop(0.58, '#dc2626');
+          lblGrad.addColorStop(1, '#991b1b');
+        } else {
+          lblGrad.addColorStop(0, '#fde6b8');
+          lblGrad.addColorStop(0.62, '#d49449');
+          lblGrad.addColorStop(1, '#925420');
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+        ctx.fillStyle = lblGrad;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, labelR * 0.87, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,250,240,0.62)';
+        ctx.lineWidth = Math.max(1.5, size * 0.003);
+        ctx.stroke();
+
+        ctx.fillStyle = '#fffaf0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 ${Math.round(size * 0.026)}px sans-serif`;
+        ctx.fillText('ART POP LP', cx, cy - labelR * 0.46);
+        const safeTitle = String((opts && opts.title) || '').trim();
+        if (safeTitle) {
+          ctx.font = `700 ${Math.round(size * 0.030)}px sans-serif`;
+          ctx.fillText(safeTitle.slice(0, 14), cx, cy + labelR * 0.36);
+        }
+        const safeArtist = String((opts && opts.artistName) || '').trim();
+        ctx.fillStyle = 'rgba(255,250,240,0.88)';
+        ctx.font = `600 ${Math.round(size * 0.022)}px sans-serif`;
+        ctx.fillText(safeArtist ? safeArtist.slice(0, 16) : '33⅓ RPM • STEREO', cx, cy + labelR * 0.58);
+      }
+
+      const ringR = outerR * 0.075;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.fillStyle = hasCover ? 'rgba(18,18,20,0.88)' : '#231f1c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+      ctx.lineWidth = Math.max(1.5, size * 0.003);
+      ctx.stroke();
+
+      const holeR = outerR * 0.036;
+      ctx.beginPath();
+      ctx.arc(cx, cy, holeR, 0, Math.PI * 2);
+      ctx.fillStyle = '#f3efe8';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    let sbCachedDefaultLpDataUrl = '';
+    function sbGetDefaultLpDataUrl() {
+      if (sbCachedDefaultLpDataUrl) return sbCachedDefaultLpDataUrl;
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 512;
+        cv.height = 512;
+        sbDrawLpVinylCanvas(cv, null, {});
+        sbCachedDefaultLpDataUrl = cv.toDataURL('image/png');
+      } catch (e) {}
+      return sbCachedDefaultLpDataUrl;
+    }
+
+    function getOrCreateSharedLpTexHtml(cacheKey, coverImg, useSrgb, opts) {
+      window.__artpopSharedLpTexCache = window.__artpopSharedLpTexCache || new Map();
+      const cache = window.__artpopSharedLpTexCache;
+      const fullKey = `${useSrgb ? 'srgb' : 'lin'}:${cacheKey}`;
+      const isEphemeral = String(cacheKey || '').includes('blob:');
+      if (!isEphemeral && cache.has(fullKey)) {
+        const hit = cache.get(fullKey);
+        cache.delete(fullKey);
+        cache.set(fullKey, hit);
+        return hit;
+      }
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 512;
+      sbDrawLpVinylCanvas(cv, coverImg, opts || {});
+      const tex = new THREE.CanvasTexture(cv);
+      if (useSrgb && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      if (!isEphemeral) {
+        tex.userData = { shared: true };
+        if (cache.size >= 48) {
+          const oldest = cache.keys().next().value;
+          if (oldest) {
+            const oldTex = cache.get(oldest);
+            cache.delete(oldest);
+            try { if (oldTex) { oldTex.userData.shared = false; oldTex.dispose(); } } catch (e) {}
+          }
+        }
+        cache.set(fullKey, tex);
+      }
+      return tex;
+    }
+
     function sbArtworkToRow(artistId, aw) {
       const baseCounts = aw.sponsorships || {
         postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0,
@@ -3787,7 +4069,7 @@
         medium: aw.medium ?? '',
         dimensions: aw.dimensions ?? '',
         description: aw.desc ?? aw.description ?? '',
-        image_url: aw.imageUrl,
+        image_url: aw.imageUrl ?? '',
         wall: aw.wall || 'north',
         wall_position: Number(aw.wallPos ?? 0),
         width_meter: Number(aw.w ?? 1.2),
@@ -3795,7 +4077,10 @@
         sponsorship_count: {
           ...baseCounts,
           _frameStyle: sbNormalizeArtworkFrameStyle(aw.frameStyle),
-          ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? { _wallY: Number(aw.wallY.toFixed(3)) } : {})
+          ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? { _wallY: Number(aw.wallY.toFixed(3)) } : {}),
+          ...(aw.musicUrl && String(aw.musicUrl).trim() ? { _musicUrl: String(aw.musicUrl).trim() } : {}),
+          ...(aw.musicPlatform === 'youtube' || aw.musicPlatform === 'soundcloud' ? { _musicPlatform: aw.musicPlatform } : {}),
+          ...(aw.isMusicArtwork || (aw.musicUrl && String(aw.musicUrl).trim()) ? { _isMusic: true } : {})
         }
       };
     }
@@ -3818,6 +4103,9 @@
         w: Number(row.width_meter ?? 1.2),
         h: Number(row.height_meter ?? 1.5),
         frameStyle: sbNormalizeArtworkFrameStyle(row.frame_style || sc._frameStyle),
+        ...(typeof sc._musicUrl === 'string' && sc._musicUrl.trim() ? { musicUrl: sc._musicUrl.trim() } : {}),
+        ...(sc._musicPlatform === 'youtube' || sc._musicPlatform === 'soundcloud' ? { musicPlatform: sc._musicPlatform } : {}),
+        ...(sc._isMusic === true || (typeof sc._musicUrl === 'string' && sc._musicUrl.trim().length > 0) ? { isMusicArtwork: true } : {}),
         sponsorships: {
           postit: Number(sc.postit || 0),
           bouquet: Number(sc.bouquet || 0),
@@ -5344,7 +5632,10 @@
                     : {
                         ...(updatedArtwork.sponsorships || {}),
                         _frameStyle: sbNormalizeArtworkFrameStyle(updatedArtwork.frameStyle),
-                        ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {})
+                        ...(typeof updatedArtwork.wallY === 'number' && Number.isFinite(updatedArtwork.wallY) ? { _wallY: Number(updatedArtwork.wallY.toFixed(3)) } : {}),
+                        ...(updatedArtwork.musicUrl && String(updatedArtwork.musicUrl).trim() ? { _musicUrl: String(updatedArtwork.musicUrl).trim() } : {}),
+                        ...(updatedArtwork.musicPlatform ? { _musicPlatform: updatedArtwork.musicPlatform } : {}),
+                        ...(updatedArtwork.isMusicArtwork || (updatedArtwork.musicUrl && String(updatedArtwork.musicUrl).trim()) ? { _isMusic: true } : {})
                       };
                 const itemKey = String(prop.type || prop.itemType || 'bouquet').trim().toLowerCase();
                 baseJson[itemKey] = Number(baseJson[itemKey] || 0) + 1;
@@ -13522,14 +13813,17 @@
         }
       };
 
-      const handleWmPeerChat = (pId, text) => {
+      const handleWmPeerChat = (pId, text, senderNickname) => {
         const peer = wmRemotePeers.get(pId);
-        if (!peer || !text) return;
-        drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text, peer.nickname);
-        if (peer.speechTimer) clearTimeout(peer.speechTimer);
-        peer.speechTimer = setTimeout(() => {
-          if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
-        }, 3000);
+        if (!text) return;
+        if (peer) {
+          drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text, peer.nickname);
+          if (peer.speechTimer) clearTimeout(peer.speechTimer);
+          peer.speechTimer = setTimeout(() => {
+            if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
+          }, 3000);
+        }
+        appendChatHistoryHtml('worldmap', senderNickname || peer?.nickname || '관람객', text, false);
       };
 
       const handleWmPeerLeave = (leftPeerId, leftUserId) => {
@@ -14608,6 +14902,57 @@
       });
     }
 
+    const CHAT_HISTORY_LIMIT_HTML = 50;
+    const chatHistoryLogsHtml = { worldmap: [], gallery: [] };
+
+    function escapeChatHtmlText(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderChatHistoryBoxHtml(scope) {
+      const boxId = scope === 'worldmap' ? 'worldMapChatHistoryBox' : 'galleryChatHistoryBox';
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      const list = chatHistoryLogsHtml[scope] || [];
+      if (list.length === 0) {
+        box.innerHTML = '<div class="h-full flex items-center text-[11px] text-stone-400">지난 대화가 여기에 표시돼요</div>';
+        return;
+      }
+      box.innerHTML = list.map(item => `
+        <div class="text-[11px] leading-[18px] text-stone-700 break-words">
+          <span class="font-bold mr-1.5 ${item.isSelf ? 'text-[#7c4f24]' : 'text-[#4a3525]'}">${escapeChatHtmlText(item.sender)}</span>
+          <span>${escapeChatHtmlText(item.text)}</span>
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function appendChatHistoryHtml(scope, sender, text, isSelf) {
+      const cleanText = String(text || '').trim();
+      if (!cleanText) return;
+      const key = scope === 'worldmap' ? 'worldmap' : 'gallery';
+      const list = chatHistoryLogsHtml[key];
+      list.push({
+        sender: String(sender || '').trim() || (isSelf ? '나' : '관람객'),
+        text: cleanText,
+        isSelf: Boolean(isSelf)
+      });
+      if (list.length > CHAT_HISTORY_LIMIT_HTML) {
+        list.splice(0, list.length - CHAT_HISTORY_LIMIT_HTML);
+      }
+      renderChatHistoryBoxHtml(key);
+    }
+
+    function clearChatHistoryHtml(scope) {
+      const key = scope === 'worldmap' ? 'worldmap' : 'gallery';
+      chatHistoryLogsHtml[key] = [];
+      renderChatHistoryBoxHtml(key);
+    }
+
     function handleGalleryChatInputKeyDown(e) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -14615,6 +14960,9 @@
         e.currentTarget.blur();
       } else if (e.key === 'Enter') {
         e.stopPropagation();
+        if (e.isComposing || e.keyCode === 229) {
+          e.preventDefault();
+        }
       }
     }
 
@@ -14633,6 +14981,8 @@
       playTone('click');
       showCharacterSpeechBubble(text);
       if (gRealtimeSync) gRealtimeSync.sendChatBubble(text);
+      const myNick = String(currentUser.nickname || currentUser.name || currentUser.id || '나').trim() || '나';
+      appendChatHistoryHtml('gallery', myNick, text, true);
       input.value = '';
       input.blur();
       setTimeout(() => {
@@ -14656,6 +15006,8 @@
       playTone('click');
       showCharacterSpeechBubble(text);
       if (wmRealtimeSync) wmRealtimeSync.sendChatBubble(text);
+      const myNick = String(currentUser.nickname || currentUser.name || currentUser.id || '나').trim() || '나';
+      appendChatHistoryHtml('worldmap', myNick, text, true);
       input.value = '';
       input.blur();
       setTimeout(() => {
@@ -14779,6 +15131,9 @@
         artPlBarOnEnter.classList.remove('flex');
       }
       document.getElementById('galleryChatBarForm')?.classList.remove('hidden');
+      if (!currentArtist || sbNormalizeArtistUuid(currentArtist.id) !== sbNormalizeArtistUuid(targetArtist.id)) {
+        clearChatHistoryHtml('gallery');
+      }
       if (typeof mobileJoystickVec !== 'undefined' && mobileJoystickVec) {
         mobileJoystickVec.x = 0;
         mobileJoystickVec.y = 0;
@@ -19090,14 +19445,17 @@
         }
       };
 
-      const handleGPeerChat = (pId, text) => {
+      const handleGPeerChat = (pId, text, senderNickname) => {
         const peer = gRemotePeers.get(pId);
-        if (!peer || !text) return;
-        drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text, peer.nickname);
-        if (peer.speechTimer) clearTimeout(peer.speechTimer);
-        peer.speechTimer = setTimeout(() => {
-          if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
-        }, 3000);
+        if (!text) return;
+        if (peer) {
+          drawSpeechOnBubble(peer.rig.speechCanvas, peer.rig.speechTex, peer.rig.speechBubbleMesh, text, peer.nickname);
+          if (peer.speechTimer) clearTimeout(peer.speechTimer);
+          peer.speechTimer = setTimeout(() => {
+            if (peer.rig.speechBubbleMesh) peer.rig.speechBubbleMesh.visible = false;
+          }, 3000);
+        }
+        appendChatHistoryHtml('gallery', senderNickname || peer?.nickname || '관람객', text, false);
       };
 
       const handleGPeerLeave = (leftPeerId, leftUserId) => {
@@ -19433,59 +19791,143 @@
               artGroup.add(labelCard);
             }
 
-            // Subtle recessed shadow plate behind the protruding frameless canvas
-            const shadowPlate = new THREE.Mesh(
-              new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
-              canvasBackShadowMat
-            );
-            shadowPlate.position.set(0, 0, 0.004);
-            artGroup.add(shadowPlate);
+            const isLpMusicHtml = sbIsMusicArtworkItem(aw, curArtist);
+            let clickableTargetMesh;
+            if (isLpMusicHtml) {
+              const lpRadius = Math.max(0.14, Math.min(artW, artH) * 0.48);
+              const lpDepth = 0.022;
+              const lpFrame = sbNormalizeArtworkFrameStyle(aw.frameStyle);
+              const lpBaseZ = lpFrame !== 'none' ? canvasDepth + 0.004 : 0.004;
+              const lpPlatform = aw.musicPlatform || (aw.musicUrl ? sbParseMusicLink(aw.musicUrl).platform : undefined);
+              const lpLabelOpts = { title: cleanTitle, artistName: curArtist.nickname || curArtist.name || '', platform: lpPlatform };
 
-            // Frameless 3D Protruding Canvas Block (1x1 white placeholder map avoids shader recompile stall on image arrival)
-            const canvasMat = new THREE.MeshStandardMaterial({
-              color: 0xffffff,
-              map: getSharedWhitePlaceholderTexHtml(),
-              roughness: 0.42
-            });
-            const applyLoadedAwImgHtml = (imgEl) => {
-              const tex = getOrCreateSharedArtworkTexHtml(aw.imageUrl, imgEl, isCustomCube);
-              canvasMat.map = tex;
-              canvasMat.needsUpdate = true;
-            };
-            const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
-            const imgCache = window.__artpopArtworkImageCache;
-            const cachedAwImg = imgCache && aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
-            if (cachedAwImg && cachedAwImg.complete && cachedAwImg.naturalWidth > 0) {
-              imgCache.delete(aw.imageUrl);
-              imgCache.set(aw.imageUrl, cachedAwImg);
-              applyLoadedAwImgHtml(cachedAwImg);
-            } else {
-              loadArtworkImageDedupedHtml(aw.imageUrl, wallPrio).then((loadedImg) => {
-                if (!loadedImg || gScene !== activeGallerySceneRef || myGen !== gArtworkGen) return;
-                applyLoadedAwImgHtml(loadedImg);
+              if (lpFrame !== 'none') {
+                const shadowPlate = new THREE.Mesh(
+                  new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+                  canvasBackShadowMat
+                );
+                shadowPlate.position.set(0, 0, 0.004);
+                artGroup.add(shadowPlate);
+
+                const backMat = new THREE.MeshStandardMaterial({
+                  color: isCustomCube ? new THREE.Color(0xf4f0e8).convertSRGBToLinear() : 0xf4f0e8,
+                  roughness: 0.72
+                });
+                const backBox = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), backMat);
+                backBox.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+                backBox.castShadow = true;
+                backBox.receiveShadow = true;
+                artGroup.add(backBox);
+                appendArtworkFrameToGroupHtml(artGroup, artW, artH, canvasDepth, lpFrame);
+              } else {
+                const circShadow = new THREE.Mesh(new THREE.CircleGeometry(lpRadius * 0.99, 40), canvasBackShadowMat);
+                circShadow.position.set(0, -0.008, 0.002);
+                artGroup.add(circShadow);
+              }
+
+              const defaultLpTex = getOrCreateSharedLpTexHtml(
+                `default:${lpPlatform || 'lp'}:${lpLabelOpts.title}:${lpLabelOpts.artistName}`,
+                null,
+                isCustomCube,
+                lpLabelOpts
+              );
+              const lpRimMat = new THREE.MeshStandardMaterial({
+                color: isCustomCube ? new THREE.Color(0x161618).convertSRGBToLinear() : 0x161618,
+                roughness: 0.28,
+                metalness: 0.14
               });
-            }
-            const canvasMaterials = [
-              canvasEdgeMat,
-              canvasEdgeMat,
-              canvasEdgeMat,
-              canvasEdgeMat,
-              canvasMat,
-              canvasEdgeMat
-            ];
-            const canvas = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), canvasMaterials);
-            canvas.position.set(0, 0, canvasDepth * 0.5 + 0.004);
-            canvas.castShadow = true;
-            canvas.receiveShadow = true;
-            artGroup.add(canvas);
+              const lpFaceMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: defaultLpTex,
+                roughness: 0.3,
+                metalness: 0.08
+              });
+              const lpBody = new THREE.Mesh(new THREE.CylinderGeometry(lpRadius, lpRadius, lpDepth, 48), lpRimMat);
+              lpBody.rotation.x = Math.PI / 2;
+              lpBody.position.set(0, 0, lpBaseZ + lpDepth * 0.5);
+              lpBody.castShadow = true;
+              lpBody.receiveShadow = true;
+              artGroup.add(lpBody);
 
-            // Optional 3D gallery floater frame (없음/화이트/우드/블랙)
-            appendArtworkFrameToGroupHtml(artGroup, artW, artH, canvasDepth, aw.frameStyle);
+              const lpFace = new THREE.Mesh(new THREE.CircleGeometry(lpRadius * 0.992, 48), lpFaceMat);
+              lpFace.position.set(0, 0, lpBaseZ + lpDepth + 0.002);
+              artGroup.add(lpFace);
+              clickableTargetMesh = lpFace;
+
+              if (aw.imageUrl && String(aw.imageUrl).trim()) {
+                const applyLpCoverHtml = (imgEl) => {
+                  const coverTex = getOrCreateSharedLpTexHtml(`cover:${aw.imageUrl}`, imgEl, isCustomCube, lpLabelOpts);
+                  lpFaceMat.map = coverTex;
+                  lpFaceMat.needsUpdate = true;
+                };
+                const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
+                const imgCache = window.__artpopArtworkImageCache;
+                const cachedAwImg = imgCache && aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
+                if (cachedAwImg && cachedAwImg.complete && cachedAwImg.naturalWidth > 0) {
+                  applyLpCoverHtml(cachedAwImg);
+                } else {
+                  loadArtworkImageDedupedHtml(aw.imageUrl, wallPrio).then((loadedImg) => {
+                    if (!loadedImg || gScene !== activeGallerySceneRef || myGen !== gArtworkGen) return;
+                    applyLpCoverHtml(loadedImg);
+                  });
+                }
+              }
+            } else {
+              // Subtle recessed shadow plate behind the protruding frameless canvas
+              const shadowPlate = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.max(0.08, artW - 0.012), Math.max(0.08, artH - 0.012), 0.008),
+                canvasBackShadowMat
+              );
+              shadowPlate.position.set(0, 0, 0.004);
+              artGroup.add(shadowPlate);
+
+              // Frameless 3D Protruding Canvas Block (1x1 white placeholder map avoids shader recompile stall on image arrival)
+              const canvasMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: getSharedWhitePlaceholderTexHtml(),
+                roughness: 0.42
+              });
+              const applyLoadedAwImgHtml = (imgEl) => {
+                const tex = getOrCreateSharedArtworkTexHtml(aw.imageUrl, imgEl, isCustomCube);
+                canvasMat.map = tex;
+                canvasMat.needsUpdate = true;
+              };
+              const wallPrio = effectiveWall === 'north' ? 'high' : effectiveWall === 'south' ? 'low' : 'auto';
+              const imgCache = window.__artpopArtworkImageCache;
+              const cachedAwImg = imgCache && aw.imageUrl ? imgCache.get(aw.imageUrl) : null;
+              if (cachedAwImg && cachedAwImg.complete && cachedAwImg.naturalWidth > 0) {
+                imgCache.delete(aw.imageUrl);
+                imgCache.set(aw.imageUrl, cachedAwImg);
+                applyLoadedAwImgHtml(cachedAwImg);
+              } else if (aw.imageUrl) {
+                loadArtworkImageDedupedHtml(aw.imageUrl, wallPrio).then((loadedImg) => {
+                  if (!loadedImg || gScene !== activeGallerySceneRef || myGen !== gArtworkGen) return;
+                  applyLoadedAwImgHtml(loadedImg);
+                });
+              }
+              const canvasMaterials = [
+                canvasEdgeMat,
+                canvasEdgeMat,
+                canvasEdgeMat,
+                canvasEdgeMat,
+                canvasMat,
+                canvasEdgeMat
+              ];
+              const canvas = new THREE.Mesh(new THREE.BoxGeometry(artW, artH, canvasDepth), canvasMaterials);
+              canvas.position.set(0, 0, canvasDepth * 0.5 + 0.004);
+              canvas.castShadow = true;
+              canvas.receiveShadow = true;
+              artGroup.add(canvas);
+              clickableTargetMesh = canvas;
+
+              // Optional 3D gallery floater frame (없음/화이트/우드/블랙)
+              appendArtworkFrameToGroupHtml(artGroup, artW, artH, canvasDepth, aw.frameStyle);
+            }
 
             gArtworkGroup.add(artGroup);
             gArtworkGroupById.set(aw.id, artGroup);
 
-            clickableMeshes.push({ mesh: canvas, type: 'artwork', data: aw });
+            clickableMeshes.push({ mesh: clickableTargetMesh, type: 'artwork', data: aw });
           });
         }
 
@@ -19564,7 +20006,8 @@
         const accentHex = isValid ? 0x10b981 : 0xf43f5e;
         const previewImgSrc = draft.pendingBlobUrl || aw.imageUrl || '';
         const normFrameStyle = sbNormalizeArtworkFrameStyle(aw.frameStyle);
-        const nextSig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${normFrameStyle}|${previewImgSrc}`;
+        const isLpPreviewHtml = sbIsMusicArtworkItem(aw, currentArtist);
+        const nextSig = `${artW.toFixed(3)}|${artH.toFixed(3)}|${normFrameStyle}|${isLpPreviewHtml ? 'lp' : 'art'}|${previewImgSrc}|${aw.musicUrl || ''}`;
 
         // Fast path during wall dragging: reuse existing preview mesh & texture, only update transform & valid/invalid tint
         if (nextSig === gArtworkPreviewLastSig && gArtworkPreviewGroup.children.length > 0) {
@@ -19587,36 +20030,84 @@
         }
 
         const canvasDepth = 0.044;
-        const previewEdgeMat = new THREE.MeshStandardMaterial({
-          color: isCustomCube ? new THREE.Color(0xe6e2da).convertSRGBToLinear() : 0xe6e2da,
-          roughness: 0.62
-        });
-        const previewFrontMat = new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          roughness: 0.42
-        });
-        if (previewImgSrc) {
-          const prevLoader = new THREE.TextureLoader();
-          prevLoader.setCrossOrigin('anonymous');
-          prevLoader.load(previewImgSrc, (tex) => {
-            if (gScene !== activeGallerySceneRef || myPrevGen !== gArtworkPreviewGen) {
-              try { tex.dispose(); } catch (e) {}
-              return;
-            }
-            if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
-            previewFrontMat.map = tex;
-            previewFrontMat.needsUpdate = true;
+        if (isLpPreviewHtml) {
+          const lpRadius = Math.max(0.14, Math.min(artW, artH) * 0.48);
+          const lpDepth = 0.022;
+          const lpBaseZ = normFrameStyle !== 'none' ? canvasDepth + 0.004 : 0.004;
+          const lpPlatform = aw.musicPlatform || (aw.musicUrl ? sbParseMusicLink(aw.musicUrl).platform : undefined);
+          const lpOpts = { title: aw.title || '', artistName: currentArtist?.nickname || currentArtist?.name || '', platform: lpPlatform };
+          if (normFrameStyle !== 'none') {
+            const backBox = new THREE.Mesh(
+              new THREE.BoxGeometry(artW, artH, canvasDepth),
+              new THREE.MeshStandardMaterial({ color: isCustomCube ? new THREE.Color(0xf4f0e8).convertSRGBToLinear() : 0xf4f0e8, roughness: 0.72 })
+            );
+            backBox.position.set(0, 0, canvasDepth * 0.5 + 0.008);
+            gArtworkPreviewGroup.add(backBox);
+            appendArtworkFrameToGroupHtml(gArtworkPreviewGroup, artW, artH, canvasDepth, normFrameStyle);
+          }
+          const lpRimMat = new THREE.MeshStandardMaterial({
+            color: isCustomCube ? new THREE.Color(0x161618).convertSRGBToLinear() : 0x161618,
+            roughness: 0.28,
+            metalness: 0.14
           });
-        }
-        const previewCanvasMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(artW, artH, canvasDepth),
-          [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFrontMat, previewEdgeMat]
-        );
-        previewCanvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.008);
-        previewCanvasMesh.userData.isArtworkPreview = true;
-        gArtworkPreviewGroup.add(previewCanvasMesh);
+          const lpFaceMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: getOrCreateSharedLpTexHtml(`default:${lpPlatform || 'lp'}:${lpOpts.title}:${lpOpts.artistName}`, null, isCustomCube, lpOpts),
+            roughness: 0.3,
+            metalness: 0.08
+          });
+          const lpBody = new THREE.Mesh(new THREE.CylinderGeometry(lpRadius, lpRadius, lpDepth, 48), lpRimMat);
+          lpBody.rotation.x = Math.PI / 2;
+          lpBody.position.set(0, 0, lpBaseZ + lpDepth * 0.5 + 0.004);
+          gArtworkPreviewGroup.add(lpBody);
 
-        appendArtworkFrameToGroupHtml(gArtworkPreviewGroup, artW, artH, canvasDepth, normFrameStyle);
+          const lpFace = new THREE.Mesh(new THREE.CircleGeometry(lpRadius * 0.992, 48), lpFaceMat);
+          lpFace.position.set(0, 0, lpBaseZ + lpDepth + 0.006);
+          lpFace.userData.isArtworkPreview = true;
+          gArtworkPreviewGroup.add(lpFace);
+
+          if (previewImgSrc) {
+            const pImg = new Image();
+            pImg.crossOrigin = 'anonymous';
+            pImg.onload = () => {
+              if (gScene !== activeGallerySceneRef || myPrevGen !== gArtworkPreviewGen) return;
+              lpFaceMat.map = getOrCreateSharedLpTexHtml(`cover:${previewImgSrc}`, pImg, isCustomCube, lpOpts);
+              lpFaceMat.needsUpdate = true;
+            };
+            pImg.src = previewImgSrc;
+          }
+        } else {
+          const previewEdgeMat = new THREE.MeshStandardMaterial({
+            color: isCustomCube ? new THREE.Color(0xe6e2da).convertSRGBToLinear() : 0xe6e2da,
+            roughness: 0.62
+          });
+          const previewFrontMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.42
+          });
+          if (previewImgSrc) {
+            const prevLoader = new THREE.TextureLoader();
+            prevLoader.setCrossOrigin('anonymous');
+            prevLoader.load(previewImgSrc, (tex) => {
+              if (gScene !== activeGallerySceneRef || myPrevGen !== gArtworkPreviewGen) {
+                try { tex.dispose(); } catch (e) {}
+                return;
+              }
+              if (isCustomCube) tex.encoding = THREE.sRGBEncoding;
+              previewFrontMat.map = tex;
+              previewFrontMat.needsUpdate = true;
+            });
+          }
+          const previewCanvasMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(artW, artH, canvasDepth),
+            [previewEdgeMat, previewEdgeMat, previewEdgeMat, previewEdgeMat, previewFrontMat, previewEdgeMat]
+          );
+          previewCanvasMesh.position.set(0, 0, canvasDepth * 0.5 + 0.008);
+          previewCanvasMesh.userData.isArtworkPreview = true;
+          gArtworkPreviewGroup.add(previewCanvasMesh);
+
+          appendArtworkFrameToGroupHtml(gArtworkPreviewGroup, artW, artH, canvasDepth, normFrameStyle);
+        }
 
         // Glowing emerald/rose valid/invalid guide frame around preview
         const framePad = normFrameStyle === 'none' ? 0.04 : 0.11;
@@ -21963,6 +22454,10 @@
       const isCafe = Boolean(currentArtist.isCafe);
       const isPlaza = Boolean(currentArtist.isPlaza);
       document.getElementById('modalArtImg').src = 'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1000&auto=format&fit=crop';
+      document.getElementById('modalArtCanvasWrap')?.classList.remove('hidden');
+      const lpWrapGift = document.getElementById('modalArtLpWrap');
+      if (lpWrapGift) { lpWrapGift.classList.add('hidden'); lpWrapGift.classList.remove('flex'); }
+      document.getElementById('modalArtMusicLinkWrap')?.classList.add('hidden');
       const titleEl = document.getElementById('modalArtTitle');
       titleEl.innerText = isPlaza || isCafe ? `${currentArtist.name} 방문 응원` : `${currentArtist.buildingName} 방문 선물`;
       titleEl.classList.remove('hidden');
@@ -22002,8 +22497,79 @@
       const cleanMedium = (currentSelectedArtwork.medium || '').trim();
       const cleanYear = (currentSelectedArtwork.year || '').trim();
       const cleanDesc = (currentSelectedArtwork.desc || currentSelectedArtwork.description || '').trim();
+      const isMusicTrack = sbIsMusicArtworkItem(currentSelectedArtwork, currentArtist);
+      const parsedLink = isMusicTrack && currentSelectedArtwork.musicUrl ? sbParseMusicLink(currentSelectedArtwork.musicUrl) : null;
+      const resolvedMusicUrl = parsedLink && parsedLink.ok ? parsedLink.url : String(currentSelectedArtwork.musicUrl || '').trim();
+      const resolvedPlatform = currentSelectedArtwork.musicPlatform || (parsedLink && parsedLink.platform) || '';
 
-      document.getElementById('modalArtImg').src = currentSelectedArtwork.imageUrl;
+      const canvasWrap = document.getElementById('modalArtCanvasWrap');
+      const lpWrap = document.getElementById('modalArtLpWrap');
+      const lpCoverWrap = document.getElementById('modalArtLpCoverWrap');
+      const lpCoverImg = document.getElementById('modalArtLpCoverImg');
+      const lpDefLabel = document.getElementById('modalArtLpDefaultLabel');
+      const lpTitleEl = document.getElementById('modalArtLpLabelTitle');
+      const lpArtistEl = document.getElementById('modalArtLpLabelArtist');
+
+      document.getElementById('modalArtImg').src = currentSelectedArtwork.imageUrl || (isMusicTrack ? sbGetDefaultLpDataUrl() : '');
+      if (canvasWrap && lpWrap) {
+        if (isMusicTrack) {
+          canvasWrap.classList.add('hidden');
+          lpWrap.classList.remove('hidden');
+          lpWrap.classList.add('flex');
+          if (currentSelectedArtwork.imageUrl && String(currentSelectedArtwork.imageUrl).trim()) {
+            if (lpCoverImg) lpCoverImg.src = currentSelectedArtwork.imageUrl;
+            lpCoverWrap?.classList.remove('hidden');
+            lpDefLabel?.classList.add('hidden');
+          } else {
+            lpCoverWrap?.classList.add('hidden');
+            if (lpDefLabel) {
+              lpDefLabel.classList.remove('hidden');
+              lpDefLabel.className = `relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white ${
+                resolvedPlatform === 'youtube'
+                  ? 'bg-gradient-to-br from-red-500 via-red-600 to-red-900'
+                  : resolvedPlatform === 'soundcloud'
+                  ? 'bg-gradient-to-br from-orange-400 via-orange-500 to-orange-800'
+                  : 'bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900'
+              }`;
+            }
+            if (lpTitleEl) lpTitleEl.innerText = cleanTitle || '무제';
+            if (lpArtistEl) lpArtistEl.innerText = currentArtist.nickname || currentArtist.name || '작가';
+          }
+        } else {
+          canvasWrap.classList.remove('hidden');
+          lpWrap.classList.add('hidden');
+          lpWrap.classList.remove('flex');
+        }
+      }
+
+      const musicWrap = document.getElementById('modalArtMusicLinkWrap');
+      if (musicWrap) {
+        if (isMusicTrack && resolvedMusicUrl) {
+          musicWrap.classList.remove('hidden');
+          const badgeEl = document.getElementById('modalArtMusicBadge');
+          const ctaEl = document.getElementById('modalArtMusicCta');
+          const ctaTxt = document.getElementById('modalArtMusicCtaText');
+          const rawEl = document.getElementById('modalArtMusicRawLink');
+          const isYt = resolvedPlatform === 'youtube';
+          const isSc = resolvedPlatform === 'soundcloud';
+          if (badgeEl) {
+            badgeEl.innerText = isYt ? 'YouTube' : (isSc ? 'SoundCloud' : 'LP 음악');
+            badgeEl.className = `px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${isYt ? 'bg-red-600' : (isSc ? 'bg-orange-500' : 'bg-[#7c4f24]')}`;
+          }
+          if (ctaEl) {
+            ctaEl.href = resolvedMusicUrl;
+            ctaEl.className = `w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 ${isYt ? 'bg-red-600 hover:bg-red-700' : (isSc ? 'bg-orange-500 hover:bg-orange-600' : 'bg-[#7c4f24] hover:bg-[#5e3a19]')}`;
+          }
+          if (ctaTxt) ctaTxt.innerText = isYt ? 'YouTube에서 음악 듣기' : (isSc ? 'SoundCloud에서 음악 듣기' : '음악 링크 열기');
+          if (rawEl) {
+            rawEl.href = resolvedMusicUrl;
+            rawEl.innerText = resolvedMusicUrl;
+          }
+        } else {
+          musicWrap.classList.add('hidden');
+        }
+      }
+
       document.getElementById('modalArtArtist').innerText = (currentArtist.nickname || currentArtist.name) + ' 작가';
 
       const titleEl = document.getElementById('modalArtTitle');
@@ -22021,7 +22587,7 @@
 
       const descWrap = document.getElementById('modalArtDescWrap');
       const descHeading = document.getElementById('modalArtDescHeading');
-      if (descHeading) descHeading.innerText = '작품 설명';
+      if (descHeading) descHeading.innerText = isMusicTrack ? '곡 소개' : '작품 설명';
       document.getElementById('modalArtDesc').innerText = cleanDesc ? `"${cleanDesc}"` : '';
       if (descWrap) descWrap.classList.toggle('hidden', !cleanDesc);
 
@@ -24189,6 +24755,95 @@
       playTone('click');
     }
 
+    function sanitizeStudioDigitsVal(val, maxLen) {
+      return String(val || '').replace(/[^0-9]/g, '').slice(0, maxLen);
+    }
+
+    function handleStudioDigitsOnlyKeyDown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const allowed = ['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+      if (allowed.includes(e.key)) return;
+      if (/^[0-9]$/.test(e.key)) return;
+      e.preventDefault();
+    }
+
+    function sanitizeStudioDigitsInput(inputEl, maxLen) {
+      if (!inputEl) return;
+      const clean = sanitizeStudioDigitsVal(inputEl.value, maxLen);
+      if (inputEl.value !== clean) inputEl.value = clean;
+    }
+
+    function handleStudioDigitsPaste(e, inputEl, maxLen, refreshElevation = false) {
+      e.preventDefault();
+      const raw = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (inputEl) inputEl.value = sanitizeStudioDigitsVal(raw, maxLen);
+      if (refreshElevation && typeof renderStudio4WallElevation === 'function') renderStudio4WallElevation();
+    }
+
+    function isStudioMusicModeHtml(myArt, targetAw) {
+      const art = myArt || getMyOwnedArtist();
+      const field = (art && art.artistField) || (currentUser && currentUser.artistField) || '';
+      const aw = targetAw || (studioEditingArtworkId && art ? (art.artworks || []).find(i => i.id === studioEditingArtworkId) : null);
+      return Boolean(
+        sbIsMusicArtistField(field) ||
+        (aw && (aw.isMusicArtwork || (aw.musicUrl && String(aw.musicUrl).trim().length > 0)))
+      );
+    }
+
+    function updateStudioMusicPlatformBadge() {
+      const badge = document.getElementById('stArtMusicPlatformBadge');
+      const input = document.getElementById('stArtMusicUrl');
+      if (!badge || !input) return;
+      const raw = (input.value || '').trim();
+      if (!raw) {
+        badge.classList.add('hidden');
+        return;
+      }
+      const parsed = sbParseMusicLink(raw);
+      if (parsed.ok && parsed.platform) {
+        badge.classList.remove('hidden');
+        badge.innerText = parsed.platform === 'youtube' ? 'YouTube 연결됨' : 'SoundCloud 연결됨';
+        badge.className = `px-2 py-0.5 rounded-full text-[10px] font-bold text-white ${parsed.platform === 'youtube' ? 'bg-red-600' : 'bg-orange-500'}`;
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function syncStudioMusicFormModeHtml(myArt, targetAw) {
+      const isMusic = isStudioMusicModeHtml(myArt, targetAw);
+      const wrap = document.getElementById('stArtMusicUrlWrap');
+      const urlEl = document.getElementById('stArtMusicUrl');
+      const titleEl = document.getElementById('stArtTitle');
+      const medEl = document.getElementById('stArtMedium');
+      const yearEl = document.getElementById('stArtYear');
+      const descEl = document.getElementById('stArtDesc');
+      const imgEl = document.getElementById('stArtImgUrl');
+      const helperEl = document.getElementById('stArtImgHelperText');
+      const heading = document.getElementById('stArtFormHeading');
+      if (wrap) wrap.classList.toggle('hidden', !isMusic);
+      if (urlEl) urlEl.required = isMusic;
+      if (titleEl) titleEl.placeholder = isMusic ? '곡 제목' : '작품 제목';
+      if (medEl) medEl.placeholder = isMusic ? '장르 / 크레딧 (예: Hip-Hop, 발라드)' : '재료/기법';
+      if (yearEl) yearEl.placeholder = isMusic ? '발매연도 (숫자)' : '제작연도';
+      if (descEl) descEl.placeholder = isMusic ? '곡 소개 / 가사 / 크레딧' : '작품 설명';
+      if (imgEl) {
+        imgEl.placeholder = isMusic
+          ? 'LP 커버 이미지 선택 또는 URL (선택 · 미등록 시 기본 LP 적용)'
+          : '이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)';
+      }
+      if (helperEl) {
+        helperEl.innerText = isMusic
+          ? '선택 사항 · JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)'
+          : 'JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)';
+      }
+      if (heading) {
+        heading.innerText = isMusic
+          ? (studioEditingArtworkId ? '음악(LP) 정보 수정하기' : '+ 새 음악(LP) 등록하기')
+          : (studioEditingArtworkId ? '작품 정보 수정하기' : '+ 새 작품 등록하기');
+      }
+      updateStudioMusicPlatformBadge();
+    }
+
     function handleStudioStartDirect3DPlacement() {
       if (studioIsOptimizingArt || studioIsSubmittingArt) return;
       const myArt = getMyOwnedArtist();
@@ -24198,14 +24853,30 @@
         return;
       }
 
+      const isEdit = Boolean(studioEditingArtworkId);
+      const existingTarget = isEdit ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
+      const isMusicMode = isStudioMusicModeHtml(myArt, existingTarget);
+
       const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
       if (!hasValidSize) {
-        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
         return;
       }
 
+      let normalizedMusicUrl = '';
+      let normalizedMusicPlatform = undefined;
+      if (isMusicMode) {
+        const parsedMusic = sbParseMusicLink(document.getElementById('stArtMusicUrl')?.value || '');
+        if (!parsedMusic.ok || !parsedMusic.platform) {
+          showStudioErrorNotice(parsedMusic.error || '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 링크를 입력해주세요.');
+          return;
+        }
+        normalizedMusicUrl = parsedMusic.url;
+        normalizedMusicPlatform = parsedMusic.platform;
+      }
+
       const manualImgUrl = studioPendingWebpFile ? '' : (document.getElementById('stArtImgUrl')?.value || '').trim();
-      if (!studioPendingWebpFile && !manualImgUrl) {
+      if (!isMusicMode && !studioPendingWebpFile && !manualImgUrl) {
         showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
         return;
       }
@@ -24214,8 +24885,6 @@
         return;
       }
 
-      const isEdit = Boolean(studioEditingArtworkId);
-      const existingTarget = isEdit ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
       const frameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
 
       // Find initial clean wall & non-overlapping spot for preview
@@ -24243,7 +24912,7 @@
         ...(existingTarget || {}),
         id: studioEditingArtworkId || ('art-' + Date.now()),
         title: (document.getElementById('stArtTitle')?.value || '').trim(),
-        year: (document.getElementById('stArtYear')?.value || '').trim(),
+        year: sanitizeStudioDigitsVal(document.getElementById('stArtYear')?.value || '', 4),
         medium: (document.getElementById('stArtMedium')?.value || '').trim(),
         dimensions: `${wCm} x ${hCm} cm`,
         desc: (document.getElementById('stArtDesc')?.value || '').trim(),
@@ -24253,6 +24922,7 @@
         w,
         h,
         frameStyle,
+        ...(isMusicMode ? { musicUrl: normalizedMusicUrl, musicPlatform: normalizedMusicPlatform, isMusicArtwork: true } : {}),
         sponsorships: existingTarget?.sponsorships || { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 }
       };
 
@@ -24327,11 +24997,14 @@
       // Restore form fields from draft so user can edit details without losing work
       studioEditingArtworkId = draft.mode === 'edit' ? aw.id : null;
       document.getElementById('stArtTitle').value = aw.title || '';
-      document.getElementById('stArtYear').value = aw.year || '';
+      document.getElementById('stArtYear').value = sanitizeStudioDigitsVal(aw.year || '', 4);
       document.getElementById('stArtMedium').value = aw.medium || '';
-      document.getElementById('stArtWidthCm').value = String(Math.round((aw.w || 1.2) * 100));
-      document.getElementById('stArtHeightCm').value = String(Math.round((aw.h || 1.5) * 100));
+      document.getElementById('stArtWidthCm').value = sanitizeStudioDigitsVal(String(Math.round((aw.w || 1.2) * 100)), 3);
+      document.getElementById('stArtHeightCm').value = sanitizeStudioDigitsVal(String(Math.round((aw.h || 1.5) * 100)), 3);
       document.getElementById('stArtDesc').value = aw.desc || '';
+      const musicUrlEl = document.getElementById('stArtMusicUrl');
+      if (musicUrlEl) musicUrlEl.value = aw.musicUrl || '';
+      syncStudioMusicFormModeHtml(myArt, aw);
       selectStudioArtFrameStyle(aw.frameStyle || 'none');
       document.getElementById('stArtWall').value = aw.wall || 'north';
       document.getElementById('stArtWallPos').value = (Number(aw.wallPos || 0) * STUDIO_WALL_SCALE).toFixed(2);
@@ -24565,20 +25238,24 @@
       if (cancelBtn) cancelBtn.classList.add('hidden');
       updateStudioArtworkSubmitButtonState();
       const myArt = getMyOwnedArtist();
+      const isMusicOwner = isStudioMusicModeHtml(myArt, null);
       const nextWall = pickNextAvailableStudioWall(myArt);
       const initSpot = resolveNonOverlappingStudioU(myArt, nextWall, 0, 1.2, null);
       document.getElementById('stArtTitle').value = '';
       document.getElementById('stArtYear').value = '';
       document.getElementById('stArtMedium').value = '';
-      document.getElementById('stArtWidthCm').value = '';
-      document.getElementById('stArtHeightCm').value = '';
+      document.getElementById('stArtWidthCm').value = isMusicOwner ? '80' : '';
+      document.getElementById('stArtHeightCm').value = isMusicOwner ? '80' : '';
       document.getElementById('stArtDesc').value = '';
+      const musicInput = document.getElementById('stArtMusicUrl');
+      if (musicInput) musicInput.value = '';
       document.getElementById('stArtImgUrl').value = '';
       const fileInput = document.getElementById('stArtFile');
       if (fileInput) fileInput.value = '';
       document.getElementById('stArtWall').value = nextWall;
       document.getElementById('stArtWallPos').value = initSpot.u.toFixed(2);
       selectStudioArtFrameStyle('none');
+      syncStudioMusicFormModeHtml(myArt, null);
       document.getElementById('studioErrorNotice')?.classList.add('hidden');
       if (!silent) {
         playTone('click');
@@ -24603,14 +25280,16 @@
       const fileInput = document.getElementById('stArtFile');
       if (fileInput) fileInput.value = '';
       document.getElementById('stArtTitle').value = aw.title || '';
-      document.getElementById('stArtYear').value = aw.year || '';
+      document.getElementById('stArtYear').value = sanitizeStudioDigitsVal(aw.year || '', 4);
       document.getElementById('stArtMedium').value = aw.medium || '';
       const dimMatch = (aw.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
       const parsedW = dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.w || 1.2) * 100);
       const parsedH = dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.h || 1.5) * 100);
-      document.getElementById('stArtWidthCm').value = String(parsedW);
-      document.getElementById('stArtHeightCm').value = String(parsedH);
+      document.getElementById('stArtWidthCm').value = sanitizeStudioDigitsVal(String(parsedW), 3);
+      document.getElementById('stArtHeightCm').value = sanitizeStudioDigitsVal(String(parsedH), 3);
       document.getElementById('stArtDesc').value = aw.desc || '';
+      const musicInput = document.getElementById('stArtMusicUrl');
+      if (musicInput) musicInput.value = aw.musicUrl || '';
       document.getElementById('stArtImgUrl').value = aw.imageUrl || '';
       const resolvedEditLayout = resolveGalleryArtworkLayoutHtml(myArt.artworks);
       const editSlot = resolvedEditLayout.get(aw.id);
@@ -24620,10 +25299,9 @@
       document.getElementById('stArtWallPos').value = Number(editMeters || 0).toFixed(2);
       selectStudioArtFrameStyle(aw.frameStyle || 'none');
 
-      const heading = document.getElementById('stArtFormHeading');
-      if (heading) heading.innerText = '작품 정보 수정하기';
       const cancelBtn = document.getElementById('stArtCancelEditBtn');
       if (cancelBtn) cancelBtn.classList.remove('hidden');
+      syncStudioMusicFormModeHtml(myArt, aw);
       updateStudioArtworkSubmitButtonState();
 
       renderStudioArtworkList();
@@ -24955,14 +25633,29 @@
         return;
       }
 
+      const existingEditTarget = studioEditingArtworkId ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
+      const isMusicMode = isStudioMusicModeHtml(myArt, existingEditTarget);
+
       const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
       if (!hasValidSize) {
-        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+        showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
         return;
       }
 
+      let normalizedMusicUrl = '';
+      let normalizedMusicPlatform = undefined;
+      if (isMusicMode) {
+        const parsedMusic = sbParseMusicLink(document.getElementById('stArtMusicUrl')?.value || '');
+        if (!parsedMusic.ok || !parsedMusic.platform) {
+          showStudioErrorNotice(parsedMusic.error || '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 링크를 입력해주세요.');
+          return;
+        }
+        normalizedMusicUrl = parsedMusic.url;
+        normalizedMusicPlatform = parsedMusic.platform;
+      }
+
       const manualImgUrl = studioPendingWebpFile ? '' : (document.getElementById('stArtImgUrl')?.value || '').trim();
-      if (!studioPendingWebpFile && !manualImgUrl) {
+      if (!isMusicMode && !studioPendingWebpFile && !manualImgUrl) {
         showStudioErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
         return;
       }
@@ -24986,7 +25679,7 @@
       }
       const wallPos = Number((resolvedSpot.u / STUDIO_WALL_SCALE).toFixed(3));
       const nextTitle = document.getElementById('stArtTitle').value.trim();
-      const nextYear = document.getElementById('stArtYear').value.trim();
+      const nextYear = sanitizeStudioDigitsVal(document.getElementById('stArtYear').value, 4);
       const nextMedium = document.getElementById('stArtMedium').value.trim();
       const nextDesc = document.getElementById('stArtDesc').value.trim();
       const nextFrameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
@@ -25023,7 +25716,8 @@
                 wallPos,
                 w,
                 h,
-                frameStyle: nextFrameStyle
+                frameStyle: nextFrameStyle,
+                ...(isMusicMode ? { musicUrl: normalizedMusicUrl, musicPlatform: normalizedMusicPlatform, isMusicArtwork: true } : {})
               }
             : null;
           if (updatedAw) {
@@ -25060,6 +25754,7 @@
           w,
           h,
           frameStyle: nextFrameStyle,
+          ...(isMusicMode ? { musicUrl: normalizedMusicUrl, musicPlatform: normalizedMusicPlatform, isMusicArtwork: true } : {}),
           sponsorships: { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 }
         };
 
@@ -25126,17 +25821,26 @@
       }
 
       const canMove3D = isInOwn3DCubeForArtworkPlacementHtml();
+      const defaultLpUrl = sbGetDefaultLpDataUrl();
       box.innerHTML = myArt.artworks.map(aw => {
         const isEditing = studioEditingArtworkId === aw.id;
+        const isLp = sbIsMusicArtworkItem(aw, myArt);
         const cleanTitle = (aw.title || '').trim();
         const frameKey = sbNormalizeArtworkFrameStyle(aw.frameStyle);
         const frameBadge = frameKey !== 'none' ? `액자: ${STUDIO_FRAME_STYLE_SHORT[frameKey]}` : '';
         const subMeta = [(aw.medium || '').trim(), (aw.dimensions || '').trim(), frameBadge].filter(Boolean).join(' · ');
+        const thumbUrl = aw.imageUrl || (isLp ? defaultLpUrl : '');
+        const platLabel = aw.musicPlatform === 'youtube' ? 'YouTube' : (aw.musicPlatform === 'soundcloud' ? 'SoundCloud' : (isLp && aw.musicUrl ? (sbParseMusicLink(aw.musicUrl).platformLabel || 'LP') : ''));
         return `
           <div class="p-3 rounded-xl bg-white border ${isEditing ? 'border-[#7c4f24] ring-1 ring-[#7c4f24]/30' : 'border-[#e3d2b9]'} flex items-center gap-3">
-            <img src="${aw.imageUrl}" loading="lazy" decoding="async" class="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
+            <div class="w-12 h-12 ${isLp ? 'rounded-full bg-[#141416] p-1' : 'rounded-lg'} overflow-hidden border border-stone-200 flex-shrink-0 flex items-center justify-center">
+              ${thumbUrl ? `<img src="${thumbUrl}" loading="lazy" decoding="async" class="w-full h-full object-cover ${isLp ? 'rounded-full' : ''}" />` : '<span class="text-[10px] font-bold text-stone-400">LP</span>'}
+            </div>
             <div class="flex-1 min-w-0">
-              ${cleanTitle ? `<div class="font-bold text-[#4a3525] truncate">${cleanTitle}</div>` : ''}
+              <div class="flex items-center gap-1.5 min-w-0">
+                ${(cleanTitle || isLp) ? `<div class="font-bold text-[#4a3525] truncate">${cleanTitle || '무제 (LP)'}</div>` : ''}
+                ${platLabel ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white flex-shrink-0 ${platLabel === 'YouTube' ? 'bg-red-600' : 'bg-orange-500'}">${platLabel}</span>` : ''}
+              </div>
               ${subMeta ? `<div class="text-[10px] text-[#8c735e] truncate">${subMeta}</div>` : ''}
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">

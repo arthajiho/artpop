@@ -44,6 +44,35 @@ import {
   ARTWORK_MIN_FOOTPRINT_W,
   resolveGalleryArtworkLayout,
 } from '@/lib/artworkWallLayout';
+import {
+  getDefaultLpDataUrl,
+  isMusicArtistField,
+  isMusicArtworkItem,
+  parseMusicLink,
+} from '@/lib/musicArtwork';
+
+const sanitizeDigitsOnly = (val: string, maxLen: number): string =>
+  String(val || '').replace(/[^0-9]/g, '').slice(0, maxLen);
+
+const handleDigitsOnlyKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const allowedKeys = [
+    'Backspace',
+    'Delete',
+    'Tab',
+    'Escape',
+    'Enter',
+    'ArrowLeft',
+    'ArrowRight',
+    'ArrowUp',
+    'ArrowDown',
+    'Home',
+    'End',
+  ];
+  if (allowedKeys.includes(e.key)) return;
+  if (/^[0-9]$/.test(e.key)) return;
+  e.preventDefault();
+};
 
 interface ArtistStudioModalProps {
   isOpen: boolean;
@@ -128,6 +157,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const [artWidthCm, setArtWidthCm] = useState('');
   const [artHeightCm, setArtHeightCm] = useState('');
   const [artDesc, setArtDesc] = useState('');
+  const [artMusicUrl, setArtMusicUrl] = useState('');
   const [artImgUrl, setArtImgUrl] = useState('');
   const [artFileName, setArtFileName] = useState('');
   const [pendingArtworkFile, setPendingArtworkFile] = useState<File | null>(null);
@@ -175,6 +205,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setIsOptimizingArtwork(false);
     setArtFrameStyle('none');
     setArtWallY(undefined);
+    setArtMusicUrl('');
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     // Restore draft if returning from 3D Direct Wall Placement via '정보 수정'
@@ -182,12 +213,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       const aw = initialArtworkDraft.artwork;
       setEditingArtworkId(initialArtworkDraft.mode === 'edit' ? aw.id : null);
       setArtTitle(aw.title || '');
-      setArtYear(aw.year || '');
+      setArtYear(sanitizeDigitsOnly(aw.year || '', 4));
       setArtMedium(aw.medium || '');
       const dimMatch = (aw.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
-      setArtWidthCm(String(dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.widthMeter || 1.2) * 100)));
-      setArtHeightCm(String(dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.heightMeter || 1.5) * 100)));
+      setArtWidthCm(sanitizeDigitsOnly(String(dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.widthMeter || 1.2) * 100)), 3));
+      setArtHeightCm(sanitizeDigitsOnly(String(dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.heightMeter || 1.5) * 100)), 3));
       setArtDesc(aw.description || '');
+      setArtMusicUrl(aw.musicUrl || '');
       setArtFrameStyle(aw.frameStyle || 'none');
       setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
       setArtWallPos(aw.wallPosition || 0);
@@ -268,6 +300,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         const initSpot = computeInitialSpot(found);
         setArtWall(initSpot.wall);
         setArtWallPos(initSpot.posNorm);
+        if (isMusicArtistField(found.artistField || currentUser?.artistField)) {
+          setArtWidthCm('80');
+          setArtHeightCm('80');
+        }
       }
       if (found.isUserRoom || !currentUser?.isArtist) {
         setStudioTab(initialTab === 'location' ? 'location' : 'shop');
@@ -639,13 +675,15 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
     const nextWall = pickNextAvailableWall(artistRef);
     const resolved = resolveNonOverlappingU(artistRef, nextWall, 0, 1.2, null);
+    const isMusicOwner = isMusicArtistField(artistRef?.artistField || user?.artistField);
     setEditingArtworkId(null);
     setArtTitle('');
     setArtYear('');
     setArtMedium('');
-    setArtWidthCm('');
-    setArtHeightCm('');
+    setArtWidthCm(isMusicOwner ? '80' : '');
+    setArtHeightCm(isMusicOwner ? '80' : '');
     setArtDesc('');
+    setArtMusicUrl('');
     setArtImgUrl('');
     setArtFileName('');
     setArtWall(nextWall);
@@ -664,14 +702,15 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
     setEditingArtworkId(aw.id);
     setArtTitle(aw.title || '');
-    setArtYear(aw.year || '');
+    setArtYear(sanitizeDigitsOnly(aw.year || '', 4));
     setArtMedium(aw.medium || '');
     const dimMatch = (aw.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
     const parsedW = dimMatch ? Math.round(parseFloat(dimMatch[1])) : Math.round((aw.widthMeter || 1.2) * 100);
     const parsedH = dimMatch ? Math.round(parseFloat(dimMatch[2])) : Math.round((aw.heightMeter || 1.5) * 100);
-    setArtWidthCm(String(parsedW));
-    setArtHeightCm(String(parsedH));
+    setArtWidthCm(sanitizeDigitsOnly(String(parsedW), 3));
+    setArtHeightCm(sanitizeDigitsOnly(String(parsedH), 3));
     setArtDesc(aw.description || '');
+    setArtMusicUrl(aw.musicUrl || '');
     setArtImgUrl(aw.imageUrl || '');
     setArtFileName('');
     setArtWall(aw.wall === 'east' ? 'north' : aw.wall);
@@ -685,16 +724,36 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!myArtist || !onStartArtworkPlacement || isSubmittingArtwork || isOptimizingArtwork) return;
     setErrorNotice(null);
 
+    const prevArtwork = editingArtworkId ? myArtist.artworks.find((aw) => aw.id === editingArtworkId) : undefined;
+    const isMusicMode = Boolean(
+      isMusicArtistField(myArtist.artistField || user?.artistField) ||
+        prevArtwork?.isMusicArtwork ||
+        (prevArtwork?.musicUrl && prevArtwork.musicUrl.trim().length > 0)
+    );
+
     const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
     if (!hasValidSize) {
       setNotice(null);
-      setErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+      setErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
       return;
+    }
+
+    let normalizedMusicUrl = '';
+    let normalizedMusicPlatform: 'youtube' | 'soundcloud' | undefined = undefined;
+    if (isMusicMode) {
+      const parsedLink = parseMusicLink(artMusicUrl);
+      if (!parsedLink.ok || !parsedLink.platform) {
+        setNotice(null);
+        setErrorNotice(parsedLink.error || '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 링크를 입력해주세요.');
+        return;
+      }
+      normalizedMusicUrl = parsedLink.url;
+      normalizedMusicPlatform = parsedLink.platform;
     }
 
     const cleanImg = artImgUrl.trim();
     const previewOrUrl = pendingArtworkFile ? (pendingPreviewUrl || URL.createObjectURL(pendingArtworkFile)) : cleanImg;
-    if (!previewOrUrl) {
+    if (!isMusicMode && !previewOrUrl) {
       setNotice(null);
       setErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
       return;
@@ -740,12 +799,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       }
     }
 
-    const prevArtwork = editingArtworkId ? myArtist.artworks.find((aw) => aw.id === editingArtworkId) : undefined;
     const draftArtwork: Artwork = {
       id: editingArtworkId || `art-${Date.now()}`,
       artistId: myArtist.id,
       title: artTitle.trim(),
-      year: artYear.trim(),
+      year: sanitizeDigitsOnly(artYear, 4),
       medium: artMedium.trim(),
       dimensions: `${wCm} x ${hCm} cm`,
       description: artDesc.trim(),
@@ -756,7 +814,14 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       widthMeter,
       heightMeter,
       frameStyle: artFrameStyle,
-      sponsorshipCount: prevArtwork?.sponsorshipCount || { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
+      ...(isMusicMode
+        ? {
+            musicUrl: normalizedMusicUrl,
+            musicPlatform: normalizedMusicPlatform,
+            isMusicArtwork: true,
+          }
+        : {}),
+      sponsorshipCount: prevArtwork?.sponsorshipCount || { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 },
     };
 
     // Hand ownership of blob URL to GalleryPage placement flow so unmount/close does not revoke it prematurely
@@ -778,15 +843,35 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!myArtist || isSubmittingArtwork || isOptimizingArtwork) return;
     setErrorNotice(null);
 
+    const prevEditAw = editingArtworkId ? myArtist.artworks.find((aw) => aw.id === editingArtworkId) : undefined;
+    const isMusicMode = Boolean(
+      isMusicArtistField(myArtist.artistField || user?.artistField) ||
+        prevEditAw?.isMusicArtwork ||
+        (prevEditAw?.musicUrl && prevEditAw.musicUrl.trim().length > 0)
+    );
+
     const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
     if (!hasValidSize) {
       setNotice(null);
-      setErrorNotice('작품의 가로와 세로 크기(cm)를 필수로 입력해주세요.');
+      setErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
       return;
     }
 
+    let normalizedMusicUrl = '';
+    let normalizedMusicPlatform: 'youtube' | 'soundcloud' | undefined = undefined;
+    if (isMusicMode) {
+      const parsedLink = parseMusicLink(artMusicUrl);
+      if (!parsedLink.ok || !parsedLink.platform) {
+        setNotice(null);
+        setErrorNotice(parsedLink.error || '유튜브(YouTube) 또는 사운드클라우드(SoundCloud) 링크를 입력해주세요.');
+        return;
+      }
+      normalizedMusicUrl = parsedLink.url;
+      normalizedMusicPlatform = parsedLink.platform;
+    }
+
     const cleanImg = artImgUrl.trim();
-    if (!pendingArtworkFile && !cleanImg) {
+    if (!isMusicMode && !pendingArtworkFile && !cleanImg) {
       setNotice(null);
       setErrorNotice('작품 이미지 파일을 선택하거나 이미지 URL을 입력해주세요.');
       return;
@@ -815,7 +900,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
     const safePos = Number((resolvedSpot.u / WALL_SCALE).toFixed(3));
     const cleanTitle = artTitle.trim();
-    const cleanYear = artYear.trim();
+    const cleanYear = sanitizeDigitsOnly(artYear, 4);
     const cleanMedium = artMedium.trim();
     const cleanDesc = artDesc.trim();
     const targetArtworkId = editingArtworkId || `art-${Date.now()}`;
@@ -865,6 +950,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                   widthMeter,
                   heightMeter,
                   frameStyle: artFrameStyle,
+                  ...(isMusicMode
+                    ? {
+                        musicUrl: normalizedMusicUrl,
+                        musicPlatform: normalizedMusicPlatform,
+                        isMusicArtwork: true,
+                      }
+                    : {}),
                 }
               : aw
           ),
@@ -910,6 +1002,13 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         widthMeter,
         heightMeter,
         frameStyle: artFrameStyle,
+        ...(isMusicMode
+          ? {
+              musicUrl: normalizedMusicUrl,
+              musicPlatform: normalizedMusicPlatform,
+              isMusicArtwork: true,
+            }
+          : {}),
         sponsorshipCount: { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 },
       };
 
@@ -1900,12 +1999,30 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                 const selectedWallMeta = WALL_DEFS.find((w) => w.id === artWall) || WALL_DEFS[0];
                 const isSelectedWallFull =
                   artWall !== 'east' && getWallCountExcludingEdit(myArtist, artWall, editingArtworkId) >= MAX_ARTWORKS_PER_WALL;
+                const editingTargetAw = editingArtworkId
+                  ? myArtist.artworks.find((a) => a.id === editingArtworkId)
+                  : null;
+                const isMusicStudioMode = Boolean(
+                  isMusicArtistField(myArtist.artistField || user?.artistField) ||
+                    editingTargetAw?.isMusicArtwork ||
+                    (editingTargetAw?.musicUrl && editingTargetAw.musicUrl.trim().length > 0)
+                );
+                const liveMusicCheck = isMusicStudioMode && artMusicUrl.trim() ? parseMusicLink(artMusicUrl) : null;
+                const defaultLpThumbUrl = isMusicStudioMode ? getDefaultLpDataUrl() : '';
 
                 return (
                 <div className="space-y-5">
                   <form onSubmit={handleAddArtwork} className="p-4 rounded-2xl bg-white border border-[#e3d2b9] space-y-3">
                       <h3 className="font-bold text-[#4a3525] flex items-center justify-between gap-1.5">
-                        <span>{editingArtworkId ? '작품 정보 수정하기' : '+ 새 작품 등록하기'}</span>
+                        <span>
+                          {isMusicStudioMode
+                            ? editingArtworkId
+                              ? '음악(LP) 정보 수정하기'
+                              : '+ 새 음악(LP) 등록하기'
+                            : editingArtworkId
+                            ? '작품 정보 수정하기'
+                            : '+ 새 작품 등록하기'}
+                        </span>
                         {editingArtworkId && (
                           <button
                             type="button"
@@ -1925,14 +2042,14 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                         type="text"
                         value={artTitle}
                         onChange={(e) => setArtTitle(e.target.value)}
-                        placeholder="작품 제목"
+                        placeholder={isMusicStudioMode ? '곡 제목' : '작품 제목'}
                         className="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                       />
                       <input
                         type="text"
                         value={artMedium}
                         onChange={(e) => setArtMedium(e.target.value)}
-                        placeholder="재료/기법"
+                        placeholder={isMusicStudioMode ? '장르 / 크레딧 (예: Hip-Hop, 발라드)' : '재료/기법'}
                         className="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                       />
                     </div>
@@ -1940,19 +2057,35 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                     <div className="grid grid-cols-3 gap-2.5">
                       <input
                         type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={4}
                         value={artYear}
-                        onChange={(e) => setArtYear(e.target.value)}
-                        placeholder="제작연도"
+                        onKeyDown={handleDigitsOnlyKeyDown}
+                        onChange={(e) => setArtYear(sanitizeDigitsOnly(e.target.value, 4))}
+                        onCompositionEnd={(e) => setArtYear(sanitizeDigitsOnly(e.currentTarget.value, 4))}
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          setArtYear(sanitizeDigitsOnly(e.clipboardData.getData('text'), 4));
+                        }}
+                        placeholder={isMusicStudioMode ? '발매연도 (숫자)' : '제작연도'}
                         className="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                       />
                       <div className="relative">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={3}
                           required
-                          min={10}
-                          max={580}
                           value={artWidthCm}
-                          onChange={(e) => setArtWidthCm(e.target.value)}
+                          onKeyDown={handleDigitsOnlyKeyDown}
+                          onChange={(e) => setArtWidthCm(sanitizeDigitsOnly(e.target.value, 3))}
+                          onCompositionEnd={(e) => setArtWidthCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            setArtWidthCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
+                          }}
                           placeholder="가로 *"
                           className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
@@ -1962,12 +2095,19 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       </div>
                       <div className="relative">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={3}
                           required
-                          min={10}
-                          max={280}
                           value={artHeightCm}
-                          onChange={(e) => setArtHeightCm(e.target.value)}
+                          onKeyDown={handleDigitsOnlyKeyDown}
+                          onChange={(e) => setArtHeightCm(sanitizeDigitsOnly(e.target.value, 3))}
+                          onCompositionEnd={(e) => setArtHeightCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            setArtHeightCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
+                          }}
                           placeholder="세로 *"
                           className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
@@ -1981,9 +2121,39 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       rows={2}
                       value={artDesc}
                       onChange={(e) => setArtDesc(e.target.value)}
-                      placeholder="작품 설명"
+                      placeholder={isMusicStudioMode ? '곡 소개 / 가사 / 크레딧' : '작품 설명'}
                       className="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24] resize-none"
                     />
+
+                    {isMusicStudioMode && (
+                      <div className="p-3 rounded-xl bg-[#f7f2ea] border border-[#dfd1bc] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#4a3525] text-[11px]">
+                            음악 링크 (YouTube / SoundCloud) *
+                          </span>
+                          {liveMusicCheck?.ok && liveMusicCheck.platform && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-white ${
+                                liveMusicCheck.platform === 'youtube' ? 'bg-red-600' : 'bg-orange-500'
+                              }`}
+                            >
+                              {liveMusicCheck.platform === 'youtube' ? 'YouTube 연결됨' : 'SoundCloud 연결됨'}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          required
+                          value={artMusicUrl}
+                          onChange={(e) => setArtMusicUrl(e.target.value)}
+                          placeholder="https://youtube.com/watch?v=... 또는 https://soundcloud.com/..."
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-[#d8c7b3] outline-none focus:border-[#7c4f24] text-xs"
+                        />
+                        <p className="text-[10px] text-[#7b624d]">
+                          벽면에 기본 LP 음반으로 전시되며, 아래에 이미지를 등록하면 해당 이미지가 LP 중앙에 적용됩니다.
+                        </p>
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -1997,7 +2167,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             if (fileInputRef.current) fileInputRef.current.value = '';
                             setArtImgUrl(e.target.value);
                           }}
-                          placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)"
+                          placeholder={
+                            isMusicStudioMode
+                              ? 'LP 커버 이미지 선택 또는 URL (선택 · 미등록 시 기본 LP 적용)'
+                              : '이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)'
+                          }
                           className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
                         <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
@@ -2011,7 +2185,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                           />
                         </label>
                       </div>
-                      <p className="text-[10px] text-[#8c735e]">{ARTWORK_UPLOAD_HELPER_TEXT}</p>
+                      <p className="text-[10px] text-[#8c735e]">
+                        {isMusicStudioMode
+                          ? `선택 사항 · ${ARTWORK_UPLOAD_HELPER_TEXT}`
+                          : ARTWORK_UPLOAD_HELPER_TEXT}
+                      </p>
                     </div>
 
                     {/* Artwork Frame Style Selector (없음 / 화이트 / 우드 / 블랙) */}
@@ -2211,9 +2389,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                         height: `${hPct}%`,
                                         transform: 'translateX(-50%)',
                                       }}
-                                      className="absolute bg-white border border-stone-400 shadow-xs overflow-hidden pointer-events-none opacity-85"
+                                      className={`absolute bg-white border border-stone-400 shadow-xs overflow-hidden pointer-events-none opacity-85 ${isMusicArtworkItem(aw, myArtist) ? 'rounded-full bg-[#141416]' : ''}`}
                                     >
-                                      <img src={aw.imageUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                                      {(aw.imageUrl || isMusicArtworkItem(aw, myArtist)) && (
+                                        <img src={aw.imageUrl || defaultLpThumbUrl || getDefaultLpDataUrl()} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                                      )}
                                     </div>
                                   );
                                 })}
@@ -2234,8 +2414,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                         : 'border-[#7c4f24] ring-2 ring-[#d97706]/40'
                                     }`}
                                   >
-                                    {pendingPreviewUrl || artImgUrl ? (
-                                      <img src={pendingPreviewUrl || artImgUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                                    {pendingPreviewUrl || artImgUrl || (isMusicStudioMode && defaultLpThumbUrl) ? (
+                                      <img src={pendingPreviewUrl || artImgUrl || defaultLpThumbUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                     ) : (
                                       <div className="w-full h-full bg-[#efe6d8]" />
                                     )}
@@ -2281,6 +2461,16 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                     ) : (
                       myArtist.artworks.map((aw) => {
                         const frameLabel = ARTWORK_FRAME_OPTIONS.find((f) => f.id === (aw.frameStyle || 'none'))?.label;
+                        const isLpItem = isMusicArtworkItem(aw, myArtist);
+                        const thumbUrl = aw.imageUrl || (isLpItem ? (defaultLpThumbUrl || getDefaultLpDataUrl()) : '');
+                        const platformLabel =
+                          aw.musicPlatform === 'youtube'
+                            ? 'YouTube'
+                            : aw.musicPlatform === 'soundcloud'
+                            ? 'SoundCloud'
+                            : isLpItem && aw.musicUrl
+                            ? parseMusicLink(aw.musicUrl).platformLabel || 'LP'
+                            : null;
                         const subMeta = [
                           aw.medium?.trim(),
                           aw.dimensions?.trim(),
@@ -2293,11 +2483,36 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             editingArtworkId === aw.id ? 'border-[#7c4f24] ring-1 ring-[#7c4f24]/30' : 'border-[#e3d2b9]'
                           }`}
                         >
-                          <img src={aw.imageUrl} alt="" loading="lazy" decoding="async" className="w-12 h-12 rounded-lg object-cover border border-stone-200 flex-shrink-0" />
-                          <div className="flex-1 min-w-0">
-                            {aw.title?.trim() && (
-                              <div className="font-bold text-[#4a3525] truncate">{aw.title.trim()}</div>
+                          <div className={`w-12 h-12 ${isLpItem ? 'rounded-full bg-[#141416] p-1' : 'rounded-lg'} overflow-hidden border border-stone-200 flex-shrink-0 flex items-center justify-center`}>
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className={`w-full h-full object-cover ${isLpItem ? 'rounded-full' : ''}`}
+                              />
+                            ) : (
+                              <span className="text-[10px] font-bold text-stone-400">LP</span>
                             )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {(aw.title?.trim() || isLpItem) && (
+                                <div className="font-bold text-[#4a3525] truncate">
+                                  {aw.title?.trim() || '무제 (LP)'}
+                                </div>
+                              )}
+                              {platformLabel && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white flex-shrink-0 ${
+                                    platformLabel === 'YouTube' ? 'bg-red-600' : 'bg-orange-500'
+                                  }`}
+                                >
+                                  {platformLabel}
+                                </span>
+                              )}
+                            </div>
                             {subMeta && (
                               <div className="text-[10px] text-[#8c735e] truncate">{subMeta}</div>
                             )}

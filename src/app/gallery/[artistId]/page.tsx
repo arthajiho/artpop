@@ -60,6 +60,7 @@ import {
   CharacterProfileTarget,
 } from '@/components/worldmap/CharacterProfileModal';
 import { TopRightHudPanel } from '@/components/worldmap/TopRightHudPanel';
+import { ChatBarWithHistory, emitChatHistoryMessage } from '@/components/common/ChatBarWithHistory';
 import { useUser } from '@/context/UserContext';
 
 // 122KB 스튜디오 모달을 실제 열릴 때만 동적 로드하여 갤러리 초기 로딩 속도 개선
@@ -156,7 +157,7 @@ const MemoizedGalleryBottomLeftControls = React.memo<GalleryBottomLeftControlsPr
   ({ artist, onOpenRoomGift }) => {
     if (!artist.isCafe) return null;
     return (
-      <div className="absolute bottom-[198px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
+      <div className="absolute bottom-[248px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-center gap-2 flex-wrap">
         <button
           onClick={onOpenRoomGift}
           className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm active:scale-95"
@@ -170,72 +171,7 @@ const MemoizedGalleryBottomLeftControls = React.memo<GalleryBottomLeftControlsPr
 );
 MemoizedGalleryBottomLeftControls.displayName = 'MemoizedGalleryBottomLeftControls';
 
-// Memoized Chat Input Bar (Typing never re-renders GalleryPage or 3D canvas)
-interface GalleryChatBarProps {
-  chatInputRef: React.MutableRefObject<HTMLInputElement | null>;
-  onSendChat: (text: string) => void;
-  disabled?: boolean;
-}
-
-const MemoizedGalleryChatBar = React.memo<GalleryChatBarProps>(({ chatInputRef, onSendChat, disabled = false }) => {
-  const [chatInput, setChatInput] = useState('');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (disabled) return;
-    const trimmed = chatInput.trim();
-    onSendChat(trimmed);
-    setChatInput('');
-    chatInputRef.current?.blur();
-    setTimeout(() => chatInputRef.current?.blur(), 0);
-  };
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      onClick={(e) => e.stopPropagation()}
-      onTouchStart={(e) => e.stopPropagation()}
-      className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]"
-    >
-      <span className="text-sm">💬</span>
-      <input
-        ref={chatInputRef}
-        type="text"
-        disabled={disabled}
-        value={disabled ? '' : chatInput}
-        onChange={(e) => {
-          if (!disabled) setChatInput(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            (e.currentTarget as HTMLInputElement).blur();
-          } else if (e.key === 'Enter') {
-            e.stopPropagation();
-          }
-        }}
-        maxLength={40}
-        placeholder={disabled ? '로그인 후 채팅을 이용할 수 있습니다.' : '대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)...'}
-        className={`flex-1 text-xs bg-transparent outline-none ${
-          disabled ? 'text-stone-400 placeholder-stone-400 cursor-not-allowed' : 'text-stone-800 placeholder-stone-400'
-        }`}
-      />
-      <button
-        type="submit"
-        disabled={disabled}
-        className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
-          disabled
-            ? 'bg-stone-300 text-stone-500 cursor-not-allowed'
-            : 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] active:scale-95'
-        }`}
-      >
-        말하기
-      </button>
-    </form>
-  );
-});
-MemoizedGalleryChatBar.displayName = 'MemoizedGalleryChatBar';
+// Chat input bar + 2-row history is provided by shared ChatBarWithHistory component.
 
 // Memoized Static Space Poster Modal (Cafe / Plaza / Bubble Gallery)
 interface CubePosterModalProps {
@@ -478,8 +414,10 @@ export default function GalleryPage() {
       if (!user || !trimmed) return;
       playSfx('click');
       setLatestChat({ id: Date.now(), text: trimmed });
+      const myNick = String(user.nickname || user.name || user.id || '나').trim() || '나';
+      emitChatHistoryMessage(`gallery:${artistId}`, myNick, trimmed, true);
     },
-    [user, playSfx]
+    [user, artistId, playSfx]
   );
 
   useEffect(() => {
@@ -2077,9 +2015,15 @@ export default function GalleryPage() {
         />
       )}
 
-      {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center artwork placement mode) */}
+      {/* Bottom Center: Character Chat Input Bar + 2-Row History (hidden during bottom-center artwork placement mode) */}
       {!artworkPlacementDraft && (
-        <MemoizedGalleryChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
+        <ChatBarWithHistory
+          channelKey={`gallery:${artistId}`}
+          chatInputRef={chatInputRef}
+          onSendChat={handleSendChat}
+          disabled={!user}
+          borderClassName="border-[#dfd4c5]"
+        />
       )}
 
       {/* Sponsor Prop Detail Modal */}

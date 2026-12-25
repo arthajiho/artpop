@@ -109,6 +109,9 @@ export interface Artwork {
   widthMeter: number;
   heightMeter: number;
   frameStyle?: ArtworkFrameStyle;
+  musicUrl?: string;
+  musicPlatform?: 'youtube' | 'soundcloud';
+  isMusicArtwork?: boolean;
   sponsorshipCount: {
     postit?: number;
     bouquet: number;

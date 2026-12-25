@@ -611,7 +611,7 @@ export function createRealtimePositionSync(options: {
   characterCustom?: CharacterCustom;
   initialPos?: { x: number; y: number; z: number; angle: number; isMoving?: boolean };
   onPeerPosition: (payload: RealtimePeerPositionPayload) => void;
-  onPeerChat?: (peerId: string, text: string) => void;
+  onPeerChat?: (peerId: string, text: string, nickname?: string) => void;
   onPeerSponsor?: (record: SponsorshipRecord) => void;
   onPeerSponsorDelete?: (recordId: string, artistId: string) => void;
   onPeerArtworkChange?: (artistId: string, action?: string, artworkId?: string) => void;
@@ -871,7 +871,11 @@ export function createRealtimePositionSync(options: {
         .on('broadcast', { event: 'chat' }, ({ payload }) => {
           if (disposed) return;
           if (payload && payload.peerId && payload.peerId !== peerId && onPeerChat) {
-            onPeerChat(payload.peerId, String(payload.text || ''));
+            onPeerChat(
+              payload.peerId,
+              String(payload.text || ''),
+              payload.nickname ? String(payload.nickname) : undefined
+            );
           }
         })
         .on('broadcast', { event: 'sponsor' }, ({ payload }) => {
@@ -1055,7 +1059,7 @@ export function createRealtimePositionSync(options: {
             } catch {}
           }
         } else if (msg.type === 'chat' && onPeerChat) {
-          onPeerChat(msg.peerId, String(msg.text || ''));
+          onPeerChat(msg.peerId, String(msg.text || ''), msg.nickname ? String(msg.nickname) : undefined);
         } else if (msg.type === 'sponsor' && onPeerSponsor) {
           const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
           const rec = normalizeBroadcastSponsorRecord(msg.record || msg.payload, fallbackAid);
@@ -1183,11 +1187,13 @@ export function createRealtimePositionSync(options: {
   const sendChatBubble = (text: string) => {
     if (disposed || leaveSent || !text) return;
     if (sbChannel && isSubscribed) {
-      sbChannel.send({ type: 'broadcast', event: 'chat', payload: { peerId, text } }).catch(() => {});
+      sbChannel
+        .send({ type: 'broadcast', event: 'chat', payload: { peerId, nickname: currentNickname, text } })
+        .catch(() => {});
     }
     if (bcChannel) {
       try {
-        bcChannel.postMessage({ type: 'chat', peerId, text });
+        bcChannel.postMessage({ type: 'chat', peerId, nickname: currentNickname, text });
       } catch {}
     }
   };
@@ -1903,6 +1909,13 @@ function rowToArtwork(row: Record<string, any>): Artwork {
         : sc._frameStyle === 'white' || sc._frameStyle === 'wood' || sc._frameStyle === 'black' || sc._frameStyle === 'none'
         ? sc._frameStyle
         : 'none',
+    ...(typeof sc._musicUrl === 'string' && sc._musicUrl.trim() ? { musicUrl: sc._musicUrl.trim() } : {}),
+    ...(sc._musicPlatform === 'youtube' || sc._musicPlatform === 'soundcloud'
+      ? { musicPlatform: sc._musicPlatform }
+      : {}),
+    ...(sc._isMusic === true || (typeof sc._musicUrl === 'string' && sc._musicUrl.trim().length > 0)
+      ? { isMusicArtwork: true }
+      : {}),
     sponsorshipCount: {
       postit: Number(sc.postit || 0),
       bouquet: Number(sc.bouquet || 0),
@@ -1952,6 +1965,11 @@ function artworkToRow(aw: Artwork) {
       ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY)
         ? { _wallY: Number(aw.wallY.toFixed(3)) }
         : {}),
+      ...(aw.musicUrl && aw.musicUrl.trim() ? { _musicUrl: aw.musicUrl.trim() } : {}),
+      ...(aw.musicPlatform === 'youtube' || aw.musicPlatform === 'soundcloud'
+        ? { _musicPlatform: aw.musicPlatform }
+        : {}),
+      ...(aw.isMusicArtwork || (aw.musicUrl && aw.musicUrl.trim()) ? { _isMusic: true } : {}),
     },
   };
 }
@@ -5323,7 +5341,15 @@ export const addSponsorshipRecord = async (
   };
 
   // Update LocalStorage & unsynced queue immediately so room hops never lose the item
-  let updatedArtworkCountObj: (Artwork['sponsorshipCount'] & { _frameStyle?: string; _wallY?: number }) | null = null;
+  let updatedArtworkCountObj:
+    | (Artwork['sponsorshipCount'] & {
+        _frameStyle?: string;
+        _wallY?: number;
+        _musicUrl?: string;
+        _musicPlatform?: string;
+        _isMusic?: boolean;
+      })
+    | null = null;
   if (typeof window !== 'undefined') {
     markSponsorshipUnsynced(resolvedArtistId, newRecord);
     if (itemType !== 'guestbook') {
@@ -5350,6 +5376,9 @@ export const addSponsorshipRecord = async (
                 ...nextCounts,
                 ...(aw.frameStyle ? { _frameStyle: aw.frameStyle } : {}),
                 ...(typeof aw.wallY === 'number' && Number.isFinite(aw.wallY) ? { _wallY: Number(aw.wallY.toFixed(3)) } : {}),
+                ...(aw.musicUrl && aw.musicUrl.trim() ? { _musicUrl: aw.musicUrl.trim() } : {}),
+                ...(aw.musicPlatform ? { _musicPlatform: aw.musicPlatform } : {}),
+                ...(aw.isMusicArtwork || (aw.musicUrl && aw.musicUrl.trim()) ? { _isMusic: true } : {}),
               };
               return {
                 ...aw,

@@ -183,7 +183,7 @@ export const MobileJoystickPad: React.FC<MobileJoystickPadProps> = React.memo(
 
     return (
       <div
-        className={`mobile-joystick-zone absolute bottom-[74px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-end gap-2.5 select-none ${className}`}
+        className={`mobile-joystick-zone absolute bottom-[124px] left-4 sm:bottom-6 sm:left-6 z-30 flex items-end gap-2.5 select-none ${className}`}
         style={{ touchAction: 'none' }}
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}

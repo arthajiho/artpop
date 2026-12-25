@@ -6,6 +6,11 @@ import { Artwork, Artist, SponsorItemType } from '@/types';
 import { SPONSOR_ITEMS } from '@/lib/mockData';
 import { useUser } from '@/context/UserContext';
 import { addSponsorshipRecord } from '@/lib/supabase';
+import {
+  getDefaultLpDataUrl,
+  isMusicArtworkItem,
+  parseMusicLink,
+} from '@/lib/musicArtwork';
 
 interface ArtworkModalProps {
   artwork?: Artwork | null;
@@ -198,9 +203,17 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
     }
   };
 
+  const isMusicTrack = !isRoomGiftMode && isMusicArtworkItem(artwork, artist);
+  const parsedMusicLink =
+    isMusicTrack && artwork?.musicUrl ? parseMusicLink(artwork.musicUrl) : null;
+  const resolvedMusicUrl = parsedMusicLink?.ok ? parsedMusicLink.url : artwork?.musicUrl?.trim() || '';
+  const resolvedMusicPlatform =
+    artwork?.musicPlatform || parsedMusicLink?.platform || undefined;
   const displayImgUrl =
     artwork?.imageUrl ||
-    'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1000&auto=format&fit=crop';
+    (isMusicTrack
+      ? getDefaultLpDataUrl()
+      : 'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1000&auto=format&fit=crop');
 
   return (
     <>
@@ -298,16 +311,71 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
             }}
             className="relative flex items-center justify-center max-w-full max-h-full"
           >
-            <div className="relative shadow-2xl overflow-hidden bg-black">
-              <img
-                src={displayImgUrl}
-                alt={artwork?.title || artist.buildingName}
-                crossOrigin="anonymous"
-                decoding="async"
-                draggable={false}
-                className="max-h-[30vh] sm:max-h-[42vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
-              />
-            </div>
+            {isMusicTrack ? (
+              <div
+                className="relative w-[220px] h-[220px] sm:w-[300px] sm:h-[300px] md:w-[420px] md:h-[420px] rounded-full shadow-2xl flex items-center justify-center overflow-hidden border-[3px] border-white/15 select-none pointer-events-none"
+                style={{
+                  background:
+                    'repeating-radial-gradient(circle at center, #111113 0px, #111113 3px, #1f1f23 4px, #121215 6px)',
+                }}
+              >
+                {/* Vinyl specular light sheen */}
+                <div
+                  className="absolute inset-0 rounded-full pointer-events-none"
+                  style={{
+                    background:
+                      'conic-gradient(from -45deg, rgba(255,255,255,0.16) 0deg 35deg, transparent 55deg 180deg, rgba(255,255,255,0.12) 180deg 215deg, transparent 235deg 360deg)',
+                  }}
+                />
+                {artwork?.imageUrl ? (
+                  <div className="relative z-10 w-[62%] h-[62%] rounded-full overflow-hidden border-2 border-white/30 shadow-inner bg-black">
+                    <img
+                      src={artwork.imageUrl}
+                      alt={artwork?.title || artist.buildingName}
+                      crossOrigin="anonymous"
+                      decoding="async"
+                      draggable={false}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className={`relative z-10 w-[40%] h-[40%] rounded-full border-2 border-amber-100/60 shadow-inner flex flex-col items-center justify-center px-3 text-center text-white ${
+                      resolvedMusicPlatform === 'youtube'
+                        ? 'bg-gradient-to-br from-red-500 via-red-600 to-red-900'
+                        : resolvedMusicPlatform === 'soundcloud'
+                        ? 'bg-gradient-to-br from-orange-400 via-orange-500 to-orange-800'
+                        : 'bg-gradient-to-br from-amber-400 via-amber-600 to-amber-900'
+                    }`}
+                  >
+                    <span className="text-[9px] sm:text-[10px] font-extrabold tracking-widest uppercase opacity-90">
+                      ART POP LP
+                    </span>
+                    <span className="text-[11px] sm:text-xs font-bold truncate max-w-full mt-1">
+                      {artwork?.title?.trim() || '무제'}
+                    </span>
+                    <span className="text-[9px] sm:text-[10px] opacity-85 truncate max-w-full mt-0.5">
+                      {artist.nickname || artist.name}
+                    </span>
+                  </div>
+                )}
+                {/* Center LP spindle hole */}
+                <div className="absolute z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#181718] border border-white/35 flex items-center justify-center">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#f3efe8]" />
+                </div>
+              </div>
+            ) : (
+              <div className="relative shadow-2xl overflow-hidden bg-black">
+                <img
+                  src={displayImgUrl}
+                  alt={artwork?.title || artist.buildingName}
+                  crossOrigin="anonymous"
+                  decoding="async"
+                  draggable={false}
+                  className="max-h-[30vh] sm:max-h-[42vh] md:max-h-[76vh] max-w-full w-auto object-contain select-none pointer-events-none"
+                />
+              </div>
+            )}
           </div>
 
           <div className="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-neutral-300 border border-white/10 pointer-events-none">
@@ -347,10 +415,64 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                     {artwork.medium.trim()}
                   </p>
                 )}
+                {isMusicTrack && resolvedMusicUrl && (
+                  <div className="mb-4 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
+                          resolvedMusicPlatform === 'youtube'
+                            ? 'bg-red-600'
+                            : resolvedMusicPlatform === 'soundcloud'
+                            ? 'bg-orange-500'
+                            : 'bg-[#7c4f24]'
+                        }`}
+                      >
+                        {resolvedMusicPlatform === 'youtube'
+                          ? 'YouTube'
+                          : resolvedMusicPlatform === 'soundcloud'
+                          ? 'SoundCloud'
+                          : 'LP 음악'}
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#8c735e]">
+                        음원 링크
+                      </span>
+                    </div>
+                    <a
+                      href={resolvedMusicUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => playSfx('click')}
+                      className={`w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 ${
+                        resolvedMusicPlatform === 'youtube'
+                          ? 'bg-red-600 hover:bg-red-700'
+                          : resolvedMusicPlatform === 'soundcloud'
+                          ? 'bg-orange-500 hover:bg-orange-600'
+                          : 'bg-[#7c4f24] hover:bg-[#5e3a19]'
+                      }`}
+                    >
+                      <span>
+                        {resolvedMusicPlatform === 'youtube'
+                          ? 'YouTube에서 음악 듣기'
+                          : resolvedMusicPlatform === 'soundcloud'
+                          ? 'SoundCloud에서 음악 듣기'
+                          : '음악 링크 열기'}
+                      </span>
+                      <span>↗</span>
+                    </a>
+                    <a
+                      href={resolvedMusicUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block text-[11px] text-[#6b5038] hover:text-[#4a3525] underline break-all"
+                    >
+                      {resolvedMusicUrl}
+                    </a>
+                  </div>
+                )}
                 {artwork.description?.trim() && (
                   <div className="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
                     <h4 className="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">
-                      작품 설명
+                      {isMusicTrack ? '곡 소개' : '작품 설명'}
                     </h4>
                     <p className="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
                       &ldquo;{artwork.description.trim()}&rdquo;

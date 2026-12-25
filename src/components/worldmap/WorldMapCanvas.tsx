@@ -64,6 +64,7 @@ import * as THREE from 'three';
 import { build3DCharacterRig } from './build3DCharacterRig';
 import type { CharacterProfileTarget } from './CharacterProfileModal';
 import { MobileJoystickPad, JoystickVector } from '@/components/common/MobileJoystickPad';
+import { ChatBarWithHistory, emitChatHistoryMessage } from '@/components/common/ChatBarWithHistory';
 import { ScreenCaptureModal } from '@/components/common/ScreenCaptureModal';
 import {
   ArtpopCaptureEventDetail,
@@ -856,72 +857,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
 );
 MemoizedSearchPanel.displayName = 'MemoizedSearchPanel';
 
-// 5. Memoized Chat Bar (Isolated state so typing never re-renders the 3D map)
-interface MapChatBarProps {
-  chatInputRef: React.MutableRefObject<HTMLInputElement | null>;
-  onSendChat: (text: string) => void;
-  disabled?: boolean;
-}
-
-const MemoizedMapChatBar = React.memo<MapChatBarProps>(({ chatInputRef, onSendChat, disabled = false }) => {
-  const [chatInput, setChatInput] = useState('');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (disabled) return;
-    const trimmed = chatInput.trim();
-    onSendChat(trimmed);
-    setChatInput('');
-    chatInputRef.current?.blur();
-    setTimeout(() => chatInputRef.current?.blur(), 0);
-  };
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      onClick={(e) => e.stopPropagation()}
-      onTouchStart={(e) => e.stopPropagation()}
-      className="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 z-30 flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-stone-200"
-    >
-      <span className="text-sm">💬</span>
-      <input
-        ref={chatInputRef}
-        type="text"
-        disabled={disabled}
-        value={disabled ? '' : chatInput}
-        onChange={(e) => {
-          if (!disabled) setChatInput(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            (e.currentTarget as HTMLInputElement).blur();
-          } else if (e.key === 'Enter') {
-            e.stopPropagation();
-          }
-        }}
-        maxLength={40}
-        placeholder={disabled ? '로그인 후 채팅을 이용할 수 있습니다.' : '대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)...'}
-        className={`flex-1 text-xs bg-transparent outline-none ${
-          disabled ? 'text-stone-400 placeholder-stone-400 cursor-not-allowed' : 'text-stone-800 placeholder-stone-400'
-        }`}
-      />
-      <button
-        type="submit"
-        disabled={disabled}
-        className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
-          disabled
-            ? 'bg-stone-300 text-stone-500 cursor-not-allowed'
-            : 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] active:scale-95'
-        }`}
-      >
-        말하기
-      </button>
-    </form>
-  );
-});
-MemoizedMapChatBar.displayName = 'MemoizedMapChatBar';
+// 5. Chat bar + 2-row chat history is provided by shared ChatBarWithHistory component.
 
 // 6. Memoized Non-Clickable Roadmap Silhouette Mini-Map HUD (No zones, no zoom/click; shows self, plaza, landmarks, and artist's own cube if on map)
 interface MiniMapLandmarkPin {
@@ -943,7 +879,7 @@ const PLAZA_XPCT = SEOUL_MINIMAP_SVG.plaza[0];
 const PLAZA_ZPCT = (SEOUL_MINIMAP_SVG.plaza[1] / 72) * 100;
 
 const MemoizedMiniMap = React.memo<MiniMapProps>(({ miniMapPinRef, roadPathsD, myCubePos, landmarks }) => (
-  <div className="absolute bottom-[74px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
+  <div className="absolute bottom-[124px] right-3 sm:bottom-5 sm:right-5 z-30 pointer-events-none select-none">
     <div className="bg-white/95 rounded-2xl p-1.5 sm:p-2 shadow-sm border-2 border-[#c2955d] w-40 sm:w-52">
       <div className="flex items-center justify-between mb-1 px-0.5 gap-1">
         <span className="text-[10px] sm:text-[11px] font-bold text-[#4a2e16] truncate">로드맵</span>
@@ -1282,6 +1218,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       playSfx('click');
       showSpeechBubbleRef.current?.(trimmed);
       broadcastChatRef.current?.(trimmed);
+      const myNick = String(user.nickname || user.name || user.id || '나').trim() || '나';
+      emitChatHistoryMessage('worldmap', myNick, trimmed, true);
     },
     [user, playSfx]
   );
@@ -2120,11 +2058,13 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
     };
 
-    const handlePeerChat = (peerId: string, text: string) => {
+    const handlePeerChat = (peerId: string, text: string, senderNickname?: string) => {
       const peer = remotePeers.get(peerId);
       if (peer) {
         peer.rig.showSpeechBubble(text);
       }
+      const displaySender = String(senderNickname || peer?.nickname || '관람객').trim() || '관람객';
+      emitChatHistoryMessage('worldmap', displaySender, text, false);
     };
 
     const handlePeerLeave = (leftPeerId: string, leftUserId?: string) => {
@@ -3044,8 +2984,14 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       {/* Bottom Left (Mobile/Touch): Circular Virtual Joystick Keypad */}
       <MobileJoystickPad vectorRef={joystickVectorRef} onJump={handleMobileJump} />
 
-      {/* Bottom Center: Isolated Memoized Character Chat Bar */}
-      <MemoizedMapChatBar chatInputRef={chatInputRef} onSendChat={handleSendChat} disabled={!user} />
+      {/* Bottom Center: Isolated Memoized Character Chat Bar + 2-Row History */}
+      <ChatBarWithHistory
+        channelKey="worldmap"
+        chatInputRef={chatInputRef}
+        onSendChat={handleSendChat}
+        disabled={!user}
+        borderClassName="border-stone-200"
+      />
 
       {/* Bottom Right: Non-Clickable Roadmap Silhouette Mini-Map (Self + Plaza + Landmarks + Own Cube if on map) */}
       <MemoizedMiniMap
