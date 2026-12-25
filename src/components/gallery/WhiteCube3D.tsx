@@ -5520,12 +5520,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
 
       const upRatio = camOrbit.pitch < 0 ? Math.min(1, -camOrbit.pitch / 1.15) : 0;
+      const portraitRatio = camera.aspect < 1 ? Math.min(1, (1 - camera.aspect) / 0.55) : 0;
       const maxCamY = GH - 0.12;
       const camY =
         camOrbit.pitch < 0
           ? charFloorY + 1.0 - upRatio * 0.58
           : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(camOrbit.pitch) * camOrbit.distance);
-      const lookAtY = charFloorY + (camOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.48 : 0.72);
+      const lookAtY =
+        charFloorY +
+        (camOrbit.pitch < 0
+          ? 0.62 + upRatio * 3.15
+          : isPlaza
+          ? 1.45 + portraitRatio * 0.75
+          : 1.02 + portraitRatio * 0.38);
       const forwardBias =
         !isPlaza && camOrbit.pitch >= 0 ? Math.max(0, Math.min(0.65, (camOrbit.pitch - 0.12) * 1.45)) : 0;
       const lookAtX = charPos.x - Math.sin(camOrbit.yaw) * forwardBias;

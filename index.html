@@ -14240,9 +14240,10 @@
           }
 
           // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks
-          // Frame the character cleanly ABOVE the bottom chat history + chat bar (~67% desktop / ~63% mobile feet)
-          // while keeping buildings, mountains & sky open above.
+          // Position the character right above the bottom 2-row chat history + chat bar (~79% feet on both PC & mobile)
+          // so there is zero overlap while keeping buildings, mountains & sky open above.
           const upRatio = wmOrbit.pitch < 0 ? Math.min(1, -wmOrbit.pitch / 0.65) : 0;
+          const portraitRatio = camera.aspect < 1 ? Math.min(1, (1 - camera.aspect) / 0.55) : 0;
           const camX = wmCharPos.x + Math.sin(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camZNow = wmCharPos.z + Math.cos(wmOrbit.yaw) * wmOrbit.distance * Math.cos(wmOrbit.pitch);
           const camYNow = wmOrbit.pitch < 0
@@ -14251,8 +14252,8 @@
           const leadFade = wmOrbit.pitch < 0
             ? Math.max(0, 1 - upRatio)
             : Math.max(0, Math.min(1, 1 - Math.max(0, wmOrbit.pitch - 0.56) / 0.24));
-          const lookLead = wmOrbit.distance * 0.18 * leadFade;
-          const baseLookAtY = Math.max(0.45, Math.min(1.65, 0.72 + (wmOrbit.distance - 5.6) * 0.16));
+          const lookLead = wmOrbit.distance * (0.37 + portraitRatio * 0.20) * leadFade;
+          const baseLookAtY = Math.max(0.55, Math.min(2.15, 1.04 + portraitRatio * 0.34 + (wmOrbit.distance - 5.6) * 0.18));
           const lookAtY = wmOrbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
           const lookAtX = wmCharPos.x - Math.sin(wmOrbit.yaw) * lookLead;
           const lookAtZ = wmCharPos.z - Math.cos(wmOrbit.yaw) * lookLead;
@@ -21134,13 +21135,19 @@
         const camZ = Math.max(-GD / 2 + wallMargin, Math.min(GD / 2 - wallMargin, rawCamZ));
 
         const upRatio = cameraOrbit.pitch < 0 ? Math.min(1, -cameraOrbit.pitch / 1.15) : 0;
+        const portraitRatio = gCamera.aspect < 1 ? Math.min(1, (1 - gCamera.aspect) / 0.55) : 0;
         const maxCamY = GH - 0.12;
         const camY =
           cameraOrbit.pitch < 0
             ? charFloorY + 1.0 - upRatio * 0.58
             : Math.min(maxCamY, charFloorY + 1.0 + Math.sin(cameraOrbit.pitch) * cameraOrbit.distance);
         const lookAtY =
-          charFloorY + (cameraOrbit.pitch < 0 ? 0.62 + upRatio * 3.15 : isPlaza ? 0.48 : 0.72);
+          charFloorY +
+          (cameraOrbit.pitch < 0
+            ? 0.62 + upRatio * 3.15
+            : isPlaza
+            ? 1.45 + portraitRatio * 0.75
+            : 1.02 + portraitRatio * 0.38);
         const forwardBias =
           !isPlaza && cameraOrbit.pitch >= 0
             ? Math.max(0, Math.min(0.65, (cameraOrbit.pitch - 0.12) * 1.45))
