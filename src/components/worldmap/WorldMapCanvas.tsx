@@ -2554,8 +2554,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       }
 
       // Update 3rd-Person Perspective Camera BEFORE peer billboard/distance checks so peer tags use current-frame camera!
-      // Gently elevated top-down gaze (~19.7° desktop / ~19.1° mobile) with forward lookAt lead so the character
-      // stays cleanly in the lower viewport (~78.8% desktop / ~72.9% mobile) while buildings, mountains & sky stay open above.
+      // Frame the character cleanly ABOVE the bottom chat history + chat bar (~67% desktop / ~63% mobile feet)
+      // while keeping buildings, mountains & sky open above.
       const upRatio = orbit.pitch < 0 ? Math.min(1, -orbit.pitch / 0.65) : 0;
       const camX = cPos.x + Math.sin(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
       const camZNow = cPos.z + Math.cos(orbit.yaw) * orbit.distance * Math.cos(orbit.pitch);
@@ -2567,8 +2567,8 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         orbit.pitch < 0
           ? Math.max(0, 1 - upRatio)
           : Math.max(0, Math.min(1, 1 - Math.max(0, orbit.pitch - 0.56) / 0.24));
-      const lookLead = orbit.distance * 0.52 * leadFade;
-      const baseLookAtY = Math.max(0.65, Math.min(2.15, 1.12 + (orbit.distance - 5.6) * 0.22));
+      const lookLead = orbit.distance * 0.18 * leadFade;
+      const baseLookAtY = Math.max(0.45, Math.min(1.65, 0.72 + (orbit.distance - 5.6) * 0.16));
       const lookAtY = orbit.pitch < 0 ? baseLookAtY + upRatio * 2.2 : baseLookAtY;
       const lookAtX = cPos.x - Math.sin(orbit.yaw) * lookLead;
       const lookAtZ = cPos.z - Math.cos(orbit.yaw) * lookLead;

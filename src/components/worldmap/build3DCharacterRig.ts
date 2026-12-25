@@ -1551,6 +1551,10 @@ export function build3DCharacterRig(
       wardrobe: activeCharCustom.wardrobe,
       headGroup: girlHeadGroup,
       bodyRoot: girlBodyRoot,
+      leftArmGroup,
+      rightArmGroup,
+      leftLegGroup,
+      rightLegGroup,
       isFemaleGlb,
     });
   }

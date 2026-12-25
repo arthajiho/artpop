@@ -14,14 +14,23 @@ export type CharacterHairStyle = 'bob' | 'sport' | 'long' | 'twintail' | 'leaf' 
 export type CharacterSkinColor = 'cream' | 'peach' | 'warm' | 'tan';
 export type CharacterEyeShape = 'lucid' | 'quiet' | 'sparkle' | 'smile';
 
-export type CharacterWardrobeCategory = 'hat' | 'eyewear' | 'neck' | 'back' | 'aura';
+export type CharacterWardrobeCategory =
+  | 'hair'
+  | 'face'
+  | 'top'
+  | 'bottom'
+  | 'shoes'
+  | 'accessory'
+  | 'gear';
 
 export interface CharacterWardrobeConfig {
-  hat?: string;
-  eyewear?: string;
-  neck?: string;
-  back?: string;
-  aura?: string;
+  hair?: string;
+  face?: string;
+  top?: string;
+  bottom?: string;
+  shoes?: string;
+  accessory?: string;
+  gear?: string;
   ownedItems: string[];
 }
 

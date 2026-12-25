@@ -1653,11 +1653,13 @@ function extractCleanCharacterCustom(raw: any): CharacterCustom | undefined {
       : undefined;
   const hasWardrobeData = Boolean(
     normWardrobe &&
-      (normWardrobe.hat ||
-        normWardrobe.eyewear ||
-        normWardrobe.neck ||
-        normWardrobe.back ||
-        normWardrobe.aura ||
+      (normWardrobe.hair ||
+        normWardrobe.face ||
+        normWardrobe.top ||
+        normWardrobe.bottom ||
+        normWardrobe.shoes ||
+        normWardrobe.accessory ||
+        normWardrobe.gear ||
         normWardrobe.ownedItems.length > 0)
   );
   return {

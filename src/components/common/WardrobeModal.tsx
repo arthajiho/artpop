@@ -28,7 +28,7 @@ interface WardrobeModalProps {
 export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose }) => {
   const { user, updateProfile, playSfx } = useUser();
   const [viewMode, setViewMode] = useState<'shop' | 'owned'>('shop');
-  const [activeCategory, setActiveCategory] = useState<CharacterWardrobeCategory>('hat');
+  const [activeCategory, setActiveCategory] = useState<CharacterWardrobeCategory>('hair');
   const [tryOnWardrobe, setTryOnWardrobe] = useState<Partial<CharacterWardrobeConfig> | null>(null);
   const [purchaseTarget, setPurchaseTarget] = useState<CharacterWardrobeItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -501,8 +501,8 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
               </div>
             )}
 
-            {/* 5 Category Tabs */}
-            <div className="grid grid-cols-5 gap-1.5">
+            {/* 7 Category Tabs (헤어, 얼굴, 상의, 하의, 신발, 악세서리, 장비) */}
+            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
               {WARDROBE_CATEGORIES.map((cat) => {
                 const isAct = activeCategory === cat.id;
                 const hasEq = Boolean(activeWardrobe[cat.id]);
