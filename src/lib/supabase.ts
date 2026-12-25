@@ -2,6 +2,7 @@ import { createClient, RealtimeChannel } from '@supabase/supabase-js';
 import { Artist, Artwork, CharacterCustom, CubeDecorConfig, SponsorshipRecord, SponsorItemType, UserProfile } from '@/types';
 import { INITIAL_ARTISTS, INITIAL_SPONSORSHIPS } from './mockData';
 import { normalizeCubeDecor } from './cubeDecorCatalog';
+import { normalizeCharacterWardrobe } from './wardrobeShop';
 import { normalizeSeoulPlotCode } from './seoulCollision';
 import { preloadArtworkImages } from './artworkImageCache';
 
@@ -1645,12 +1646,26 @@ export const SPONSORSHIP_PAGE_LIMIT = 25;
 
 function extractCleanCharacterCustom(raw: any): CharacterCustom | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  if (!raw.gender && !raw.hairStyle && !raw.skinColor && !raw.eyeShape) return undefined;
+  if (!raw.gender && !raw.hairStyle && !raw.skinColor && !raw.eyeShape && !raw.wardrobe) return undefined;
+  const normWardrobe =
+    raw.wardrobe && typeof raw.wardrobe === 'object'
+      ? normalizeCharacterWardrobe(raw.wardrobe)
+      : undefined;
+  const hasWardrobeData = Boolean(
+    normWardrobe &&
+      (normWardrobe.hat ||
+        normWardrobe.eyewear ||
+        normWardrobe.neck ||
+        normWardrobe.back ||
+        normWardrobe.aura ||
+        normWardrobe.ownedItems.length > 0)
+  );
   return {
     gender: raw.gender === 'male' ? 'male' : 'female',
     hairStyle: raw.hairStyle || 'bob',
     skinColor: raw.skinColor || 'cream',
     eyeShape: raw.eyeShape || 'lucid',
+    ...(hasWardrobeData && normWardrobe ? { wardrobe: normWardrobe } : {}),
   };
 }
 

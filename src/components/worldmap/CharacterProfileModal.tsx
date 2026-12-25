@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CharacterCustom, CharacterEyeShape, CharacterSkinColor } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { build3DCharacterRig } from '@/components/worldmap/build3DCharacterRig';
+import { serializeWardrobeVisualKey } from '@/lib/wardrobeShop';
 import { disposeObject3D } from '@/lib/threeCleanup';
 import {
   fetchPublicMemberProfileFromSupabase,
@@ -137,7 +138,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   }, [isModalOpen, user?.id]);
 
   const userCharCustomKey = user?.characterCustom
-    ? `${user.characterCustom.gender}|${user.characterCustom.hairStyle}|${user.characterCustom.skinColor}|${user.characterCustom.eyeShape}`
+    ? `${user.characterCustom.gender}|${user.characterCustom.hairStyle}|${user.characterCustom.skinColor}|${user.characterCustom.eyeShape}|${serializeWardrobeVisualKey(user.characterCustom.wardrobe)}`
     : '';
 
   useEffect(() => {
@@ -295,7 +296,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       ? user?.characterCustom || displayTarget.characterCustom || DEFAULT_CHAR_CUSTOM
       : displayTarget.characterCustom || getCharCustomForArtistId(displayTarget.id)
     : DEFAULT_CHAR_CUSTOM;
-  const previewCustomKey = `${previewCustomCfg.gender}|${previewCustomCfg.hairStyle}|${previewCustomCfg.skinColor}|${previewCustomCfg.eyeShape}`;
+  const previewCustomKey = `${previewCustomCfg.gender}|${previewCustomCfg.hairStyle}|${previewCustomCfg.skinColor}|${previewCustomCfg.eyeShape}|${serializeWardrobeVisualKey(previewCustomCfg.wardrobe)}`;
   const previewMetaRef = useRef({ id: '', name: '', custom: DEFAULT_CHAR_CUSTOM });
   previewMetaRef.current = {
     id: displayTarget?.id || 'preview',

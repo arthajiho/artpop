@@ -1283,17 +1283,6 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     persistCubeDecorChange(nextDecor, `${item.emoji} '${item.name}' 스타일이 내 큐브에 적용되었습니다!`);
   };
 
-  const handleResetCubeDecor = () => {
-    const nextDecor: CubeDecorConfig = {
-      ...DEFAULT_CUBE_DECOR,
-      ownedItems: activeCubeDecor.ownedItems,
-    };
-    setPreviewDecor(null);
-    setIsPreviewCollapsed(false);
-    onPreviewCubeDecor?.(null);
-    persistCubeDecorChange(nextDecor, '✨ 기본 화이트큐브 스타일로 초기화했습니다. (구매한 아이템은 그대로 보유됩니다)');
-  };
-
   const canPreviewIn3D = Boolean(onPreviewCubeDecor && myArtist);
 
   const getPreviewItemSummary = (draft: CubeDecorConfig | null) => {
@@ -1485,7 +1474,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
           <div className="pointer-events-auto max-w-2xl bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900 animate-fadeIn">
             <div className="flex items-center gap-1.5">
               <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
-                👁️ 미리보기
+                미리보기
               </span>
               <span className="font-bold text-[#4a3525] max-w-[180px] truncate">{previewItemsLabel}</span>
               <span className="text-[10px] text-[#8c735e] hidden sm:inline">(드래그·이동 가능)</span>
@@ -1753,16 +1742,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                               }}
                               className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95"
                             >
-                              📐 3D 직접 배치
+                              3D 직접 배치
                             </button>
                           )}
-                        <button
-                          type="button"
-                          onClick={handleResetCubeDecor}
-                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95"
-                        >
-                          ↺ 기본 스타일 초기화
-                        </button>
                       </div>
                     </div>
 
@@ -1813,7 +1795,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                     {previewDecor && canPreviewIn3D && (
                       <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
                         <div className="text-[11px] text-amber-900 font-semibold">
-                          👁️ <strong>미리보기 적용 중</strong>{' '}
+                          <strong>미리보기 적용 중</strong>{' '}
                           {previewSummary.changedItems.length > 0
                             ? `(${previewSummary.changedItems.map((i) => i.name).join(', ')})`
                             : ''}
@@ -1830,7 +1812,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             }}
                             className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100"
                           >
-                            👁️ 3D 전체화면 보기
+                            3D 전체화면 보기
                           </button>
                           <button
                             type="button"
@@ -1894,7 +1876,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                 </span>
                                 {isPreviewingThis ? (
                                   <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">
-                                    👁️ 미리보기
+                                    미리보기
                                   </span>
                                 ) : equipped ? (
                                   <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">
@@ -1948,7 +1930,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                                   title="구매 전 실제 내 3D 큐브에서 미리 보기"
                                   className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0"
                                 >
-                                  👁️ 미리보기
+                                  미리보기
                                 </button>
                               )}
                               <button
@@ -2640,16 +2622,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                               }}
                               className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95"
                             >
-                              📐 3D 직접 배치
+                              3D 직접 배치
                             </button>
                           )}
-                        <button
-                          type="button"
-                          onClick={handleResetCubeDecor}
-                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95"
-                        >
-                          ↺ 기본 스타일 초기화
-                        </button>
                       </div>
                     </div>
 

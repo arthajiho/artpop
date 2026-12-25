@@ -263,7 +263,6 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                          <span>{res.isUserRoom ? '🏠' : '🎨'}</span>
                           <span>{res.nickname || res.name}</span>
                         </div>
                         <div className="text-[11px] text-[#8c735e] truncate">{res.buildingName}</div>

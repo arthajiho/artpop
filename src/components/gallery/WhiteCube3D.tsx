@@ -271,6 +271,375 @@ const SPONSOR_GLB_SPECS: Record<string, { url: string; targetHeight: number }> =
 };
 const cachedSponsorGlbPromises = new Map<string, Promise<THREE.Group | null>>();
 
+// Session-cached shared primitives, baked vertex-colored prop prototypes, and LRU texture caches
+// Eliminates per-prop geometry/material/canvas churn, slashes draw calls 10x~20x, and keeps cube transitions & walking 60fps
+const cachedProceduralSponsorPrototypes = new Map<string, THREE.Group>();
+const cachedSponsorTagMatLru = new Map<string, THREE.MeshBasicMaterial>();
+const SPONSOR_TAG_LRU_MAX = 96;
+const cachedSponsorPostitMatLru = new Map<string, THREE.MeshStandardMaterial>();
+const SPONSOR_POSTIT_LRU_MAX = 128;
+const cachedWreathBannerTexBySpace: Record<string, THREE.CanvasTexture[]> = {};
+
+let sharedSponsorUnitPlaneGeo: THREE.PlaneGeometry | null = null;
+let sharedSponsorUnitBoxGeo: THREE.BoxGeometry | null = null;
+let sharedSponsorHitboxMat: THREE.MeshBasicMaterial | null = null;
+let sharedSponsorPostitBoxGeo: THREE.BoxGeometry | null = null;
+let sharedSponsorPostitPinGeo: THREE.SphereGeometry | null = null;
+let sharedSponsorPostitPinMat: THREE.MeshStandardMaterial | null = null;
+
+function getSharedSponsorPrimitives() {
+  if (!sharedSponsorUnitPlaneGeo) {
+    sharedSponsorUnitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+    sharedSponsorUnitPlaneGeo.userData.shared = true;
+  }
+  if (!sharedSponsorUnitBoxGeo) {
+    sharedSponsorUnitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    sharedSponsorUnitBoxGeo.userData.shared = true;
+  }
+  if (!sharedSponsorHitboxMat) {
+    sharedSponsorHitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    sharedSponsorHitboxMat.userData.shared = true;
+  }
+  if (!sharedSponsorPostitBoxGeo) {
+    sharedSponsorPostitBoxGeo = new THREE.BoxGeometry(0.14, 0.14, 0.006);
+    sharedSponsorPostitBoxGeo.userData.shared = true;
+  }
+  if (!sharedSponsorPostitPinGeo) {
+    sharedSponsorPostitPinGeo = new THREE.SphereGeometry(0.008, 8, 8);
+    sharedSponsorPostitPinGeo.userData.shared = true;
+  }
+  if (!sharedSponsorPostitPinMat) {
+    sharedSponsorPostitPinMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 });
+    sharedSponsorPostitPinMat.userData.shared = true;
+  }
+  return {
+    unitPlaneGeo: sharedSponsorUnitPlaneGeo,
+    unitBoxGeo: sharedSponsorUnitBoxGeo,
+    hitboxMat: sharedSponsorHitboxMat,
+    postitBoxGeo: sharedSponsorPostitBoxGeo,
+    postitPinGeo: sharedSponsorPostitPinGeo,
+    postitPinMat: sharedSponsorPostitPinMat,
+  };
+}
+
+function getSharedWreathBannerTextures(useSrgb: boolean): THREE.CanvasTexture[] {
+  const key = useSrgb ? 'srgb' : 'lin';
+  if (cachedWreathBannerTexBySpace[key]) return cachedWreathBannerTexBySpace[key];
+  const out = ['축 전 시 성 황', '작 가 님 응 원'].map((bannerTxt, idx) => {
+    const bCv = document.createElement('canvas');
+    bCv.width = 96;
+    bCv.height = 384;
+    const bCtx = bCv.getContext('2d')!;
+    bCtx.fillStyle = '#fffdf9';
+    bCtx.fillRect(0, 0, 96, 384);
+    bCtx.strokeStyle = '#d4af37';
+    bCtx.lineWidth = 6;
+    bCtx.strokeRect(4, 4, 88, 376);
+    bCtx.fillStyle = idx === 0 ? '#be123c' : '#1e293b';
+    bCtx.font = 'bold 30px sans-serif';
+    bCtx.textAlign = 'center';
+    bCtx.textBaseline = 'middle';
+    bannerTxt.split(' ').forEach((ch, ci) => {
+      bCtx.fillText(ch, 48, 56 + ci * 64);
+    });
+    const bTex = new THREE.CanvasTexture(bCv);
+    if (useSrgb) bTex.colorSpace = THREE.SRGBColorSpace;
+    bTex.userData = { shared: true };
+    bTex.needsUpdate = true;
+    return bTex;
+  });
+  cachedWreathBannerTexBySpace[key] = out;
+  return out;
+}
+
+function mergeBakedSponsorGeometries(
+  parts: Array<{ geo: THREE.BufferGeometry; color?: THREE.Color }>,
+  withVertexColor: boolean
+): THREE.BufferGeometry | null {
+  if (parts.length === 0) return null;
+  let totalVerts = 0;
+  const prepared: Array<{ pos: THREE.BufferAttribute; norm: THREE.BufferAttribute; count: number; color?: THREE.Color }> = [];
+  for (let i = 0; i < parts.length; i++) {
+    const raw = parts[i].geo;
+    const posAttr = raw.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!posAttr || posAttr.count === 0) continue;
+    if (!raw.getAttribute('normal')) raw.computeVertexNormals();
+    const normAttr = raw.getAttribute('normal') as THREE.BufferAttribute;
+    prepared.push({ pos: posAttr, norm: normAttr, count: posAttr.count, color: parts[i].color });
+    totalVerts += posAttr.count;
+  }
+  if (totalVerts === 0) return null;
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const colArr = withVertexColor ? new Float32Array(totalVerts * 3) : null;
+  let offset = 0;
+  for (let i = 0; i < prepared.length; i++) {
+    const p = prepared[i];
+    const c = p.color;
+    const r = c ? c.r : 1;
+    const g = c ? c.g : 1;
+    const b = c ? c.b : 1;
+    for (let v = 0; v < p.count; v++) {
+      const idx = (offset + v) * 3;
+      posArr[idx] = p.pos.getX(v);
+      posArr[idx + 1] = p.pos.getY(v);
+      posArr[idx + 2] = p.pos.getZ(v);
+      normArr[idx] = p.norm.getX(v);
+      normArr[idx + 1] = p.norm.getY(v);
+      normArr[idx + 2] = p.norm.getZ(v);
+      if (colArr) {
+        colArr[idx] = r;
+        colArr[idx + 1] = g;
+        colArr[idx + 2] = b;
+      }
+    }
+    offset += p.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  if (colArr) merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  merged.userData.shared = true;
+  return merged;
+}
+
+function bakeMergedSponsorPrototype(rawGroup: THREE.Group): THREE.Group {
+  rawGroup.updateMatrixWorld(true);
+  const opaqueParts: Array<{ geo: THREE.BufferGeometry; color: THREE.Color }> = [];
+  const doubleSideParts: Array<{ geo: THREE.BufferGeometry; color: THREE.Color }> = [];
+  const transparentBuckets = new Map<THREE.Material, Array<{ geo: THREE.BufferGeometry }>>();
+  const keepMeshes: THREE.Mesh[] = [];
+  const tempGeosToDispose: THREE.BufferGeometry[] = [];
+  const rawGeos = new Set<THREE.BufferGeometry>();
+  const rawMats = new Set<THREE.Material>();
+
+  rawGroup.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (!mat) return;
+    const stdMat = mat as THREE.MeshStandardMaterial;
+    if (!stdMat.map && stdMat.isMeshStandardMaterial) {
+      rawGeos.add(m.geometry);
+      rawMats.add(mat);
+      const nonIdx = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      nonIdx.applyMatrix4(m.matrixWorld);
+      tempGeosToDispose.push(nonIdx);
+      if (stdMat.transparent) {
+        const list = transparentBuckets.get(mat) || [];
+        list.push({ geo: nonIdx });
+        transparentBuckets.set(mat, list);
+      } else if (stdMat.side === THREE.DoubleSide) {
+        doubleSideParts.push({ geo: nonIdx, color: stdMat.color.clone() });
+      } else {
+        opaqueParts.push({ geo: nonIdx, color: stdMat.color.clone() });
+      }
+    } else {
+      const bakedGeo = m.geometry.clone();
+      bakedGeo.applyMatrix4(m.matrixWorld);
+      bakedGeo.userData.shared = true;
+      mat.userData.shared = true;
+      if ((mat as THREE.MeshBasicMaterial).map) {
+        ((mat as THREE.MeshBasicMaterial).map as THREE.Texture).userData = { shared: true };
+      }
+      const keep = new THREE.Mesh(bakedGeo, mat);
+      keep.castShadow = false;
+      keep.receiveShadow = false;
+      keepMeshes.push(keep);
+      rawGeos.add(m.geometry);
+    }
+  });
+
+  const baked = new THREE.Group();
+  const opaqueGeo = mergeBakedSponsorGeometries(opaqueParts, true);
+  if (opaqueGeo) {
+    const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.06 });
+    opaqueMat.userData.shared = true;
+    const mesh = new THREE.Mesh(opaqueGeo, opaqueMat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    baked.add(mesh);
+  }
+  const doubleGeo = mergeBakedSponsorGeometries(doubleSideParts, true);
+  if (doubleGeo) {
+    const doubleMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    doubleMat.userData.shared = true;
+    const mesh = new THREE.Mesh(doubleGeo, doubleMat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    baked.add(mesh);
+  }
+  transparentBuckets.forEach((list, mat) => {
+    const mergedT = mergeBakedSponsorGeometries(list, false);
+    if (!mergedT) return;
+    rawMats.delete(mat);
+    mat.userData.shared = true;
+    const mesh = new THREE.Mesh(mergedT, mat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    baked.add(mesh);
+  });
+  for (let i = 0; i < keepMeshes.length; i++) {
+    baked.add(keepMeshes[i]);
+  }
+  tempGeosToDispose.forEach((g) => g.dispose());
+  rawGeos.forEach((g) => {
+    if (!g.userData?.shared) g.dispose();
+  });
+  rawMats.forEach((m) => {
+    if (!m.userData?.shared) m.dispose();
+  });
+  return baked;
+}
+
+function getCachedSponsorTagMaterial(
+  propType: string,
+  senderNick: string,
+  useSrgb: boolean
+): THREE.MeshBasicMaterial {
+  const isWreath = propType === 'wreath';
+  const isMonstera = propType === 'monstera';
+  const isTeddy = propType === 'teddy';
+  const styleKey = isWreath ? 'wreath' : isMonstera ? 'monstera' : isTeddy ? 'teddy' : 'std';
+  const cacheKey = `${useSrgb ? 'srgb' : 'lin'}|${styleKey}|${senderNick}`;
+  const hit = cachedSponsorTagMatLru.get(cacheKey);
+  if (hit) {
+    cachedSponsorTagMatLru.delete(cacheKey);
+    cachedSponsorTagMatLru.set(cacheKey, hit);
+    return hit;
+  }
+  const pCanvas = document.createElement('canvas');
+  pCanvas.width = 220;
+  pCanvas.height = 54;
+  const pCtx = pCanvas.getContext('2d')!;
+  pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
+  pCtx.roundRect(6, 6, 208, 42, 18);
+  pCtx.fill();
+  pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
+  pCtx.lineWidth = 3;
+  pCtx.stroke();
+  pCtx.fillStyle = '#fff9e6';
+  pCtx.font = 'bold 20px sans-serif';
+  pCtx.textAlign = 'center';
+  pCtx.textBaseline = 'middle';
+  const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
+  pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
+
+  const pTex = new THREE.CanvasTexture(pCanvas);
+  if (useSrgb) pTex.colorSpace = THREE.SRGBColorSpace;
+  pTex.userData = { shared: true };
+  pTex.needsUpdate = true;
+  const mat = new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide });
+  mat.userData.shared = true;
+  cachedSponsorTagMatLru.set(cacheKey, mat);
+  if (cachedSponsorTagMatLru.size > SPONSOR_TAG_LRU_MAX) {
+    const oldestKey = cachedSponsorTagMatLru.keys().next().value;
+    if (oldestKey) {
+      const oldestMat = cachedSponsorTagMatLru.get(oldestKey);
+      cachedSponsorTagMatLru.delete(oldestKey);
+      if (oldestMat) {
+        if (oldestMat.map) {
+          oldestMat.map.userData.shared = false;
+          oldestMat.map.dispose();
+        }
+        oldestMat.userData.shared = false;
+        oldestMat.dispose();
+      }
+    }
+  }
+  return mat;
+}
+
+function getCachedSponsorPostitMaterial(
+  noteBg: string,
+  senderNick: string,
+  noteText: string,
+  useSrgb: boolean
+): THREE.MeshStandardMaterial {
+  const cleanMsg = (noteText || '응원해요! 💛').replace(/\s+/g, ' ').trim();
+  const cacheKey = `${useSrgb ? 'srgb' : 'lin'}|${noteBg}|${senderNick}|${cleanMsg}`;
+  const hit = cachedSponsorPostitMatLru.get(cacheKey);
+  if (hit) {
+    cachedSponsorPostitMatLru.delete(cacheKey);
+    cachedSponsorPostitMatLru.set(cacheKey, hit);
+    return hit;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = noteBg;
+  ctx.fillRect(0, 0, 192, 192);
+  const grad = ctx.createLinearGradient(0, 142, 0, 192);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.08)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 142, 192, 50);
+
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, 188, 188);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fillRect(0, 0, 192, 36);
+
+  ctx.fillStyle = '#78350f';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const safeNick = senderNick.length > 10 ? senderNick.slice(0, 10) + '..' : senderNick;
+  ctx.fillText(`📌 ${safeNick}`, 96, 21);
+
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 16px sans-serif';
+  const lines: string[] = [];
+  let line = '';
+  for (const ch of cleanMsg) {
+    if (ctx.measureText(line + ch).width > 160) {
+      lines.push(line);
+      line = ch;
+      if (lines.length >= 4) break;
+    } else {
+      line += ch;
+    }
+  }
+  if (line && lines.length < 4) lines.push(line);
+  if (lines.length === 0) lines.push('응원합니다!');
+  lines.forEach((ln, li) => {
+    ctx.fillText(ln, 96, 68 + li * 26);
+  });
+
+  const noteTex = new THREE.CanvasTexture(canvas);
+  if (useSrgb) noteTex.colorSpace = THREE.SRGBColorSpace;
+  noteTex.userData = { shared: true };
+  noteTex.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.72 });
+  mat.userData.shared = true;
+  cachedSponsorPostitMatLru.set(cacheKey, mat);
+  if (cachedSponsorPostitMatLru.size > SPONSOR_POSTIT_LRU_MAX) {
+    const oldestKey = cachedSponsorPostitMatLru.keys().next().value;
+    if (oldestKey) {
+      const oldestMat = cachedSponsorPostitMatLru.get(oldestKey);
+      cachedSponsorPostitMatLru.delete(oldestKey);
+      if (oldestMat) {
+        if (oldestMat.map) {
+          oldestMat.map.userData.shared = false;
+          oldestMat.map.dispose();
+        }
+        oldestMat.userData.shared = false;
+        oldestMat.dispose();
+      }
+    }
+  }
+  return mat;
+}
+
 function dequantizeAttributeToFloat32(
   attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined
 ): THREE.BufferAttribute | null {
@@ -375,17 +744,8 @@ function loadCachedSponsorGlbTemplate(propType: string): Promise<THREE.Group | n
     rawRoot.traverse((child) => {
       const m = child as THREE.Mesh;
       if (!m.isMesh) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      let hasTransparent = false;
-      mats.forEach((mat) => {
-        if (!mat) return;
-        const stdMat = mat as THREE.MeshStandardMaterial;
-        if (stdMat.transparent || (typeof stdMat.opacity === 'number' && stdMat.opacity < 0.99)) {
-          hasTransparent = true;
-        }
-      });
-      m.castShadow = !hasTransparent;
-      m.receiveShadow = true;
+      m.castShadow = false;
+      m.receiveShadow = false;
       m.frustumCulled = false;
     });
     markGlbTemplateShared(rawRoot);
@@ -3193,6 +3553,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     // Latte art texture is lazily generated & cached only when a coffee prop is actually present in the room.
 
     const createDetailed3DSponsorProp = (propType: string): THREE.Group => {
+      const protoKey = `${isCustomCube ? 'srgb' : 'lin'}:${propType}`;
+      const cachedProto = cachedProceduralSponsorPrototypes.get(protoKey);
+      if (cachedProto) {
+        return cachedProto.clone(true);
+      }
       const model = new THREE.Group();
 
       if (propType === 'coffee') {
@@ -3641,37 +4006,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           model.add(bowLoop);
         });
 
-        // Vertical White Congratulatory Silk Ribbon Banners
-        ['축 전 시 성 황', '작 가 님 응 원'].forEach((bannerTxt, idx) => {
-          const bCv = document.createElement('canvas');
-          bCv.width = 96;
-          bCv.height = 384;
-          const bCtx = bCv.getContext('2d')!;
-          bCtx.fillStyle = '#fffdf9';
-          bCtx.fillRect(0, 0, 96, 384);
-          bCtx.strokeStyle = '#d4af37';
-          bCtx.lineWidth = 6;
-          bCtx.strokeRect(4, 4, 88, 376);
-          bCtx.fillStyle = idx === 0 ? '#be123c' : '#1e293b';
-          bCtx.font = 'bold 30px sans-serif';
-          bCtx.textAlign = 'center';
-          bCtx.textBaseline = 'middle';
-          const chars = bannerTxt.split(' ');
-          chars.forEach((ch, ci) => {
-            bCtx.fillText(ch, 48, 56 + ci * 64);
-          });
-          const bTex = new THREE.CanvasTexture(bCv);
-          const ribbon = new THREE.Mesh(
-            new THREE.BoxGeometry(0.088, 0.48, 0.008),
-            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.45 })
-          );
+        // Vertical White Congratulatory Silk Ribbon Banners (shared cached CanvasTextures)
+        const bannerTextures = getSharedWreathBannerTextures(isCustomCube);
+        bannerTextures.forEach((bTex, idx) => {
+          const ribbonMat = new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.45 });
+          ribbonMat.userData.shared = true;
+          const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.48, 0.008), ribbonMat);
           ribbon.position.set(idx === 0 ? -0.078 : 0.078, 0.38, 0.074);
           ribbon.rotation.z = idx === 0 ? 0.06 : -0.06;
           model.add(ribbon);
         });
       }
 
-      return model;
+      const bakedProto = bakeMergedSponsorPrototype(model);
+      cachedProceduralSponsorPrototypes.set(protoKey, bakedProto);
+      return bakedProto.clone(true);
     };
 
     const createWallMountedPostitMesh = (
@@ -3683,80 +4032,27 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       const group = new THREE.Group();
       const palette = ['#fef08a', '#fed7aa', '#fbcfe8', '#bfdbfe', '#bbf7d0', '#fde68a'];
       const noteBg = palette[slotIdx % palette.length];
+      const prims = getSharedSponsorPrimitives();
 
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 256;
-      const ctx = canvas.getContext('2d')!;
-
-      // Sticky note body & subtle bottom fold gradient
-      ctx.fillStyle = noteBg;
-      ctx.fillRect(0, 0, 256, 256);
-      const grad = ctx.createLinearGradient(0, 190, 0, 256);
-      grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, 'rgba(0,0,0,0.08)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 190, 256, 66);
-
-      // Subtle paper border & top header tape strip
-      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(2, 2, 252, 252);
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillRect(0, 0, 256, 48);
-
-      // Sender name
-      ctx.fillStyle = '#78350f';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const safeNick = senderNick.length > 10 ? senderNick.slice(0, 10) + '..' : senderNick;
-      ctx.fillText(`📌 ${safeNick}`, 128, 28);
-
-      // Wrapped handwritten-style message
-      ctx.fillStyle = '#1f2937';
-      ctx.font = 'bold 21px sans-serif';
-      const cleanMsg = (noteText || '응원해요! 💛').replace(/\s+/g, ' ').trim();
-      const lines: string[] = [];
-      let line = '';
-      for (const ch of cleanMsg) {
-        if (ctx.measureText(line + ch).width > 212) {
-          lines.push(line);
-          line = ch;
-          if (lines.length >= 4) break;
-        } else {
-          line += ch;
-        }
-      }
-      if (line && lines.length < 4) lines.push(line);
-      if (lines.length === 0) lines.push('응원합니다!');
-      lines.forEach((ln, li) => {
-        ctx.fillText(ln, 128, 92 + li * 34);
-      });
-
-      const noteTex = new THREE.CanvasTexture(canvas);
-      // 50% reduced post-it size (0.28m -> 0.14m)
-      const noteMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.14, 0.006),
-        new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.72 })
-      );
+      // 50% reduced post-it size (0.28m -> 0.14m), reusing shared geometry & LRU-cached texture material
+      const noteMat = getCachedSponsorPostitMaterial(noteBg, senderNick, noteText, isCustomCube);
+      const noteMesh = new THREE.Mesh(prims.postitBoxGeo, noteMat);
+      noteMesh.userData.isPostitBody = true;
       group.add(noteMesh);
 
-      // Red push-pin at top center (50% reduced size)
-      const pinHead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.008, 10, 10),
-        new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 })
-      );
+      // Red push-pin at top center (shared geometry & material)
+      const pinHead = new THREE.Mesh(prims.postitPinGeo, prims.postitPinMat);
       pinHead.position.set(0, 0.058, 0.008);
       group.add(pinHead);
 
       // Slight deterministic playful tilt so mosaic feels organic
       group.rotation.z = (((slotIdx * 37) % 11) - 5) * 0.024;
-      group.userData = { propData: propItem };
+      group.userData = { propData: propItem, hitMesh: noteMesh };
       return group;
     };
 
     let sharedPropShadowMat: THREE.MeshBasicMaterial | null = null;
+    let lastPropTagYaw = Number.NaN;
 
     const getSponsorGlbTemplate = (propType: string): Promise<THREE.Group | null> => {
       return loadCachedSponsorGlbTemplate(propType).then((tpl) => {
@@ -4094,15 +4390,14 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           }
 
           sponsorPropsGroup.add(postitGroup);
-          postitGroup.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) {
-              clickableObjectsRef.current.push({
-                mesh: child as THREE.Mesh,
-                type: 'prop',
-                data: prop,
-              });
-            }
-          });
+          const postitHitMesh = postitGroup.userData?.hitMesh as THREE.Mesh | undefined;
+          if (postitHitMesh) {
+            clickableObjectsRef.current.push({
+              mesh: postitHitMesh,
+              type: 'prop',
+              data: prop,
+            });
+          }
           return;
         }
 
@@ -4112,6 +4407,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const isMonstera = propType === 'monstera';
         const isTeddy = propType === 'teddy';
         const isGlbProp = isMonstera || isTeddy;
+        const prims = getSharedSponsorPrimitives();
 
         if (!sharedPropShadowMat) {
           const shadowTex = new THREE.CanvasTexture(shCanvas);
@@ -4123,66 +4419,40 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           });
           sharedPropShadowMat.userData.shared = true;
         }
-        const propShadow = new THREE.Mesh(
-          new THREE.PlaneGeometry(
-            isWreath ? 0.70 : isMonstera ? 0.352 : isTeddy ? 0.40 : 0.36,
-            isWreath ? 0.40 : isMonstera ? 0.256 : isTeddy ? 0.28 : 0.22
-          ),
-          sharedPropShadowMat
+        const propShadow = new THREE.Mesh(prims.unitPlaneGeo, sharedPropShadowMat);
+        propShadow.scale.set(
+          isWreath ? 0.70 : isMonstera ? 0.352 : isTeddy ? 0.40 : 0.36,
+          isWreath ? 0.40 : isMonstera ? 0.256 : isTeddy ? 0.28 : 0.22,
+          1
         );
         propShadow.rotation.x = -Math.PI / 2;
         propShadow.position.y = 0.01;
         propGroup.add(propShadow);
 
-        let glbHitbox: { mesh: THREE.Mesh; geo: THREE.BoxGeometry; mat: THREE.MeshBasicMaterial } | null = null;
-        if (isGlbProp) {
-          const hbH = isMonstera ? 0.544 : 0.46;
-          const hbW = isMonstera ? 0.304 : 0.38;
-          const hbGeo = new THREE.BoxGeometry(hbW, hbH, hbW);
-          const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-          const hbMesh = new THREE.Mesh(hbGeo, hbMat);
-          hbMesh.position.y = hbH * 0.5;
-          propGroup.add(hbMesh);
-          glbHitbox = { mesh: hbMesh, geo: hbGeo, mat: hbMat };
+        // Single shared 12-triangle invisible hitbox for O(1) hover/click raycasting across ALL sponsored floor props
+        const hbH = isWreath ? 1.08 : isMonstera ? 0.544 : isTeddy ? 0.46 : 0.36;
+        const hbW = isWreath ? 0.56 : isMonstera ? 0.304 : isTeddy ? 0.38 : 0.30;
+        const hbD = isWreath ? 0.42 : hbW;
+        const hbMesh = new THREE.Mesh(prims.unitBoxGeo, prims.hitboxMat);
+        hbMesh.scale.set(hbW, hbH, hbD);
+        hbMesh.position.y = hbH * 0.5;
+        propGroup.add(hbMesh);
 
+        if (isGlbProp) {
           getSponsorGlbTemplate(propType).then((template) => {
             if (isSceneDisposed || myPropGen !== propsBuildGen) return;
             const instance = template ? template.clone(true) : createDetailed3DSponsorProp(propType);
-            if (!template && isCustomCube) {
-              applySrgbToCubeTextures(instance);
-            }
             propGroup.add(instance);
             propGroup.updateMatrixWorld(true);
-            // Keep the single invisible glbHitbox for fast O(1) raycasting instead of testing dozens of leaf sub-meshes!
-            markShadowDirty();
           });
         } else {
           const prop3DModel = createDetailed3DSponsorProp(propType);
           propGroup.add(prop3DModel);
         }
 
-        const pCanvas = document.createElement('canvas');
-        pCanvas.width = 220;
-        pCanvas.height = 54;
-        const pCtx = pCanvas.getContext('2d')!;
-        pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
-        pCtx.roundRect(6, 6, 208, 42, 18);
-        pCtx.fill();
-        pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
-        pCtx.lineWidth = 3;
-        pCtx.stroke();
-        pCtx.fillStyle = '#fff9e6';
-        pCtx.font = 'bold 20px sans-serif';
-        pCtx.textAlign = 'center';
-        pCtx.textBaseline = 'middle';
-        const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
-        pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
-
-        const pTex = new THREE.CanvasTexture(pCanvas);
-        const pTag = new THREE.Mesh(
-          new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
-          new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
-        );
+        const pTagMat = getCachedSponsorTagMaterial(propType, senderNick, isCustomCube);
+        const pTag = new THREE.Mesh(prims.unitPlaneGeo, pTagMat);
+        pTag.scale.set(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115, 1);
         const baseTagY = isWreath ? 1.18 : isMonstera ? 0.64 : isTeddy ? 0.56 : 0.42;
         const spanScale = targetWall === 'north' || targetWall === 'south' ? GW * 0.35 : GD * 0.35;
         const preferredFloorU =
@@ -4220,20 +4490,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         sponsorPropsGroup.add(propGroup);
         propGroups.push(propGroup);
 
-        propGroup.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh && child !== propShadow) {
-            clickableObjectsRef.current.push({
-              mesh: child as THREE.Mesh,
-              type: 'prop',
-              data: prop,
-            });
-          }
+        // Register ONLY the single lightweight 12-triangle hitbox + tag instead of traversing dozens of sub-meshes
+        clickableObjectsRef.current.push({
+          mesh: hbMesh,
+          type: 'prop',
+          data: prop,
+        });
+        clickableObjectsRef.current.push({
+          mesh: pTag,
+          type: 'prop',
+          data: prop,
         });
       });
-      if (isCustomCube) {
-        applySrgbToCubeTextures(sponsorPropsGroup);
-      }
-      markShadowDirty();
+      lastPropTagYaw = Number.NaN;
     };
 
     rebuildDynamicContentRef.current = rebuildDynamicContent;
@@ -5232,9 +5501,12 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       }
       if (propTagMeshes.length > 0) {
         const camYaw = cameraOrbitRef.current.yaw;
-        for (let pi = 0; pi < propTagMeshes.length; pi++) {
-          const pTag = propTagMeshes[pi];
-          pTag.rotation.y = camYaw - (pTag.parent ? pTag.parent.rotation.y : 0);
+        if (Math.abs(camYaw - lastPropTagYaw) > 0.0005 || Number.isNaN(lastPropTagYaw)) {
+          lastPropTagYaw = camYaw;
+          for (let pi = 0; pi < propTagMeshes.length; pi++) {
+            const pTag = propTagMeshes[pi];
+            pTag.rotation.y = camYaw - (pTag.parent ? pTag.parent.rotation.y : 0);
+          }
         }
       }
 

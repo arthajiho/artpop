@@ -24,6 +24,10 @@ const CharacterProfileModal = dynamic(
   () => import('@/components/worldmap/CharacterProfileModal').then((m) => m.CharacterProfileModal),
   { ssr: false }
 );
+const WardrobeModal = dynamic(
+  () => import('@/components/common/WardrobeModal').then((m) => m.WardrobeModal),
+  { ssr: false }
+);
 
 export const Navbar: React.FC = React.memo(() => {
   const { user, updateProfile, checkNicknameDuplicate, checkPhoneDuplicate, logout, deleteAccount, isSoundEnabled, toggleSound, addCoins, addDiamonds, playSfx } = useUser();
@@ -38,6 +42,7 @@ export const Navbar: React.FC = React.memo(() => {
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
   const [myProfileTarget, setMyProfileTarget] = useState<CharacterProfileTarget | null>(null);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editNickname, setEditNickname] = useState('');
@@ -461,6 +466,17 @@ export const Navbar: React.FC = React.memo(() => {
                   </button>
 
                   <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setIsWardrobeOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#fef3c7] hover:bg-[#fde68a] text-[#78350f] text-xs font-semibold border border-[#f5d08a] transition-all shadow-xs"
+                  >
+                    <span>내 옷장</span>
+                  </button>
+
+                  <button
                     onClick={openMyProfileModal}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f5efe6] hover:bg-[#ebdcc9] text-[#4a3525] text-xs font-semibold border border-[#d8c7b3] transition-all"
                   >
@@ -813,6 +829,14 @@ export const Navbar: React.FC = React.memo(() => {
             router.push(`/gallery/${targetId}`);
           }}
           onClose={() => setIsMyProfileOpen(false)}
+        />
+      )}
+
+      {/* MY WARDROBE MODAL (내 옷장 - 캐릭터 아이템 샵 & 착용) */}
+      {user && isWardrobeOpen && (
+        <WardrobeModal
+          isOpen={isWardrobeOpen}
+          onClose={() => setIsWardrobeOpen(false)}
         />
       )}
 

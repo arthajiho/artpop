@@ -8,6 +8,7 @@ import {
   DEFAULT_CHAR_CUSTOM,
 } from '@/lib/defaultCharCustom';
 import { getSharedGalleryDracoLoader } from '@/lib/galleryInteriorV2';
+import { attachWardrobeAccessoriesToRig } from '@/lib/wardrobeShop';
 
 // Session-cached Draco-compressed female chibi base model (ARTPOP_Chibi_Base_V3.glb, 27KB, 23 bones, vertex colors)
 const FEMALE_CHIBI_GLB_URL = '/models/ARTPOP_Chibi_Base_V3.glb';
@@ -1543,6 +1544,15 @@ export function build3DCharacterRig(
     }
   } else {
     populateProceduralAvatarMeshes(girlHeadGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup);
+  }
+
+  if (!isGuestMannequin && activeCharCustom?.wardrobe) {
+    attachWardrobeAccessoriesToRig({
+      wardrobe: activeCharCustom.wardrobe,
+      headGroup: girlHeadGroup,
+      bodyRoot: girlBodyRoot,
+      isFemaleGlb,
+    });
   }
 
     // Nametag above head (without emoticon; supports live zero-flicker updateNameTag)

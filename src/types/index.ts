@@ -14,11 +14,33 @@ export type CharacterHairStyle = 'bob' | 'sport' | 'long' | 'twintail' | 'leaf' 
 export type CharacterSkinColor = 'cream' | 'peach' | 'warm' | 'tan';
 export type CharacterEyeShape = 'lucid' | 'quiet' | 'sparkle' | 'smile';
 
+export type CharacterWardrobeCategory = 'hat' | 'eyewear' | 'neck' | 'back' | 'aura';
+
+export interface CharacterWardrobeConfig {
+  hat?: string;
+  eyewear?: string;
+  neck?: string;
+  back?: string;
+  aura?: string;
+  ownedItems: string[];
+}
+
+export interface CharacterWardrobeItem {
+  id: string;
+  category: CharacterWardrobeCategory;
+  name: string;
+  cost: number; // 포인트 (P)
+  description: string;
+  swatch: string;
+  accentColor: string;
+}
+
 export interface CharacterCustom {
   gender: CharacterGender;
   hairStyle: CharacterHairStyle;
   skinColor: CharacterSkinColor;
   eyeShape: CharacterEyeShape;
+  wardrobe?: CharacterWardrobeConfig;
 }
 
 export type CubeDecorCategory = 'wallpaper' | 'floor' | 'lighting' | 'interior' | 'props';

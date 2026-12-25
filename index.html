@@ -109,6 +109,9 @@
         <button id="btnArtistStudio" onclick="handleTopNavStudioClick()" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold shadow-sm transition-all">
           <span id="btnArtistStudioText">내 큐브 개설</span>
         </button>
+        <button id="btnMyWardrobe" type="button" onclick="openWardrobeModalHtml()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#fef3c7] hover:bg-[#fde68a] text-[#78350f] text-xs font-semibold border border-[#f5d08a] transition-all shadow-xs">
+          <span>내 옷장</span>
+        </button>
         <button onclick="openMyOwnCharProfileModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f5efe6] hover:bg-[#ebdcc9] text-[#4a3525] text-xs font-semibold border border-[#d8c7b3] transition-all">
           <span id="navNickname">관람객</span>
           <span class="text-[10px] text-[#8c735e] hidden sm:inline">(내 프로필 창)</span>
@@ -794,7 +797,7 @@
       <div id="cubeDecorPreviewBar" class="hidden fixed inset-x-0 top-20 z-50 pointer-events-none px-4 justify-center">
         <div class="pointer-events-auto max-w-2xl bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900 animate-fadeIn">
           <div class="flex items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">👁️ 미리보기</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">미리보기</span>
             <span id="cubePreviewBarLabel" class="font-bold text-[#4a3525] max-w-[180px] truncate">미리보기 중</span>
             <span class="text-[10px] text-[#8c735e] hidden sm:inline">(드래그·이동 가능)</span>
           </div>
@@ -816,12 +819,12 @@
         <div class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
-              <span class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">📐 직접 배치 모드</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">직접 배치 모드</span>
               <span class="text-[11px] text-[#6b5038] font-medium">가구·소품을 3D에서 직접 드래그하거나 바닥·벽을 클릭해 배치 (빈 곳 드래그: 시점 회전)</span>
             </div>
             <div class="flex items-center gap-1.5">
-              <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">🛍️ 샵</button>
-              <button type="button" onclick="saveDecorPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] shadow-xs">💾 배치 저장</button>
+              <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">샵</button>
+              <button type="button" onclick="saveDecorPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] shadow-xs">배치 저장</button>
               <button type="button" onclick="cancelDecorPlacementModeHtml()" class="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]">취소</button>
             </div>
           </div>
@@ -1432,10 +1435,7 @@
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button type="button" id="cubeShopStartPlacementBtn" onclick="startDecorPlacementModeHtml()" class="hidden px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95">
-                  📐 3D 직접 배치
-                </button>
-                <button type="button" onclick="handleResetCubeDecorHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95">
-                  ↺ 기본 스타일 초기화
+                  3D 직접 배치
                 </button>
               </div>
             </div>
@@ -1447,7 +1447,7 @@
             <div id="cubeShopPreviewBanner" class="hidden p-3 rounded-2xl bg-amber-50 border border-amber-300 flex-wrap items-center justify-between gap-2">
               <div id="cubeShopPreviewBannerText" class="text-[11px] text-amber-900 font-semibold"></div>
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="collapseCubeShopToPreviewHtml()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">👁️ 3D 전체화면 보기</button>
+                <button type="button" onclick="collapseCubeShopToPreviewHtml()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">3D 전체화면 보기</button>
                 <button type="button" id="cubeShopPreviewBannerCommitBtn" onclick="handleCommitCubePreviewHtml()" class="px-2.5 py-1 rounded-lg bg-[#7c4f24] hover:bg-[#5e3a19] text-white text-[11px] font-bold">적용하기</button>
                 <button type="button" onclick="handleCancelCubePreviewHtml()" class="px-2 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-[11px] font-semibold">↺ 취소</button>
               </div>
@@ -1567,10 +1567,7 @@
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button type="button" id="cubeStorageStartPlacementBtn" onclick="startDecorPlacementModeHtml()" class="hidden px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shadow-xs transition-all active:scale-95">
-                  📐 3D 직접 배치
-                </button>
-                <button type="button" onclick="handleResetCubeDecorHtml()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-[#faf6f0] border border-[#d8c7b3] text-[#6b5038] text-[11px] font-semibold transition-all active:scale-95">
-                  ↺ 기본 스타일 초기화
+                  3D 직접 배치
                 </button>
               </div>
             </div>
@@ -1771,6 +1768,83 @@
           <button type="button" id="cpVisitBtn" onclick="handleCharProfileVisit()" class="w-full py-2.5 px-3 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all text-xs cursor-pointer">
             큐브 방문하기 ➔
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. MY WARDROBE MODAL (내 옷장 - 캐릭터 아이템 샵 & 착용) -->
+  <div id="modalWardrobe" onclick="closeWardrobeModalHtml()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-fadeIn">
+    <div onclick="event.stopPropagation()" class="relative w-full max-w-4xl max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#dfd2be] flex flex-col overflow-hidden text-stone-900">
+      <!-- Header -->
+      <div class="px-5 sm:px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between gap-3 flex-shrink-0">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-[#4a3525]">내 옷장</h2>
+          <p class="text-[11px] text-[#8c735e]">캐릭터 아이템을 미리 입어보고 포인트로 구매해 바로 착용할 수 있습니다.</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fef3c7] border border-[#fde68a] text-[#78350f] text-xs font-bold">
+            <span>✨</span>
+            <span id="wardrobeCoinsValue">0 P</span>
+          </div>
+          <button type="button" onclick="closeWardrobeModalHtml()" class="p-1.5 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-black/5 text-sm">✕</button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-5">
+        <!-- Left: Live 3D Character Preview & Equipped Slots -->
+        <div class="flex flex-col items-center gap-3">
+          <div id="wardrobePreviewStage" class="relative w-[210px] h-[268px] rounded-2xl border border-[#dfd2be] bg-gradient-to-b from-[#fffdf9] to-[#f4eadb] shadow-inner overflow-hidden cursor-grab active:cursor-grabbing select-none">
+            <canvas id="wardrobePreviewCanvas" width="420" height="536" class="w-full h-full block"></canvas>
+            <div class="absolute bottom-2 inset-x-0 text-center pointer-events-none">
+              <span class="px-2 py-0.5 rounded-full bg-black/45 text-white text-[9.5px] font-medium">드래그하여 360° 회전</span>
+            </div>
+            <button type="button" id="wardrobeClearTryOnBtn" onclick="event.stopPropagation(); clearWardrobeTryOnHtml()" class="hidden absolute top-2 right-2 px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold shadow">미리보기 해제</button>
+          </div>
+          <div id="wardrobeEquippedPanel" class="w-full p-3 rounded-2xl bg-white border border-[#e3d2b9] space-y-1.5 text-[11px]"></div>
+        </div>
+
+        <!-- Right: Shop / Owned Wardrobe Grid -->
+        <div class="space-y-3.5 min-w-0">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="inline-flex rounded-xl bg-[#efe6d8] p-1 text-xs font-bold">
+              <button type="button" id="wardrobeModeShopBtn" onclick="switchWardrobeModeHtml('shop')" class="px-3.5 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all">캐릭터 샵 (16)</button>
+              <button type="button" id="wardrobeModeOwnedBtn" onclick="switchWardrobeModeHtml('owned')" class="px-3.5 py-1.5 rounded-lg text-[#7b624d] hover:text-[#4a3525] transition-all">보유 아이템 (0)</button>
+            </div>
+            <span class="text-[10.5px] text-[#8c735e]">구매한 아이템은 영구 보유되며 언제든 착용·해제할 수 있습니다.</span>
+          </div>
+
+          <div id="wardrobeNotice" class="hidden px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold"></div>
+          <div id="wardrobeErrorNotice" class="hidden px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
+
+          <div id="wardrobeCategoryBar" class="grid grid-cols-5 gap-1.5"></div>
+          <div class="flex items-center justify-between px-1">
+            <span id="wardrobeCategoryHint" class="text-[11px] font-semibold text-[#6b5038]"></span>
+            <span id="wardrobeCategoryCount" class="text-[10px] text-[#8c735e]"></span>
+          </div>
+          <div id="wardrobeItemsGrid"></div>
+        </div>
+      </div>
+
+      <!-- Purchase Confirmation Overlay -->
+      <div id="wardrobePurchaseModal" onclick="closeWardrobePurchaseHtml()" class="hidden absolute inset-0 z-20 items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
+        <div onclick="event.stopPropagation()" class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-[#dfd2be] space-y-4 text-xs">
+          <div class="space-y-1">
+            <h3 class="text-sm font-bold text-[#4a3525]">캐릭터 아이템 구매</h3>
+            <p id="wardrobePurchasePrompt" class="text-[#6b5038]"></p>
+          </div>
+          <div class="p-3 rounded-2xl bg-[#faf6f0] border border-[#e8ded1] flex items-center justify-between">
+            <span class="text-[#7b624d]">보유 포인트</span>
+            <span id="wardrobePurchaseBalance" class="font-bold text-[#4a3525]"></span>
+          </div>
+          <div id="wardrobePurchaseInsufficient" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-[11px]">
+            포인트가 부족합니다. 상단 +충전 버튼으로 포인트를 충전한 뒤 구매해 주세요.
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeWardrobePurchaseHtml()" class="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold">취소</button>
+            <button type="button" id="wardrobePurchaseConfirmBtn" onclick="confirmWardrobePurchaseHtml()" class="flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold disabled:opacity-50">구매 및 착용</button>
+          </div>
         </div>
       </div>
     </div>
@@ -3598,14 +3672,79 @@
       };
     }
 
+    const WARDROBE_CATEGORIES_HTML = [
+      { id: 'hat', label: '모자', hint: '캐릭터 머리 위 포인트를 더하는 모자·헤드웨어' },
+      { id: 'eyewear', label: '안경', hint: '분위기를 바꿔주는 안경·선글라스' },
+      { id: 'neck', label: '목·스카프', hint: '따뜻하고 감각적인 머플러·보타이' },
+      { id: 'back', label: '가방·날개', hint: '등에 착용하는 백팩·화구통·날개' },
+      { id: 'aura', label: '오라', hint: '발밑을 은은하게 감싸는 라이트 오라' }
+    ];
+
+    const WARDROBE_ITEMS_HTML = [
+      { id: 'hat_beret_burgundy', category: 'hat', name: '버건디 베레모', cost: 400, description: '아티스트 감성의 클래식 울 베레모', swatch: 'linear-gradient(135deg, #9f1239 0%, #6b1129 100%)', accentColor: '#881337' },
+      { id: 'hat_beret_cream', category: 'hat', name: '아이보리 베레모', cost: 400, description: '포근한 크림 톤의 갤러리 베레모', swatch: 'linear-gradient(135deg, #fdfbf7 0%, #e7dccb 100%)', accentColor: '#efe6d8' },
+      { id: 'hat_cap_navy', category: 'hat', name: '네이비 볼캡', cost: 350, description: '가볍고 세련된 데일리 코튼 볼캡', swatch: 'linear-gradient(135deg, #273a5c 0%, #17233a 100%)', accentColor: '#1e3a5f' },
+      { id: 'hat_fedora_camel', category: 'hat', name: '카멜 페도라', cost: 550, description: '갤러리스트 무드의 클래식 페도라 햇', swatch: 'linear-gradient(135deg, #c69a6b 0%, #8c6239 100%)', accentColor: '#b58352' },
+      { id: 'hat_crown_gold', category: 'hat', name: '골드 미니 크라운', cost: 900, description: '은은하게 빛나는 미니어처 골드 왕관', swatch: 'linear-gradient(135deg, #fde68a 0%, #d97706 100%)', accentColor: '#eab308' },
+      { id: 'eye_round_gold', category: 'eyewear', name: '골드 라운드 안경', cost: 350, description: '지적인 인상을 더하는 슬림 골드 둥근 안경', swatch: 'linear-gradient(135deg, #fef3c7 0%, #d4a037 100%)', accentColor: '#d4a037' },
+      { id: 'eye_horn_black', category: 'eyewear', name: '블랙 뿔테 안경', cost: 350, description: '모던하고 깔끔한 블랙 프레임 안경', swatch: 'linear-gradient(135deg, #44403c 0%, #1c1917 100%)', accentColor: '#1c1917' },
+      { id: 'eye_sun_amber', category: 'eyewear', name: '앰버 선글라스', cost: 500, description: '따뜻한 브라운 틴트 시티 선글라스', swatch: 'linear-gradient(135deg, #92400e 0%, #451a03 100%)', accentColor: '#78350f' },
+      { id: 'neck_scarf_crimson', category: 'neck', name: '크림슨 머플러', cost: 450, description: '포근하게 감싸는 버건디 니트 머플러', swatch: 'linear-gradient(135deg, #b91c1c 0%, #7f1d1d 100%)', accentColor: '#991b1b' },
+      { id: 'neck_scarf_beige', category: 'neck', name: '오트밀 캐시미어 스카프', cost: 450, description: '차분한 오트밀 톤의 내추럴 스카프', swatch: 'linear-gradient(135deg, #f5efe6 0%, #cbb89d 100%)', accentColor: '#d8c7b3' },
+      { id: 'neck_bowtie_velvet', category: 'neck', name: '벨벳 보타이', cost: 300, description: '전시 오프닝에 어울리는 클래식 보타이', swatch: 'linear-gradient(135deg, #3f3f46 0%, #18181b 100%)', accentColor: '#27272a' },
+      { id: 'back_backpack_leather', category: 'back', name: '브라운 가죽 백팩', cost: 650, description: '빈티지 감성의 미니 가죽 백팩', swatch: 'linear-gradient(135deg, #a16236 0%, #5c3317 100%)', accentColor: '#7c4722' },
+      { id: 'back_sketch_tube', category: 'back', name: '아티스트 화구통', cost: 550, description: '도면과 스케치를 담아 메는 드로잉 튜브', swatch: 'linear-gradient(135deg, #4b5563 0%, #1f2937 100%)', accentColor: '#374151' },
+      { id: 'back_wings_ivory', category: 'back', name: '아이보리 엔젤 윙', cost: 1100, description: '순백의 부드러운 미니 천사 날개', swatch: 'linear-gradient(135deg, #ffffff 0%, #e7e5e4 100%)', accentColor: '#fafaf9' },
+      { id: 'aura_gold_ring', category: 'aura', name: '골드 링 오라', cost: 800, description: '발밑을 은은하게 비추는 골드 라이트 링', swatch: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 100%)', accentColor: '#f59e0b' },
+      { id: 'aura_petal_pink', category: 'aura', name: '블라썸 링 오라', cost: 850, description: '화사한 파스텔 로즈 컬러 플로럴 링 오라', swatch: 'linear-gradient(135deg, #fbcfe8 0%, #f472b6 100%)', accentColor: '#f472b6' }
+    ];
+    const VALID_WARDROBE_IDS_HTML = new Set(WARDROBE_ITEMS_HTML.map(i => i.id));
+
+    function getWardrobeItemByIdHtml(id) {
+      if (!id) return null;
+      return WARDROBE_ITEMS_HTML.find(i => i.id === id) || null;
+    }
+
+    function sbNormalizeCharacterWardrobe(raw) {
+      const ownedSet = new Set();
+      if (raw && Array.isArray(raw.ownedItems)) {
+        raw.ownedItems.forEach(id => {
+          if (typeof id === 'string' && VALID_WARDROBE_IDS_HTML.has(id)) ownedSet.add(id);
+        });
+      }
+      const pickSlot = (val, cat) => {
+        if (typeof val !== 'string' || !val) return undefined;
+        const it = getWardrobeItemByIdHtml(val);
+        if (!it || it.category !== cat) return undefined;
+        ownedSet.add(val);
+        return val;
+      };
+      const hat = pickSlot(raw?.hat, 'hat');
+      const eyewear = pickSlot(raw?.eyewear, 'eyewear');
+      const neck = pickSlot(raw?.neck, 'neck');
+      const back = pickSlot(raw?.back, 'back');
+      const aura = pickSlot(raw?.aura, 'aura');
+      return {
+        ...(hat ? { hat } : {}),
+        ...(eyewear ? { eyewear } : {}),
+        ...(neck ? { neck } : {}),
+        ...(back ? { back } : {}),
+        ...(aura ? { aura } : {}),
+        ownedItems: Array.from(ownedSet)
+      };
+    }
+
     function sbExtractCleanCharCustom(raw) {
       if (!raw || typeof raw !== 'object') return undefined;
-      if (!raw.gender && !raw.hairStyle && !raw.skinColor && !raw.eyeShape) return undefined;
+      if (!raw.gender && !raw.hairStyle && !raw.skinColor && !raw.eyeShape && !raw.wardrobe) return undefined;
+      const normW = raw.wardrobe && typeof raw.wardrobe === 'object' ? sbNormalizeCharacterWardrobe(raw.wardrobe) : undefined;
+      const hasW = Boolean(normW && (normW.hat || normW.eyewear || normW.neck || normW.back || normW.aura || normW.ownedItems.length > 0));
       return {
         gender: raw.gender === 'male' ? 'male' : 'female',
         hairStyle: raw.hairStyle || 'bob',
         skinColor: raw.skinColor || 'cream',
-        eyeShape: raw.eyeShape || 'lucid'
+        eyeShape: raw.eyeShape || 'lucid',
+        ...(hasW ? { wardrobe: normW } : {})
       };
     }
 
@@ -14484,7 +14623,6 @@
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[#f3ead8] text-left">
                   <div class="min-w-0">
                     <div class="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                      <span>${art.isUserRoom ? '🏠' : '🎨'}</span>
                       <span>${art.nickname || art.name}</span>
                       ${art.plotCode && !art.isUserRoom ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#f3ead8] text-[#6f4e25]">' + art.plotCode + '</span>' : ''}
                     </div>
@@ -16426,6 +16564,31 @@
         }
       } else {
         populateProceduralAvatarHtml();
+      }
+
+      const wardrobeHeadSlot = new THREE.Group();
+      girlHeadGroup.add(wardrobeHeadSlot);
+      const wardrobeBodySlot = new THREE.Group();
+      girlBodyRoot.add(wardrobeBodySlot);
+      const applyWardrobeOnRig = (nextWardrobe) => {
+        while (wardrobeHeadSlot.children.length > 0) wardrobeHeadSlot.remove(wardrobeHeadSlot.children[0]);
+        while (wardrobeBodySlot.children.length > 0) wardrobeBodySlot.remove(wardrobeBodySlot.children[0]);
+        if (!isGuestMannequin && nextWardrobe && typeof attachWardrobeAccessoriesToRigHtml === 'function') {
+          attachWardrobeAccessoriesToRigHtml({
+            wardrobe: nextWardrobe,
+            headGroup: wardrobeHeadSlot,
+            bodyRoot: wardrobeBodySlot,
+            isFemaleGlb
+          });
+        }
+      };
+      if (!isGuestMannequin && activeCharCustom && activeCharCustom.wardrobe) {
+        applyWardrobeOnRig(activeCharCustom.wardrobe);
+      }
+      if (!customOverride && !isGuestMannequin) {
+        window.__artpopSelfWardrobeSyncers = window.__artpopSelfWardrobeSyncers || new Set();
+        const syncEntry = { headSlot: wardrobeHeadSlot, apply: applyWardrobeOnRig };
+        window.__artpopSelfWardrobeSyncers.add(syncEntry);
       }
 
       // Nametag above head (without emoticon)
@@ -21014,9 +21177,311 @@
       animate();
     }
 
-    // TRUE 360° 3D SCULPTED MODELS FOR SPONSORED FLOOR PROPS (bouquet, pot, coffee, paint)
+    // TRUE 360° 3D SCULPTED MODELS FOR SPONSORED FLOOR PROPS (cached merged prototypes + LRU textures + O(1) hitboxes)
     let sponsorPropShadowTex = null;
     let sponsorLatteArtTex = null;
+    let sponsorPropShadowMatHtml = null;
+    let sponsorSharedPrimitivesHtml = null;
+    const sponsorProceduralProtoCacheHtml = new Map();
+    const sponsorTagMatLruHtml = new Map();
+    const SPONSOR_TAG_LRU_MAX_HTML = 96;
+    const sponsorPostitMatLruHtml = new Map();
+    const SPONSOR_POSTIT_LRU_MAX_HTML = 128;
+    let sponsorWreathBannerTexturesHtml = null;
+
+    function getSponsorSharedPrimitivesHtml() {
+      if (!sponsorSharedPrimitivesHtml) {
+        const unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+        unitPlaneGeo.userData.shared = true;
+        const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+        unitBoxGeo.userData.shared = true;
+        const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+        hitboxMat.userData.shared = true;
+        const postitBoxGeo = new THREE.BoxGeometry(0.0925, 0.0925, 0.004);
+        postitBoxGeo.userData.shared = true;
+        const postitPinGeo = new THREE.SphereGeometry(0.006, 8, 8);
+        postitPinGeo.userData.shared = true;
+        const postitPinMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3 });
+        postitPinMat.userData.shared = true;
+        sponsorSharedPrimitivesHtml = { unitPlaneGeo, unitBoxGeo, hitboxMat, postitBoxGeo, postitPinGeo, postitPinMat };
+      }
+      return sponsorSharedPrimitivesHtml;
+    }
+
+    function getSharedWreathBannerTexturesHtml() {
+      if (sponsorWreathBannerTexturesHtml) return sponsorWreathBannerTexturesHtml;
+      sponsorWreathBannerTexturesHtml = ['축 전 시 성 황', '작 가 님 응 원'].map((bannerTxt, idx) => {
+        const bCv = document.createElement('canvas');
+        bCv.width = 96; bCv.height = 384;
+        const bCtx = bCv.getContext('2d');
+        bCtx.fillStyle = '#fffdf9';
+        bCtx.fillRect(0, 0, 96, 384);
+        bCtx.strokeStyle = '#d4af37';
+        bCtx.lineWidth = 6;
+        bCtx.strokeRect(4, 4, 88, 376);
+        bCtx.fillStyle = idx === 0 ? '#be123c' : '#1e293b';
+        bCtx.font = 'bold 30px sans-serif';
+        bCtx.textAlign = 'center';
+        bCtx.textBaseline = 'middle';
+        bannerTxt.split(' ').forEach((ch, ci) => {
+          bCtx.fillText(ch, 48, 56 + ci * 64);
+        });
+        const bTex = new THREE.CanvasTexture(bCv);
+        if (THREE.sRGBEncoding) bTex.encoding = THREE.sRGBEncoding;
+        bTex.userData = { shared: true };
+        bTex.needsUpdate = true;
+        return bTex;
+      });
+      return sponsorWreathBannerTexturesHtml;
+    }
+
+    function mergeBakedSponsorGeometriesHtml(parts, withVertexColor) {
+      if (!parts || parts.length === 0) return null;
+      let totalVerts = 0;
+      const prepared = [];
+      for (let i = 0; i < parts.length; i++) {
+        const raw = parts[i].geo;
+        const posAttr = raw.getAttribute('position');
+        if (!posAttr || posAttr.count === 0) continue;
+        if (!raw.getAttribute('normal')) raw.computeVertexNormals();
+        const normAttr = raw.getAttribute('normal');
+        prepared.push({ pos: posAttr, norm: normAttr, count: posAttr.count, color: parts[i].color });
+        totalVerts += posAttr.count;
+      }
+      if (totalVerts === 0) return null;
+      const posArr = new Float32Array(totalVerts * 3);
+      const normArr = new Float32Array(totalVerts * 3);
+      const colArr = withVertexColor ? new Float32Array(totalVerts * 3) : null;
+      let offset = 0;
+      for (let i = 0; i < prepared.length; i++) {
+        const p = prepared[i];
+        const c = p.color;
+        const r = c ? c.r : 1;
+        const g = c ? c.g : 1;
+        const b = c ? c.b : 1;
+        for (let v = 0; v < p.count; v++) {
+          const idx = (offset + v) * 3;
+          posArr[idx] = p.pos.getX(v);
+          posArr[idx + 1] = p.pos.getY(v);
+          posArr[idx + 2] = p.pos.getZ(v);
+          normArr[idx] = p.norm.getX(v);
+          normArr[idx + 1] = p.norm.getY(v);
+          normArr[idx + 2] = p.norm.getZ(v);
+          if (colArr) {
+            colArr[idx] = r;
+            colArr[idx + 1] = g;
+            colArr[idx + 2] = b;
+          }
+        }
+        offset += p.count;
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+      if (colArr) merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      merged.userData.shared = true;
+      return merged;
+    }
+
+    function bakeMergedSponsorPrototypeHtml(rawGroup) {
+      rawGroup.updateMatrixWorld(true);
+      const opaqueParts = [];
+      const doubleSideParts = [];
+      const transparentBuckets = new Map();
+      const keepMeshes = [];
+      const tempGeosToDispose = [];
+      const rawGeos = new Set();
+      const rawMats = new Set();
+
+      rawGroup.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (!mat) return;
+        if (!mat.map && mat.isMeshStandardMaterial) {
+          rawGeos.add(obj.geometry);
+          rawMats.add(mat);
+          const nonIdx = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+          nonIdx.applyMatrix4(obj.matrixWorld);
+          tempGeosToDispose.push(nonIdx);
+          if (mat.transparent) {
+            const list = transparentBuckets.get(mat) || [];
+            list.push({ geo: nonIdx });
+            transparentBuckets.set(mat, list);
+          } else if (mat.side === THREE.DoubleSide) {
+            doubleSideParts.push({ geo: nonIdx, color: mat.color.clone() });
+          } else {
+            opaqueParts.push({ geo: nonIdx, color: mat.color.clone() });
+          }
+        } else {
+          const bakedGeo = obj.geometry.clone();
+          bakedGeo.applyMatrix4(obj.matrixWorld);
+          bakedGeo.userData.shared = true;
+          mat.userData.shared = true;
+          if (mat.map) {
+            if (!mat.map.userData) mat.map.userData = {};
+            mat.map.userData.shared = true;
+          }
+          const keep = new THREE.Mesh(bakedGeo, mat);
+          keep.castShadow = false;
+          keep.receiveShadow = false;
+          keepMeshes.push(keep);
+          rawGeos.add(obj.geometry);
+        }
+      });
+
+      const baked = new THREE.Group();
+      const opaqueGeo = mergeBakedSponsorGeometriesHtml(opaqueParts, true);
+      if (opaqueGeo) {
+        const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.06 });
+        opaqueMat.userData.shared = true;
+        const mesh = new THREE.Mesh(opaqueGeo, opaqueMat);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        baked.add(mesh);
+      }
+      const doubleGeo = mergeBakedSponsorGeometriesHtml(doubleSideParts, true);
+      if (doubleGeo) {
+        const doubleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide });
+        doubleMat.userData.shared = true;
+        const mesh = new THREE.Mesh(doubleGeo, doubleMat);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        baked.add(mesh);
+      }
+      transparentBuckets.forEach((list, mat) => {
+        const mergedT = mergeBakedSponsorGeometriesHtml(list, false);
+        if (!mergedT) return;
+        rawMats.delete(mat);
+        mat.userData.shared = true;
+        const mesh = new THREE.Mesh(mergedT, mat);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        baked.add(mesh);
+      });
+      for (let i = 0; i < keepMeshes.length; i++) baked.add(keepMeshes[i]);
+      tempGeosToDispose.forEach(g => g.dispose());
+      rawGeos.forEach(g => { if (!g.userData?.shared) g.dispose(); });
+      rawMats.forEach(m => { if (!m.userData?.shared) m.dispose(); });
+      return baked;
+    }
+
+    function getCachedSponsorTagMaterialHtml(propType, senderNick, isSrgb) {
+      const isWreath = propType === 'wreath';
+      const isMonstera = propType === 'monstera';
+      const isTeddy = propType === 'teddy';
+      const styleKey = isWreath ? 'wreath' : isMonstera ? 'monstera' : isTeddy ? 'teddy' : 'std';
+      const cacheKey = `${isSrgb ? 'srgb' : 'lin'}|${styleKey}|${senderNick}`;
+      const hit = sponsorTagMatLruHtml.get(cacheKey);
+      if (hit) {
+        sponsorTagMatLruHtml.delete(cacheKey);
+        sponsorTagMatLruHtml.set(cacheKey, hit);
+        return hit;
+      }
+      const pCanvas = document.createElement('canvas');
+      pCanvas.width = 220; pCanvas.height = 54;
+      const pCtx = pCanvas.getContext('2d');
+      pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
+      pCtx.roundRect(6, 6, 208, 42, 18);
+      pCtx.fill();
+      pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
+      pCtx.lineWidth = 3;
+      pCtx.stroke();
+      pCtx.fillStyle = '#fff9e6';
+      pCtx.font = 'bold 20px sans-serif';
+      pCtx.textAlign = 'center';
+      pCtx.textBaseline = 'middle';
+      const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
+      pCtx.fillText(tagEmoji + senderNick + ' 님', 110, 27);
+
+      const pTex = new THREE.CanvasTexture(pCanvas);
+      if (isSrgb && THREE.sRGBEncoding) pTex.encoding = THREE.sRGBEncoding;
+      pTex.userData = { shared: true };
+      pTex.needsUpdate = true;
+      const mat = new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide });
+      mat.userData.shared = true;
+      sponsorTagMatLruHtml.set(cacheKey, mat);
+      if (sponsorTagMatLruHtml.size > SPONSOR_TAG_LRU_MAX_HTML) {
+        const oldestKey = sponsorTagMatLruHtml.keys().next().value;
+        const oldestMat = sponsorTagMatLruHtml.get(oldestKey);
+        sponsorTagMatLruHtml.delete(oldestKey);
+        if (oldestMat) {
+          if (oldestMat.map) { oldestMat.map.userData.shared = false; oldestMat.map.dispose(); }
+          oldestMat.userData.shared = false;
+          oldestMat.dispose();
+        }
+      }
+      return mat;
+    }
+
+    function getCachedSponsorPostitMaterialHtml(noteBg, senderNick, rawMsg, isSrgb) {
+      const msg = (rawMsg || '응원합니다!').trim();
+      const cacheKey = `${isSrgb ? 'srgb' : 'lin'}|${noteBg}|${senderNick}|${msg}`;
+      const hit = sponsorPostitMatLruHtml.get(cacheKey);
+      if (hit) {
+        sponsorPostitMatLruHtml.delete(cacheKey);
+        sponsorPostitMatLruHtml.set(cacheKey, hit);
+        return hit;
+      }
+      const cv = document.createElement('canvas');
+      cv.width = 192; cv.height = 192;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = noteBg;
+      ctx.fillRect(0, 0, 192, 192);
+      ctx.strokeStyle = 'rgba(120, 80, 40, 0.22)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(3, 3, 186, 186);
+
+      ctx.strokeStyle = 'rgba(120, 80, 40, 0.14)';
+      ctx.lineWidth = 1.5;
+      for (let y = 58; y <= 165; y += 26) {
+        ctx.beginPath();
+        ctx.moveTo(16, y);
+        ctx.lineTo(176, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#4a3525';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('📝 ' + (senderNick || '방문자').slice(0, 9), 15, 34);
+
+      ctx.fillStyle = '#292524';
+      ctx.font = '16px sans-serif';
+      let line = '';
+      const lines = [];
+      for (let i = 0; i < msg.length; i++) {
+        const test = line + msg[i];
+        if (ctx.measureText(test).width > 158 && line.length > 0) {
+          lines.push(line);
+          line = msg[i];
+          if (lines.length >= 4) break;
+        } else {
+          line = test;
+        }
+      }
+      if (line && lines.length < 4) lines.push(line);
+      lines.forEach((ln, li) => ctx.fillText(ln, 15, 76 + li * 26));
+
+      const noteTex = new THREE.CanvasTexture(cv);
+      if (isSrgb && THREE.sRGBEncoding) noteTex.encoding = THREE.sRGBEncoding;
+      noteTex.userData = { shared: true };
+      noteTex.needsUpdate = true;
+      const mat = new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.72 });
+      mat.userData.shared = true;
+      sponsorPostitMatLruHtml.set(cacheKey, mat);
+      if (sponsorPostitMatLruHtml.size > SPONSOR_POSTIT_LRU_MAX_HTML) {
+        const oldestKey = sponsorPostitMatLruHtml.keys().next().value;
+        const oldestMat = sponsorPostitMatLruHtml.get(oldestKey);
+        sponsorPostitMatLruHtml.delete(oldestKey);
+        if (oldestMat) {
+          if (oldestMat.map) { oldestMat.map.userData.shared = false; oldestMat.map.dispose(); }
+          oldestMat.userData.shared = false;
+          oldestMat.dispose();
+        }
+      }
+      return mat;
+    }
 
     function getSponsorSharedTextures() {
       if (!sponsorPropShadowTex) {
@@ -21064,7 +21529,12 @@
       return { shadow: sponsorPropShadowTex, latteArt: sponsorLatteArtTex };
     }
 
-    function createDetailed3DSponsorProp(propType) {
+    function createDetailed3DSponsorProp(propType, isSrgb = true) {
+      const protoKey = `${isSrgb ? 'srgb' : 'lin'}:${propType}`;
+      const cachedProto = sponsorProceduralProtoCacheHtml.get(protoKey);
+      if (cachedProto) {
+        return cachedProto.clone(true);
+      }
       const model = new THREE.Group();
       const shared = getSponsorSharedTextures();
 
@@ -21482,28 +21952,11 @@
           model.add(bowLoop);
         });
 
-        ['축 전 시 성 황', '작 가 님 응 원'].forEach((bannerTxt, idx) => {
-          const bCv = document.createElement('canvas');
-          bCv.width = 96; bCv.height = 384;
-          const bCtx = bCv.getContext('2d');
-          bCtx.fillStyle = '#fffdf9';
-          bCtx.fillRect(0, 0, 96, 384);
-          bCtx.strokeStyle = '#d4af37';
-          bCtx.lineWidth = 6;
-          bCtx.strokeRect(4, 4, 88, 376);
-          bCtx.fillStyle = idx === 0 ? '#be123c' : '#1e293b';
-          bCtx.font = 'bold 30px sans-serif';
-          bCtx.textAlign = 'center';
-          bCtx.textBaseline = 'middle';
-          bannerTxt.split(' ').forEach((ch, ci) => {
-            bCtx.fillText(ch, 48, 56 + ci * 64);
-          });
-          const bTex = new THREE.CanvasTexture(bCv);
-          if (THREE.sRGBEncoding) bTex.encoding = THREE.sRGBEncoding;
-          const ribbon = new THREE.Mesh(
-            new THREE.BoxGeometry(0.088, 0.48, 0.008),
-            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.45 })
-          );
+        const bannerTextures = getSharedWreathBannerTexturesHtml();
+        bannerTextures.forEach((bTex, idx) => {
+          const ribbonMat = new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.45 });
+          ribbonMat.userData.shared = true;
+          const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.48, 0.008), ribbonMat);
           ribbon.position.set(idx === 0 ? -0.078 : 0.078, 0.38, 0.074);
           ribbon.rotation.z = idx === 0 ? 0.06 : -0.06;
           model.add(ribbon);
@@ -21623,76 +22076,28 @@
         model.scale.setScalar(0.8);
       }
 
-      return model;
+      if (isSrgb) applySrgbToProceduralTreeHtml(model, true);
+      const bakedProto = bakeMergedSponsorPrototypeHtml(model);
+      sponsorProceduralProtoCacheHtml.set(protoKey, bakedProto);
+      return bakedProto.clone(true);
     }
 
-    // Build 3D Wall-Mounted Sticky Note (Post-it) for Wall Placement
-    function createWallMountedPostitMesh(prop, slotIdx) {
+    // Build 3D Wall-Mounted Sticky Note (Post-it) for Wall Placement (shared geo + LRU cached texture)
+    function createWallMountedPostitMesh(prop, slotIdx, isSrgb = true) {
       const noteColors = ['#fef08a', '#fbcfe8', '#bbf7d0', '#bae6fd', '#fed7aa', '#e9d5ff'];
       const noteBg = noteColors[slotIdx % noteColors.length];
       const group = new THREE.Group();
+      const prims = getSponsorSharedPrimitivesHtml();
 
-      const cv = document.createElement('canvas');
-      cv.width = 256; cv.height = 256;
-      const ctx = cv.getContext('2d');
-      ctx.fillStyle = noteBg;
-      ctx.fillRect(0, 0, 256, 256);
-      ctx.strokeStyle = 'rgba(120, 80, 40, 0.22)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(4, 4, 248, 248);
-
-      // Subtle ruled lines
-      ctx.strokeStyle = 'rgba(120, 80, 40, 0.14)';
-      ctx.lineWidth = 2;
-      for (let y = 78; y <= 220; y += 34) {
-        ctx.beginPath();
-        ctx.moveTo(22, y);
-        ctx.lineTo(234, y);
-        ctx.stroke();
-      }
-
-      // Sender badge at top
-      ctx.fillStyle = '#4a3525';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('📝 ' + (prop.sender || '방문자').slice(0, 9), 20, 44);
-
-      // Handwritten-style short message wrap
-      const msg = (prop.message || '응원합니다!').trim();
-      ctx.fillStyle = '#292524';
-      ctx.font = '22px sans-serif';
-      let line = '';
-      const lines = [];
-      for (let i = 0; i < msg.length; i++) {
-        const test = line + msg[i];
-        if (ctx.measureText(test).width > 210 && line.length > 0) {
-          lines.push(line);
-          line = msg[i];
-          if (lines.length >= 4) break;
-        } else {
-          line = test;
-        }
-      }
-      if (line && lines.length < 4) lines.push(line);
-      lines.forEach((ln, li) => ctx.fillText(ln, 20, 102 + li * 34));
-
-      const noteTex = new THREE.CanvasTexture(cv);
-      if (THREE.sRGBEncoding) noteTex.encoding = THREE.sRGBEncoding;
-
-      // 50% reduced post-it size (0.185 -> 0.0925)
-      const noteMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.0925, 0.0925, 0.004),
-        new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.72 })
-      );
+      const noteMat = getCachedSponsorPostitMaterialHtml(noteBg, prop.sender || '방문자', prop.message || '응원합니다!', isSrgb);
+      const noteMesh = new THREE.Mesh(prims.postitBoxGeo, noteMat);
       group.add(noteMesh);
 
-      const pin = new THREE.Mesh(
-        new THREE.SphereGeometry(0.006, 10, 10),
-        new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3 })
-      );
+      const pin = new THREE.Mesh(prims.postitPinGeo, prims.postitPinMat);
       pin.position.set(0, 0.036, 0.005);
       group.add(pin);
 
+      group.userData = { hitMesh: noteMesh };
       return group;
     }
 
@@ -21996,8 +22401,7 @@
 
         if (propType === 'postit') {
           const slot = wallPostitCounts[targetWall]++;
-          const noteGroup = createWallMountedPostitMesh(prop, slot);
-          if (isV2GalleryCube) applySrgbToProceduralTreeHtml(noteGroup, true);
+          const noteGroup = createWallMountedPostitMesh(prop, slot, isV2GalleryCube);
           const tiltZ = (((slot * 7) % 9) - 4) * 0.028;
           const { wall: postitWall, u, y: py } = findNonOverlappingPostitPos(targetWall, slot, preferredU);
           const depthLayer = (slot % 3) * 0.002;
@@ -22016,11 +22420,9 @@
 
           gScene.add(noteGroup);
           propMeshes.push(noteGroup);
-          noteGroup.traverse(child => {
-            if (child.isMesh) {
-              clickableMeshes.push({ mesh: child, type: 'prop', data: prop });
-            }
-          });
+          if (noteGroup.userData && noteGroup.userData.hitMesh) {
+            clickableMeshes.push({ mesh: noteGroup.userData.hitMesh, type: 'prop', data: prop });
+          }
           return;
         }
 
@@ -22029,27 +22431,32 @@
         const isMonstera = propType === 'monstera';
         const isTeddy = propType === 'teddy';
         const isGlbProp = isMonstera || isTeddy;
+        const prims = getSponsorSharedPrimitivesHtml();
 
-        const propShadow = new THREE.Mesh(
-          new THREE.PlaneGeometry(
-            isWreath ? 0.70 : isMonstera ? 0.352 : isTeddy ? 0.40 : 0.36,
-            isWreath ? 0.40 : isMonstera ? 0.256 : isTeddy ? 0.28 : 0.22
-          ),
-          new THREE.MeshBasicMaterial({ map: shared.shadow, transparent: true, depthWrite: false })
+        if (!sponsorPropShadowMatHtml) {
+          sponsorPropShadowMatHtml = new THREE.MeshBasicMaterial({ map: shared.shadow, transparent: true, depthWrite: false });
+          sponsorPropShadowMatHtml.userData.shared = true;
+        }
+        const propShadow = new THREE.Mesh(prims.unitPlaneGeo, sponsorPropShadowMatHtml);
+        propShadow.scale.set(
+          isWreath ? 0.70 : isMonstera ? 0.352 : isTeddy ? 0.40 : 0.36,
+          isWreath ? 0.40 : isMonstera ? 0.256 : isTeddy ? 0.28 : 0.22,
+          1
         );
         propShadow.rotation.x = -Math.PI / 2;
         propShadow.position.y = 0.01;
         propGroup.add(propShadow);
 
-        if (isGlbProp && typeof THREE.GLTFLoader === 'function') {
-          const hbH = isMonstera ? 0.544 : 0.46;
-          const hbW = isMonstera ? 0.304 : 0.38;
-          const hbGeo = new THREE.BoxGeometry(hbW, hbH, hbW);
-          const hbMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-          const hbMesh = new THREE.Mesh(hbGeo, hbMat);
-          hbMesh.position.y = hbH * 0.5;
-          propGroup.add(hbMesh);
+        // Single shared 12-triangle invisible hitbox for O(1) hover/click raycasting across ALL sponsored floor props
+        const hbH = isWreath ? 1.08 : isMonstera ? 0.544 : isTeddy ? 0.46 : 0.36;
+        const hbW = isWreath ? 0.56 : isMonstera ? 0.304 : isTeddy ? 0.38 : 0.30;
+        const hbD = isWreath ? 0.42 : hbW;
+        const hbMesh = new THREE.Mesh(prims.unitBoxGeo, prims.hitboxMat);
+        hbMesh.scale.set(hbW, hbH, hbD);
+        hbMesh.position.y = hbH * 0.5;
+        propGroup.add(hbMesh);
 
+        if (isGlbProp && typeof THREE.GLTFLoader === 'function') {
           const activeGalleryScene = gScene;
           const loadSponsorGlbTemplate = (key) => {
             if (window.__htmlSponsorGlbCacheRenderer !== gRenderer || !window.__htmlSponsorGlbCache) {
@@ -22083,7 +22490,6 @@
                 if (ch.isMesh) {
                   if (ch.geometry) ch.geometry.userData.shared = true;
                   const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
-                  let hasTrans = false;
                   mats.forEach((m) => {
                     if (!m) return;
                     m.userData.shared = true;
@@ -22094,10 +22500,9 @@
                         tex.userData.shared = true;
                       }
                     }
-                    if (m.transparent) hasTrans = true;
                   });
-                  ch.castShadow = !hasTrans;
-                  ch.receiveShadow = true;
+                  ch.castShadow = false;
+                  ch.receiveShadow = false;
                   ch.frustumCulled = false;
                 }
               });
@@ -22161,44 +22566,18 @@
 
           loadSponsorGlbTemplate(propType).then((template) => {
             if (gScene !== activeGalleryScene || propGroup.parent !== activeGalleryScene) return;
-            const instance = template ? template.clone(true) : createDetailed3DSponsorProp(propType);
-            if (!template && isV2GalleryCube) {
-              applySrgbToProceduralTreeHtml(instance, true);
-            }
+            const instance = template ? template.clone(true) : createDetailed3DSponsorProp(propType, isV2GalleryCube);
             propGroup.add(instance);
             propGroup.updateMatrixWorld(true);
-            // Keep the lightweight 12-triangle hbMesh in clickableMeshes instead of pushing
-            // dozens of high-poly GLB sub-meshes (much faster cube raycasting).
-            if (typeof window._gMarkShadowDirtyFn === 'function') window._gMarkShadowDirtyFn();
           });
         } else {
-          const prop3DModel = createDetailed3DSponsorProp(propType);
-          if (isV2GalleryCube) applySrgbToProceduralTreeHtml(prop3DModel, true);
+          const prop3DModel = createDetailed3DSponsorProp(propType, isV2GalleryCube);
           propGroup.add(prop3DModel);
         }
 
-        const pCanvas = document.createElement('canvas');
-        pCanvas.width = 220; pCanvas.height = 54;
-        const pCtx = pCanvas.getContext('2d');
-        pCtx.fillStyle = isWreath ? '#9f1239' : isMonstera ? '#166534' : '#7c4f24';
-        pCtx.roundRect(6, 6, 208, 42, 18);
-        pCtx.fill();
-        pCtx.strokeStyle = isWreath ? '#fbbf24' : isMonstera ? '#86efac' : '#543110';
-        pCtx.lineWidth = 3;
-        pCtx.stroke();
-        pCtx.fillStyle = '#fff9e6';
-        pCtx.font = 'bold 20px sans-serif';
-        pCtx.textAlign = 'center';
-        pCtx.textBaseline = 'middle';
-        const tagEmoji = isWreath ? '🏵️ ' : isTeddy ? '🧸 ' : isMonstera ? '🌿 ' : '💝 ';
-        pCtx.fillText(tagEmoji + prop.sender + ' 님', 110, 27);
-
-        const pTex = new THREE.CanvasTexture(pCanvas);
-        if (isV2GalleryCube) pTex.encoding = THREE.sRGBEncoding;
-        const pTag = new THREE.Mesh(
-          new THREE.PlaneGeometry(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115),
-          new THREE.MeshBasicMaterial({ map: pTex, transparent: true, side: THREE.DoubleSide })
-        );
+        const pTagMat = getCachedSponsorTagMaterialHtml(propType, prop.sender || '관람객', isV2GalleryCube);
+        const pTag = new THREE.Mesh(prims.unitPlaneGeo, pTagMat);
+        pTag.scale.set(isWreath ? 0.50 : 0.44, isWreath ? 0.13 : 0.115, 1);
         const safeFloorWall = sbNormalizeSponsorWall(targetWall);
         const baseTagY = isWreath ? 1.18 : isMonstera ? 0.64 : isTeddy ? 0.56 : 0.42;
         const { px, pz, wall: placedWall, row: floorRow, slotIdx: wallSlotIdx } = allocateFloorPropPos(safeFloorWall, preferredU, propType);
@@ -22214,13 +22593,9 @@
         gScene.add(propGroup);
         propMeshes.push(propGroup);
 
-        propGroup.traverse(child => {
-          if (child.isMesh && child !== propShadow) {
-            clickableMeshes.push({ mesh: child, type: 'prop', data: prop });
-          }
-        });
+        clickableMeshes.push({ mesh: hbMesh, type: 'prop', data: prop });
+        clickableMeshes.push({ mesh: pTag, type: 'prop', data: prop });
       });
-      if (typeof window._gMarkShadowDirtyFn === 'function') window._gMarkShadowDirtyFn();
     }
 
     function getSponsorItemMeta(typeId) {
@@ -23925,7 +24300,7 @@
         body.innerHTML = `
           <div class="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
             <span>아직 큐브에 배치된 인테리어 가구나 소품이 없습니다. 꾸미기 샵에서 아이템을 먼저 배치해보세요!</span>
-            <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex-shrink-0">🛍️ 샵 열기</button>
+            <button type="button" onclick="openArtistStudioModal('shop')" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex-shrink-0">샵 열기</button>
           </div>
         `;
         return;
@@ -24193,7 +24568,7 @@
           const pvCommit = document.getElementById('cubeShopPreviewBannerCommitBtn');
           if (pvText) {
             const names = summary.changedItems.map(i => i.name).join(', ');
-            pvText.innerHTML = `👁️ <strong>미리보기 적용 중</strong>${names ? ` (${escapeRankingHtml(names)})` : ''}${summary.totalCost > 0 ? ` · 미보유 합계 🪙 ${summary.totalCost.toLocaleString()} P` : ''}`;
+            pvText.innerHTML = `<strong>미리보기 적용 중</strong>${names ? ` (${escapeRankingHtml(names)})` : ''}${summary.totalCost > 0 ? ` · 미보유 합계 🪙 ${summary.totalCost.toLocaleString()} P` : ''}`;
           }
           if (pvCommit) {
             pvCommit.innerText = summary.totalCost > 0 ? `일괄 구매 (🪙 ${summary.totalCost.toLocaleString()} P)` : '적용하기';
@@ -24226,7 +24601,7 @@
         );
 
         const badgeHtml = isPreviewingThis
-          ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">👁️ 미리보기</span>`
+          ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold shadow">미리보기</span>`
           : equipped
           ? `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow">장착 중 ✓</span>`
           : owned
@@ -24252,7 +24627,7 @@
           : '';
 
         const previewBtnHtml = (canPreview && !equipped)
-          ? `<button type="button" onclick="handlePreviewCubeDecorItemHtml('${item.id}')" title="구매 전 실제 내 3D 큐브에서 미리 보기" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">👁️ 미리보기</button>`
+          ? `<button type="button" onclick="handlePreviewCubeDecorItemHtml('${item.id}')" title="구매 전 실제 내 3D 큐브에서 미리 보기" class="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition-all active:scale-95 flex-shrink-0">미리보기</button>`
           : '';
 
         return `
@@ -27709,6 +28084,595 @@
         charProfile3DState.stopLoop();
       }
       document.getElementById('modalCharProfile').classList.add('hidden');
+    }
+
+    // ================= MY WARDROBE (내 옷장 - 3D ACCESSORIES & CHARACTER SHOP) =================
+    const wardrobeSharedGeoHtml = new Map();
+    const wardrobeSharedMatHtml = new Map();
+
+    function getSharedWardrobeGeoHtml(key, factory) {
+      if (wardrobeSharedGeoHtml.has(key)) return wardrobeSharedGeoHtml.get(key);
+      const g = factory();
+      g.userData.shared = true;
+      wardrobeSharedGeoHtml.set(key, g);
+      return g;
+    }
+
+    function getSharedWardrobeMatHtml(key, factory) {
+      if (wardrobeSharedMatHtml.has(key)) return wardrobeSharedMatHtml.get(key);
+      const m = factory();
+      m.userData.shared = true;
+      wardrobeSharedMatHtml.set(key, m);
+      return m;
+    }
+
+    function attachWardrobeAccessoriesToRigHtml({ wardrobe, headGroup, bodyRoot, isFemaleGlb }) {
+      if (!wardrobe || !headGroup || !bodyRoot) return;
+
+      if (wardrobe.hat) {
+        const hatAnchor = new THREE.Group();
+        hatAnchor.position.set(0, isFemaleGlb ? 0.218 : 0.202, isFemaleGlb ? -0.004 : -0.002);
+        const hatId = wardrobe.hat;
+        if (hatId === 'hat_beret_burgundy' || hatId === 'hat_beret_cream') {
+          const col = hatId === 'hat_beret_burgundy' ? 0x881337 : 0xf4ece0;
+          const bandCol = hatId === 'hat_beret_burgundy' ? 0x5c0c24 : 0xd9ccb8;
+          const mat = getSharedWardrobeMatHtml('hat_' + hatId, () => new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }));
+          const bandMat = getSharedWardrobeMatHtml('hat_band_' + hatId, () => new THREE.MeshStandardMaterial({ color: bandCol, roughness: 0.78 }));
+          const dome = new THREE.Mesh(getSharedWardrobeGeoHtml('beret_dome', () => new THREE.SphereGeometry(0.118, 18, 12)), mat);
+          dome.scale.set(1.12, 0.36, 1.08);
+          dome.position.set(-0.012, 0.022, -0.008);
+          dome.rotation.z = 0.20;
+          hatAnchor.add(dome);
+          const band = new THREE.Mesh(getSharedWardrobeGeoHtml('beret_band', () => new THREE.TorusGeometry(0.095, 0.014, 8, 22)), bandMat);
+          band.rotation.x = Math.PI / 2;
+          hatAnchor.add(band);
+          const stem = new THREE.Mesh(getSharedWardrobeGeoHtml('beret_stem', () => new THREE.CylinderGeometry(0.006, 0.008, 0.024, 8)), bandMat);
+          stem.position.set(-0.022, 0.068, -0.012);
+          stem.rotation.z = 0.26;
+          hatAnchor.add(stem);
+        } else if (hatId === 'hat_cap_navy') {
+          const capMat = getSharedWardrobeMatHtml('hat_cap_navy', () => new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.72 }));
+          const btnMat = getSharedWardrobeMatHtml('hat_cap_btn', () => new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
+          const crown = new THREE.Mesh(getSharedWardrobeGeoHtml('cap_crown', () => new THREE.SphereGeometry(0.112, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)), capMat);
+          crown.scale.set(1.04, 0.78, 1.06);
+          crown.position.set(0, -0.015, 0);
+          hatAnchor.add(crown);
+          const brim = new THREE.Mesh(getSharedWardrobeGeoHtml('cap_brim', () => new THREE.CylinderGeometry(0.095, 0.105, 0.01, 18, 1, false, -Math.PI * 0.48, Math.PI * 0.96)), capMat);
+          brim.position.set(0, -0.005, 0.068);
+          brim.rotation.x = 0.14;
+          hatAnchor.add(brim);
+          const btn = new THREE.Mesh(getSharedWardrobeGeoHtml('cap_btn', () => new THREE.SphereGeometry(0.011, 8, 8)), btnMat);
+          btn.position.set(0, 0.072, 0);
+          hatAnchor.add(btn);
+        } else if (hatId === 'hat_fedora_camel') {
+          const feltMat = getSharedWardrobeMatHtml('hat_fedora_camel', () => new THREE.MeshStandardMaterial({ color: 0xb58352, roughness: 0.82 }));
+          const ribMat = getSharedWardrobeMatHtml('hat_fedora_rib', () => new THREE.MeshStandardMaterial({ color: 0x3b2412, roughness: 0.55 }));
+          const brim = new THREE.Mesh(getSharedWardrobeGeoHtml('fed_brim', () => new THREE.CylinderGeometry(0.162, 0.168, 0.01, 22)), feltMat);
+          brim.scale.set(1.0, 1.0, 1.08);
+          hatAnchor.add(brim);
+          const crown = new THREE.Mesh(getSharedWardrobeGeoHtml('fed_crown', () => new THREE.CylinderGeometry(0.088, 0.105, 0.082, 20)), feltMat);
+          crown.position.set(0, 0.044, 0);
+          hatAnchor.add(crown);
+          const rib = new THREE.Mesh(getSharedWardrobeGeoHtml('fed_rib', () => new THREE.CylinderGeometry(0.104, 0.107, 0.018, 20)), ribMat);
+          rib.position.set(0, 0.014, 0);
+          hatAnchor.add(rib);
+        } else if (hatId === 'hat_crown_gold') {
+          const goldMat = getSharedWardrobeMatHtml('hat_crown_gold', () => new THREE.MeshStandardMaterial({ color: 0xf5b922, metalness: 0.72, roughness: 0.24 }));
+          const gemMat = getSharedWardrobeMatHtml('hat_crown_gem', () => new THREE.MeshStandardMaterial({ color: 0xe11d48, metalness: 0.2, roughness: 0.25 }));
+          const base = new THREE.Mesh(getSharedWardrobeGeoHtml('crown_base', () => new THREE.CylinderGeometry(0.068, 0.062, 0.032, 16)), goldMat);
+          base.position.set(0, 0.022, 0);
+          hatAnchor.add(base);
+          const spikeGeo = getSharedWardrobeGeoHtml('crown_spike', () => new THREE.ConeGeometry(0.016, 0.038, 6));
+          const orbGeo = getSharedWardrobeGeoHtml('crown_orb', () => new THREE.SphereGeometry(0.007, 8, 8));
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const sp = new THREE.Mesh(spikeGeo, goldMat);
+            sp.position.set(Math.sin(a) * 0.056, 0.052, Math.cos(a) * 0.056);
+            hatAnchor.add(sp);
+            const orb = new THREE.Mesh(orbGeo, i === 0 ? gemMat : goldMat);
+            orb.position.set(Math.sin(a) * 0.056, 0.072, Math.cos(a) * 0.056);
+            hatAnchor.add(orb);
+          }
+        }
+        headGroup.add(hatAnchor);
+      }
+
+      if (wardrobe.eyewear) {
+        const eyeAnchor = new THREE.Group();
+        eyeAnchor.position.set(0, isFemaleGlb ? 0.095 : 0.078, isFemaleGlb ? 0.118 : 0.114);
+        const eyeId = wardrobe.eyewear;
+        const isSun = eyeId === 'eye_sun_amber';
+        const isGold = eyeId === 'eye_round_gold';
+        const frameMat = getSharedWardrobeMatHtml('eye_frame_' + eyeId, () => new THREE.MeshStandardMaterial({
+          color: isGold ? 0xd4a037 : isSun ? 0x451a03 : 0x1c1917,
+          metalness: isGold ? 0.72 : 0.12,
+          roughness: isGold ? 0.26 : 0.45
+        }));
+        const lensMat = getSharedWardrobeMatHtml('eye_lens_' + eyeId, () => new THREE.MeshStandardMaterial({
+          color: isSun ? 0x78350f : 0xe0f2fe,
+          transparent: true,
+          opacity: isSun ? 0.84 : 0.22,
+          roughness: 0.15,
+          metalness: 0.1
+        }));
+        const ringGeo = getSharedWardrobeGeoHtml(isGold ? 'eye_ring_thin' : 'eye_ring_bold', () => new THREE.TorusGeometry(0.029, isGold ? 0.0038 : 0.0062, 8, 20));
+        const lensGeo = getSharedWardrobeGeoHtml('eye_lens', () => new THREE.CircleGeometry(0.027, 16));
+        const armGeo = getSharedWardrobeGeoHtml('eye_arm', () => new THREE.BoxGeometry(0.004, 0.004, 0.075));
+        [-1, 1].forEach(side => {
+          const ring = new THREE.Mesh(ringGeo, frameMat);
+          ring.position.set(side * 0.036, 0, 0);
+          eyeAnchor.add(ring);
+          const lens = new THREE.Mesh(lensGeo, lensMat);
+          lens.position.set(side * 0.036, 0, -0.001);
+          eyeAnchor.add(lens);
+          const arm = new THREE.Mesh(armGeo, frameMat);
+          arm.position.set(side * 0.065, 0.004, -0.036);
+          eyeAnchor.add(arm);
+        });
+        const bridge = new THREE.Mesh(getSharedWardrobeGeoHtml('eye_bridge', () => new THREE.BoxGeometry(0.018, 0.0045, 0.0045)), frameMat);
+        bridge.position.set(0, 0.004, 0);
+        eyeAnchor.add(bridge);
+        headGroup.add(eyeAnchor);
+      }
+
+      if (wardrobe.neck) {
+        const neckAnchor = new THREE.Group();
+        neckAnchor.position.set(0, isFemaleGlb ? 0.302 : 0.312, 0.004);
+        const neckId = wardrobe.neck;
+        if (neckId === 'neck_scarf_crimson' || neckId === 'neck_scarf_beige') {
+          const col = neckId === 'neck_scarf_crimson' ? 0x991b1b : 0xdccbb5;
+          const mat = getSharedWardrobeMatHtml('neck_' + neckId, () => new THREE.MeshStandardMaterial({ color: col, roughness: 0.85 }));
+          const wrap = new THREE.Mesh(getSharedWardrobeGeoHtml('scarf_wrap', () => new THREE.TorusGeometry(0.068, 0.022, 10, 22)), mat);
+          wrap.rotation.x = Math.PI / 2;
+          neckAnchor.add(wrap);
+          const tail = new THREE.Mesh(getSharedWardrobeGeoHtml('scarf_tail', () => new THREE.BoxGeometry(0.038, 0.115, 0.016)), mat);
+          tail.position.set(0.028, -0.058, 0.056);
+          tail.rotation.z = -0.14;
+          tail.rotation.x = -0.12;
+          neckAnchor.add(tail);
+        } else if (neckId === 'neck_bowtie_velvet') {
+          const mat = getSharedWardrobeMatHtml('neck_bowtie_velvet', () => new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.6 }));
+          const wingGeo = getSharedWardrobeGeoHtml('bow_wing', () => new THREE.ConeGeometry(0.022, 0.042, 6));
+          [-1, 1].forEach(side => {
+            const wing = new THREE.Mesh(wingGeo, mat);
+            wing.rotation.z = side * (Math.PI / 2);
+            wing.scale.set(0.7, 1, 0.45);
+            wing.position.set(side * 0.022, -0.012, 0.066);
+            neckAnchor.add(wing);
+          });
+          const knot = new THREE.Mesh(getSharedWardrobeGeoHtml('bow_knot', () => new THREE.SphereGeometry(0.011, 8, 8)), mat);
+          knot.position.set(0, -0.012, 0.068);
+          neckAnchor.add(knot);
+        }
+        bodyRoot.add(neckAnchor);
+      }
+
+      if (wardrobe.back) {
+        const backAnchor = new THREE.Group();
+        backAnchor.position.set(0, isFemaleGlb ? 0.228 : 0.232, isFemaleGlb ? -0.068 : -0.062);
+        const backId = wardrobe.back;
+        if (backId === 'back_backpack_leather') {
+          const leatherMat = getSharedWardrobeMatHtml('back_leather', () => new THREE.MeshStandardMaterial({ color: 0x7c4722, roughness: 0.62 }));
+          const flapMat = getSharedWardrobeMatHtml('back_leather_flap', () => new THREE.MeshStandardMaterial({ color: 0x5c3317, roughness: 0.58 }));
+          const buckleMat = getSharedWardrobeMatHtml('back_buckle', () => new THREE.MeshStandardMaterial({ color: 0xf5b922, metalness: 0.72, roughness: 0.25 }));
+          const pack = new THREE.Mesh(getSharedWardrobeGeoHtml('pack_body', () => new THREE.BoxGeometry(0.116, 0.135, 0.062)), leatherMat);
+          pack.position.set(0, 0, -0.026);
+          backAnchor.add(pack);
+          const flap = new THREE.Mesh(getSharedWardrobeGeoHtml('pack_flap', () => new THREE.BoxGeometry(0.120, 0.048, 0.068)), flapMat);
+          flap.position.set(0, 0.046, -0.026);
+          backAnchor.add(flap);
+          const buckle = new THREE.Mesh(getSharedWardrobeGeoHtml('pack_buckle', () => new THREE.BoxGeometry(0.022, 0.020, 0.008)), buckleMat);
+          buckle.position.set(0, 0.022, -0.060);
+          backAnchor.add(buckle);
+        } else if (backId === 'back_sketch_tube') {
+          const tubeMat = getSharedWardrobeMatHtml('back_tube', () => new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.48 }));
+          const capMat = getSharedWardrobeMatHtml('back_tube_cap', () => new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.52 }));
+          const tube = new THREE.Mesh(getSharedWardrobeGeoHtml('sketch_tube', () => new THREE.CylinderGeometry(0.024, 0.024, 0.24, 14)), tubeMat);
+          tube.rotation.z = 0.56;
+          tube.position.set(0, 0.02, -0.022);
+          backAnchor.add(tube);
+          const cap = new THREE.Mesh(getSharedWardrobeGeoHtml('sketch_cap', () => new THREE.CylinderGeometry(0.0265, 0.0265, 0.032, 14)), capMat);
+          cap.rotation.z = 0.56;
+          cap.position.set(-0.062, 0.118, -0.022);
+          backAnchor.add(cap);
+        } else if (backId === 'back_wings_ivory') {
+          const wingMat = getSharedWardrobeMatHtml('back_wings_ivory', () => new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.5, side: THREE.DoubleSide }));
+          const featherGeo = getSharedWardrobeGeoHtml('angel_wing', () => new THREE.SphereGeometry(0.072, 12, 10));
+          const subGeo = getSharedWardrobeGeoHtml('angel_wing_sub', () => new THREE.SphereGeometry(0.048, 10, 8));
+          [-1, 1].forEach(side => {
+            const wMain = new THREE.Mesh(featherGeo, wingMat);
+            wMain.scale.set(1.35, 0.68, 0.18);
+            wMain.position.set(side * 0.092, 0.048, -0.022);
+            wMain.rotation.z = side * 0.42;
+            wMain.rotation.y = -side * 0.32;
+            backAnchor.add(wMain);
+            const wSub = new THREE.Mesh(subGeo, wingMat);
+            wSub.scale.set(1.15, 0.55, 0.16);
+            wSub.position.set(side * 0.064, -0.008, -0.018);
+            wSub.rotation.z = side * 0.18;
+            wSub.rotation.y = -side * 0.28;
+            backAnchor.add(wSub);
+          });
+        }
+        bodyRoot.add(backAnchor);
+      }
+
+      if (wardrobe.aura) {
+        const isGold = wardrobe.aura === 'aura_gold_ring';
+        const ringCol = isGold ? 0xf59e0b : 0xf472b6;
+        const innerCol = isGold ? 0xfef08a : 0xfbcfe8;
+        const outerMat = getSharedWardrobeMatHtml('aura_outer_' + wardrobe.aura, () => new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }));
+        const innerMat = getSharedWardrobeMatHtml('aura_inner_' + wardrobe.aura, () => new THREE.MeshBasicMaterial({ color: innerCol, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }));
+        const outerRing = new THREE.Mesh(getSharedWardrobeGeoHtml('aura_ring_outer', () => new THREE.RingGeometry(0.165, 0.195, 28)), outerMat);
+        outerRing.rotation.x = -Math.PI / 2;
+        outerRing.position.set(0, 0.012, 0);
+        bodyRoot.add(outerRing);
+        const innerRing = new THREE.Mesh(getSharedWardrobeGeoHtml('aura_ring_inner', () => new THREE.RingGeometry(0.115, 0.145, 24)), innerMat);
+        innerRing.rotation.x = -Math.PI / 2;
+        innerRing.position.set(0, 0.014, 0);
+        bodyRoot.add(innerRing);
+      }
+    }
+
+    let wardrobeModeHtml = 'shop';
+    let wardrobeCategoryHtml = 'hat';
+    let wardrobeTryOnHtml = null;
+    let wardrobePendingPurchaseIdHtml = null;
+    let wardrobe3DStateHtml = null;
+
+    function getActiveUserWardrobeHtml() {
+      const rawCustom = (currentUser && currentUser.characterCustom) || { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+      return sbNormalizeCharacterWardrobe(rawCustom.wardrobe);
+    }
+
+    function syncActiveSelfWardrobeRigsHtml(nextWardrobe) {
+      if (!window.__artpopSelfWardrobeSyncers) return;
+      window.__artpopSelfWardrobeSyncers.forEach(entry => {
+        if (!entry || !entry.headSlot || !entry.headSlot.parent) {
+          window.__artpopSelfWardrobeSyncers.delete(entry);
+          return;
+        }
+        try { entry.apply(nextWardrobe); } catch (e) {}
+      });
+    }
+
+    function renderWardrobe3DPreviewHtml() {
+      const canvas = document.getElementById('wardrobePreviewCanvas');
+      const stage = document.getElementById('wardrobePreviewStage');
+      if (!canvas || !currentUser || typeof THREE === 'undefined') return;
+      const baseCustom = currentUser.characterCustom || { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+      const activeW = getActiveUserWardrobeHtml();
+      const previewW = wardrobeTryOnHtml ? { ...activeW, ...wardrobeTryOnHtml, ownedItems: activeW.ownedItems } : activeW;
+      const previewCustom = { ...baseCustom, wardrobe: previewW };
+
+      if (!wardrobe3DStateHtml) {
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(210, 268, false);
+        if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(30, 210 / 268, 0.1, 20);
+        camera.position.set(0, 0.44, 1.88);
+        camera.lookAt(0, 0.32, 0);
+        scene.add(new THREE.HemisphereLight(0xfff9f0, 0xd8c3a5, 1.35));
+        const dir = new THREE.DirectionalLight(0xfff6e5, 1.15);
+        dir.position.set(1.5, 2.6, 2.2);
+        scene.add(dir);
+        const fill = new THREE.DirectionalLight(0xe0ecff, 0.45);
+        fill.position.set(-1.6, 1.2, -1.0);
+        scene.add(fill);
+        const pedestal = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.31, 0.036, 28),
+          new THREE.MeshStandardMaterial({ color: 0xf1e7d8, roughness: 0.72 })
+        );
+        pedestal.position.y = -0.02;
+        scene.add(pedestal);
+
+        const state = { renderer, scene, camera, rig: null, rafId: 0, yaw: 0.18, dragging: false, lastX: 0, t: 0, running: false };
+        if (stage) {
+          stage.addEventListener('mousedown', (e) => { state.dragging = true; state.lastX = e.clientX; });
+          window.addEventListener('mousemove', (e) => {
+            if (!state.dragging) return;
+            state.yaw += (e.clientX - state.lastX) * 0.015;
+            state.lastX = e.clientX;
+          });
+          window.addEventListener('mouseup', () => { state.dragging = false; });
+          stage.addEventListener('touchstart', (e) => { if (e.touches[0]) { state.dragging = true; state.lastX = e.touches[0].clientX; } }, { passive: true });
+          stage.addEventListener('touchmove', (e) => {
+            if (!state.dragging || !e.touches[0]) return;
+            state.yaw += (e.touches[0].clientX - state.lastX) * 0.018;
+            state.lastX = e.touches[0].clientX;
+          }, { passive: true });
+          stage.addEventListener('touchend', () => { state.dragging = false; });
+        }
+        state.startLoop = () => {
+          if (state.running) return;
+          state.running = true;
+          const tick = () => {
+            if (!state.running) return;
+            state.rafId = requestAnimationFrame(tick);
+            state.t += 0.016;
+            if (state.rig) {
+              if (!state.dragging) state.yaw += 0.004;
+              state.rig.characterGroup.rotation.y = state.yaw;
+              state.rig.girlBodyRoot.position.y = Math.sin(state.t * 2.1) * 0.005;
+            }
+            state.renderer.render(state.scene, state.camera);
+          };
+          state.rafId = requestAnimationFrame(tick);
+        };
+        state.stopLoop = () => {
+          state.running = false;
+          if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = 0; }
+        };
+        wardrobe3DStateHtml = state;
+      }
+
+      if (wardrobe3DStateHtml.rig) {
+        wardrobe3DStateHtml.scene.remove(wardrobe3DStateHtml.rig.characterGroup);
+        disposeThreeObject(wardrobe3DStateHtml.rig.characterGroup);
+        wardrobe3DStateHtml.rig = null;
+      }
+      const nextRig = build3DMapleCharacterAndCatRig(1.05, previewCustom, false, currentUser.nickname || '회원');
+      if (nextRig.tagMesh) nextRig.tagMesh.visible = false;
+      if (nextRig.speechBubbleMesh) nextRig.speechBubbleMesh.visible = false;
+      nextRig.characterGroup.rotation.y = wardrobe3DStateHtml.yaw;
+      wardrobe3DStateHtml.scene.add(nextRig.characterGroup);
+      wardrobe3DStateHtml.rig = nextRig;
+      wardrobe3DStateHtml.startLoop();
+    }
+
+    function renderWardrobeModalHtml() {
+      if (!currentUser) return;
+      const activeW = getActiveUserWardrobeHtml();
+      const ownedSet = new Set(activeW.ownedItems);
+      const coins = currentUser.coins ?? 0;
+
+      const coinsEl = document.getElementById('wardrobeCoinsValue');
+      if (coinsEl) coinsEl.innerText = `${coins.toLocaleString()} P`;
+
+      const clearTryBtn = document.getElementById('wardrobeClearTryOnBtn');
+      if (clearTryBtn) clearTryBtn.classList.toggle('hidden', !wardrobeTryOnHtml);
+
+      const shopBtn = document.getElementById('wardrobeModeShopBtn');
+      const ownedBtn = document.getElementById('wardrobeModeOwnedBtn');
+      if (shopBtn) {
+        shopBtn.innerText = `캐릭터 샵 (${WARDROBE_ITEMS_HTML.length})`;
+        shopBtn.className = wardrobeModeHtml === 'shop'
+          ? 'px-3.5 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all'
+          : 'px-3.5 py-1.5 rounded-lg text-[#7b624d] hover:text-[#4a3525] transition-all';
+      }
+      if (ownedBtn) {
+        ownedBtn.innerText = `보유 아이템 (${activeW.ownedItems.length})`;
+        ownedBtn.className = wardrobeModeHtml === 'owned'
+          ? 'px-3.5 py-1.5 rounded-lg bg-white text-[#4a3525] shadow-xs transition-all'
+          : 'px-3.5 py-1.5 rounded-lg text-[#7b624d] hover:text-[#4a3525] transition-all';
+      }
+
+      const eqPanel = document.getElementById('wardrobeEquippedPanel');
+      if (eqPanel) {
+        eqPanel.innerHTML = `
+          <div class="flex items-center justify-between font-bold text-[#4a3525] pb-1 border-b border-[#efe6d8]">
+            <span>현재 착용 중</span>
+            <span class="text-[10px] text-[#8c735e] font-semibold">보유 ${activeW.ownedItems.length}종</span>
+          </div>
+          ${WARDROBE_CATEGORIES_HTML.map(cat => {
+            const eqItem = getWardrobeItemByIdHtml(activeW[cat.id]);
+            return `
+              <div class="flex items-center justify-between gap-2 py-0.5">
+                <span class="text-[#8c735e] font-semibold flex-shrink-0">${cat.label}</span>
+                ${eqItem
+                  ? `<div class="flex items-center gap-1.5 min-w-0">
+                       <span class="font-bold text-[#4a3525] truncate">${eqItem.name}</span>
+                       <button type="button" onclick="unequipWardrobeSlotHtml('${cat.id}')" class="px-1.5 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 text-[9.5px] font-bold flex-shrink-0">해제</button>
+                     </div>`
+                  : '<span class="text-stone-400">미착용</span>'}
+              </div>
+            `;
+          }).join('')}
+        `;
+      }
+
+      const catBar = document.getElementById('wardrobeCategoryBar');
+      if (catBar) {
+        catBar.innerHTML = WARDROBE_CATEGORIES_HTML.map(cat => {
+          const isAct = wardrobeCategoryHtml === cat.id;
+          const hasEq = Boolean(activeW[cat.id]);
+          return `
+            <button type="button" onclick="switchWardrobeCategoryHtml('${cat.id}')" class="py-2 px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${isAct ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-xs' : 'bg-white text-[#5c4330] border-[#e3d2b9] hover:border-[#b08968]'}">
+              <span class="text-[11px] font-bold">${cat.label}</span>
+              ${hasEq ? `<span class="text-[9px] px-1.5 rounded-full font-bold ${isAct ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'}">착용중</span>` : ''}
+            </button>
+          `;
+        }).join('');
+      }
+
+      const catMeta = WARDROBE_CATEGORIES_HTML.find(c => c.id === wardrobeCategoryHtml) || WARDROBE_CATEGORIES_HTML[0];
+      const items = WARDROBE_ITEMS_HTML.filter(it => it.category === wardrobeCategoryHtml && (wardrobeModeHtml === 'shop' || ownedSet.has(it.id)));
+      const hintEl = document.getElementById('wardrobeCategoryHint');
+      const countEl = document.getElementById('wardrobeCategoryCount');
+      if (hintEl) hintEl.innerText = `${catMeta.label} — ${catMeta.hint}`;
+      if (countEl) countEl.innerText = `${items.length}종`;
+
+      const grid = document.getElementById('wardrobeItemsGrid');
+      if (grid) {
+        if (items.length === 0) {
+          grid.innerHTML = `
+            <div class="py-10 px-4 rounded-2xl bg-white border border-dashed border-[#dfd2be] text-center space-y-2">
+              <p class="text-xs font-semibold text-[#6b5038]">이 카테고리에 보유 중인 아이템이 없습니다.</p>
+              <button type="button" onclick="switchWardrobeModeHtml('shop')" class="px-3.5 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-bold">캐릭터 샵에서 구경하기</button>
+            </div>
+          `;
+        } else {
+          grid.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${items.map(item => {
+            const owned = ownedSet.has(item.id);
+            const equipped = activeW[item.category] === item.id;
+            const isTrying = Boolean(wardrobeTryOnHtml && wardrobeTryOnHtml[item.category] === item.id);
+            const canAfford = coins >= item.cost;
+            const badgeHtml = isTrying
+              ? '<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold shadow">미리보기</span>'
+              : equipped
+              ? '<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-bold shadow">착용 중 ✓</span>'
+              : owned
+              ? '<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-stone-800/80 text-white text-[9.5px] font-semibold">보유 중</span>'
+              : `<span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold shadow">${item.cost.toLocaleString()} P</span>`;
+            return `
+              <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 bg-white transition-all ${isTrying ? 'border-amber-500 ring-2 ring-amber-400/30 shadow-sm' : equipped ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'border-[#e3d2b9] hover:border-[#b08968]'}">
+                <div>
+                  <div class="relative h-14 rounded-xl border border-black/10 mb-2 flex items-center justify-center overflow-hidden shadow-inner" style="background:${item.swatch}">
+                    <span class="w-7 h-7 rounded-full border-2 border-white/90 shadow-sm" style="background-color:${item.accentColor}"></span>
+                    ${badgeHtml}
+                  </div>
+                  <h4 class="font-bold text-[#3f2c1e] text-xs leading-snug">${item.name}</h4>
+                  <p class="text-[10.5px] text-[#846d59] mt-0.5 leading-relaxed">${item.description}</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  ${!equipped ? `<button type="button" onclick="tryOnWardrobeItemHtml('${item.id}')" class="px-2 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10.5px] font-bold flex-shrink-0">입어보기</button>` : ''}
+                  ${owned
+                    ? `<button type="button" onclick="toggleEquipWardrobeItemHtml('${item.id}')" class="flex-1 py-1.5 px-2 rounded-xl text-[10.5px] font-bold transition-all active:scale-95 ${equipped ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200' : 'bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525]'}">${equipped ? '착용 해제' : '착용하기'}</button>`
+                    : `<button type="button" onclick="openWardrobePurchaseHtml('${item.id}')" class="flex-1 py-1.5 px-2 rounded-xl text-[10.5px] font-bold transition-all active:scale-95 ${canAfford ? 'bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] shadow-xs' : 'bg-stone-200 text-stone-500 hover:bg-stone-300'}">구매 (${item.cost.toLocaleString()}P)</button>`}
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        }
+      }
+      renderWardrobe3DPreviewHtml();
+    }
+
+    function showWardrobeNoticeHtml(msg, isError = false) {
+      const okEl = document.getElementById('wardrobeNotice');
+      const errEl = document.getElementById('wardrobeErrorNotice');
+      if (okEl) { okEl.classList.toggle('hidden', isError || !msg); if (!isError) okEl.innerText = msg || ''; }
+      if (errEl) { errEl.classList.toggle('hidden', !isError || !msg); if (isError) errEl.innerText = msg || ''; }
+    }
+
+    function persistWardrobeHtml(nextWardrobe, msg, costToDeduct = 0) {
+      if (!currentUser) return;
+      const curCoins = currentUser.coins ?? 0;
+      if (costToDeduct > 0 && curCoins < costToDeduct) {
+        showWardrobeNoticeHtml(`포인트가 부족합니다. (보유 ${curCoins.toLocaleString()} P / 필요 ${costToDeduct.toLocaleString()} P)`, true);
+        return;
+      }
+      const prevW = getActiveUserWardrobeHtml();
+      const mergedOwned = Array.from(new Set([...(prevW.ownedItems || []), ...(nextWardrobe.ownedItems || [])]));
+      const normW = sbNormalizeCharacterWardrobe({ ...nextWardrobe, ownedItems: mergedOwned });
+      const baseCustom = currentUser.characterCustom || { gender: 'female', hairStyle: 'bob', skinColor: 'cream', eyeShape: 'lucid' };
+      currentUser.characterCustom = { ...baseCustom, wardrobe: normW };
+      if (costToDeduct > 0) currentUser.coins = curCoins - costToDeduct;
+
+      saveCurrentUserData();
+      updateUserUI();
+
+      const myArt = getMyOwnedArtist();
+      if (myArt) {
+        myArt.characterCustom = currentUser.characterCustom;
+        saveArtistsData();
+      }
+      syncActiveSelfWardrobeRigsHtml(normW);
+      wardrobeTryOnHtml = null;
+      closeWardrobePurchaseHtml();
+      showWardrobeNoticeHtml(msg, false);
+      playTone(costToDeduct > 0 ? 'gift' : 'click');
+      renderWardrobeModalHtml();
+    }
+
+    function openWardrobeModalHtml() {
+      if (!currentUser) return;
+      playTone('click');
+      wardrobeTryOnHtml = null;
+      wardrobePendingPurchaseIdHtml = null;
+      showWardrobeNoticeHtml('', false);
+      closeWardrobePurchaseHtml();
+      document.getElementById('modalWardrobe')?.classList.remove('hidden');
+      renderWardrobeModalHtml();
+    }
+
+    function closeWardrobeModalHtml() {
+      playTone('click');
+      wardrobeTryOnHtml = null;
+      closeWardrobePurchaseHtml();
+      if (wardrobe3DStateHtml && typeof wardrobe3DStateHtml.stopLoop === 'function') {
+        wardrobe3DStateHtml.stopLoop();
+      }
+      document.getElementById('modalWardrobe')?.classList.add('hidden');
+    }
+
+    function switchWardrobeModeHtml(mode) {
+      playTone('click');
+      wardrobeModeHtml = mode === 'owned' ? 'owned' : 'shop';
+      renderWardrobeModalHtml();
+    }
+
+    function switchWardrobeCategoryHtml(catId) {
+      playTone('click');
+      wardrobeCategoryHtml = catId;
+      renderWardrobeModalHtml();
+    }
+
+    function tryOnWardrobeItemHtml(itemId) {
+      const item = getWardrobeItemByIdHtml(itemId);
+      if (!item) return;
+      playTone('click');
+      showWardrobeNoticeHtml('', false);
+      wardrobeTryOnHtml = { ...(wardrobeTryOnHtml || {}), [item.category]: item.id };
+      renderWardrobeModalHtml();
+    }
+
+    function clearWardrobeTryOnHtml() {
+      playTone('click');
+      wardrobeTryOnHtml = null;
+      renderWardrobeModalHtml();
+    }
+
+    function toggleEquipWardrobeItemHtml(itemId) {
+      const item = getWardrobeItemByIdHtml(itemId);
+      if (!item) return;
+      const curW = getActiveUserWardrobeHtml();
+      const isEq = curW[item.category] === item.id;
+      const nextW = { ...curW, [item.category]: isEq ? undefined : item.id };
+      persistWardrobeHtml(nextW, isEq ? `'${item.name}' 착용을 해제했습니다.` : `'${item.name}'을(를) 캐릭터에 착용했습니다!`);
+    }
+
+    function unequipWardrobeSlotHtml(catId) {
+      const curW = getActiveUserWardrobeHtml();
+      if (!curW[catId]) return;
+      const item = getWardrobeItemByIdHtml(curW[catId]);
+      const nextW = { ...curW, [catId]: undefined };
+      persistWardrobeHtml(nextW, `'${item ? item.name : '아이템'}' 착용을 해제했습니다.`);
+    }
+
+    function openWardrobePurchaseHtml(itemId) {
+      const item = getWardrobeItemByIdHtml(itemId);
+      if (!item || !currentUser) return;
+      playTone('click');
+      wardrobePendingPurchaseIdHtml = item.id;
+      const curCoins = currentUser.coins ?? 0;
+      const promptEl = document.getElementById('wardrobePurchasePrompt');
+      const balEl = document.getElementById('wardrobePurchaseBalance');
+      const insEl = document.getElementById('wardrobePurchaseInsufficient');
+      const confirmBtn = document.getElementById('wardrobePurchaseConfirmBtn');
+      if (promptEl) promptEl.innerHTML = `<strong>${item.name}</strong> 아이템을 <strong class="text-[#7c4f24]">${item.cost.toLocaleString()} P</strong>로 구매하고 바로 착용하시겠습니까?`;
+      if (balEl) balEl.innerText = `${curCoins.toLocaleString()} P → ${Math.max(0, curCoins - item.cost).toLocaleString()} P`;
+      if (insEl) insEl.classList.toggle('hidden', curCoins >= item.cost);
+      if (confirmBtn) confirmBtn.disabled = curCoins < item.cost;
+      const box = document.getElementById('wardrobePurchaseModal');
+      if (box) { box.classList.remove('hidden'); box.classList.add('flex'); }
+    }
+
+    function closeWardrobePurchaseHtml() {
+      wardrobePendingPurchaseIdHtml = null;
+      const box = document.getElementById('wardrobePurchaseModal');
+      if (box) { box.classList.add('hidden'); box.classList.remove('flex'); }
+    }
+
+    function confirmWardrobePurchaseHtml() {
+      const item = getWardrobeItemByIdHtml(wardrobePendingPurchaseIdHtml);
+      if (!item) return;
+      const curW = getActiveUserWardrobeHtml();
+      const nextOwned = Array.from(new Set([...(curW.ownedItems || []), item.id]));
+      const nextW = { ...curW, [item.category]: item.id, ownedItems: nextOwned };
+      persistWardrobeHtml(nextW, `'${item.name}'을(를) 구매하여 바로 착용했습니다! (-${item.cost.toLocaleString()} P)`, item.cost);
     }
   </script>
 </body>

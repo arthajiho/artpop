@@ -558,7 +558,6 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-[#4a3525] truncate flex items-center gap-1.5">
-                          <span>{res.isUserRoom ? '🏠' : '🎨'}</span>
                           <span>{res.nickname || res.name}</span>
                           {res.plotCode && !res.isUserRoom && !res.isPlaza && (
                             <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-700 font-mono font-bold">

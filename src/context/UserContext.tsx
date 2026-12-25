@@ -633,8 +633,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!prevUser) {
         return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
       }
-      // Union-merge ownedItems when saving cubeDecor so a stale mobile modal never erases items purchased on PC
-      const normalizedUpdated: Partial<UserProfile> =
+      // Union-merge ownedItems when saving cubeDecor or characterCustom.wardrobe so PC/mobile purchases never overwrite each other
+      const withMergedDecor: Partial<UserProfile> =
         updated.cubeDecor !== undefined
           ? {
               ...updated,
@@ -649,6 +649,24 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
               },
             }
           : updated;
+      const normalizedUpdated: Partial<UserProfile> =
+        withMergedDecor.characterCustom?.wardrobe !== undefined
+          ? {
+              ...withMergedDecor,
+              characterCustom: {
+                ...withMergedDecor.characterCustom,
+                wardrobe: {
+                  ...withMergedDecor.characterCustom.wardrobe,
+                  ownedItems: Array.from(
+                    new Set([
+                      ...(prevUser.characterCustom?.wardrobe?.ownedItems || []),
+                      ...(withMergedDecor.characterCustom.wardrobe.ownedItems || []),
+                    ])
+                  ),
+                },
+              },
+            }
+          : withMergedDecor;
       const updatedUser = { ...prevUser, ...normalizedUpdated };
       const supabasePatch: Partial<UserProfile> = {
         ...normalizedUpdated,
@@ -662,7 +680,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const effectiveCurrentPw = options?.currentPw ?? prevUser.pw;
 
       const commitLocalState = () => {
-        // Re-merge against latest userRef.current so concurrent realtime updates (coins/diamonds/decor) during await are never clobbered
+        // Re-merge against latest userRef.current so concurrent realtime updates (coins/diamonds/decor/wardrobe) during await are never clobbered
         const latestBase = userRef.current && userRef.current.id === prevUser.id ? userRef.current : prevUser;
         const mergedUser: UserProfile = {
           ...latestBase,
@@ -677,6 +695,22 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       ...(normalizedUpdated.cubeDecor.ownedItems || []),
                     ])
                   ),
+                },
+              }
+            : {}),
+          ...(normalizedUpdated.characterCustom?.wardrobe !== undefined
+            ? {
+                characterCustom: {
+                  ...normalizedUpdated.characterCustom,
+                  wardrobe: {
+                    ...normalizedUpdated.characterCustom.wardrobe,
+                    ownedItems: Array.from(
+                      new Set([
+                        ...(latestBase.characterCustom?.wardrobe?.ownedItems || []),
+                        ...(normalizedUpdated.characterCustom.wardrobe.ownedItems || []),
+                      ])
+                    ),
+                  },
                 },
               }
             : {}),

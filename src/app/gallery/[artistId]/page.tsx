@@ -1810,7 +1810,7 @@ export default function GalleryPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
-                  📐 직접 배치 모드
+                  직접 배치 모드
                 </span>
                 <span className="text-[11px] text-[#6b5038] font-medium">
                   가구·소품을 3D에서 직접 드래그하거나 바닥·벽을 클릭해 배치 (빈 곳 드래그: 시점 회전)
@@ -1822,14 +1822,14 @@ export default function GalleryPage() {
                   onClick={() => handleOpenStudioBtn('shop')}
                   className="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]"
                 >
-                  🛍️ 샵
+                  샵
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveDecorPlacement}
                   className="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] font-bold text-[11px] shadow-xs"
                 >
-                  💾 배치 저장
+                  배치 저장
                 </button>
                 <button
                   type="button"
@@ -1849,7 +1849,7 @@ export default function GalleryPage() {
                   onClick={() => handleOpenStudioBtn('shop')}
                   className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex-shrink-0"
                 >
-                  🛍️ 샵 열기
+                  샵 열기
                 </button>
               </div>
             ) : (
