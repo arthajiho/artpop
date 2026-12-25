@@ -168,7 +168,7 @@ export const ChatBarWithHistory = React.memo<ChatBarWithHistoryProps>(
             placeholder={
               disabled
                 ? '로그인 후 채팅을 이용할 수 있습니다.'
-                : '한글로 대화를 입력해 보세요 (Enter)...'
+                : '대화를 입력해 보세요 (Enter)...'
             }
             className={`flex-1 min-w-0 text-xs bg-transparent outline-none ${
               disabled

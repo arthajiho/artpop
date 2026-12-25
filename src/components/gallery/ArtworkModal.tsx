@@ -235,74 +235,82 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
 
         {/* Left Side: Large Artwork Viewer with Zoom, Pan & Fullscreen */}
         <div
-          onWheel={handleArtWheel}
-          onMouseDown={startArtPan}
-          onDoubleClick={toggleQuickZoom}
+          onWheel={isMusicTrack ? undefined : handleArtWheel}
+          onMouseDown={isMusicTrack ? undefined : startArtPan}
+          onDoubleClick={isMusicTrack ? undefined : toggleQuickZoom}
           style={{
-            cursor: isPanningArt ? 'grabbing' : artZoom > 1.02 ? 'grab' : 'zoom-in',
+            cursor: isMusicTrack
+              ? 'default'
+              : isPanningArt
+              ? 'grabbing'
+              : artZoom > 1.02
+              ? 'grab'
+              : 'zoom-in',
           }}
           className="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-3 sm:p-6 md:p-7 relative group overflow-hidden min-h-[200px] sm:min-h-[260px] md:min-h-[640px] flex-shrink-0 select-none"
         >
           <div className="absolute inset-0 bg-radial from-amber-500/10 via-transparent to-transparent opacity-80 pointer-events-none" />
 
-          {/* Floating Zoom & Inspection Toolbar */}
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            className="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/85 px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                applyZoom(artZoom - 0.4);
-              }}
-              title="축소"
-              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
+          {/* Floating Zoom & Inspection Toolbar (hidden for LP music tracks) */}
+          {!isMusicTrack && (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              className="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/85 px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold"
             >
-              ➖
-            </button>
-            <span className="min-w-[40px] text-center font-mono text-amber-300">
-              {Math.round(artZoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                applyZoom(artZoom + 0.4);
-              }}
-              title="확대"
-              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
-            >
-              ➕
-            </button>
-            <button
-              type="button"
-              onClick={toggleQuickZoom}
-              className="px-2 py-1 rounded-lg bg-amber-500/85 hover:bg-amber-500 text-stone-950 font-bold transition-colors"
-            >
-              {artZoom > 1.05 ? '1x 원래크기' : '🔍 2x 확대'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                resetArtZoom();
-              }}
-              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/25 transition-colors"
-            >
-              초기화
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                setIsFullscreenArt(true);
-              }}
-              className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/30 transition-colors"
-            >
-              ⛶ 전체화면
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  applyZoom(artZoom - 0.4);
+                }}
+                title="축소"
+                className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
+              >
+                ➖
+              </button>
+              <span className="min-w-[40px] text-center font-mono text-amber-300">
+                {Math.round(artZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  applyZoom(artZoom + 0.4);
+                }}
+                title="확대"
+                className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors"
+              >
+                ➕
+              </button>
+              <button
+                type="button"
+                onClick={toggleQuickZoom}
+                className="px-2 py-1 rounded-lg bg-amber-500/85 hover:bg-amber-500 text-stone-950 font-bold transition-colors"
+              >
+                {artZoom > 1.05 ? '1x 원래크기' : '🔍 2x 확대'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  resetArtZoom();
+                }}
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/25 transition-colors"
+              >
+                초기화
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setIsFullscreenArt(true);
+                }}
+                className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/30 transition-colors"
+              >
+                ⛶ 전체화면
+              </button>
+            </div>
+          )}
 
           <div
             style={{
@@ -378,9 +386,11 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
             )}
           </div>
 
-          <div className="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-neutral-300 border border-white/10 pointer-events-none">
-            휠·더블클릭 확대 / 확대 시 드래그 이동
-          </div>
+          {!isMusicTrack && (
+            <div className="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-neutral-300 border border-white/10 pointer-events-none">
+              휠·더블클릭 확대 / 확대 시 드래그 이동
+            </div>
+          )}
           <div className="absolute bottom-3.5 left-3.5 text-[11px] px-2.5 py-1 rounded-full bg-black/85 text-neutral-200 border border-white/15 font-mono pointer-events-none">
             {artwork
               ? `${artwork.wall === 'north' ? '북쪽 벽면' : artwork.wall === 'east' ? '동쪽 벽면' : artwork.wall === 'south' ? '남쪽 벽면' : '서쪽 벽면'} • ${artwork.dimensions}`
@@ -415,8 +425,18 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                     {artwork.medium.trim()}
                   </p>
                 )}
+                {artwork.description?.trim() && (
+                  <div className={`bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] ${isMusicTrack && resolvedMusicUrl ? 'mb-4' : 'mb-5'}`}>
+                    <h4 className="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">
+                      {isMusicTrack ? '곡 소개' : '작품 설명'}
+                    </h4>
+                    <p className="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
+                      &ldquo;{artwork.description.trim()}&rdquo;
+                    </p>
+                  </div>
+                )}
                 {isMusicTrack && resolvedMusicUrl && (
-                  <div className="mb-4 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
+                  <div className="mb-5 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
@@ -467,16 +487,6 @@ export const ArtworkModal: React.FC<ArtworkModalProps> = React.memo(({
                     >
                       {resolvedMusicUrl}
                     </a>
-                  </div>
-                )}
-                {artwork.description?.trim() && (
-                  <div className="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
-                    <h4 className="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">
-                      {isMusicTrack ? '곡 소개' : '작품 설명'}
-                    </h4>
-                    <p className="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
-                      &ldquo;{artwork.description.trim()}&rdquo;
-                    </p>
                   </div>
                 )}
               </>

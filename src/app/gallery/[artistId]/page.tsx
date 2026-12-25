@@ -44,6 +44,7 @@ import {
   clampArtworkWallY,
   resolveGalleryArtworkLayout,
 } from '@/lib/artworkWallLayout';
+import { isMusicArtworkItem } from '@/lib/musicArtwork';
 import {
   clampDecorPlacement,
   DECOR_PLACEMENT_SPECS,
@@ -1768,33 +1769,35 @@ export default function GalleryPage() {
                 })}
               </div>
 
-              {/* Live Frame Style Toggle */}
-              <div className="flex items-center gap-1">
-                <span className="text-[10.5px] font-bold text-[#6b5038] mr-0.5">액자:</span>
-                {([
-                  { id: 'none', label: '없음', sw: 'bg-stone-100 border-dashed border-stone-400' },
-                  { id: 'white', label: '화이트', sw: 'bg-[#f8f6f2] border-stone-300' },
-                  { id: 'wood', label: '우드', sw: 'bg-[#a47649] border-[#78512b]' },
-                  { id: 'black', label: '블랙', sw: 'bg-[#1e1f22] border-stone-900' },
-                ] as const).map((fr) => {
-                  const isSel = (artworkPlacementDraft.artwork.frameStyle || 'none') === fr.id;
-                  return (
-                    <button
-                      key={fr.id}
-                      type="button"
-                      onClick={() => handleChangeArtworkPlacementFrame(fr.id)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border ${
-                        isSel
-                          ? 'bg-amber-600 text-white border-amber-700'
-                          : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'
-                      }`}
-                    >
-                      <span className={`w-2.5 h-2.5 rounded-xs border inline-block ${fr.sw}`} />
-                      <span>{fr.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Live Frame Style Toggle (hidden for Music LP records) */}
+              {!isMusicArtworkItem(artworkPlacementDraft.artwork, artist) && (
+                <div className="flex items-center gap-1">
+                  <span className="text-[10.5px] font-bold text-[#6b5038] mr-0.5">액자:</span>
+                  {([
+                    { id: 'none', label: '없음', sw: 'bg-stone-100 border-dashed border-stone-400' },
+                    { id: 'white', label: '화이트', sw: 'bg-[#f8f6f2] border-stone-300' },
+                    { id: 'wood', label: '우드', sw: 'bg-[#a47649] border-[#78512b]' },
+                    { id: 'black', label: '블랙', sw: 'bg-[#1e1f22] border-stone-900' },
+                  ] as const).map((fr) => {
+                    const isSel = (artworkPlacementDraft.artwork.frameStyle || 'none') === fr.id;
+                    return (
+                      <button
+                        key={fr.id}
+                        type="button"
+                        onClick={() => handleChangeArtworkPlacementFrame(fr.id)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border ${
+                          isSel
+                            ? 'bg-amber-600 text-white border-amber-700'
+                            : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'
+                        }`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-xs border inline-block ${fr.sw}`} />
+                        <span>{fr.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

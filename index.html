@@ -717,7 +717,7 @@
           <span class="text-sm">💬</span>
           <input type="text" id="worldMapChatInput" lang="ko" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="ime-mode: active;" maxlength="40"
             onkeydown="handleGalleryChatInputKeyDown(event)"
-            placeholder="한글로 대화를 입력해 보세요 (Enter)..."
+            placeholder="대화를 입력해 보세요 (Enter)..."
             class="flex-1 min-w-0 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
           <button type="submit" id="worldMapChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95 flex-shrink-0">
             말하기
@@ -907,7 +907,7 @@
           <span class="text-sm">💬</span>
           <input type="text" id="galleryChatInput" lang="ko" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="ime-mode: active;" maxlength="40"
             onkeydown="handleGalleryChatInputKeyDown(event)"
-            placeholder="한글로 대화를 입력해 보세요 (Enter)..."
+            placeholder="대화를 입력해 보세요 (Enter)..."
             class="flex-1 min-w-0 text-xs bg-transparent outline-none text-stone-800 placeholder-stone-400" />
           <button type="submit" id="galleryChatSubmitBtn" class="px-3 py-1.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-[#fff9e6] text-xs font-semibold active:scale-95 flex-shrink-0">
             말하기
@@ -1042,8 +1042,8 @@
         onmousedown="startModalArtPan(event)"
         ondblclick="toggleModalArtQuickZoom()"
         class="md:w-[58%] lg:w-[60%] bg-[#141210] flex items-center justify-center p-3 sm:p-6 md:p-7 relative overflow-hidden min-h-[200px] sm:min-h-[260px] md:min-h-[640px] flex-shrink-0 select-none cursor-zoom-in">
-        <!-- Floating Zoom & Detail Inspection Controls -->
-        <div class="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold" onmousedown="event.stopPropagation()">
+        <!-- Floating Zoom & Detail Inspection Controls (hidden for LP music tracks) -->
+        <div id="modalArtZoomToolbar" class="absolute top-3.5 left-3.5 z-20 flex flex-wrap items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-white/15 text-white text-[11px] font-semibold" onmousedown="event.stopPropagation()">
           <button type="button" onclick="stepModalArtZoom(-0.4)" title="축소" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors">➖</button>
           <span id="modalArtZoomLabel" class="min-w-[40px] text-center font-mono text-amber-300">100%</span>
           <button type="button" onclick="stepModalArtZoom(0.4)" title="확대" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center transition-colors">➕</button>
@@ -1072,7 +1072,7 @@
           </div>
         </div>
 
-        <div class="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-stone-300 border border-white/10 pointer-events-none">
+        <div id="modalArtZoomHint" class="absolute bottom-3.5 right-3.5 hidden sm:block text-[10px] px-2.5 py-1 rounded-full bg-black/65 text-stone-300 border border-white/10 pointer-events-none">
           휠·더블클릭 확대 / 확대 시 드래그 이동
         </div>
         <div id="modalArtWall" class="absolute bottom-3.5 left-3.5 text-[11px] px-3 py-1 rounded-full bg-black/75 text-stone-200 border border-white/15 font-mono pointer-events-none">
@@ -1091,7 +1091,14 @@
           <h2 id="modalArtTitle" class="text-xl sm:text-2xl font-bold text-[#4a3525] tracking-tight mb-1">작품 제목</h2>
           <p id="modalArtMedium" class="text-xs text-stone-500 font-medium mb-4">Oil on canvas</p>
 
-          <div id="modalArtMusicLinkWrap" class="hidden mb-4 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
+          <div id="modalArtDescWrap" class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-4">
+            <h4 id="modalArtDescHeading" class="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">작품 설명</h4>
+            <p id="modalArtDesc" class="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
+              "작품 설명이 들어갑니다."
+            </p>
+          </div>
+
+          <div id="modalArtMusicLinkWrap" class="hidden mb-5 p-3.5 rounded-2xl bg-[#f7f2ea] border border-[#e3d2b9] space-y-2">
             <div class="flex items-center justify-between gap-2">
               <span id="modalArtMusicBadge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-red-600">YouTube</span>
               <span class="text-[10px] font-semibold text-[#8c735e]">음원 링크</span>
@@ -1101,13 +1108,6 @@
               <span>↗</span>
             </a>
             <a id="modalArtMusicRawLink" href="#" target="_blank" rel="noopener noreferrer" class="block text-[11px] text-[#6b5038] hover:text-[#4a3525] underline break-all"></a>
-          </div>
-
-          <div id="modalArtDescWrap" class="bg-[#faf6f0] rounded-2xl p-4 border border-[#e8ded1] mb-5">
-            <h4 id="modalArtDescHeading" class="text-[11px] font-semibold text-[#8c735e] uppercase tracking-wider mb-1">작품 설명</h4>
-            <p id="modalArtDesc" class="text-xs sm:text-sm text-stone-700 leading-relaxed font-serif">
-              "작품 설명이 들어갑니다."
-            </p>
           </div>
 
           <!-- Sponsorship Counts (Compact 4x2 Grid) -->
@@ -1466,13 +1466,13 @@
                 <input type="text" id="stArtTitle" placeholder="작품 제목" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                 <input type="text" id="stArtMedium" value="" placeholder="재료/기법" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
               </div>
-              <div class="grid grid-cols-3 gap-2.5">
+              <div id="stArtSizeGrid" class="grid grid-cols-3 gap-2.5">
                 <input type="text" id="stArtYear" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 4)" oncompositionend="sanitizeStudioDigitsInput(this, 4)" onpaste="handleStudioDigitsPaste(event, this, 4)" placeholder="제작연도" class="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
-                <div class="relative">
+                <div id="stArtWidthWrap" class="relative">
                   <input type="text" id="stArtWidthCm" inputmode="numeric" pattern="[0-9]*" maxlength="3" required value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" oncompositionend="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" onpaste="handleStudioDigitsPaste(event, this, 3, true)" placeholder="가로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">가로 cm*</span>
                 </div>
-                <div class="relative">
+                <div id="stArtHeightWrap" class="relative">
                   <input type="text" id="stArtHeightCm" inputmode="numeric" pattern="[0-9]*" maxlength="3" required value="" onkeydown="handleStudioDigitsOnlyKeyDown(event)" oninput="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" oncompositionend="sanitizeStudioDigitsInput(this, 3); renderStudio4WallElevation();" onpaste="handleStudioDigitsPaste(event, this, 3, true)" placeholder="세로 *" class="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">세로 cm*</span>
                 </div>
@@ -1497,9 +1497,9 @@
                 <p id="stArtImgHelperText" class="text-[10px] text-[#8c735e]">JPG, PNG, WebP / 장당 최대 10MB 이하 (업로드 시 웹 최적화 자동 적용)</p>
               </div>
 
-              <!-- Frame Style Selector (액자 설정: 없음/화이트/우드/블랙) -->
+              <!-- Frame Style Selector (액자 설정: 없음/화이트/우드/블랙 — 음악 LP 등록 시 숨김) -->
               <input type="hidden" id="stArtFrameStyle" value="none" />
-              <div class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
+              <div id="stArtFrameStyleWrap" class="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-bold text-[#4a3525]">액자 설정</span>
                   <span id="stArtFrameBadge" class="text-[10px] font-semibold text-[#7c4f24]">없음 (무액자 캔버스)</span>
@@ -8698,7 +8698,7 @@
           el.classList.add('cursor-not-allowed', 'text-stone-400');
           el.classList.remove('text-stone-800');
         } else {
-          el.placeholder = '대화를 입력하면 캐릭터 위에 말풍선이 떠요 (Enter)...';
+          el.placeholder = '대화를 입력해 보세요 (Enter)...';
           el.classList.remove('cursor-not-allowed', 'text-stone-400');
           el.classList.add('text-stone-800');
         }
@@ -22335,7 +22335,7 @@
       if (lbl1) lbl1.innerText = pct;
       if (lbl2) lbl2.innerText = pct;
 
-      const cursorCls = isPanningModalArt ? 'grabbing' : (modalArtZoom > 1.02 ? 'grab' : 'zoom-in');
+      const cursorCls = isCurrentModalArtworkMusicHtml() ? 'default' : (isPanningModalArt ? 'grabbing' : (modalArtZoom > 1.02 ? 'grab' : 'zoom-in'));
       const pane = document.getElementById('modalArtViewerPane');
       const lb = document.getElementById('modalArtLightbox');
       if (pane) pane.style.cursor = cursorCls;
@@ -22364,12 +22364,39 @@
       applyModalArtTransform();
     }
 
+    function isCurrentModalArtworkMusicHtml() {
+      return Boolean(currentSelectedArtwork && sbIsMusicArtworkItem(currentSelectedArtwork, currentArtist));
+    }
+
+    function syncModalArtZoomControlsHtml(isMusicTrack) {
+      const toolbar = document.getElementById('modalArtZoomToolbar');
+      const hint = document.getElementById('modalArtZoomHint');
+      const pane = document.getElementById('modalArtViewerPane');
+      if (toolbar) {
+        toolbar.classList.toggle('hidden', isMusicTrack);
+        toolbar.classList.toggle('flex', !isMusicTrack);
+      }
+      if (hint) {
+        if (isMusicTrack) {
+          hint.classList.add('hidden');
+          hint.classList.remove('sm:block');
+        } else {
+          hint.classList.add('hidden', 'sm:block');
+        }
+      }
+      if (pane) {
+        pane.style.cursor = isMusicTrack ? 'default' : '';
+      }
+    }
+
     function stepModalArtZoom(delta) {
+      if (isCurrentModalArtworkMusicHtml()) return;
       playTone('click');
       setModalArtZoom(modalArtZoom + delta);
     }
 
     function toggleModalArtQuickZoom() {
+      if (isCurrentModalArtworkMusicHtml()) return;
       playTone('click');
       if (modalArtZoom > 1.05) {
         resetModalArtZoom();
@@ -22379,6 +22406,7 @@
     }
 
     function handleModalArtWheel(e) {
+      if (isCurrentModalArtworkMusicHtml()) return;
       e.preventDefault();
       e.stopPropagation();
       const step = e.deltaY < 0 ? 0.25 : -0.25;
@@ -22386,6 +22414,7 @@
     }
 
     function startModalArtPan(e) {
+      if (isCurrentModalArtworkMusicHtml()) return;
       if (e.button !== 0 || modalArtZoom <= 1.02) return;
       isPanningModalArt = true;
       panStartX = e.clientX - modalArtPanX;
@@ -22408,6 +22437,7 @@
     });
 
     function openArtworkFullscreen() {
+      if (isCurrentModalArtworkMusicHtml()) return;
       playTone('click');
       const img = document.getElementById('modalArtImg');
       const titleEl = document.getElementById('modalArtTitle');
@@ -22458,6 +22488,7 @@
       const lpWrapGift = document.getElementById('modalArtLpWrap');
       if (lpWrapGift) { lpWrapGift.classList.add('hidden'); lpWrapGift.classList.remove('flex'); }
       document.getElementById('modalArtMusicLinkWrap')?.classList.add('hidden');
+      syncModalArtZoomControlsHtml(false);
       const titleEl = document.getElementById('modalArtTitle');
       titleEl.innerText = isPlaza || isCafe ? `${currentArtist.name} 방문 응원` : `${currentArtist.buildingName} 방문 선물`;
       titleEl.classList.remove('hidden');
@@ -22511,6 +22542,7 @@
       const lpArtistEl = document.getElementById('modalArtLpLabelArtist');
 
       document.getElementById('modalArtImg').src = currentSelectedArtwork.imageUrl || (isMusicTrack ? sbGetDefaultLpDataUrl() : '');
+      syncModalArtZoomControlsHtml(isMusicTrack);
       if (canvasWrap && lpWrap) {
         if (isMusicTrack) {
           canvasWrap.classList.add('hidden');
@@ -24573,8 +24605,9 @@
       const canDirect3D = isInOwn3DCubeForArtworkPlacementHtml();
       const isBusy = Boolean(studioIsOptimizingArt || studioIsSubmittingArt);
 
+      const isMusic = isStudioMusicModeHtml();
       if (elevWrap) elevWrap.classList.toggle('hidden', canDirect3D);
-      if (directTip) directTip.classList.toggle('hidden', !canDirect3D);
+      if (directTip) directTip.classList.toggle('hidden', !canDirect3D || isMusic);
 
       if (directBtn) {
         directBtn.classList.toggle('hidden', !canDirect3D);
@@ -24715,7 +24748,8 @@
         return `<button type="button" onclick="setArtworkPlacementFrameHtml('${fid}')" class="px-2 py-1 rounded-lg text-[11px] font-bold border transition-all ${isSel ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:bg-[#faf6f0]'}">${label}</button>`;
       }).join('');
 
-      const titleText = (aw.title || '').trim() || '제목 없는 작품';
+      const isLpDraft = sbIsMusicArtworkItem(aw, myArt);
+      const titleText = (aw.title || '').trim() || (isLpDraft ? '제목 없는 음악' : '제목 없는 작품');
       const dimText = aw.dimensions || `${Math.round((aw.w || 1.2) * 100)} x ${Math.round((aw.h || 1.5) * 100)} cm`;
 
       body.innerHTML = `
@@ -24725,10 +24759,12 @@
             <span class="text-[10px] text-[#8c735e]">(${dimText})</span>
             ${wallBtnsHtml}
           </div>
+          ${isLpDraft ? '' : `
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-[11px] font-bold text-[#5c4330]">액자:</span>
             ${frameBtnsHtml}
           </div>
+          `}
         </div>
         <div class="flex items-center justify-end">
           ${check.valid
@@ -24816,12 +24852,36 @@
       const titleEl = document.getElementById('stArtTitle');
       const medEl = document.getElementById('stArtMedium');
       const yearEl = document.getElementById('stArtYear');
+      const sizeGridEl = document.getElementById('stArtSizeGrid');
+      const widthWrapEl = document.getElementById('stArtWidthWrap');
+      const heightWrapEl = document.getElementById('stArtHeightWrap');
+      const widthInputEl = document.getElementById('stArtWidthCm');
+      const heightInputEl = document.getElementById('stArtHeightCm');
+      const frameWrapEl = document.getElementById('stArtFrameStyleWrap');
+      const directTipEl = document.getElementById('studioDirect3DPlacementTip');
       const descEl = document.getElementById('stArtDesc');
       const imgEl = document.getElementById('stArtImgUrl');
       const helperEl = document.getElementById('stArtImgHelperText');
       const heading = document.getElementById('stArtFormHeading');
       if (wrap) wrap.classList.toggle('hidden', !isMusic);
       if (urlEl) urlEl.required = isMusic;
+      if (sizeGridEl) sizeGridEl.className = isMusic ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-3 gap-2.5';
+      if (widthWrapEl) widthWrapEl.classList.toggle('hidden', isMusic);
+      if (heightWrapEl) heightWrapEl.classList.toggle('hidden', isMusic);
+      if (widthInputEl) {
+        widthInputEl.required = !isMusic;
+        if (isMusic) widthInputEl.value = '100';
+      }
+      if (heightInputEl) {
+        heightInputEl.required = !isMusic;
+        if (isMusic) heightInputEl.value = '100';
+      }
+      if (frameWrapEl) frameWrapEl.classList.toggle('hidden', isMusic);
+      if (isMusic) selectStudioArtFrameStyle('none');
+      if (directTipEl) {
+        const canDirect3D = isInOwn3DCubeForArtworkPlacementHtml();
+        directTipEl.classList.toggle('hidden', !canDirect3D || isMusic);
+      }
       if (titleEl) titleEl.placeholder = isMusic ? '곡 제목' : '작품 제목';
       if (medEl) medEl.placeholder = isMusic ? '장르 / 크레딧 (예: Hip-Hop, 발라드)' : '재료/기법';
       if (yearEl) yearEl.placeholder = isMusic ? '발매연도 (숫자)' : '제작연도';
@@ -24857,7 +24917,9 @@
       const existingTarget = isEdit ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
       const isMusicMode = isStudioMusicModeHtml(myArt, existingTarget);
 
-      const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
+      const { wCm, hCm, w, h, hasValidSize } = isMusicMode
+        ? { wCm: 100, hCm: 100, w: 1.0, h: 1.0, hasValidSize: true }
+        : getStudioArtPhysicalSize();
       if (!hasValidSize) {
         showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
         return;
@@ -24885,7 +24947,9 @@
         return;
       }
 
-      const frameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
+      const frameStyle = isMusicMode
+        ? 'none'
+        : sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
 
       // Find initial clean wall & non-overlapping spot for preview
       let initWall = (document.getElementById('stArtWall')?.value || 'north');
@@ -25004,8 +25068,8 @@
       document.getElementById('stArtDesc').value = aw.desc || '';
       const musicUrlEl = document.getElementById('stArtMusicUrl');
       if (musicUrlEl) musicUrlEl.value = aw.musicUrl || '';
-      syncStudioMusicFormModeHtml(myArt, aw);
-      selectStudioArtFrameStyle(aw.frameStyle || 'none');
+      const isMusicDraft = isStudioMusicModeHtml(myArt, aw);
+      selectStudioArtFrameStyle(isMusicDraft ? 'none' : (aw.frameStyle || 'none'));
       document.getElementById('stArtWall').value = aw.wall || 'north';
       document.getElementById('stArtWallPos').value = (Number(aw.wallPos || 0) * STUDIO_WALL_SCALE).toFixed(2);
       if (draft.pendingFile) {
@@ -25018,10 +25082,9 @@
       } else {
         document.getElementById('stArtImgUrl').value = aw.imageUrl || '';
       }
-      const heading = document.getElementById('stArtFormHeading');
-      if (heading) heading.innerText = studioEditingArtworkId ? '작품 정보 수정하기' : '+ 새 작품 등록하기';
       const cancelBtn = document.getElementById('stArtCancelEditBtn');
       if (cancelBtn) cancelBtn.classList.toggle('hidden', !studioEditingArtworkId);
+      syncStudioMusicFormModeHtml(myArt, aw);
 
       cancelArtworkPlacementModeHtml(true);
       openArtistStudioModal('artworks', true);
@@ -25150,6 +25213,9 @@
     }
 
     function getStudioArtPhysicalSize() {
+      if (isStudioMusicModeHtml()) {
+        return { wCm: 100, hCm: 100, w: 1.0, h: 1.0, hasValidSize: true };
+      }
       const wRaw = parseFloat(document.getElementById('stArtWidthCm')?.value || '');
       const hRaw = parseFloat(document.getElementById('stArtHeightCm')?.value || '');
       const hasValidSize = Number.isFinite(wRaw) && wRaw > 0 && Number.isFinite(hRaw) && hRaw > 0;
@@ -25240,12 +25306,12 @@
       const myArt = getMyOwnedArtist();
       const isMusicOwner = isStudioMusicModeHtml(myArt, null);
       const nextWall = pickNextAvailableStudioWall(myArt);
-      const initSpot = resolveNonOverlappingStudioU(myArt, nextWall, 0, 1.2, null);
+      const initSpot = resolveNonOverlappingStudioU(myArt, nextWall, 0, isMusicOwner ? 1.0 : 1.2, null);
       document.getElementById('stArtTitle').value = '';
       document.getElementById('stArtYear').value = '';
       document.getElementById('stArtMedium').value = '';
-      document.getElementById('stArtWidthCm').value = isMusicOwner ? '80' : '';
-      document.getElementById('stArtHeightCm').value = isMusicOwner ? '80' : '';
+      document.getElementById('stArtWidthCm').value = isMusicOwner ? '100' : '';
+      document.getElementById('stArtHeightCm').value = isMusicOwner ? '100' : '';
       document.getElementById('stArtDesc').value = '';
       const musicInput = document.getElementById('stArtMusicUrl');
       if (musicInput) musicInput.value = '';
@@ -25636,7 +25702,9 @@
       const existingEditTarget = studioEditingArtworkId ? myArt.artworks.find(item => item.id === studioEditingArtworkId) : null;
       const isMusicMode = isStudioMusicModeHtml(myArt, existingEditTarget);
 
-      const { wCm, hCm, w, h, hasValidSize } = getStudioArtPhysicalSize();
+      const { wCm, hCm, w, h, hasValidSize } = isMusicMode
+        ? { wCm: 100, hCm: 100, w: 1.0, h: 1.0, hasValidSize: true }
+        : getStudioArtPhysicalSize();
       if (!hasValidSize) {
         showStudioErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
         return;
@@ -25682,7 +25750,9 @@
       const nextYear = sanitizeStudioDigitsVal(document.getElementById('stArtYear').value, 4);
       const nextMedium = document.getElementById('stArtMedium').value.trim();
       const nextDesc = document.getElementById('stArtDesc').value.trim();
-      const nextFrameStyle = sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
+      const nextFrameStyle = isMusicMode
+        ? 'none'
+        : sbNormalizeArtworkFrameStyle(document.getElementById('stArtFrameStyle')?.value || 'none');
       const targetArtId = studioEditingArtworkId || ('art-' + Date.now());
 
       studioIsSubmittingArt = true;

@@ -301,8 +301,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         setArtWall(initSpot.wall);
         setArtWallPos(initSpot.posNorm);
         if (isMusicArtistField(found.artistField || currentUser?.artistField)) {
-          setArtWidthCm('80');
-          setArtHeightCm('80');
+          setArtWidthCm('100');
+          setArtHeightCm('100');
+          setArtFrameStyle('none');
         }
       }
       if (found.isUserRoom || !currentUser?.isArtist) {
@@ -680,8 +681,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     setArtTitle('');
     setArtYear('');
     setArtMedium('');
-    setArtWidthCm(isMusicOwner ? '80' : '');
-    setArtHeightCm(isMusicOwner ? '80' : '');
+    setArtWidthCm(isMusicOwner ? '100' : '');
+    setArtHeightCm(isMusicOwner ? '100' : '');
     setArtDesc('');
     setArtMusicUrl('');
     setArtImgUrl('');
@@ -731,7 +732,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         (prevArtwork?.musicUrl && prevArtwork.musicUrl.trim().length > 0)
     );
 
-    const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
+    const phys = isMusicMode
+      ? { wCm: 100, hCm: 100, widthMeter: 1.0, heightMeter: 1.0, hasValidSize: true }
+      : computePhysicalMeters(artWidthCm, artHeightCm);
+    const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = phys;
     if (!hasValidSize) {
       setNotice(null);
       setErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
@@ -813,7 +817,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
       ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
       widthMeter,
       heightMeter,
-      frameStyle: artFrameStyle,
+      frameStyle: isMusicMode ? 'none' : artFrameStyle,
       ...(isMusicMode
         ? {
             musicUrl: normalizedMusicUrl,
@@ -850,7 +854,10 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         (prevEditAw?.musicUrl && prevEditAw.musicUrl.trim().length > 0)
     );
 
-    const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
+    const phys = isMusicMode
+      ? { wCm: 100, hCm: 100, widthMeter: 1.0, heightMeter: 1.0, hasValidSize: true }
+      : computePhysicalMeters(artWidthCm, artHeightCm);
+    const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = phys;
     if (!hasValidSize) {
       setNotice(null);
       setErrorNotice('작품의 가로와 세로 크기(cm)를 숫자로 입력해주세요.');
@@ -949,7 +956,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                   ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
                   widthMeter,
                   heightMeter,
-                  frameStyle: artFrameStyle,
+                  frameStyle: isMusicMode ? 'none' : artFrameStyle,
                   ...(isMusicMode
                     ? {
                         musicUrl: normalizedMusicUrl,
@@ -1001,7 +1008,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
         widthMeter,
         heightMeter,
-        frameStyle: artFrameStyle,
+        frameStyle: isMusicMode ? 'none' : artFrameStyle,
         ...(isMusicMode
           ? {
               musicUrl: normalizedMusicUrl,
@@ -1981,7 +1988,17 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
               {/* TAB 1: ARTWORKS & 4-WALL ELEVATION (Artist Only) */}
               {!isRegularCubeOwner && studioTab === 'artworks' && (() => {
-                const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = computePhysicalMeters(artWidthCm, artHeightCm);
+                const editingTargetAw = editingArtworkId
+                  ? myArtist.artworks.find((a) => a.id === editingArtworkId)
+                  : null;
+                const isMusicStudioMode = Boolean(
+                  isMusicArtistField(myArtist.artistField || user?.artistField) ||
+                    editingTargetAw?.isMusicArtwork ||
+                    (editingTargetAw?.musicUrl && editingTargetAw.musicUrl.trim().length > 0)
+                );
+                const { wCm, hCm, widthMeter, heightMeter, hasValidSize } = isMusicStudioMode
+                  ? { wCm: 100, hCm: 100, widthMeter: 1.0, heightMeter: 1.0, hasValidSize: true }
+                  : computePhysicalMeters(artWidthCm, artHeightCm);
                 const rawSelectedUMeters = clampSafeWallPos(artWallPos, widthMeter) * WALL_SCALE;
                 const resolvedPreview = resolveNonOverlappingU(myArtist, artWall, rawSelectedUMeters, widthMeter, editingArtworkId);
                 const selectedUMeters = resolvedPreview.u;
@@ -1999,14 +2016,6 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                 const selectedWallMeta = WALL_DEFS.find((w) => w.id === artWall) || WALL_DEFS[0];
                 const isSelectedWallFull =
                   artWall !== 'east' && getWallCountExcludingEdit(myArtist, artWall, editingArtworkId) >= MAX_ARTWORKS_PER_WALL;
-                const editingTargetAw = editingArtworkId
-                  ? myArtist.artworks.find((a) => a.id === editingArtworkId)
-                  : null;
-                const isMusicStudioMode = Boolean(
-                  isMusicArtistField(myArtist.artistField || user?.artistField) ||
-                    editingTargetAw?.isMusicArtwork ||
-                    (editingTargetAw?.musicUrl && editingTargetAw.musicUrl.trim().length > 0)
-                );
                 const liveMusicCheck = isMusicStudioMode && artMusicUrl.trim() ? parseMusicLink(artMusicUrl) : null;
                 const defaultLpThumbUrl = isMusicStudioMode ? getDefaultLpDataUrl() : '';
 
@@ -2054,7 +2063,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       />
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className={isMusicStudioMode ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-3 gap-2.5'}>
                       <input
                         type="text"
                         inputMode="numeric"
@@ -2071,50 +2080,54 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                         placeholder={isMusicStudioMode ? '발매연도 (숫자)' : '제작연도'}
                         className="px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                       />
-                      <div className="relative">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={3}
-                          required
-                          value={artWidthCm}
-                          onKeyDown={handleDigitsOnlyKeyDown}
-                          onChange={(e) => setArtWidthCm(sanitizeDigitsOnly(e.target.value, 3))}
-                          onCompositionEnd={(e) => setArtWidthCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
-                          onPaste={(e) => {
-                            e.preventDefault();
-                            setArtWidthCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
-                          }}
-                          placeholder="가로 *"
-                          className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                        />
-                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">
-                          가로 cm*
-                        </span>
-                      </div>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={3}
-                          required
-                          value={artHeightCm}
-                          onKeyDown={handleDigitsOnlyKeyDown}
-                          onChange={(e) => setArtHeightCm(sanitizeDigitsOnly(e.target.value, 3))}
-                          onCompositionEnd={(e) => setArtHeightCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
-                          onPaste={(e) => {
-                            e.preventDefault();
-                            setArtHeightCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
-                          }}
-                          placeholder="세로 *"
-                          className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
-                        />
-                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">
-                          세로 cm*
-                        </span>
-                      </div>
+                      {!isMusicStudioMode && (
+                        <>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={3}
+                              required
+                              value={artWidthCm}
+                              onKeyDown={handleDigitsOnlyKeyDown}
+                              onChange={(e) => setArtWidthCm(sanitizeDigitsOnly(e.target.value, 3))}
+                              onCompositionEnd={(e) => setArtWidthCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
+                              onPaste={(e) => {
+                                e.preventDefault();
+                                setArtWidthCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
+                              }}
+                              placeholder="가로 *"
+                              className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">
+                              가로 cm*
+                            </span>
+                          </div>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={3}
+                              required
+                              value={artHeightCm}
+                              onKeyDown={handleDigitsOnlyKeyDown}
+                              onChange={(e) => setArtHeightCm(sanitizeDigitsOnly(e.target.value, 3))}
+                              onCompositionEnd={(e) => setArtHeightCm(sanitizeDigitsOnly(e.currentTarget.value, 3))}
+                              onPaste={(e) => {
+                                e.preventDefault();
+                                setArtHeightCm(sanitizeDigitsOnly(e.clipboardData.getData('text'), 3));
+                              }}
+                              placeholder="세로 *"
+                              className="w-full pl-3 pr-12 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8c735e] pointer-events-none">
+                              세로 cm*
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     <textarea
@@ -2192,46 +2205,50 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                       </p>
                     </div>
 
-                    {/* Artwork Frame Style Selector (없음 / 화이트 / 우드 / 블랙) */}
-                    <div className="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#4a3525]">액자 설정</span>
-                        <span className="text-[10px] text-[#8c735e]">
-                          선택됨: <strong className="text-[#5c4330]">{ARTWORK_FRAME_OPTIONS.find((f) => f.id === artFrameStyle)?.label || '없음'}</strong>
-                        </span>
+                    {/* Artwork Frame Style Selector (없음 / 화이트 / 우드 / 블랙 — 음악 LP 등록 시 숨김) */}
+                    {!isMusicStudioMode && (
+                      <div className="p-3 rounded-xl bg-[#faf6f0] border border-[#e3d2b9] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#4a3525]">액자 설정</span>
+                          <span className="text-[10px] text-[#8c735e]">
+                            선택됨: <strong className="text-[#5c4330]">{ARTWORK_FRAME_OPTIONS.find((f) => f.id === artFrameStyle)?.label || '없음'}</strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {ARTWORK_FRAME_OPTIONS.map((opt) => {
+                            const selected = artFrameStyle === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  playSfx('click');
+                                  setArtFrameStyle(opt.id);
+                                }}
+                                className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border text-[11px] font-bold transition-all ${
+                                  selected
+                                    ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-xs'
+                                    : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:border-[#a3815b]'
+                                }`}
+                              >
+                                <span className={`w-3.5 h-3.5 rounded-sm border flex-shrink-0 ${opt.swatchClass}`} />
+                                <span>{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-4 gap-2">
-                        {ARTWORK_FRAME_OPTIONS.map((opt) => {
-                          const selected = artFrameStyle === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                playSfx('click');
-                                setArtFrameStyle(opt.id);
-                              }}
-                              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border text-[11px] font-bold transition-all ${
-                                selected
-                                  ? 'bg-[#7c4f24] text-[#fff9e6] border-[#7c4f24] shadow-xs'
-                                  : 'bg-white text-[#5c4330] border-[#d8c7b3] hover:border-[#a3815b]'
-                              }`}
-                            >
-                              <span className={`w-3.5 h-3.5 rounded-sm border flex-shrink-0 ${opt.swatchClass}`} />
-                              <span>{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    )}
 
                     {onStartArtworkPlacement ? (
                       <div className="space-y-2">
-                        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900">
-                          <span>
-                            작품 정보와 액자를 선택한 뒤 아래 버튼을 누르면 <strong>3D 큐브 벽면에서 직접 위치를 지정하며 설치</strong>할 수 있습니다. (벽면당 최대 2점, 동쪽 벽 제외)
-                          </span>
-                        </div>
+                        {!isMusicStudioMode && (
+                          <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900">
+                            <span>
+                              작품 정보와 액자를 선택한 뒤 아래 버튼을 누르면 <strong>3D 큐브 벽면에서 직접 위치를 지정하며 설치</strong>할 수 있습니다. (벽면당 최대 2점, 동쪽 벽 제외)
+                            </span>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
