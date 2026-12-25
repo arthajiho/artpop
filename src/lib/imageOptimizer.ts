@@ -8,6 +8,7 @@ export const ARTWORK_WEBP_INITIAL_QUALITY = 0.82;
 
 export const ALLOWED_ARTWORK_MIME_TYPES = new Set([
   'image/jpeg',
+  'image/jpg',
   'image/png',
   'image/webp',
 ]);
@@ -70,6 +71,7 @@ function toWebpFileName(originalName: string): string {
 
 function inferAllowedMimeType(file: File): string {
   const mime = (file.type || '').toLowerCase();
+  if (mime === 'image/jpg') return 'image/jpeg';
   if (ALLOWED_ARTWORK_MIME_TYPES.has(mime)) return mime;
   const name = (file.name || '').toLowerCase();
   if (name.endsWith('.png')) return 'image/png';
@@ -220,7 +222,9 @@ export async function optimizeArtworkImageToWebp(
   const webpFileName = toWebpFileName(rawFile.name);
   const normalizedMime = inferAllowedMimeType(rawFile);
   const inputFile =
-    rawFile.type && ALLOWED_ARTWORK_MIME_TYPES.has(rawFile.type.toLowerCase())
+    rawFile.type &&
+    rawFile.type.toLowerCase() !== 'image/jpg' &&
+    ALLOWED_ARTWORK_MIME_TYPES.has(rawFile.type.toLowerCase())
       ? rawFile
       : new File([rawFile], rawFile.name || 'artwork', {
           type: normalizedMime,

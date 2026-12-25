@@ -453,6 +453,8 @@ export interface RealtimePositionController {
   sendSponsorEvent: (record: SponsorshipRecord) => void;
   /** Immediate sponsorship/guestbook deletion broadcast to peers in the same cube */
   sendSponsorDeleteEvent: (recordId: string, artistId: string) => void;
+  /** Immediate artwork create/update/delete broadcast to peers in the same cube */
+  sendArtworkChangeEvent: (artistId: string, action?: 'upsert' | 'delete', artworkId?: string) => void;
   /** Update live nickname in Presence & broadcast immediately without reconnecting */
   updateNickname: (nextNickname: string) => void;
   /** Whether this peer is currently confirmed online in Supabase Realtime Presence */
@@ -474,6 +476,34 @@ const pendingRoomTeardown = new Map<string, Promise<void>>();
 const activeRoomControllers = new Map<string, () => void>();
 const activeRoomSponsorSenders = new Map<string, (record: SponsorshipRecord) => void>();
 const activeRoomSponsorDeleteSenders = new Map<string, (recordId: string, artistId: string) => void>();
+const activeRoomArtworkChangeSenders = new Map<
+  string,
+  (artistId: string, action?: 'upsert' | 'delete', artworkId?: string) => void
+>();
+
+export function resolveSponsorshipItemType(rawType?: unknown, rawEmoji?: unknown): SponsorItemType {
+  const normType = String(rawType || 'bouquet').trim().toLowerCase();
+  const emoji = String(rawEmoji || '').trim();
+  // Legacy DB CHECK constraints without 'teddy'/'monstera' store compatible item_type='pot' + unique emoji ('🧸'/'🌿')
+  if (normType === 'teddy' || emoji === '🧸') return 'teddy';
+  if (normType === 'monstera' || emoji === '🌿') return 'monstera';
+  return (normType || 'bouquet') as SponsorItemType;
+}
+
+export function getCanonicalSponsorEmoji(itemType?: unknown, fallbackEmoji?: unknown): string {
+  const normType = String(itemType || '').trim().toLowerCase();
+  if (normType === 'teddy') return '🧸';
+  if (normType === 'monstera') return '🌿';
+  if (normType === 'postit') return '📝';
+  if (normType === 'coffee') return '☕';
+  if (normType === 'bouquet') return '💐';
+  if (normType === 'pot') return '🪴';
+  if (normType === 'paint') return '🎨';
+  if (normType === 'wreath') return '🏵️';
+  if (normType === 'guestbook') return '💌';
+  const cleanFb = String(fallbackEmoji || '').trim();
+  return cleanFb || '💐';
+}
 
 function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): SponsorshipRecord | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -482,7 +512,8 @@ function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): S
   const rawAid = String(raw.artistId || raw.artist_id || fallbackArtistId || '').trim();
   const resolvedAid = rawAid ? normalizeArtistUuid(rawAid) : '';
   if (!resolvedAid) return null;
-  const itemType = String(raw.itemType || raw.item_type || raw.type || 'bouquet') as SponsorItemType;
+  const rawEmoji = raw.itemEmoji || raw.item_emoji;
+  const itemType = resolveSponsorshipItemType(raw.itemType || raw.item_type || raw.type, rawEmoji);
   const createdAtIso =
     typeof raw.createdAtIso === 'string' && raw.createdAtIso
       ? raw.createdAtIso
@@ -503,7 +534,7 @@ function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): S
     artworkTitle: String(raw.artworkTitle || raw.artwork_title || ''),
     senderNickname: String(raw.senderNickname || raw.sender_nickname || raw.sender || '관람객'),
     itemType,
-    itemEmoji: String(raw.itemEmoji || raw.item_emoji || '💐'),
+    itemEmoji: getCanonicalSponsorEmoji(itemType, rawEmoji),
     message: String(raw.message || ''),
     wall: safeWall,
     wallPos: safeWallPos,
@@ -511,6 +542,28 @@ function normalizeBroadcastSponsorRecord(raw: any, fallbackArtistId?: string): S
     createdAtIso,
     createdAtMs,
   };
+}
+
+export function broadcastArtworkChangeToRoom(
+  artistId: string,
+  action: 'upsert' | 'delete' = 'upsert',
+  artworkId = ''
+): void {
+  if (typeof window === 'undefined' || !artistId) return;
+  const resolvedAid = normalizeArtistUuid(artistId);
+  const roomId = `gallery:${resolvedAid}`;
+  const sender = activeRoomArtworkChangeSenders.get(roomId);
+  if (sender) {
+    sender(resolvedAid, action, artworkId);
+    return;
+  }
+  if ('BroadcastChannel' in window) {
+    try {
+      const tmpBc = new BroadcastChannel(`artpop-pos-${roomId}`);
+      tmpBc.postMessage({ type: 'artwork_change', peerId: 'direct', artistId: resolvedAid, action, artworkId });
+      tmpBc.close();
+    } catch {}
+  }
 }
 
 export function broadcastSponsorshipToRoom(artistId: string, record: SponsorshipRecord): void {
@@ -561,9 +614,10 @@ export function createRealtimePositionSync(options: {
   onPeerChat?: (peerId: string, text: string) => void;
   onPeerSponsor?: (record: SponsorshipRecord) => void;
   onPeerSponsorDelete?: (recordId: string, artistId: string) => void;
+  onPeerArtworkChange?: (artistId: string, action?: string, artworkId?: string) => void;
   onPeerLeave?: (peerId: string, userId?: string) => void;
 }): RealtimePositionController {
-  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerSponsorDelete, onPeerLeave } = options;
+  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerSponsorDelete, onPeerArtworkChange, onPeerLeave } = options;
 
   // Synchronously dispose any stale controller on the same roomId so channels never stack on rapid navigation/remount
   const prevControllerDispose = activeRoomControllers.get(roomId);
@@ -835,6 +889,15 @@ export function createRealtimePositionSync(options: {
           const targetAid = payload.artistId ? normalizeArtistUuid(String(payload.artistId)) : fallbackAid;
           if (recordId && targetAid) onPeerSponsorDelete(recordId, targetAid);
         })
+        .on('broadcast', { event: 'artwork_change' }, ({ payload }) => {
+          if (disposed || !onPeerArtworkChange || !payload) return;
+          if (payload.peerId && payload.peerId === peerId) return;
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const targetAid = payload.artistId ? normalizeArtistUuid(String(payload.artistId)) : fallbackAid;
+          if (targetAid) {
+            onPeerArtworkChange(targetAid, String(payload.action || 'upsert'), String(payload.artworkId || ''));
+          }
+        })
         .on('broadcast', { event: 'leave' }, ({ payload }) => {
           if (disposed || !onPeerLeave) return;
           const leftPeerId = String(payload?.peerId || '');
@@ -1002,6 +1065,12 @@ export function createRealtimePositionSync(options: {
           const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
           const targetAid = msg.artistId ? normalizeArtistUuid(String(msg.artistId)) : fallbackAid;
           if (recordId && targetAid) onPeerSponsorDelete(recordId, targetAid);
+        } else if (msg.type === 'artwork_change' && onPeerArtworkChange) {
+          const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+          const targetAid = msg.artistId ? normalizeArtistUuid(String(msg.artistId)) : fallbackAid;
+          if (targetAid) {
+            onPeerArtworkChange(targetAid, String(msg.action || 'upsert'), String(msg.artworkId || ''));
+          }
         } else if (msg.type === 'leave' && onPeerLeave) {
           if (msg.peerId) activePresencePeers.delete(String(msg.peerId));
           onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
@@ -1162,6 +1231,29 @@ export function createRealtimePositionSync(options: {
     if (bcChannel) {
       try {
         bcChannel.postMessage({ type: 'sponsor_delete', peerId, recordId, artistId: resolvedAid });
+      } catch {}
+    }
+  };
+
+  const sendArtworkChangeEvent = (
+    artistId: string,
+    action: 'upsert' | 'delete' = 'upsert',
+    artworkId = ''
+  ) => {
+    if (disposed || leaveSent || !artistId) return;
+    const resolvedAid = normalizeArtistUuid(artistId);
+    if (sbChannel && isSubscribed) {
+      sbChannel
+        .send({
+          type: 'broadcast',
+          event: 'artwork_change',
+          payload: { peerId, artistId: resolvedAid, action, artworkId },
+        })
+        .catch(() => {});
+    }
+    if (bcChannel) {
+      try {
+        bcChannel.postMessage({ type: 'artwork_change', peerId, artistId: resolvedAid, action, artworkId });
       } catch {}
     }
   };
@@ -1327,6 +1419,9 @@ export function createRealtimePositionSync(options: {
     if (activeRoomSponsorDeleteSenders.get(roomId) === sendSponsorDeleteEvent) {
       activeRoomSponsorDeleteSenders.delete(roomId);
     }
+    if (activeRoomArtworkChangeSenders.get(roomId) === sendArtworkChangeEvent) {
+      activeRoomArtworkChangeSenders.delete(roomId);
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('artpop-force-leave', handleForceLeave);
       window.removeEventListener('pagehide', handlePageHide);
@@ -1354,12 +1449,14 @@ export function createRealtimePositionSync(options: {
   activeRoomControllers.set(roomId, dispose);
   activeRoomSponsorSenders.set(roomId, sendSponsorEvent);
   activeRoomSponsorDeleteSenders.set(roomId, sendSponsorDeleteEvent);
+  activeRoomArtworkChangeSenders.set(roomId, sendArtworkChangeEvent);
 
   return {
     sendPositionThrottled,
     sendChatBubble,
     sendSponsorEvent,
     sendSponsorDeleteEvent,
+    sendArtworkChangeEvent,
     updateNickname,
     isPeerPresent: (targetPeerId: string) => activePresencePeers.has(targetPeerId),
     leaveNow,
@@ -2172,7 +2269,7 @@ function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
     ? rawIso.trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2').replace(/([+-]\d{2})$/, '$1:00')
     : undefined;
   const parsedMs = normalizedIso ? Date.parse(normalizedIso) : Number.NaN;
-  const normItemType = String(row.item_type || 'bouquet').trim().toLowerCase() as SponsorItemType;
+  const normItemType = resolveSponsorshipItemType(row.item_type, row.item_emoji);
   return {
     id: String(row.id),
     artistId: normalizeArtistUuid(String(row.artist_id || '')),
@@ -2180,7 +2277,7 @@ function rowToSponsorship(row: Record<string, any>): SponsorshipRecord {
     artworkTitle: String(row.artwork_title || ''),
     senderNickname: String(row.sender_nickname || '관람객'),
     itemType: normItemType,
-    itemEmoji: String(row.item_emoji || '💐'),
+    itemEmoji: getCanonicalSponsorEmoji(normItemType, row.item_emoji),
     message: String(row.message || ''),
     wall: validWall,
     wallPos: typeof row.wall_pos === 'number' ? row.wall_pos : Number(row.wall_pos || 0),
@@ -3815,6 +3912,15 @@ export async function deleteArtworkImageFromSupabaseStorage(
   }
 }
 
+export function invalidateSingleArtistCache(artistId?: string): void {
+  lastArtistsFetchAt = 0;
+  if (artistId) {
+    memorySingleArtistCache.delete(normalizeArtistUuid(artistId));
+  } else {
+    memorySingleArtistCache.clear();
+  }
+}
+
 export async function upsertArtworkToSupabase(
   artwork: Artwork
 ): Promise<{ ok: boolean; error?: string }> {
@@ -3830,6 +3936,28 @@ export async function upsertArtworkToSupabase(
       console.warn('Supabase artwork upsert error:', error.message);
       return { ok: false, error: error.message };
     }
+    const resolvedAid = normalizeArtistUuid(artwork.artistId);
+    const applyUpsertToArtList = (list: Artwork[] | undefined): Artwork[] => {
+      const base = Array.isArray(list) ? list : [];
+      return base.some((aw) => aw.id === artwork.id)
+        ? base.map((aw) => (aw.id === artwork.id ? artwork : aw))
+        : [...base, artwork];
+    };
+    const cachedSingle = memorySingleArtistCache.get(resolvedAid);
+    if (cachedSingle) {
+      memorySingleArtistCache.set(resolvedAid, {
+        ...cachedSingle,
+        artworks: applyUpsertToArtList(cachedSingle.artworks),
+      });
+    }
+    if (lastArtistsFetchResult) {
+      lastArtistsFetchResult = lastArtistsFetchResult.map((a) =>
+        normalizeArtistUuid(a.id) === resolvedAid
+          ? { ...a, artworks: applyUpsertToArtList(a.artworks) }
+          : a
+      );
+    }
+    broadcastArtworkChangeToRoom(resolvedAid, 'upsert', artwork.id);
     return { ok: true };
   } catch (err) {
     console.warn('Supabase upsertArtwork failed', err);
@@ -3846,14 +3974,18 @@ export async function deleteArtworkFromSupabase(
   if (!supabase) return { ok: true };
   try {
     let targetImageUrl = existingImageUrl || '';
+    let affectedArtistId = '';
     if (!targetImageUrl) {
       const { data: existingRow } = await supabase
         .from('artworks')
-        .select('image_url')
+        .select('artist_id, image_url')
         .eq('id', artworkId)
         .maybeSingle();
       if (existingRow?.image_url) {
         targetImageUrl = String(existingRow.image_url);
+      }
+      if (existingRow?.artist_id) {
+        affectedArtistId = normalizeArtistUuid(String(existingRow.artist_id));
       }
     }
     const { error: awErr } = await supabase.from('artworks').delete().eq('id', artworkId);
@@ -3864,6 +3996,7 @@ export async function deleteArtworkFromSupabase(
     // 메모리 단건 캐시 및 전체 캐시에서도 즉시 제거 (마지막 작품 삭제 시 유령 잔존 방지)
     memorySingleArtistCache.forEach((cachedArtist, key) => {
       if (cachedArtist.artworks?.some((aw) => aw.id === artworkId)) {
+        if (!affectedArtistId) affectedArtistId = key;
         memorySingleArtistCache.set(key, {
           ...cachedArtist,
           artworks: cachedArtist.artworks.filter((aw) => aw.id !== artworkId),
@@ -3871,11 +4004,16 @@ export async function deleteArtworkFromSupabase(
       }
     });
     if (lastArtistsFetchResult) {
-      lastArtistsFetchResult = lastArtistsFetchResult.map((a) =>
-        a.artworks?.some((aw) => aw.id === artworkId)
-          ? { ...a, artworks: a.artworks.filter((aw) => aw.id !== artworkId) }
-          : a
-      );
+      lastArtistsFetchResult = lastArtistsFetchResult.map((a) => {
+        if (a.artworks?.some((aw) => aw.id === artworkId)) {
+          if (!affectedArtistId) affectedArtistId = normalizeArtistUuid(a.id);
+          return { ...a, artworks: a.artworks.filter((aw) => aw.id !== artworkId) };
+        }
+        return a;
+      });
+    }
+    if (affectedArtistId) {
+      broadcastArtworkChangeToRoom(affectedArtistId, 'delete', artworkId);
     }
     if (targetImageUrl) {
       await deleteArtworkImageFromSupabaseStorage(targetImageUrl);
@@ -4480,36 +4618,30 @@ export function subscribeGalleryRealtime(
             triggerArtist();
           }
         )
+        // artworks는 서버 필터 누락(UUID/TEXT 포맷 불일치·REPLICA IDENTITY) 방지를 위해 무필터 구독 후 클라이언트에서 정규화 ID 매칭
         .on(
           'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'artworks', filter: `artist_id=eq.${resolvedArtistId}` },
-          triggerArtist
-        )
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'artworks', filter: `artist_id=eq.${resolvedArtistId}` },
-          triggerArtist
-        )
-        // REPLICA IDENTITY DEFAULT 환경에서도 DELETE 이벤트가 누락되지 않도록 무필터 구독 후 현재 큐브 작품 ID로 판별
-        .on(
-          'postgres_changes',
-          { event: 'DELETE', schema: 'public', table: 'artworks' },
+          { event: '*', schema: 'public', table: 'artworks' },
           (payload) => {
             if (disposed) return;
+            const newRow = (payload.new || {}) as Record<string, any>;
             const oldRow = (payload.old || {}) as Record<string, any>;
-            const oldArtistId = oldRow.artist_id ? normalizeArtistUuid(String(oldRow.artist_id)) : '';
-            if (oldArtistId && oldArtistId !== resolvedArtistId) return;
-            const oldId = String(oldRow.id || '');
-            if (!oldArtistId && oldId) {
-              const cached =
-                memorySingleArtistCache.get(resolvedArtistId) ||
-                getStoredArtists().find((a) => a.id === resolvedArtistId);
-              const belongsHere = callbacks.hasArtworkId
-                ? callbacks.hasArtworkId(oldId)
-                : cached
-                  ? Boolean(cached.artworks?.some((aw) => aw.id === oldId))
-                  : true;
-              if (!belongsHere) return;
+            const rawAid = newRow.artist_id || oldRow.artist_id || '';
+            const rowArtistId = rawAid ? normalizeArtistUuid(String(rawAid)) : '';
+            if (rowArtistId && rowArtistId !== resolvedArtistId) return;
+            if (!rowArtistId && payload.eventType === 'DELETE') {
+              const oldId = String(oldRow.id || '');
+              if (oldId) {
+                const cached =
+                  memorySingleArtistCache.get(resolvedArtistId) ||
+                  getStoredArtists().find((a) => a.id === resolvedArtistId);
+                const belongsHere = callbacks.hasArtworkId
+                  ? callbacks.hasArtworkId(oldId)
+                  : cached
+                    ? Boolean(cached.artworks?.some((aw) => aw.id === oldId))
+                    : true;
+                if (!belongsHere) return;
+              }
             }
             triggerArtist();
           }
@@ -4591,13 +4723,19 @@ export function subscribeGalleryRealtime(
 
   connect();
   // 모바일/방화벽 환경에서 WebSocket이 무음 정지되더라도 자동 복구하고 후원·작품·큐브설정을 안전 동기화
+  let safetySyncTicks = 0;
   safetySyncInterval = setInterval(() => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    safetySyncTicks += 1;
     if (!isRealtimeChannelHealthy(activeChannel)) {
       ensureRealtimeSocketConnected();
       connect();
+      memorySingleArtistCache.delete(resolvedArtistId);
+      callbacks.onArtistOrArtworkChange();
+    } else if (safetySyncTicks % 2 === 0) {
+      // 30초마다 가벼운 단건 동기화로 PC↔모바일 작품/설정 불일치 0% 보장
       memorySingleArtistCache.delete(resolvedArtistId);
       callbacks.onArtistOrArtworkChange();
     }
@@ -4790,6 +4928,18 @@ function normalizeSponsorWall(raw?: string): 'north' | 'east' | 'south' | 'west'
   return raw === 'north' || raw === 'east' || raw === 'south' || raw === 'west' ? raw : 'north';
 }
 
+let sponsorshipsSupportsExtendedTypes = true;
+
+function isSponsorshipItemTypeCheckError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || err.details || err.hint || '').toLowerCase();
+  return (
+    code === '23514' ||
+    (msg.includes('check constraint') && (msg.includes('item_type') || msg.includes('sponsorships')))
+  );
+}
+
 async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promise<boolean> {
   if (!supabase) return false;
   const resolvedArtistId = normalizeArtistUuid(record.artistId);
@@ -4809,26 +4959,35 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
       ? new Date(record.createdAtMs).toISOString()
       : undefined;
 
-  const fullRow = {
-    id: record.id,
-    artist_id: resolvedArtistId,
-    artwork_id: realArtworkId,
-    artwork_title: record.artworkTitle || '',
-    sender_nickname: record.senderNickname || '관람객',
-    item_type: record.itemType,
-    item_emoji: record.itemEmoji || '💐',
-    message: record.message || '',
-    wall: safeWall,
-    wall_pos: safeWallPos,
-    ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {}),
-  };
+  const normalizedType = resolveSponsorshipItemType(record.itemType, record.itemEmoji);
+  const canonicalEmoji = getCanonicalSponsorEmoji(normalizedType, record.itemEmoji);
+  const isExtendedFloorProp = normalizedType === 'teddy' || normalizedType === 'monstera';
 
-  try {
+  const attemptInsertWithType = async (
+    itemTypeToWrite: string
+  ): Promise<{ ok: boolean; checkConstraintErr?: boolean }> => {
+    const fullRow = {
+      id: record.id,
+      artist_id: resolvedArtistId,
+      artwork_id: realArtworkId,
+      artwork_title: record.artworkTitle || '',
+      sender_nickname: record.senderNickname || '관람객',
+      item_type: itemTypeToWrite,
+      item_emoji: canonicalEmoji,
+      message: record.message || '',
+      wall: safeWall,
+      wall_pos: safeWallPos,
+      ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {}),
+    };
+
     if (sponsorshipsHasWallColumns) {
-      const { error } = await supabase.from('sponsorships').insert([fullRow]);
+      const { error } = await supabase!.from('sponsorships').insert([fullRow]);
       if (!error || error.code === '23505') {
         markSponsorshipSynced(resolvedArtistId, record.id);
-        return true;
+        return { ok: true };
+      }
+      if (isSponsorshipItemTypeCheckError(error)) {
+        return { ok: false, checkConstraintErr: true };
       }
       if (isMissingSponsorshipWallColumnError(error)) {
         sponsorshipsHasWallColumns = false;
@@ -4836,10 +4995,15 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
         console.warn('Supabase sponsorship insert error (retrying compatible payload):', error.code, error.message);
         // Fallback 1: If artwork_id triggers FK/UUID mismatch, retry with artwork_id = null while keeping wall/wall_pos
         if (realArtworkId !== null) {
-          const { error: nullArtErr } = await supabase.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
+          const { error: nullArtErr } = await supabase!
+            .from('sponsorships')
+            .insert([{ ...fullRow, artwork_id: null }]);
           if (!nullArtErr || nullArtErr.code === '23505') {
             markSponsorshipSynced(resolvedArtistId, record.id);
-            return true;
+            return { ok: true };
+          }
+          if (isSponsorshipItemTypeCheckError(nullArtErr)) {
+            return { ok: false, checkConstraintErr: true };
           }
           if (isMissingSponsorshipWallColumnError(nullArtErr)) {
             sponsorshipsHasWallColumns = false;
@@ -4855,26 +5019,51 @@ async function persistSponsorshipRowToSupabase(record: SponsorshipRecord): Promi
       artwork_id: realArtworkId,
       artwork_title: record.artworkTitle || '',
       sender_nickname: record.senderNickname || '관람객',
-      item_type: record.itemType,
-      item_emoji: record.itemEmoji || '💐',
+      item_type: itemTypeToWrite,
+      item_emoji: canonicalEmoji,
       message: record.message || '',
       ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {}),
     };
-    const { error: retryErr } = await supabase.from('sponsorships').insert([minimalRow]);
+    const { error: retryErr } = await supabase!.from('sponsorships').insert([minimalRow]);
     if (!retryErr || retryErr.code === '23505') {
       markSponsorshipSynced(resolvedArtistId, record.id);
-      return true;
+      return { ok: true };
+    }
+    if (isSponsorshipItemTypeCheckError(retryErr)) {
+      return { ok: false, checkConstraintErr: true };
     }
 
     if (realArtworkId !== null) {
-      const { error: retryNullErr } = await supabase.from('sponsorships').insert([{ ...minimalRow, artwork_id: null }]);
+      const { error: retryNullErr } = await supabase!
+        .from('sponsorships')
+        .insert([{ ...minimalRow, artwork_id: null }]);
       if (!retryNullErr || retryNullErr.code === '23505') {
         markSponsorshipSynced(resolvedArtistId, record.id);
-        return true;
+        return { ok: true };
+      }
+      if (isSponsorshipItemTypeCheckError(retryNullErr)) {
+        return { ok: false, checkConstraintErr: true };
       }
     }
 
     console.warn('Supabase sponsorship retry insert error:', retryErr.code, retryErr.message);
+    return { ok: false };
+  };
+
+  try {
+    const primaryType =
+      isExtendedFloorProp && !sponsorshipsSupportsExtendedTypes ? 'pot' : normalizedType;
+    const primaryRes = await attemptInsertWithType(primaryType);
+    if (primaryRes.ok) return true;
+
+    // Older live Supabase DBs whose sponsorships_item_type_check lacks 'teddy'/'monstera':
+    // store compatible item_type='pot' with canonical item_emoji ('🧸'/'🌿') so PC & Mobile decode identically!
+    if (primaryRes.checkConstraintErr && isExtendedFloorProp && primaryType !== 'pot') {
+      sponsorshipsSupportsExtendedTypes = false;
+      const compatRes = await attemptInsertWithType('pot');
+      return compatRes.ok;
+    }
+
     return false;
   } catch (err) {
     console.warn('Supabase sponsorship insert exception, preserving in local unsynced queue:', err);
@@ -5123,8 +5312,8 @@ export const addSponsorshipRecord = async (
     artworkId,
     artworkTitle,
     senderNickname,
-    itemType,
-    itemEmoji,
+    itemType: resolveSponsorshipItemType(itemType, itemEmoji),
+    itemEmoji: getCanonicalSponsorEmoji(resolveSponsorshipItemType(itemType, itemEmoji), itemEmoji),
     message: message || '작가님의 멋진 창작을 온 마음으로 응원합니다!',
     wall: safeWall,
     wallPos: safeWallPos,
@@ -6262,7 +6451,7 @@ export async function fetchMonthlyRankingsFromSupabase(
 
       const { data, error } = await supabase
         .from('sponsorships')
-        .select('id, artist_id, sender_nickname, item_type, created_at')
+        .select('id, artist_id, sender_nickname, item_type, item_emoji, created_at')
         .gte('created_at', monthStartIso)
         .neq('item_type', 'guestbook')
         .order('created_at', { ascending: false })
@@ -6272,7 +6461,7 @@ export async function fetchMonthlyRankingsFromSupabase(
         fetchedFromSupabase = true;
         data.forEach((row: any) => {
           if (!row?.id || !row?.artist_id) return;
-          const kind = String(row.item_type || 'bouquet');
+          const kind = resolveSponsorshipItemType(row.item_type, row.item_emoji);
           if (kind === 'guestbook') return;
           const parsedMs = row.created_at ? Date.parse(String(row.created_at)) : monthStartMs;
           recordById.set(String(row.id), {

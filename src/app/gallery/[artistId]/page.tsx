@@ -21,6 +21,7 @@ import {
   saveArtistsToStorage,
   fetchArtistsFromSupabase,
   fetchSingleArtistFromSupabase,
+  invalidateSingleArtistCache,
   fetchSponsorshipsPageFromSupabase,
   SPONSORSHIP_PAGE_LIMIT,
   upsertArtistMetaToSupabase,
@@ -863,6 +864,39 @@ export default function GalleryPage() {
 
   const activeArtistIdRef = useRef(artistId);
   activeArtistIdRef.current = artistId;
+
+  const handleRealtimeArtworkChanged = useCallback(
+    (targetArtistId: string) => {
+      const reqArtistId = activeArtistIdRef.current;
+      if (!reqArtistId) return;
+      if (targetArtistId && normalizeArtistUuid(targetArtistId) !== normalizeArtistUuid(reqArtistId)) {
+        return;
+      }
+      invalidateSingleArtistCache(reqArtistId);
+      fetchSingleArtistFromSupabase(reqArtistId)
+        .then((liveFound) => {
+          if (!liveFound || activeArtistIdRef.current !== reqArtistId) return;
+          if (Array.isArray(liveFound.artworks) && liveFound.artworks.length > 0) {
+            preloadArtworkImages(liveFound.artworks);
+          }
+          setArtist(liveFound);
+          setSelectedArtwork((prevAw) => {
+            if (!prevAw) return null;
+            return liveFound.artworks.find((aw) => aw.id === prevAw.id) || null;
+          });
+          setAllArtistsList((prev) =>
+            prev.some((a) => a.id === liveFound.id)
+              ? prev.map((a) => (a.id === liveFound.id ? liveFound : a))
+              : [...prev, liveFound]
+          );
+          try {
+            window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: liveFound }));
+          } catch {}
+        })
+        .catch(() => {});
+    },
+    []
+  );
   const artworkDraftRef = useRef<ArtworkPlacementDraft | null>(null);
   artworkDraftRef.current = artworkPlacementDraft;
 
@@ -1680,6 +1714,7 @@ export default function GalleryPage() {
         onSelectSponsorProp={handleSelectSponsorProp}
         onRealtimeSponsorReceived={handleRealtimeSponsorReceived}
         onRealtimeSponsorDeleted={handleRealtimeSponsorDeleted}
+        onRealtimeArtworkChanged={handleRealtimeArtworkChanged}
         onOpenGuestbook={handleOpenGuestbook}
         onExitGallery={handleExitGallery}
         onOpenStatement={handleOpenStatement}
@@ -1719,12 +1754,12 @@ export default function GalleryPage() {
 
       {/* Floating Bottom-Center 3D Direct Artwork On-Wall Placement Control Bar */}
       {artworkPlacementDraft && (
-        <div className="fixed inset-x-0 bottom-4 sm:bottom-6 z-50 pointer-events-none px-4 flex justify-center">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
+        <div className="fixed inset-x-0 bottom-3 sm:bottom-6 z-50 pointer-events-none px-2.5 sm:px-4 flex justify-center">
+          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-bold">
-                  🖼️ 작품 벽면 직접 배치
+                  작품 벽면 직접 배치
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1751,7 +1786,7 @@ export default function GalleryPage() {
                   disabled={!artworkPlacementCheck.valid || isSavingArtworkPlacement}
                   className="px-3 py-1 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] disabled:opacity-50 disabled:cursor-not-allowed text-[#fff9e6] font-bold text-[11px] shadow-xs"
                 >
-                  {isSavingArtworkPlacement ? '설치 중...' : '💾 여기에 설치'}
+                  {isSavingArtworkPlacement ? '설치 중...' : '설치하기'}
                 </button>
                 <button
                   type="button"
@@ -2034,11 +2069,13 @@ export default function GalleryPage() {
         />
       </div>
 
-      {/* Bottom Left Floating Controls: Memoized */}
-      <MemoizedGalleryBottomLeftControls
-        artist={artist}
-        onOpenRoomGift={handleOpenRoomGiftBtn}
-      />
+      {/* Bottom Left Floating Controls: Memoized (hidden during artwork placement so mobile bar stays unobstructed) */}
+      {!artworkPlacementDraft && (
+        <MemoizedGalleryBottomLeftControls
+          artist={artist}
+          onOpenRoomGift={handleOpenRoomGiftBtn}
+        />
+      )}
 
       {/* Bottom Center: Memoized Character Chat Input Bar (hidden during bottom-center artwork placement mode) */}
       {!artworkPlacementDraft && (

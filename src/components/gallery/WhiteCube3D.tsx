@@ -81,6 +81,7 @@ interface WhiteCube3DProps {
   onSelectSponsorProp: (prop: any) => void;
   onRealtimeSponsorReceived?: (record: SponsorshipRecord) => void;
   onRealtimeSponsorDeleted?: (recordId: string, artistId: string) => void;
+  onRealtimeArtworkChanged?: (artistId: string, action?: string, artworkId?: string) => void;
   onOpenGuestbook?: () => void;
   onExitGallery?: () => void;
   onOpenStatement?: () => void;
@@ -457,6 +458,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   onSelectSponsorProp,
   onRealtimeSponsorReceived,
   onRealtimeSponsorDeleted,
+  onRealtimeArtworkChanged,
   onOpenGuestbook,
   onExitGallery,
   onOpenStatement,
@@ -485,6 +487,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onSelectSponsorProp,
     onRealtimeSponsorReceived,
     onRealtimeSponsorDeleted,
+    onRealtimeArtworkChanged,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -499,6 +502,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       onSelectSponsorProp,
       onRealtimeSponsorReceived,
       onRealtimeSponsorDeleted,
+      onRealtimeArtworkChanged,
       onOpenGuestbook,
       onExitGallery,
       onOpenStatement,
@@ -512,6 +516,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     onSelectSponsorProp,
     onRealtimeSponsorReceived,
     onRealtimeSponsorDeleted,
+    onRealtimeArtworkChanged,
     onOpenGuestbook,
     onExitGallery,
     onOpenStatement,
@@ -2553,6 +2558,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       },
       onPeerSponsorDelete: (recordId, targetArtistId) => {
         callbacksRef.current.onRealtimeSponsorDeleted?.(recordId, targetArtistId);
+      },
+      onPeerArtworkChange: (targetArtistId, action, artworkId) => {
+        callbacksRef.current.onRealtimeArtworkChanged?.(targetArtistId, action, artworkId);
       },
       onPeerLeave: handlePeerLeave,
     });
@@ -5354,7 +5362,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   return (
     <div className="relative w-full h-full select-none overflow-hidden bg-stone-100">
       <div ref={mountRef} style={{ touchAction: 'none' }} className="w-full h-full cursor-grab" />
-      <MobileJoystickPad vectorRef={joystickVectorRef} onJump={handleMobileJump} />
+      {!artworkPlacementDraft && (
+        <MobileJoystickPad vectorRef={joystickVectorRef} onJump={handleMobileJump} />
+      )}
     </div>
   );
 });

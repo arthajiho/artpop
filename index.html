@@ -825,16 +825,16 @@
       </div>
 
       <!-- Floating Bottom-Center 3D Direct Artwork Wall Placement Control Bar -->
-      <div id="cubeArtworkPlacementBar" class="hidden fixed inset-x-0 bottom-4 sm:bottom-6 z-50 pointer-events-none px-4 justify-center">
-        <div id="cubeArtworkPlacementCard" class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-emerald-500/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
+      <div id="cubeArtworkPlacementBar" class="hidden fixed inset-x-0 bottom-3 sm:bottom-6 z-50 pointer-events-none px-2.5 sm:px-4 justify-center">
+        <div id="cubeArtworkPlacementCard" class="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-emerald-500/90 shadow-xl rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span id="cubeArtworkPlacementBadge" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">🖼️ 작품 직접 설치</span>
+              <span id="cubeArtworkPlacementBadge" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">작품 벽면 직접 배치</span>
               <span class="text-[11px] text-[#6b5038] font-medium">북·서·남 3D 벽면을 클릭하거나 작품을 상하·좌우로 드래그해 위치 지정 (빈 곳 드래그: 시점 회전)</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button type="button" onclick="editArtworkPlacementInfoHtml()" class="px-2.5 py-1 rounded-xl bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] text-[#4a3525] font-bold text-[11px]">← 정보 수정</button>
-              <button type="button" id="btnConfirmArtworkPlacement" onclick="confirmArtworkPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs disabled:opacity-50">💾 여기에 설치</button>
+              <button type="button" id="btnConfirmArtworkPlacement" onclick="confirmArtworkPlacementModeHtml()" class="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs disabled:opacity-50">설치하기</button>
               <button type="button" onclick="cancelArtworkPlacementModeHtml()" class="px-2.5 py-1 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-semibold text-[11px]">취소</button>
             </div>
           </div>
@@ -1380,7 +1380,7 @@
               <span id="studioStorageCountBadge" class="px-1.5 py-0.5 rounded-full bg-[#f5efe6] border border-[#dfd1bc] text-[10px] text-[#7c4f24]">3</span>
             </button>
             <button type="button" id="studioTabBtnArtworks" onclick="switchStudioTab('artworks')" class="hidden flex-1 py-2 rounded-lg text-[#8c735e] transition-all">
-              🖼️ 작품 등록 (<span id="studioArtCount">0</span>)
+              작품 등록 (<span id="studioArtCount">0</span>)
             </button>
           </div>
 
@@ -1444,7 +1444,7 @@
               <textarea id="stArtDesc" rows="2" placeholder="작품 설명" class="w-full px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none resize-none"></textarea>
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
-                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; studioPendingWebpFile=null; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)" class="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
+                  <input type="text" id="stArtImgUrl" oninput="studioArtFileName=''; studioPendingWebpFile=null; revokeStudioPendingBlobUrl(); renderStudio4WallElevation();" value="" placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]" />
                   <label class="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                     📁 파일 선택
                     <input type="file" id="stArtFile" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onchange="handleStudioArtFile(event)" class="hidden" />
@@ -1483,8 +1483,7 @@
               <!-- 4-Wall Interior Elevation View (fallback outside cube) + Direct 3D Wall Placement Tip (inside cube) -->
               <input type="hidden" id="stArtWall" value="north" />
               <input type="hidden" id="stArtWallPos" value="0" />
-              <div id="studioDirect3DPlacementTip" class="hidden p-3 rounded-xl bg-amber-50/90 border border-amber-200/90 text-[11px] text-[#5c4330] flex items-start gap-2">
-                <span class="text-sm leading-none mt-0.5">🖼️</span>
+              <div id="studioDirect3DPlacementTip" class="hidden p-3 rounded-xl bg-amber-50/90 border border-amber-200/90 text-[11px] text-[#5c4330]">
                 <div>
                   <div class="font-bold text-[#4a3525]">3D 벽면에서 직접 위치 지정</div>
                   <p class="text-[10px] text-[#7b624d] mt-0.5">아래 버튼을 누르면 창이 닫히고, 가구 배치처럼 실제 3D 큐브 벽면(북·서·남벽)을 클릭·드래그하며 작품과 액자 모습을 실시간 확인하면서 설치할 수 있습니다.</p>
@@ -1500,7 +1499,7 @@
               </div>
 
               <div class="flex items-center gap-2">
-                <button id="stArtDirectPlaceBtn" type="button" onclick="handleStudioStartDirect3DPlacement()" class="hidden flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all">🖼️ 3D 벽면에 직접 배치하기</button>
+                <button id="stArtDirectPlaceBtn" type="button" onclick="handleStudioStartDirect3DPlacement()" class="hidden flex-1 py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow transition-all">3D 벽면에 직접 배치하기</button>
                 <button id="stArtSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-[#7c4f24] hover:bg-[#5e3a19] text-white font-bold shadow">작품 갤러리에 걸기</button>
               </div>
             </form>
@@ -2172,6 +2171,31 @@
     }
 
     const sbActiveRoomSponsorSenders = new Map();
+    const sbActiveRoomArtworkChangeSenders = new Map();
+
+    function sbResolveSponsorshipItemType(rawType, rawEmoji) {
+      const normType = String(rawType || 'bouquet').trim().toLowerCase();
+      const emoji = String(rawEmoji || '').trim();
+      // Legacy DB CHECK constraints without 'teddy'/'monstera' store compatible item_type='pot' + unique emoji ('🧸'/'🌿')
+      if (normType === 'teddy' || emoji === '🧸') return 'teddy';
+      if (normType === 'monstera' || emoji === '🌿') return 'monstera';
+      return normType || 'bouquet';
+    }
+
+    function sbGetCanonicalSponsorEmoji(itemType, fallbackEmoji) {
+      const normType = String(itemType || '').trim().toLowerCase();
+      if (normType === 'teddy') return '🧸';
+      if (normType === 'monstera') return '🌿';
+      if (normType === 'postit') return '📝';
+      if (normType === 'coffee') return '☕';
+      if (normType === 'bouquet') return '💐';
+      if (normType === 'pot') return '🪴';
+      if (normType === 'paint') return '🎨';
+      if (normType === 'wreath') return '🏵️';
+      if (normType === 'guestbook') return '💌';
+      const cleanFb = String(fallbackEmoji || '').trim();
+      return cleanFb || '💐';
+    }
 
     function sbNormalizeBroadcastSponsorHtml(raw, fallbackAid) {
       if (!raw || typeof raw !== 'object') return null;
@@ -2193,10 +2217,12 @@
       const createdAtMs = Number.isFinite(parsedMs) && parsedMs > 0
         ? parsedMs
         : (Number.isFinite(parsedIsoMs) && parsedIsoMs > 0 ? parsedIsoMs : Date.now());
+      const resolvedType = sbResolveSponsorshipItemType(raw.type || raw.itemType || raw.item_type, raw.itemEmoji || raw.item_emoji);
       return {
         id,
         artistId: resolvedAid,
-        type: String(raw.type || raw.itemType || raw.item_type || 'bouquet').trim().toLowerCase(),
+        type: resolvedType,
+        itemEmoji: sbGetCanonicalSponsorEmoji(resolvedType, raw.itemEmoji || raw.item_emoji),
         sender: String(raw.sender || raw.senderNickname || raw.sender_nickname || '관람객'),
         artworkId: raw.artworkId || raw.artwork_id || undefined,
         artworkTitle: String(raw.artworkTitle || raw.artwork_title || ''),
@@ -2272,6 +2298,24 @@
       }
     }
 
+    function sbBroadcastArtworkChangeToRoom(artistId, action = 'upsert', artworkId = '') {
+      if (!artistId) return;
+      const resolvedAid = sbNormalizeArtistUuid(artistId);
+      const roomId = 'gallery:' + resolvedAid;
+      const sender = sbActiveRoomArtworkChangeSenders.get(roomId);
+      if (sender) {
+        sender(resolvedAid, action, artworkId);
+        return;
+      }
+      if ('BroadcastChannel' in window) {
+        try {
+          const tmpBc = new BroadcastChannel('artpop-pos-' + roomId);
+          tmpBc.postMessage({ type: 'artwork_change', peerId: 'direct', artistId: resolvedAid, action, artworkId });
+          tmpBc.close();
+        } catch (e) {}
+      }
+    }
+
     function createSbRealtimePositionSync(options) {
       const {
         roomId,
@@ -2283,6 +2327,7 @@
         onPeerChat,
         onPeerSponsor,
         onPeerSponsorDelete,
+        onPeerArtworkChange,
         onPeerLeave
       } = options;
       const prevDispose = sbActiveRoomControllers.get(roomId);
@@ -2506,6 +2551,13 @@
               const targetAid = payload.artistId ? sbNormalizeArtistUuid(payload.artistId) : fallbackAid;
               if (recId && targetAid) onPeerSponsorDelete(recId, targetAid);
             })
+            .on('broadcast', { event: 'artwork_change' }, ({ payload }) => {
+              if (disposed || !onPeerArtworkChange || !payload) return;
+              if (payload.peerId && payload.peerId === peerId) return;
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const targetAid = payload.artistId ? sbNormalizeArtistUuid(payload.artistId) : fallbackAid;
+              if (targetAid) onPeerArtworkChange(targetAid, String(payload.action || 'upsert'), String(payload.artworkId || ''));
+            })
             .on('broadcast', { event: 'leave' }, ({ payload }) => {
               if (disposed || !onPeerLeave) return;
               const leftPeerId = String((payload && payload.peerId) || '');
@@ -2665,6 +2717,11 @@
               const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
               const targetAid = msg.artistId ? sbNormalizeArtistUuid(msg.artistId) : fallbackAid;
               if (recId && targetAid) onPeerSponsorDelete(recId, targetAid);
+            }
+            else if (msg.type === 'artwork_change' && onPeerArtworkChange) {
+              const fallbackAid = roomId.startsWith('gallery:') ? roomId.slice('gallery:'.length) : '';
+              const targetAid = msg.artistId ? sbNormalizeArtistUuid(msg.artistId) : fallbackAid;
+              if (targetAid) onPeerArtworkChange(targetAid, String(msg.action || 'upsert'), String(msg.artworkId || ''));
             }
             else if (msg.type === 'leave' && onPeerLeave) onPeerLeave(String(msg.peerId || ''), msg.userId ? String(msg.userId) : undefined);
           };
@@ -2862,6 +2919,17 @@
         }
       };
 
+      const sendArtworkChangeEvent = (targetAid, action = 'upsert', artworkId = '') => {
+        if (disposed || leaveSent || !targetAid) return;
+        const resolvedAid = sbNormalizeArtistUuid(targetAid);
+        if (sbChannel && isSubscribed) {
+          sbChannel.send({ type: 'broadcast', event: 'artwork_change', payload: { peerId, artistId: resolvedAid, action, artworkId } }).catch(() => {});
+        }
+        if (bcChannel) {
+          try { bcChannel.postMessage({ type: 'artwork_change', peerId, artistId: resolvedAid, action, artworkId }); } catch (e) {}
+        }
+      };
+
       // NOTE: 멈춘 아바타는 Presence로만 접속 상태를 유지하며 주기적 좌표 하트비트를 전송하지 않습니다.
 
       const handleForceLeave = (ev) => {
@@ -2937,6 +3005,9 @@
         if (sbActiveRoomSponsorDeleteSenders.get(roomId) === sendSponsorDeleteEvent) {
           sbActiveRoomSponsorDeleteSenders.delete(roomId);
         }
+        if (sbActiveRoomArtworkChangeSenders.get(roomId) === sendArtworkChangeEvent) {
+          sbActiveRoomArtworkChangeSenders.delete(roomId);
+        }
         window.removeEventListener('artpop-force-leave', handleForceLeave);
         window.removeEventListener('pagehide', handlePageHide);
         window.removeEventListener('pageshow', handleResume);
@@ -2952,12 +3023,14 @@
       sbActiveRoomControllers.set(roomId, dispose);
       sbActiveRoomSponsorSenders.set(roomId, sendSponsorEvent);
       sbActiveRoomSponsorDeleteSenders.set(roomId, sendSponsorDeleteEvent);
+      sbActiveRoomArtworkChangeSenders.set(roomId, sendArtworkChangeEvent);
 
       return {
         sendPositionThrottled,
         sendChatBubble,
         sendSponsorEvent,
         sendSponsorDeleteEvent,
+        sendArtworkChangeEvent,
         updateNickname,
         isPeerPresent: (id) => activePresencePeers.has(id),
         leaveNow,
@@ -4665,10 +4738,25 @@
       });
     }
 
+    let sbSponsorshipsSupportsExtendedTypes = true;
+
+    function sbIsSponsorshipItemTypeCheckError(err) {
+      if (!err) return false;
+      const code = String(err.code || '');
+      const msg = String(err.message || err.details || err.hint || '').toLowerCase();
+      return (
+        code === '23514' ||
+        (msg.includes('check constraint') && (msg.includes('item_type') || msg.includes('sponsorships')))
+      );
+    }
+
     async function sbPersistSponsorshipRow(artistId, prop) {
       if (!sbClient || !artistId || !prop) return false;
       const resolvedAid = sbNormalizeArtistUuid(artistId);
-      const meta = getSponsorItemMeta(prop.type);
+      const normalizedType = sbResolveSponsorshipItemType(prop.type || prop.itemType, prop.itemEmoji);
+      const meta = getSponsorItemMeta(normalizedType);
+      const canonicalEmoji = sbGetCanonicalSponsorEmoji(normalizedType, prop.itemEmoji || (meta ? meta.emoji : '💐'));
+      const isExtendedFloorProp = normalizedType === 'teddy' || normalizedType === 'monstera';
       const safeWall = sbNormalizeSponsorWall(prop.wall);
       const safeWallPos = Number.isFinite(Number(prop.wallPos)) ? Number(prop.wallPos) : 0;
       const realArtworkId =
@@ -4683,26 +4771,29 @@
           ? new Date(prop.createdAtMs).toISOString()
           : undefined;
 
-      const fullRow = {
-        id: prop.id,
-        artist_id: resolvedAid,
-        artwork_id: realArtworkId,
-        artwork_title: prop.artworkTitle || '',
-        sender_nickname: prop.sender || '관람객',
-        item_type: prop.type || 'bouquet',
-        item_emoji: meta ? meta.emoji : '💐',
-        message: prop.message || '',
-        wall: safeWall,
-        wall_pos: safeWallPos,
-        ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {})
-      };
+      const attemptInsertWithType = async (itemTypeToWrite) => {
+        const fullRow = {
+          id: prop.id,
+          artist_id: resolvedAid,
+          artwork_id: realArtworkId,
+          artwork_title: prop.artworkTitle || '',
+          sender_nickname: prop.sender || '관람객',
+          item_type: itemTypeToWrite,
+          item_emoji: canonicalEmoji,
+          message: prop.message || '',
+          wall: safeWall,
+          wall_pos: safeWallPos,
+          ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {})
+        };
 
-      try {
         if (sbSponsorshipsHasWallColumns) {
           const { error } = await sbClient.from('sponsorships').insert([fullRow]);
           if (!error || error.code === '23505') {
             sbMarkSponsorshipSynced(resolvedAid, prop.id);
-            return true;
+            return { ok: true };
+          }
+          if (sbIsSponsorshipItemTypeCheckError(error)) {
+            return { ok: false, checkConstraintErr: true };
           }
           if (sbIsMissingSponsorshipWallColumnError(error)) {
             sbSponsorshipsHasWallColumns = false;
@@ -4712,7 +4803,10 @@
               const { error: nullArtErr } = await sbClient.from('sponsorships').insert([{ ...fullRow, artwork_id: null }]);
               if (!nullArtErr || nullArtErr.code === '23505') {
                 sbMarkSponsorshipSynced(resolvedAid, prop.id);
-                return true;
+                return { ok: true };
+              }
+              if (sbIsSponsorshipItemTypeCheckError(nullArtErr)) {
+                return { ok: false, checkConstraintErr: true };
               }
               if (sbIsMissingSponsorshipWallColumnError(nullArtErr)) {
                 sbSponsorshipsHasWallColumns = false;
@@ -4727,25 +4821,45 @@
           artwork_id: realArtworkId,
           artwork_title: prop.artworkTitle || '',
           sender_nickname: prop.sender || '관람객',
-          item_type: prop.type || 'bouquet',
-          item_emoji: meta ? meta.emoji : '💐',
+          item_type: itemTypeToWrite,
+          item_emoji: canonicalEmoji,
           message: prop.message || '',
           ...(validCreatedAtIso ? { created_at: validCreatedAtIso } : {})
         };
         const { error: retryErr } = await sbClient.from('sponsorships').insert([minimalRow]);
         if (!retryErr || retryErr.code === '23505') {
           sbMarkSponsorshipSynced(resolvedAid, prop.id);
-          return true;
+          return { ok: true };
+        }
+        if (sbIsSponsorshipItemTypeCheckError(retryErr)) {
+          return { ok: false, checkConstraintErr: true };
         }
 
         if (realArtworkId !== null) {
           const { error: retryNullErr } = await sbClient.from('sponsorships').insert([{ ...minimalRow, artwork_id: null }]);
           if (!retryNullErr || retryNullErr.code === '23505') {
             sbMarkSponsorshipSynced(resolvedAid, prop.id);
-            return true;
+            return { ok: true };
+          }
+          if (sbIsSponsorshipItemTypeCheckError(retryNullErr)) {
+            return { ok: false, checkConstraintErr: true };
           }
         }
         console.warn('[ArtPop] sponsorships retry insert failed:', retryErr.code, retryErr.message);
+        return { ok: false };
+      };
+
+      try {
+        const primaryType = (isExtendedFloorProp && !sbSponsorshipsSupportsExtendedTypes) ? 'pot' : normalizedType;
+        const primaryRes = await attemptInsertWithType(primaryType);
+        if (primaryRes.ok) return true;
+        // Legacy live Supabase DBs whose sponsorships_item_type_check lacks 'teddy'/'monstera':
+        // store compatible item_type='pot' with canonical item_emoji ('🧸'/'🌿') so PC & Mobile decode identically!
+        if (primaryRes.checkConstraintErr && isExtendedFloorProp && primaryType !== 'pot') {
+          sbSponsorshipsSupportsExtendedTypes = false;
+          const compatRes = await attemptInsertWithType('pot');
+          return compatRes.ok;
+        }
         return false;
       } catch (e) {
         console.warn('[ArtPop] sponsorships insert exception:', e);
@@ -4883,6 +4997,16 @@
           console.warn('[ArtPop] artwork upsert error:', awErr.message);
           return { ok: false, error: awErr.message };
         }
+        const resolvedAid = sbNormalizeArtistUuid(artistObj.id);
+        const cachedArt = sbSingleArtistCache.get(resolvedAid);
+        if (cachedArt) {
+          const prevList = Array.isArray(cachedArt.artworks) ? cachedArt.artworks : [];
+          const nextList = prevList.some(item => item.id === aw.id)
+            ? prevList.map(item => (item.id === aw.id ? aw : item))
+            : [...prevList, aw];
+          sbSingleArtistCache.set(resolvedAid, { ...cachedArt, artworks: nextList });
+        }
+        sbBroadcastArtworkChangeToRoom(resolvedAid, 'upsert', aw.id);
         return { ok: true };
       } catch (e) {
         return { ok: false, error: e?.message || '작품 DB 저장 중 오류가 발생했습니다.' };
@@ -4895,25 +5019,34 @@
       if (!sbClient) return;
       try {
         let targetImageUrl = existingImageUrl || '';
+        let affectedAid = '';
         if (!targetImageUrl) {
           const { data: existingRow } = await sbClient
             .from('artworks')
-            .select('image_url')
+            .select('artist_id, image_url')
             .eq('id', artworkId)
             .maybeSingle();
           if (existingRow?.image_url) targetImageUrl = String(existingRow.image_url);
+          if (existingRow?.artist_id) affectedAid = sbNormalizeArtistUuid(existingRow.artist_id);
         }
         const { error: delErr } = await sbClient.from('artworks').delete().eq('id', artworkId);
         if (!delErr) {
           // 단건 메모리 캐시에서도 즉시 제거 (마지막 작품 삭제 시 유령 잔존 방지)
           sbSingleArtistCache.forEach((cachedArt, key) => {
             if (Array.isArray(cachedArt?.artworks) && cachedArt.artworks.some(aw => aw.id === artworkId)) {
+              if (!affectedAid) affectedAid = key;
               sbSingleArtistCache.set(key, {
                 ...cachedArt,
                 artworks: cachedArt.artworks.filter(aw => aw.id !== artworkId)
               });
             }
           });
+          if (!affectedAid && currentArtist?.id) {
+            affectedAid = sbNormalizeArtistUuid(currentArtist.id);
+          }
+          if (affectedAid) {
+            sbBroadcastArtworkChangeToRoom(affectedAid, 'delete', artworkId);
+          }
           if (targetImageUrl) {
             await sbDeleteArtworkImageFromStorage(targetImageUrl);
           }
@@ -5007,9 +5140,11 @@
                 .replace(/([+-]\d{2})$/, '$1:00')
             : undefined;
           const parsedMs = normalizedIso ? Date.parse(normalizedIso) : Number.NaN;
+          const resolvedType = sbResolveSponsorshipItemType(row.item_type, row.item_emoji);
           return {
             id: String(row.id),
-            type: String(row.item_type || 'bouquet').trim().toLowerCase(),
+            type: resolvedType,
+            itemEmoji: sbGetCanonicalSponsorEmoji(resolvedType, row.item_emoji),
             sender: row.sender_nickname || '관람객',
             artworkId: row.artwork_id || undefined,
             artworkTitle: row.artwork_title || '',
@@ -6149,9 +6284,11 @@
             };
           } catch (e) {}
         }
+        let sbSafetySyncTicks = 0;
         sbRealtimeSafetyInterval = setInterval(() => {
           if (document.hidden) return;
           if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          sbSafetySyncTicks += 1;
           if (!sbIsRealtimeChannelHealthy(sbMainRealtimeChannel)) {
             sbEnsureRealtimeSocketConnected();
             sbStartRealtimeSubscriptions();
@@ -6163,6 +6300,10 @@
             } else if (typeof sbHydrateArtists === 'function') {
               sbHydrateArtists(true);
             }
+          } else if (sbSafetySyncTicks % 2 === 0 && currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
+            const curAid = sbNormalizeArtistUuid(currentArtist.id);
+            sbSingleArtistCache.delete(curAid);
+            sbHydrateSingleArtist(curAid);
           }
           if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
             const curAid = sbNormalizeArtistUuid(currentArtist.id);
@@ -19012,6 +19153,15 @@
         }
       };
 
+      const handleGPeerArtworkChange = (targetAid) => {
+        const normAid = targetAid ? sbNormalizeArtistUuid(targetAid) : resolvedGalleryAid;
+        if (normAid !== resolvedGalleryAid) return;
+        sbSingleArtistCache.delete(resolvedGalleryAid);
+        if (typeof sbHydrateSingleArtist === 'function') {
+          sbHydrateSingleArtist(resolvedGalleryAid);
+        }
+      };
+
       gRealtimeSync = createSbRealtimePositionSync({
         roomId: 'gallery:' + resolvedGalleryAid,
         peerId: (currentUser?.id || 'guest') + '-' + SB_PEER_SESSION_ID,
@@ -19023,6 +19173,7 @@
         onPeerChat: handleGPeerChat,
         onPeerSponsor: handleGPeerSponsor,
         onPeerSponsorDelete: handleGPeerSponsorDelete,
+        onPeerArtworkChange: handleGPeerArtworkChange,
         onPeerLeave: handleGPeerLeave
       });
 
@@ -22668,14 +22819,8 @@
           }
           const iconEl = document.getElementById('studioHeaderIcon');
           if (iconEl) {
-            if (isArtworksMode) {
-              iconEl.innerText = '🖼️';
-              iconEl.classList.remove('hidden');
-              iconEl.classList.add('flex');
-            } else {
-              iconEl.classList.add('hidden');
-              iconEl.classList.remove('flex');
-            }
+            iconEl.classList.add('hidden');
+            iconEl.classList.remove('flex');
           }
           document.getElementById('studioHeaderTitle').innerText = isArtworksMode
             ? `${myArt.buildingName} — 작품 등록`
@@ -23030,7 +23175,7 @@
         if (tabShop) tabShop.classList.add('hidden');
         if (tabLoc) tabLoc.classList.add('hidden');
         if (userNotice) userNotice.classList.add('hidden');
-        if (headerIcon) { headerIcon.innerText = '🖼️'; headerIcon.classList.remove('hidden'); headerIcon.classList.add('flex'); }
+        if (headerIcon) { headerIcon.classList.add('hidden'); headerIcon.classList.remove('flex'); }
       } else {
         if (btnLoc) btnLoc.className = 'flex-1 py-2.5 px-3 rounded-xl bg-white text-[#4a3525] shadow-sm transition-all flex items-center justify-center gap-1.5';
         if (btnShop) btnShop.className = 'flex-1 py-2.5 px-3 rounded-xl text-[#8c735e] hover:text-[#4a3525] transition-all flex items-center justify-center gap-1.5';
@@ -23800,7 +23945,7 @@
     const STUDIO_MAX_OPTIMIZED_BYTES = Math.round(STUDIO_MAX_OPTIMIZED_MB * 1024 * 1024);
     const STUDIO_MAX_LONGEST_EDGE_PX = 2048;
     const STUDIO_WEBP_INITIAL_QUALITY = 0.82;
-    const STUDIO_ALLOWED_ARTWORK_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const STUDIO_ALLOWED_ARTWORK_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
     const STUDIO_ALLOWED_ARTWORK_EXT_REGEX = /\.(jpe?g|png|webp)$/i;
     const STUDIO_MAX_PER_WALL = 2;
     let studioEditingArtworkId = null;
@@ -23873,7 +24018,7 @@
         } else if (studioIsSubmittingArt) {
           directBtn.innerText = '저장 중...';
         } else {
-          directBtn.innerText = studioEditingArtworkId ? '🖼️ 3D 벽면에서 위치·설치하기' : '🖼️ 3D 벽면에 직접 배치하기';
+          directBtn.innerText = studioEditingArtworkId ? '3D 벽면에서 위치·설치하기' : '3D 벽면에 직접 배치하기';
         }
       }
 
@@ -23944,18 +24089,21 @@
       const confirmBtn = document.getElementById('btnConfirmArtworkPlacement');
       const body = document.getElementById('cubeArtworkPlacementBarBody');
       const chatForm = document.getElementById('galleryChatBarForm');
+      const mobileJoystick = document.getElementById('gMobileJoystickZone');
       if (!bar || !body) return;
 
       if (!gArtworkPlacementDraft || !gArtworkPlacementDraft.artwork) {
         bar.classList.add('hidden');
         bar.classList.remove('flex');
         if (chatForm) chatForm.classList.remove('hidden');
+        if (mobileJoystick) mobileJoystick.style.visibility = '';
         return;
       }
 
       bar.classList.remove('hidden');
       bar.classList.add('flex');
       if (chatForm) chatForm.classList.add('hidden');
+      if (mobileJoystick) mobileJoystick.style.visibility = 'hidden';
 
       const draft = gArtworkPlacementDraft;
       const aw = draft.artwork;
@@ -23966,17 +24114,15 @@
       const curFrame = sbNormalizeArtworkFrameStyle(aw.frameStyle);
 
       if (card) {
-        card.className = `pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 ${check.valid ? 'border-emerald-500/90' : 'border-rose-500/90'} shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl`;
+        card.className = `pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 ${check.valid ? 'border-emerald-500/90' : 'border-rose-500/90'} shadow-xl rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl`;
       }
       if (badge) {
         badge.className = `px-2 py-0.5 rounded-full ${check.valid ? 'bg-emerald-600' : 'bg-rose-600'} text-white text-[10px] font-bold`;
-        badge.innerText = draft.mode === 'edit' ? '🖼️ 작품 위치 수정' : '🖼️ 작품 직접 설치';
+        badge.innerText = '작품 벽면 직접 배치';
       }
       if (confirmBtn) {
         confirmBtn.disabled = !check.valid || gArtworkPlacementSaving;
-        confirmBtn.innerText = gArtworkPlacementSaving
-          ? '저장 중...'
-          : (draft.mode === 'edit' ? '💾 이 위치로 저장' : '💾 여기에 설치');
+        confirmBtn.innerText = gArtworkPlacementSaving ? '설치 중...' : '설치하기';
         confirmBtn.className = check.valid
           ? 'px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs disabled:opacity-50'
           : 'px-3 py-1 rounded-xl bg-rose-500 text-white font-bold text-[11px] shadow-xs opacity-60 cursor-not-allowed';
@@ -24107,7 +24253,7 @@
         w,
         h,
         frameStyle,
-        sponsorships: existingTarget?.sponsorships || { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+        sponsorships: existingTarget?.sponsorships || { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 }
       };
 
       const draftPendingFile = studioPendingWebpFile || null;
@@ -24627,6 +24773,7 @@
 
     function studioInferAllowedMimeType(file) {
       const mime = (file?.type || '').toLowerCase();
+      if (mime === 'image/jpg') return 'image/jpeg';
       if (STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has(mime)) return mime;
       const name = (file?.name || '').toLowerCase();
       if (name.endsWith('.png')) return 'image/png';
@@ -24704,7 +24851,7 @@
     async function optimizeStudioArtworkImageToWebp(rawFile) {
       const webpFileName = studioToWebpFileName(rawFile.name);
       const normMime = studioInferAllowedMimeType(rawFile);
-      const inputFile = (rawFile.type && STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has(rawFile.type.toLowerCase()))
+      const inputFile = (rawFile.type && rawFile.type.toLowerCase() !== 'image/jpg' && STUDIO_ALLOWED_ARTWORK_MIME_TYPES.has(rawFile.type.toLowerCase()))
         ? rawFile
         : new File([rawFile], rawFile.name || 'artwork', { type: normMime, lastModified: rawFile.lastModified || Date.now() });
 
@@ -24913,7 +25060,7 @@
           w,
           h,
           frameStyle: nextFrameStyle,
-          sponsorships: { bouquet: 0, pot: 0, coffee: 0, paint: 0 }
+          sponsorships: { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 }
         };
 
         const saveRes = await sbUpsertSingleArtwork(myArt, newAw);
@@ -25550,7 +25697,7 @@
           }
           const { data, error } = await sbClient
             .from('sponsorships')
-            .select('id, artist_id, sender_nickname, item_type, created_at')
+            .select('id, artist_id, sender_nickname, item_type, item_emoji, created_at')
             .gte('created_at', monthStartIso)
             .neq('item_type', 'guestbook')
             .order('created_at', { ascending: false })
@@ -25559,7 +25706,7 @@
             fetchedRemoteRankings = true;
             data.forEach(row => {
               if (!row || !row.id || !row.artist_id) return;
-              const kind = String(row.item_type || 'bouquet');
+              const kind = sbResolveSponsorshipItemType(row.item_type, row.item_emoji);
               if (kind === 'guestbook') return;
               recordById.set(String(row.id), {
                 artistId: sbNormalizeArtistUuid(row.artist_id),

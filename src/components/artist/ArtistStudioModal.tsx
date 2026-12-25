@@ -906,10 +906,11 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         imageUrl: finalImageUrl,
         wall: safeWall,
         wallPosition: safePos,
+        ...(typeof artWallY === 'number' && Number.isFinite(artWallY) ? { wallY: artWallY } : {}),
         widthMeter,
         heightMeter,
         frameStyle: artFrameStyle,
-        sponsorshipCount: { bouquet: 0, pot: 0, coffee: 0, paint: 0 },
+        sponsorshipCount: { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 },
       };
 
       const updated: Artist = {
@@ -1428,7 +1429,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
   const ownedCubeItems = CUBE_DECOR_ITEMS.filter(
     (it) => activeCubeDecor.ownedItems.includes(it.id) || it.cost === 0
   );
-  const isCubeSettingsHeader = Boolean(myArtist && studioTab !== 'artworks');
+  const hideHeaderIcon = Boolean(myArtist);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-fadeIn">
@@ -1436,13 +1437,9 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
         {/* Header */}
         <div className="px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            {!isCubeSettingsHeader && (
+            {!hideHeaderIcon && (
               <div className="w-9 h-9 rounded-xl bg-[#7c4f24] text-[#fff9e6] flex items-center justify-center text-lg shadow">
-                {isRegularCubeOwner
-                  ? '🏠'
-                  : myArtist && studioTab === 'artworks'
-                  ? '🖼️'
-                  : '🎨'}
+                {isRegularCubeOwner ? '🏠' : '🎨'}
               </div>
             )}
             <div>
@@ -2001,7 +1998,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             setArtImgUrl(e.target.value);
                           }}
                           placeholder="이미지 파일 선택 또는 이미지 URL 입력 · JPG, PNG, WebP (최대 10MB)"
-                          className="flex-1 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
+                          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#faf6f0] border border-[#d8c7b3] outline-none focus:border-[#7c4f24]"
                         />
                         <label className="px-3 py-2 rounded-xl bg-[#efe6d8] hover:bg-[#e5d8c3] text-[#4a3525] font-semibold cursor-pointer flex-shrink-0">
                           📁 파일 선택
@@ -2052,8 +2049,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
 
                     {onStartArtworkPlacement ? (
                       <div className="space-y-2">
-                        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
-                          <span>📐</span>
+                        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900">
                           <span>
                             작품 정보와 액자를 선택한 뒤 아래 버튼을 누르면 <strong>3D 큐브 벽면에서 직접 위치를 지정하며 설치</strong>할 수 있습니다. (벽면당 최대 2점, 동쪽 벽 제외)
                           </span>
@@ -2068,8 +2064,8 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
                             {isOptimizingArtwork
                               ? '이미지 WebP 최적화 중...'
                               : editingArtworkId
-                              ? '🖼️ 3D 벽면에서 위치·설치하기'
-                              : '🖼️ 3D 벽면에 직접 배치하기'}
+                              ? '3D 벽면에서 위치·설치하기'
+                              : '3D 벽면에 직접 배치하기'}
                           </button>
                           {editingArtworkId && (
                             <button
