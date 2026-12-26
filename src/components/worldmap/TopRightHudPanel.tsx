@@ -139,6 +139,7 @@ export const TopRightHudPanel = React.memo<TopRightHudPanelProps>(
         } else {
           setSelectedCharProfile({
             id: friend.id,
+            userId: friend.userId,
             name: friend.name,
             buildingName: friend.buildingName,
             isUserRoom: friend.isUserRoom,

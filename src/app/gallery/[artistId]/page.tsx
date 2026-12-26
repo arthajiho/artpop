@@ -356,11 +356,14 @@ export default function GalleryPage() {
       });
     };
     window.addEventListener('oag-artists-updated', onArtistsUpdated);
-    // Keep Search dropdown, Random Room, and Ranking artist lookups live while inside ANY cube
+    // Keep Search dropdown, Random Room, and open Profile modals live while inside ANY cube
     const unsubGlobalArtists = subscribeWorldMapRealtime(async () => {
       const refreshed = await fetchArtistsFromSupabase(false).catch(() => null);
       if (refreshed && refreshed.length > 0) {
         setAllArtistsList(refreshed);
+        try {
+          window.dispatchEvent(new CustomEvent('oag-artists-updated'));
+        } catch {}
       }
     });
     return () => {
@@ -472,14 +475,6 @@ export default function GalleryPage() {
       );
       if (enteredAsOwnArtistCube) {
         setGlobalOnlineActiveCube(found.id);
-        try {
-          const raw = localStorage.getItem('oag_active_artist_cubes_v1');
-          const list: string[] = raw ? JSON.parse(raw) : [];
-          if (!list.includes(found.id)) {
-            list.push(found.id);
-            localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(list));
-          }
-        } catch {}
       } else {
         setGlobalOnlineActiveCube(null);
       }
@@ -615,9 +610,35 @@ export default function GalleryPage() {
     const unsubRealtime = subscribeGalleryRealtime(artistId, {
       onArtistOrArtworkChange: async () => {
         // 해당 갤러리 1건 + 작품만 단건 조회 (전체 작가/작품 테이블 재조회 방지)
-        const liveFound = await fetchSingleArtistFromSupabase(artistId);
+        const liveFound = await fetchSingleArtistFromSupabase(artistId, { force: true });
         if (!active || !liveFound) return;
-        setArtist(liveFound);
+        const nextSig = JSON.stringify({
+          n: liveFound.nickname || liveFound.name,
+          b: liveFound.buildingName,
+          bio: liveFound.bio,
+          st: liveFound.statement,
+          cc: liveFound.characterCustom || null,
+          cd: liveFound.cubeDecor || null,
+          aw: (liveFound.artworks || []).map((a) => `${a.id}:${a.title}:${a.imageUrl}:${a.wall}:${a.wallPosition}:${a.wallY ?? ''}:${a.frameStyle || ''}:${a.musicUrl || ''}`),
+        });
+        let changed = false;
+        setArtist((prev) => {
+          if (prev) {
+            const prevSig = JSON.stringify({
+              n: prev.nickname || prev.name,
+              b: prev.buildingName,
+              bio: prev.bio,
+              st: prev.statement,
+              cc: prev.characterCustom || null,
+              cd: prev.cubeDecor || null,
+              aw: (prev.artworks || []).map((a) => `${a.id}:${a.title}:${a.imageUrl}:${a.wall}:${a.wallPosition}:${a.wallY ?? ''}:${a.frameStyle || ''}:${a.musicUrl || ''}`),
+            });
+            if (prevSig === nextSig) return prev;
+          }
+          changed = true;
+          return liveFound;
+        });
+        if (!changed) return;
         // 열려 있는 ArtworkModal의 후원 카운트/작품 정보 실시간 동기화 (타 기기에서 삭제 시 즉시 닫기)
         setSelectedArtwork((prevAw) => {
           if (!prevAw) return null;
@@ -629,9 +650,6 @@ export default function GalleryPage() {
             ? prev.map((a) => (a.id === liveFound.id ? liveFound : a))
             : [...prev, liveFound]
         );
-        try {
-          window.dispatchEvent(new CustomEvent('oag-artists-updated'));
-        } catch {}
       },
       onSponsorshipInserted: mergeIncomingSponsorshipRecord,
       onSponsorshipDeleted: removeDeletedSponsorshipRecord,
@@ -674,24 +692,6 @@ export default function GalleryPage() {
       if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
       unsubRealtime();
       setGlobalOnlineActiveCube(null);
-      const curUserOnLeave = userRef.current;
-      const shouldClearActiveCube = Boolean(
-        typeof window !== 'undefined' &&
-          found &&
-          (enteredOwnerId === found.id ||
-            (curUserOnLeave &&
-              (curUserOnLeave.artistId === found.id ||
-                curUserOnLeave.nickname === found.name ||
-                curUserOnLeave.name === found.name)))
-      );
-      if (shouldClearActiveCube && found) {
-        try {
-          const raw = localStorage.getItem('oag_active_artist_cubes_v1');
-          const list: string[] = raw ? JSON.parse(raw) : [];
-          const next = list.filter((id) => id !== found.id);
-          localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(next));
-        } catch {}
-      }
     };
   }, [artistId, router]);
 
@@ -912,6 +912,7 @@ export default function GalleryPage() {
   }, [artistId, isLoadingMoreSponsorships, hasMoreSponsorships]);
 
   const handleGuestbookRecordDeleted = useCallback((recordId: string) => {
+    deletedSponsorIdsRef.current.set(recordId, Date.now() + 20000);
     setSponsorships((prev) => prev.filter((r) => r.id !== recordId));
     sponsorshipsNextOffsetRef.current = Math.max(0, sponsorshipsNextOffsetRef.current - 1);
     setSelectedProp((prev: any) => (prev && prev.id === recordId ? null : prev));
@@ -1694,7 +1695,7 @@ export default function GalleryPage() {
       {/* Floating Bottom-Center 3D Direct Artwork On-Wall Placement Control Bar */}
       {artworkPlacementDraft && (
         <div className="fixed inset-x-0 bottom-3 sm:bottom-6 z-50 pointer-events-none px-2.5 sm:px-4 flex justify-center">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
+          <div className="pointer-events-auto bg-[#fcf9f3]/98 border-2 border-[#7c4f24]/80 shadow-xl rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="px-2 py-0.5 rounded-full bg-[#7c4f24] text-white text-[10px] font-bold">
@@ -1806,7 +1807,7 @@ export default function GalleryPage() {
       {/* Floating Top-Center 3D Direct Furniture/Prop Placement Control Bar */}
       {isDecorPlacementMode && (
         <div className="fixed inset-x-0 top-20 z-50 pointer-events-none px-4 flex justify-center">
-          <div className="pointer-events-auto bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
+          <div className="pointer-events-auto bg-[#fcf9f3]/98 border-2 border-amber-400/90 shadow-xl rounded-2xl px-4 py-3 space-y-2 text-xs text-stone-900 w-full max-w-2xl animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
@@ -2248,7 +2249,7 @@ export default function GalleryPage() {
                   }
                 : a
             );
-            saveArtistsToStorage(nextArtists, { exactArtworkArtistId: targetId });
+            saveArtistsToStorage(nextArtists);
             const updatedTarget = nextArtists.find((a) => a.id === targetId);
             // updateProfile()이 이미 본인(user.isArtist) artists 테이블을 갱신하므로 중복 DB 호출 방지
             if (updatedTarget && !updatedTarget.isUserRoom && !(selectedCharProfile.isSelf && user?.isArtist)) {
@@ -2262,7 +2263,11 @@ export default function GalleryPage() {
                 statement: updated.statement,
               });
             }
-            window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: updatedTarget }));
+            window.dispatchEvent(
+              new CustomEvent('oag-artists-updated', {
+                detail: updatedTarget ? { ...updatedTarget, __preserveArtworks: true } : undefined,
+              })
+            );
           }
           setSelectedCharProfile({
             ...selectedCharProfile,

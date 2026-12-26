@@ -508,23 +508,30 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       setSocialLists(remote);
     });
 
+    let followRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const onFriendsUpdated = () => {
       if (isSelf) {
         setSocialLists(getStoredUserSocialLists(user?.id));
       } else {
-        setSocialLists(buildFallbackLists());
-        fetchSocialListsForMemberFromSupabase({
-          userId: displayTarget.userId,
-          spaceId: displayTarget.id,
-        }).then((remote) => {
-          if (!cancelled && remote) setSocialLists(remote);
-        });
+        if (followRefreshTimer) clearTimeout(followRefreshTimer);
+        followRefreshTimer = setTimeout(() => {
+          followRefreshTimer = null;
+          if (cancelled) return;
+          setSocialLists(buildFallbackLists());
+          fetchSocialListsForMemberFromSupabase({
+            userId: displayTarget.userId,
+            spaceId: displayTarget.id,
+          }).then((remote) => {
+            if (!cancelled && remote) setSocialLists(remote);
+          });
+        }, 160);
       }
     };
     window.addEventListener('oag-friends-updated', onFriendsUpdated);
     window.addEventListener('oag-follows-updated', onFriendsUpdated);
     return () => {
       cancelled = true;
+      if (followRefreshTimer) clearTimeout(followRefreshTimer);
       window.removeEventListener('oag-friends-updated', onFriendsUpdated);
       window.removeEventListener('oag-follows-updated', onFriendsUpdated);
     };

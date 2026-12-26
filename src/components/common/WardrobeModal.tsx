@@ -166,13 +166,23 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
       glStateRef.current = state;
 
       let t = 0;
-      const animate = () => {
+      let lastFrameTs = 0;
+      const animate = (nowTs: number) => {
         if (!glStateRef.current || glStateRef.current !== state) return;
         state.rafId = requestAnimationFrame(animate);
-        t += 0.016;
+        if (document.hidden) {
+          lastFrameTs = nowTs;
+          return;
+        }
+        // Throttle idle preview turntable to ~30fps (60fps while dragging) so GPU load stays minimal over live 3D scene
+        const minStepMs = isDraggingRef.current ? 16 : 33;
+        if (lastFrameTs > 0 && nowTs - lastFrameTs < minStepMs) return;
+        const dt = lastFrameTs > 0 ? Math.min(0.08, (nowTs - lastFrameTs) / 1000) : 0.033;
+        lastFrameTs = nowTs;
+        t += dt;
         if (state.rig) {
           if (!isDraggingRef.current) {
-            yawRef.current += 0.004;
+            yawRef.current += dt * 0.25;
           }
           state.rig.characterGroup.rotation.y = yawRef.current;
           state.rig.girlBodyRoot.position.y = Math.sin(t * 2.1) * 0.005;
@@ -190,19 +200,27 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
         disposeObject3D(st.rig.characterGroup);
         st.rig = null;
       }
-      const nextRig = build3DCharacterRig(
-        {
-          id: user?.id || 'wardrobe_preview',
-          name: previewMetaRef.current.nickname,
-          nickname: previewMetaRef.current.nickname,
-          email: '',
-          phone: '',
-          coins: 0,
-          createdAt: '',
-          characterCustom: previewMetaRef.current.custom,
-        },
-        1.05
-      );
+      // Guard global ColorManagement=true so opening Wardrobe from Plaza/Cafe builds sRGB avatar textures accurately
+      const prevColorMgmt = THREE.ColorManagement.enabled;
+      THREE.ColorManagement.enabled = true;
+      let nextRig: ReturnType<typeof build3DCharacterRig>;
+      try {
+        nextRig = build3DCharacterRig(
+          {
+            id: user?.id || 'wardrobe_preview',
+            name: previewMetaRef.current.nickname,
+            nickname: previewMetaRef.current.nickname,
+            email: '',
+            phone: '',
+            coins: 0,
+            createdAt: '',
+            characterCustom: previewMetaRef.current.custom,
+          },
+          1.05
+        );
+      } finally {
+        THREE.ColorManagement.enabled = prevColorMgmt;
+      }
       nextRig.tagMesh.visible = false;
       nextRig.charSpeechBubbleMesh.visible = false;
       nextRig.characterGroup.rotation.y = yawRef.current;
@@ -224,6 +242,9 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
     }
     disposeObject3D(cur.scene);
     cur.renderer.dispose();
+    try {
+      cur.renderer.forceContextLoss();
+    } catch {}
   }, [isOpen]);
 
   useEffect(() => {
@@ -239,12 +260,15 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
       }
       disposeObject3D(cur.scene);
       cur.renderer.dispose();
+      try {
+        cur.renderer.forceContextLoss();
+      } catch {}
     };
   }, []);
 
   if (!isOpen || !user) return null;
 
-  const persistWardrobe = (nextWardrobe: CharacterWardrobeConfig, msg: string, costToDeduct = 0) => {
+  const persistWardrobe = async (nextWardrobe: CharacterWardrobeConfig, msg: string, costToDeduct = 0) => {
     setErrorNotice(null);
     const currentCoins = user.coins ?? 0;
     if (costToDeduct > 0 && currentCoins < costToDeduct) {
@@ -259,10 +283,17 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
       wardrobe: normalized,
     };
     const nextCoins = costToDeduct > 0 ? currentCoins - costToDeduct : currentCoins;
-    void updateProfile({
-      ...(costToDeduct > 0 ? { coins: nextCoins } : {}),
-      characterCustom: nextCharCustom,
-    });
+    const res = await updateProfile(
+      {
+        ...(costToDeduct > 0 ? { coins: nextCoins } : {}),
+        characterCustom: nextCharCustom,
+      },
+      { requireRemoteSuccess: costToDeduct > 0 }
+    );
+    if (res && !res.ok) {
+      setErrorNotice(res.error || '저장 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      return;
+    }
     setTryOnWardrobe(null);
     setPurchaseTarget(null);
     setNotice(msg);
@@ -329,7 +360,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 animate-fadeIn"
       onClick={onClose}
     >
       <div
@@ -662,7 +693,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({ isOpen, onClose })
         {/* Purchase Confirmation Dialog */}
         {purchaseTarget && (
           <div
-            className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn"
+            className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/55 animate-fadeIn"
             onClick={() => setPurchaseTarget(null)}
           >
             <div

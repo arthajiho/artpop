@@ -15,7 +15,6 @@ import { useUser } from '@/context/UserContext';
 import {
   CUBE_DECOR_CATEGORIES,
   CUBE_DECOR_ITEMS,
-  DEFAULT_CUBE_DECOR,
   normalizeCubeDecor,
 } from '@/lib/cubeDecorCatalog';
 import { CubeDecorItemIcon } from '@/components/artist/CubeDecorItemIcon';
@@ -1129,7 +1128,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     if (!myArtist) return;
     const deletedArtwork = myArtist.artworks.find((aw) => aw.id === artworkId);
     if (isSupabaseConfigured) {
-      const delRes = await deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl);
+      const delRes = await deleteArtworkFromSupabase(artworkId, deletedArtwork?.imageUrl, myArtist.id);
       if (!delRes.ok) {
         setDeleteConfirmArtId(null);
         setNotice(null);
@@ -1471,7 +1470,7 @@ export const ArtistStudioModal: React.FC<ArtistStudioModalProps> = ({
     return (
       <>
         <div className="fixed inset-x-0 top-20 z-50 pointer-events-none px-4 flex justify-center">
-          <div className="pointer-events-auto max-w-2xl bg-[#fcf9f3]/95 backdrop-blur-md border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900 animate-fadeIn">
+          <div className="pointer-events-auto max-w-2xl bg-[#fcf9f3]/98 border-2 border-amber-400/80 shadow-xl rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-stone-900 animate-fadeIn">
             <div className="flex items-center gap-1.5">
               <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
                 미리보기

@@ -74,6 +74,27 @@ import {
   requestArtpopScreenCapture,
   triggerCapturedImageDownload,
 } from '@/lib/screenCapture';
+import { serializeWardrobeVisualKey } from '@/lib/wardrobeShop';
+
+// Reusable singleton WebGLRenderer across WorldMap <-> Cube transitions (eliminates WebGL2 context churn & shader recompilation)
+let sharedWorldMapRenderer: THREE.WebGLRenderer | null = null;
+function acquireSharedWorldMapRenderer(): THREE.WebGLRenderer {
+  if (sharedWorldMapRenderer) {
+    try {
+      const gl = sharedWorldMapRenderer.getContext();
+      if (gl && !gl.isContextLost()) {
+        sharedWorldMapRenderer.renderLists.dispose();
+        return sharedWorldMapRenderer;
+      }
+    } catch {}
+    try {
+      sharedWorldMapRenderer.dispose();
+    } catch {}
+    sharedWorldMapRenderer = null;
+  }
+  sharedWorldMapRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  return sharedWorldMapRenderer;
+}
 
 const CharacterProfileModal = dynamic(
   () => import('./CharacterProfileModal').then((m) => m.CharacterProfileModal),
@@ -134,24 +155,6 @@ const MemoizedThreeViewport = React.memo(
 MemoizedThreeViewport.displayName = 'MemoizedThreeViewport';
 
 // 2. Memoized Static Building Nametag List & Roof Live Badges (Positioned via transform: translate3d without CSS transition)
-function getActiveOwnCubeIdsSet(): Set<string> {
-  const out = new Set<string>();
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('oag_active_artist_cubes_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          for (let i = 0; i < parsed.length; i++) {
-            if (typeof parsed[i] === 'string') out.add(parsed[i]);
-          }
-        }
-      }
-    } catch {}
-  }
-  return out;
-}
-
 interface BuildingTagsProps {
   artists: Artist[];
   liveCubeIdsKey: string;
@@ -164,7 +167,7 @@ interface BuildingTagsProps {
 const MemoizedBuildingTags = React.memo<BuildingTagsProps>(
   ({ artists, liveCubeIdsKey, cottageDomRefs, cottageLiveDomRefs, dragDistRef, onEnterGallery }) => {
     const activeCubeIds = useMemo(() => {
-      const merged = getActiveOwnCubeIdsSet();
+      const merged = new Set<string>();
       if (liveCubeIdsKey) {
         liveCubeIdsKey.split(',').forEach((id) => {
           if (id) merged.add(id);
@@ -453,6 +456,7 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
         } else {
           setSelectedCharProfile({
             id: friend.id,
+            userId: friend.userId,
             name: friend.name,
             buildingName: friend.buildingName,
             isUserRoom: friend.isUserRoom,
@@ -786,10 +790,14 @@ const MemoizedSearchPanel = React.memo<SearchPanelProps>(
                         }
                       : a
                   );
-                  saveArtistsToStorage(nextArtists, { exactArtworkArtistId: targetId });
+                  saveArtistsToStorage(nextArtists);
                   const updatedTarget = nextArtists.find((a) => a.id === targetId);
                   if (updatedTarget && !updatedTarget.isUserRoom) upsertArtistToSupabase(updatedTarget);
-                  window.dispatchEvent(new CustomEvent('oag-artists-updated', { detail: updatedTarget }));
+                  window.dispatchEvent(
+                    new CustomEvent('oag-artists-updated', {
+                      detail: updatedTarget ? { ...updatedTarget, __preserveArtworks: true } : undefined,
+                    })
+                  );
                 }
               }
               setSelectedCharProfile({
@@ -983,6 +991,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const selfTagUpdaterRef = useRef<((nextNickname: string) => void) | null>(null);
+  const selfRigUpdaterRef = useRef<((nextUser: typeof user) => void) | null>(null);
   const realtimeSyncRef = useRef<RealtimePositionController | null>(null);
   const selfProfileTargetRef = useRef<CharacterProfileTarget | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
@@ -1127,15 +1136,21 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
   );
   const latestUserRef = useRef(user);
   latestUserRef.current = user;
+  // Exclude characterCustom/wardrobe from main WebGL scene key so equipping/buying wardrobe NEVER tears down WorldMap!
   const userVisualKey = useMemo(
     () =>
       user
-        ? `${user.id}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
+        ? `${user.id}:${user.isArtist ? 1 : 0}:${user.artistId || ''}`
         : isGuest
         ? 'guest'
         : 'logged_out',
-    [user?.id, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
+    [user?.id, user?.isArtist, user?.artistId, isGuest]
   );
+  const selfAvatarVisualKey = useMemo(() => {
+    const cc = user?.characterCustom;
+    if (!user || !cc) return '';
+    return `${cc.gender}|${cc.hairStyle || ''}|${cc.skinColor}|${cc.eyeShape}|${serializeWardrobeVisualKey(cc.wardrobe)}`;
+  }, [user?.id, user?.characterCustom]);
 
   const clampZoom = useCallback((z: number) => Math.max(0.32, Math.min(1.8, Number(z.toFixed(3)))), []);
 
@@ -1437,12 +1452,15 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       zoomLabelRef.current.textContent = `${Math.round(initPct * 100)}%`;
     }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = acquireSharedWorldMapRenderer();
     const initMaxDpr = w <= 900 ? 1.25 : 1.5;
     renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, initMaxDpr)));
     renderer.setSize(w, h);
     const onWebglContextLost = (ev: Event) => {
       ev.preventDefault();
+      if (sharedWorldMapRenderer === renderer) {
+        sharedWorldMapRenderer = null;
+      }
     };
     const onWebglContextRestored = () => {
       if (!isSceneDisposed) {
@@ -1451,8 +1469,10 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     };
     renderer.domElement.addEventListener('webglcontextlost', onWebglContextLost, false);
     renderer.domElement.addEventListener('webglcontextrestored', onWebglContextRestored, false);
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    if (renderer.domElement.parentNode !== container) {
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+    }
 
     // Exact V3 AgX + sRGB + Sun (#F3DDB6 / 2.0) + Hemisphere (#D9E1E6 / #8F8A75 / 1.2) from ARTPOP_Lighting.json
     let activeLightingJson: SeoulLightingJson = DEFAULT_SEOUL_LIGHTING_JSON;
@@ -1788,7 +1808,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
     const resolvedSelfNick = activeSelfUser
       ? String(activeSelfUser.nickname || activeSelfUser.name || activeSelfUser.id || '').trim() || '회원'
       : '관람객';
-    const charRig = build3DCharacterRig(activeSelfUser, 1.0, { isSelf: true });
+    let charRig = build3DCharacterRig(activeSelfUser, 1.0, { isSelf: true });
     applySrgbToObjectTextures(charRig.characterGroup);
     charRig.characterGroup.position.set(charPosRef.current.x, 0, charPosRef.current.z);
     charRig.characterGroup.rotation.y = charPosRef.current.angle;
@@ -1819,6 +1839,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       return hitBox;
     };
 
+    let selfCharHitBox: THREE.Mesh | null = null;
     const myOwnArt = user
       ? artistsRef.current.find((a) => a.id === user.artistId || a.name === user.nickname || a.name === user.name)
       : undefined;
@@ -1843,8 +1864,36 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       };
       selfProfileTargetRef.current = selfProfileTarget;
-      registerCharacterRigForClick(charRig.characterGroup, selfProfileTarget);
+      selfCharHitBox = registerCharacterRigForClick(charRig.characterGroup, selfProfileTarget);
     }
+
+    // Hot-swap ONLY the self character rig in-place when wardrobe/avatar changes (0ms flicker, zero WebGL rebuild!)
+    selfRigUpdaterRef.current = (nextUser) => {
+      if (isSceneDisposed || !nextUser) return;
+      const prevPos = charRig.characterGroup.position.clone();
+      const prevRotY = charRig.characterGroup.rotation.y;
+      charRig.disposeSpeechTimer();
+      if (selfCharHitBox) {
+        clickableCharMeshesRef.current = clickableCharMeshesRef.current.filter((m) => m !== selfCharHitBox);
+        selfCharHitBox = null;
+      }
+      scene.remove(charRig.characterGroup);
+      disposeObject3D(charRig.characterGroup);
+      charRig = build3DCharacterRig(nextUser, 1.0, { isSelf: true });
+      applySrgbToObjectTextures(charRig.characterGroup);
+      charRig.characterGroup.position.copy(prevPos);
+      charRig.characterGroup.rotation.y = prevRotY;
+      scene.add(charRig.characterGroup);
+      showSpeechBubbleRef.current = charRig.showSpeechBubble;
+      selfTagUpdaterRef.current = charRig.updateNameTag;
+      const freshNick = String(nextUser.nickname || nextUser.name || nextUser.id || '').trim() || '회원';
+      charRig.updateNameTag(freshNick);
+      if (selfProfileTargetRef.current) {
+        selfProfileTargetRef.current.characterCustom = nextUser.characterCustom || DEFAULT_CHAR_CUSTOM;
+        selfCharHitBox = registerCharacterRigForClick(charRig.characterGroup, selfProfileTargetRef.current);
+      }
+      realtimeSyncRef.current?.updateCharacterCustom(nextUser.characterCustom);
+    };
 
     // Real-time multi-user position sync (65~95ms volatile Broadcast + Presence + 60fps Lerp Interpolation)
     interface RemotePeerRigEntry {
@@ -2093,7 +2142,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
           return true;
         }
       }
-      // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+      // Character-to-character collision (ES5-safe Map.forEach)
       const CHAR_COLLISION_RADIUS = 0.15;
       let blockedByPeer = false;
       remotePeers.forEach((peer) => {
@@ -2133,6 +2182,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       if (!isPointerDown) {
         const now = performance.now();
         if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
+        if (document.querySelector('.fixed.inset-0.z-50')) return;
         lastHoverCheckTime = now;
 
         if (
@@ -2447,9 +2497,11 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       let inputRight = 0;
       const keys = keysPressedRef.current;
       let activeKey = '';
-      keys.forEach((k) => {
-        activeKey = k;
-      });
+      if (keys.size > 0) {
+        keys.forEach((k) => {
+          activeKey = k;
+        });
+      }
       if (activeKey === 'w' || activeKey === 'arrowup') inputFwd = 1;
       else if (activeKey === 's' || activeKey === 'arrowdown') inputFwd = -1;
       else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
@@ -2617,7 +2669,9 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
         peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
         const peerShadowScale = Math.max(0.55, 1 - peerJy * 0.85);
-        peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
+        if (Math.abs(peer.rig.shadowMesh.scale.x - peerShadowScale) > 0.002) {
+          peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
+        }
 
         const pdx = peer.motion.curX - cPos.x;
         const pdz = peer.motion.curZ - cPos.z;
@@ -2856,6 +2910,7 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       showSpeechBubbleRef.current = null;
       broadcastChatRef.current = null;
       selfTagUpdaterRef.current = null;
+      selfRigUpdaterRef.current = null;
       realtimeSyncRef.current = null;
       selfProfileTargetRef.current = null;
       triggerJumpRef.current = null;
@@ -2874,12 +2929,26 @@ export const WorldMapCanvas: React.FC<WorldMapProps> = React.memo(({ artists }) 
       disposeObject3D(scene);
       charHitGeo.dispose();
       charHitMat.dispose();
-      renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onWebglContextRestored);
-      renderer.dispose();
-      container.innerHTML = '';
+      renderer.renderLists.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, [villageVisualKey, userVisualKey, playSfx, webglRestoreSeq]);
+
+  // In-place self character rig hot-swap when wardrobe or avatar changes (0ms flicker, zero full WorldMap rebuild!)
+  const prevSelfAvatarKeyRef = useRef(selfAvatarVisualKey);
+  useEffect(() => {
+    if (!selfAvatarVisualKey || selfAvatarVisualKey === prevSelfAvatarKeyRef.current) {
+      prevSelfAvatarKeyRef.current = selfAvatarVisualKey;
+      return;
+    }
+    prevSelfAvatarKeyRef.current = selfAvatarVisualKey;
+    if (latestUserRef.current) {
+      selfRigUpdaterRef.current?.(latestUserRef.current);
+    }
+  }, [selfAvatarVisualKey]);
 
   // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
   // Placed AFTER the main WebGL scene effect so WorldMap mounts & WebGL restores ALWAYS sync the latest logged-in nickname

@@ -106,7 +106,7 @@ export const ChatBarWithHistory = React.memo<ChatBarWithHistoryProps>(
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
           aria-label="최근 채팅 내역"
-          className={`h-[48px] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-xs border ${borderClassName} space-y-0.5 select-text`}
+          className={`h-[48px] overflow-y-auto overscroll-contain bg-white/95 px-3 py-1 rounded-xl shadow-xs border ${borderClassName} space-y-0.5 select-text`}
         >
           {history.length === 0 ? (
             <div className="h-full flex items-center text-[11px] text-stone-400">

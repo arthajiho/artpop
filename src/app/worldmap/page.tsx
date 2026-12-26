@@ -11,6 +11,7 @@ import {
 } from '@/lib/supabase';
 import { WorldMapCanvas } from '@/components/worldmap/WorldMapCanvas';
 import { useUser } from '@/context/UserContext';
+import { serializeWardrobeVisualKey } from '@/lib/wardrobeShop';
 
 export default function WorldMapPage() {
   const router = useRouter();
@@ -35,7 +36,7 @@ export default function WorldMapPage() {
       list
         .map(
           (a) =>
-            `${a.id}:${a.nickname || a.name}:${a.buildingName}:${a.buildingType}:${a.themeColor}:${a.plotCode || ''}:${a.coordinates?.x ?? 0},${a.coordinates?.y ?? 0}:${a.bio || ''}:${a.statement || ''}:${a.hideFromWorldMap ? 1 : 0}:${a.isUserRoom ? 1 : 0}:${a.characterCustom ? `${a.characterCustom.gender}${a.characterCustom.hairStyle || ''}${a.characterCustom.skinColor}${a.characterCustom.eyeShape}` : ''}`
+            `${a.id}:${a.nickname || a.name}:${a.buildingName}:${a.buildingType}:${a.themeColor}:${a.plotCode || ''}:${a.coordinates?.x ?? 0},${a.coordinates?.y ?? 0}:${a.bio || ''}:${a.statement || ''}:${a.hideFromWorldMap ? 1 : 0}:${a.isUserRoom ? 1 : 0}:${a.characterCustom ? `${a.characterCustom.gender}${a.characterCustom.hairStyle || ''}${a.characterCustom.skinColor}${a.characterCustom.eyeShape}:${serializeWardrobeVisualKey(a.characterCustom.wardrobe)}` : ''}:${a.cubeDecor ? `${a.cubeDecor.wallpaper || ''}/${a.cubeDecor.floor || ''}/${a.cubeDecor.lighting || ''}/${(a.cubeDecor.interior || []).join(',')}/${(a.cubeDecor.props || []).join(',')}` : ''}`
         )
         .join('|');
     let lastSig = buildSig(cached);

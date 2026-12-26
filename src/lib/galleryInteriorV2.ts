@@ -63,13 +63,20 @@ export function configureGalleryLightingV2(
   // Soft global fill
   rig.add(new THREE.HemisphereLight(tintHex !== undefined ? tintHex : 0xfffaf2, 0xd9d7d3, 1.1 * intensityScale));
 
-  // 4 horizontal 2.58m x 2.58m soft ceiling emitters wholly inside room bounds (no wall/ceiling clipping)
-  for (const x of [-1.35, 1.35]) {
-    for (const z of [-1.35, 1.35]) {
-      const light = new THREE.RectAreaLight(warmBase, 1.02 * intensityScale, 2.58, 2.58);
-      light.position.set(x, 2.94, z);
-      light.lookAt(x, 0, z);
-      rig.add(light);
+  // Soft ceiling emitters: 4 panels on desktop; 1 unified panel on mobile (cuts fragment LTC texture lookups by 75%)
+  if (mobile) {
+    const mobileCeil = new THREE.RectAreaLight(warmBase, 1.08 * intensityScale, 5.1, 5.1);
+    mobileCeil.position.set(0, 2.94, 0);
+    mobileCeil.lookAt(0, 0, 0);
+    rig.add(mobileCeil);
+  } else {
+    for (const x of [-1.35, 1.35]) {
+      for (const z of [-1.35, 1.35]) {
+        const light = new THREE.RectAreaLight(warmBase, 1.02 * intensityScale, 2.58, 2.58);
+        light.position.set(x, 2.94, z);
+        light.lookAt(x, 0, z);
+        rig.add(light);
+      }
     }
   }
 

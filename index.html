@@ -713,7 +713,7 @@
 
       <!-- Bottom Center: 2-Row Chat History + Korean-Default Character Live Chat Input Bar on Village Roadmap -->
       <div onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 min-w-[260px] z-30 flex flex-col gap-1.5">
-        <div id="worldMapChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
+        <div id="worldMapChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/95 px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
           <div class="h-full flex items-center text-[11px] text-stone-400">지난 대화가 여기에 표시돼요</div>
         </div>
         <form onsubmit="handleWorldMapChatSubmit(event)" class="flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
@@ -903,7 +903,7 @@
 
       <!-- Bottom Center: 2-Row Chat History + Korean-Default Character Live Chat Input Bar -->
       <div id="galleryChatBarForm" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()" class="absolute bottom-3 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-96 min-w-[260px] z-30 flex flex-col gap-1.5">
-        <div id="galleryChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
+        <div id="galleryChatHistoryBox" aria-label="최근 채팅 내역" onwheel="event.stopPropagation()" ontouchmove="event.stopPropagation()" class="h-[48px] overflow-y-auto overscroll-contain bg-white/95 px-3 py-1 rounded-xl shadow-xs border border-[#dfd4c5] space-y-0.5 select-text">
           <div class="h-full flex items-center text-[11px] text-stone-400">지난 대화가 여기에 표시돼요</div>
         </div>
         <form onsubmit="handleGalleryChatSubmit(event)" class="flex items-center gap-2 bg-white px-3 sm:px-3.5 py-2 rounded-2xl shadow-sm border border-[#dfd4c5]">
@@ -1774,7 +1774,7 @@
   </div>
 
   <!-- 9. MY WARDROBE MODAL (내 옷장 - 캐릭터 아이템 샵 & 착용) -->
-  <div id="modalWardrobe" onclick="closeWardrobeModalHtml()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-fadeIn">
+  <div id="modalWardrobe" onclick="closeWardrobeModalHtml()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 animate-fadeIn">
     <div onclick="event.stopPropagation()" class="relative w-full max-w-4xl max-h-[90vh] bg-[#fcf9f3] rounded-3xl shadow-2xl border border-[#dfd2be] flex flex-col overflow-hidden text-stone-900">
       <!-- Header -->
       <div class="px-5 sm:px-6 py-4 bg-[#f5efe6] border-b border-[#e3d2b9] flex items-center justify-between gap-3 flex-shrink-0">
@@ -1828,7 +1828,7 @@
       </div>
 
       <!-- Purchase Confirmation Overlay -->
-      <div id="wardrobePurchaseModal" onclick="closeWardrobePurchaseHtml()" class="hidden absolute inset-0 z-20 items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
+      <div id="wardrobePurchaseModal" onclick="closeWardrobePurchaseHtml()" class="hidden absolute inset-0 z-20 items-center justify-center p-4 bg-black/50 animate-fadeIn">
         <div onclick="event.stopPropagation()" class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-[#dfd2be] space-y-4 text-xs">
           <div class="space-y-1">
             <h3 class="text-sm font-bold text-[#4a3525]">캐릭터 아이템 구매</h3>
@@ -2439,7 +2439,6 @@
         roomId,
         peerId,
         userId,
-        characterCustom,
         initialPos,
         onPeerPosition,
         onPeerChat,
@@ -2454,6 +2453,8 @@
         try { prevDispose(); } catch (e) {}
       }
       let currentNickname = options.nickname || '관람객';
+      let currentCharacterCustom = options.characterCustom || null;
+      let lastResumeAt = 0;
 
       const BASE_THROTTLE_MS = 65;
       const JOIN_REPLY_DEBOUNCE_MS = 220;
@@ -2521,8 +2522,8 @@
           sentAt: Math.round((opts && opts.sampledAt) !== undefined ? opts.sampledAt : performance.now()),
           updatedAt: Date.now()
         };
-        if (includeMeta && characterCustom) {
-          payload.characterCustom = characterCustom;
+        if (includeMeta && currentCharacterCustom) {
+          payload.characterCustom = currentCharacterCustom;
         }
         return payload;
       };
@@ -2537,7 +2538,7 @@
         z: Number((Number.isFinite(lastSentZ) ? lastSentZ : 0).toFixed(3)),
         angle: Number((Number.isFinite(lastSentAngle) ? lastSentAngle : 0).toFixed(3)),
         isMoving: false,
-        characterCustom: characterCustom || null,
+        characterCustom: currentCharacterCustom || null,
         updatedAt: Date.now()
       });
 
@@ -2986,6 +2987,28 @@
         }
       };
 
+      const updateCharacterCustom = (nextCustom) => {
+        if (disposed || leaveSent) return;
+        currentCharacterCustom = nextCustom || null;
+        if (sbChannel && isSubscribed) {
+          trackPresence(sbChannel);
+        }
+        if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+          transmitNow(
+            {
+              x: lastSentX,
+              y: Number.isFinite(lastSentY) ? lastSentY : 0,
+              z: lastSentZ,
+              vx: lastSentMoving ? lastSentVx : 0,
+              vz: lastSentMoving ? lastSentVz : 0,
+              angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+              isMoving: lastSentMoving
+            },
+            { includeMeta: true }
+          );
+        }
+      };
+
       const leaveNowInternal = (recoverable = false) => {
         if (leaveSent && !recoverable) return;
         if (recoverable && softLeftForPageHide) return;
@@ -3057,17 +3080,22 @@
       // 모바일(iOS Safari/Android Chrome) 백그라운드·앱 전환 시 pagehide 발생 -> 복구 가능 퇴장으로 처리해 복귀 시 즉시 재연결
       const handlePageHide = () => leaveNowInternal(true);
       const handleBeforeUnload = () => leaveNowInternal(false);
-      const handleResume = () => {
+      const handleResume = (ev) => {
         if (disposed || leaveSent || document.hidden) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const isPriorityWake = ev && (ev.type === 'online' || ev.type === 'pageshow');
         sbEnsureRealtimeSocketConnected();
         if (softLeftForPageHide) {
           softLeftForPageHide = false;
           startSupabaseChannel();
           return;
         }
+        const now = Date.now();
         if (sbChannel && isSubscribed && sbIsRealtimeChannelHealthy(sbChannel)) {
+          if (!isPriorityWake && now - lastResumeAt < 4000) return;
+          lastResumeAt = now;
           syncFromPresenceState(sbChannel);
-          trackCurrentPresence(sbChannel);
+          if (isPriorityWake) trackPresence(sbChannel);
           if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
             transmitNow(
               {
@@ -3150,6 +3178,7 @@
         sendSponsorDeleteEvent,
         sendArtworkChangeEvent,
         updateNickname,
+        updateCharacterCustom,
         isPeerPresent: (id) => activePresencePeers.has(id),
         leaveNow,
         dispose
@@ -4497,6 +4526,9 @@
         }
         if (mapped) {
           const prevNick = String(currentUser.nickname || '').trim();
+          const prevWardrobeSig = typeof getWardrobeVisualKeyHtml === 'function'
+            ? getWardrobeVisualKeyHtml(currentUser.characterCustom?.wardrobe)
+            : JSON.stringify(currentUser.characterCustom?.wardrobe || {});
           const remoteNick = String(mapped.nickname || '').trim();
           const preservedNick =
             remoteNick && (remoteNick !== '관람객' || !prevNick || prevNick === '관람객')
@@ -4516,6 +4548,20 @@
             if (wmRealtimeSync && typeof wmRealtimeSync.updateNickname === 'function') wmRealtimeSync.updateNickname(resolvedSelfNick);
             if (gRealtimeSync && typeof gRealtimeSync.updateNickname === 'function') gRealtimeSync.updateNickname(resolvedSelfNick);
             if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
+          }
+          const nextWardrobeSig = typeof getWardrobeVisualKeyHtml === 'function'
+            ? getWardrobeVisualKeyHtml(currentUser.characterCustom?.wardrobe)
+            : JSON.stringify(currentUser.characterCustom?.wardrobe || {});
+          if (nextWardrobeSig !== prevWardrobeSig) {
+            if (typeof syncActiveSelfWardrobeRigsHtml === 'function') {
+              syncActiveSelfWardrobeRigsHtml(currentUser.characterCustom?.wardrobe);
+            }
+            if (wmRealtimeSync && typeof wmRealtimeSync.updateCharacterCustom === 'function') {
+              wmRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+            }
+            if (gRealtimeSync && typeof gRealtimeSync.updateCharacterCustom === 'function') {
+              gRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+            }
           }
           if (typeof syncOpenSelfModalsHtml === 'function') syncOpenSelfModalsHtml();
         }
@@ -4876,7 +4922,7 @@
     function getGalleryArtworksKey(artworksList) {
       if (!Array.isArray(artworksList) || artworksList.length === 0) return '';
       return artworksList
-        .map((aw) => `${aw.id}:${aw.title || ''}:${aw.medium || ''}:${aw.year || ''}:${aw.dimensions || ''}:${aw.desc || ''}:${aw.wall || ''}:${aw.wallPos ?? 0}:${aw.wallY ?? ''}:${aw.frameStyle || 'none'}:${aw.w ?? 0}x${aw.h ?? 0}:${String(aw.imageUrl || '')}`)
+        .map((aw) => `${aw.id}:${aw.title || ''}:${aw.medium || ''}:${aw.year || ''}:${aw.dimensions || ''}:${aw.desc || ''}:${aw.wall || ''}:${aw.wallPos ?? 0}:${aw.wallY ?? ''}:${aw.frameStyle || 'none'}:${aw.musicUrl || ''}:${aw.musicPlatform || ''}:${aw.isMusicArtwork ? 1 : 0}:${aw.w ?? 0}x${aw.h ?? 0}:${String(aw.imageUrl || '')}`)
         .join('|');
     }
 
@@ -4965,13 +5011,14 @@
             if (refreshed) {
               const prevPosterSig = `${currentArtist.name || ''}|${currentArtist.nickname || ''}|${currentArtist.buildingName || ''}|${currentArtist.bio || ''}|${currentArtist.statement || ''}`;
               const nextPosterSig = `${refreshed.name || ''}|${refreshed.nickname || ''}|${refreshed.buildingName || ''}|${refreshed.bio || ''}|${refreshed.statement || ''}`;
-              // Preserve hydrated artworks from currentArtist when directory refresh omits artworks
+              // Preserve hydrated artworks from currentArtist ONLY when directory refresh omitted artworks
               const mergedRefreshed = {
                 ...refreshed,
-                artworks:
-                  Array.isArray(refreshed.artworks) && refreshed.artworks.length > 0
-                    ? refreshed.artworks
-                    : (Array.isArray(currentArtist.artworks) ? currentArtist.artworks : [])
+                artworks: includeArtworks
+                  ? (Array.isArray(refreshed.artworks) ? refreshed.artworks : [])
+                  : (Array.isArray(refreshed.artworks) && refreshed.artworks.length > 0
+                      ? refreshed.artworks
+                      : (Array.isArray(currentArtist.artworks) ? currentArtist.artworks : []))
               };
               currentArtist = mergedRefreshed;
               refreshGalleryHeaderAndStrip(currentArtist);
@@ -6369,7 +6416,7 @@
       // 3) Keep open self CharacterProfile modal synced
       const cpEl = document.getElementById('modalCharProfile');
       if (cpEl && !cpEl.classList.contains('hidden') && currentCharProfileTarget && currentCharProfileTarget._isSelf) {
-        const nickEl = document.getElementById('cpName');
+        const nickEl = document.getElementById('cpNickname');
         const bldEl = document.getElementById('cpBuildingName');
         const bioEl = document.getElementById('cpBio');
         const stmtEl = document.getElementById('cpStatement');
@@ -6377,6 +6424,14 @@
         if (bldEl && currentUser.buildingName) bldEl.innerText = currentUser.buildingName;
         if (bioEl && currentUser.bio !== undefined) bioEl.innerText = currentUser.bio || '아직 등록된 프로필 소개가 없습니다.';
         if (stmtEl && currentUser.statement !== undefined) stmtEl.innerText = currentUser.statement || '방문을 환영합니다!';
+        if (typeof renderCharProfilePreview === 'function') {
+          renderCharProfilePreview(currentUser.characterCustom);
+        }
+      }
+      // 4) Keep open Wardrobe modal synced across devices
+      const wardrobeEl = document.getElementById('modalWardrobe');
+      if (wardrobeEl && !wardrobeEl.classList.contains('hidden') && typeof renderWardrobeModalHtml === 'function') {
+        renderWardrobeModalHtml();
       }
     }
 
@@ -6402,8 +6457,8 @@
         currentArtist &&
         sbNormalizeArtistUuid(currentArtist.id) === sbNormalizeArtistUuid(updatedArt.id)
       ) {
-        const bioEl = document.getElementById('statementBio');
-        const textEl = document.getElementById('statementText');
+        const bioEl = document.getElementById('stBio');
+        const textEl = document.getElementById('stText');
         if (bioEl) bioEl.innerText = updatedArt.bio || '';
         if (textEl) textEl.innerText = updatedArt.statement || '';
       }
@@ -6414,7 +6469,7 @@
         currentCharProfileTarget &&
         sbNormalizeArtistUuid(currentCharProfileTarget.id || '') === sbNormalizeArtistUuid(updatedArt.id)
       ) {
-        const nickEl = document.getElementById('cpName');
+        const nickEl = document.getElementById('cpNickname');
         const bldEl = document.getElementById('cpBuildingName');
         const bioEl = document.getElementById('cpBio');
         const stmtEl = document.getElementById('cpStatement');
@@ -6425,12 +6480,17 @@
       }
     }
 
+    let sbLastRealtimeResumeAt = 0;
     function sbHandleRealtimeResume(ev) {
       if (!sbClient || document.hidden) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const isPriorityWake = ev && (ev.type === 'online' || ev.type === 'pageshow');
       sbEnsureRealtimeSocketConnected();
-      if (typeof sbFlushUnsyncedSponsorships === 'function') sbFlushUnsyncedSponsorships();
-      if (!sbMainRealtimeChannel || !sbMainRealtimeSubscribed || !sbIsRealtimeChannelHealthy(sbMainRealtimeChannel)) {
+      const unhealthy = !sbMainRealtimeChannel || !sbMainRealtimeSubscribed || !sbIsRealtimeChannelHealthy(sbMainRealtimeChannel);
+      const now = Date.now();
+      if (!isPriorityWake && !unhealthy && now - sbLastRealtimeResumeAt < 10000) return;
+      sbLastRealtimeResumeAt = now;
+      if (unhealthy) {
         sbStartRealtimeSubscriptions();
       }
       if (typeof sbHydrateProfiles === 'function') sbHydrateProfiles();
@@ -6513,6 +6573,7 @@
         const applySelfRealtimeUserPatch = (syncedPatch) => {
           if (!currentUser || !syncedPatch) return;
           const prevNick = String(currentUser.nickname || '').trim();
+          const prevWardrobeSig = JSON.stringify(currentUser.characterCustom?.wardrobe || null);
           const remoteNick = String(syncedPatch.nickname || '').trim();
           const preservedNick =
             remoteNick && (remoteNick !== '관람객' || !prevNick || prevNick === '관람객')
@@ -6523,12 +6584,16 @@
           if (idx >= 0) users[idx] = { ...users[idx], ...currentUser };
           try { localStorage.setItem('art_users_v5', JSON.stringify(users)); } catch (e) {}
           try { sessionStorage.setItem('art_current_user_v5', JSON.stringify(currentUser)); } catch (e) {}
-          // Immediately sync myArt.cubeDecor in artists[] so Studio Shop/Storage never sees a stale window
-          if (currentUser.artistId && currentUser.cubeDecor) {
+          // Immediately sync myArt.cubeDecor & characterCustom in artists[] so Studio Shop/Storage never sees a stale window
+          if (currentUser.artistId && (currentUser.cubeDecor || currentUser.characterCustom)) {
             const myAid = sbNormalizeArtistUuid(currentUser.artistId);
             const myArtIdx = artists.findIndex(a => sbNormalizeArtistUuid(a.id) === myAid);
             if (myArtIdx >= 0) {
-              artists[myArtIdx] = { ...artists[myArtIdx], cubeDecor: currentUser.cubeDecor };
+              artists[myArtIdx] = {
+                ...artists[myArtIdx],
+                ...(currentUser.cubeDecor ? { cubeDecor: currentUser.cubeDecor } : {}),
+                ...(currentUser.characterCustom ? { characterCustom: currentUser.characterCustom } : {})
+              };
             }
           }
           updateUserUI();
@@ -6543,6 +6608,18 @@
               gRealtimeSync.updateNickname(resolvedSelfNick);
             }
             if (typeof sbStartGlobalOnlinePresence === 'function') sbStartGlobalOnlinePresence(currentUser);
+          }
+          const nextWardrobeSig = JSON.stringify(currentUser.characterCustom?.wardrobe || null);
+          if (nextWardrobeSig !== prevWardrobeSig) {
+            if (typeof syncActiveSelfWardrobeRigsHtml === 'function') {
+              syncActiveSelfWardrobeRigsHtml(currentUser.characterCustom?.wardrobe || {});
+            }
+            if (wmRealtimeSync && typeof wmRealtimeSync.updateCharacterCustom === 'function') {
+              wmRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+            }
+            if (gRealtimeSync && typeof gRealtimeSync.updateCharacterCustom === 'function') {
+              gRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+            }
           }
           if (typeof syncOpenSelfModalsHtml === 'function') syncOpenSelfModalsHtml();
         };
@@ -6562,14 +6639,28 @@
               scheduleArtistsSync();
               return;
             }
+            // Pre-compute visual diff BEFORE self patch mutates artists[] so Device B never swallows Device A's cubeDecor/wardrobe changes!
+            const changedCubeId = payload.new && payload.new.cube_id ? sbNormalizeArtistUuid(payload.new.cube_id) : '';
+            let cubeVisualChanged = false;
+            if (changedCubeId) {
+              const cachedCube = artists.find(a => a.id === changedCubeId);
+              const nextCube = sbProfileRowToUserRoom(payload.new);
+              cubeVisualChanged = !cachedCube ||
+                cachedCube.name !== nextCube.name ||
+                cachedCube.nickname !== nextCube.nickname ||
+                cachedCube.buildingName !== nextCube.buildingName ||
+                cachedCube.bio !== nextCube.bio ||
+                cachedCube.statement !== nextCube.statement ||
+                JSON.stringify(cachedCube.characterCustom || null) !== JSON.stringify(nextCube.characterCustom || null) ||
+                JSON.stringify(cachedCube.cubeDecor || null) !== JSON.stringify(nextCube.cubeDecor || null);
+            }
             // 로그인한 일반 회원 본인 행만 반영 (타인 개인정보 로컬 저장 차단)
             if (currentUser && !currentUser.isArtist && payload.new && payload.new.user_id === currentUser.id) {
               const synced = sbRowToUser(payload.new);
               applySelfRealtimeUserPatch(synced);
             }
             // 일반 유저 큐브의 공개 정보(이름/소개/인테리어/캐릭터)가 수정·생성되면 즉시 반영
-            if (payload.new && payload.new.cube_id) {
-              const changedCubeId = sbNormalizeArtistUuid(payload.new.cube_id);
+            if (changedCubeId) {
               sbSingleArtistCache.delete(changedCubeId);
               if (
                 currentArtist &&
@@ -6578,19 +6669,8 @@
                 !document.getElementById('viewGallery')?.classList.contains('hidden')
               ) {
                 scheduleSingleArtistSync(changedCubeId);
-              } else {
-                const cachedCube = artists.find(a => a.id === changedCubeId);
-                const nextCube = sbProfileRowToUserRoom(payload.new);
-                const changed = !cachedCube ||
-                  cachedCube.name !== nextCube.name ||
-                  cachedCube.nickname !== nextCube.nickname ||
-                  cachedCube.buildingName !== nextCube.buildingName ||
-                  cachedCube.bio !== nextCube.bio ||
-                  cachedCube.statement !== nextCube.statement ||
-                  JSON.stringify(cachedCube.cubeDecor || null) !== JSON.stringify(nextCube.cubeDecor || null);
-                if (changed) {
-                  scheduleArtistsSync();
-                }
+              } else if (cubeVisualChanged) {
+                scheduleArtistsSync();
               }
             }
           })
@@ -6606,23 +6686,23 @@
               scheduleArtistsSync();
               return;
             }
-            // 로그인한 작가 회원 본인의 코인/다이아/프로필 변경은 즉시 UI 반영
+            // Compute visual diff BEFORE applySelfRealtimeUserPatch mutates artists[] so self cubeDecor edits from another device ALWAYS refresh the live 3D cube!
+            const rowId = payload.new?.id ? sbNormalizeArtistUuid(payload.new.id) : '';
+            const prevCachedArtist = rowId ? (sbSingleArtistCache.get(rowId) || artists.find(a => a.id === rowId)) : null;
+            const artistVisualChanged = !prevCachedArtist || !payload.new || sbHasArtistVisualChanged(prevCachedArtist, payload.new);
+            // 로그인한 작가 회원 본인의 코인/다이아/프로필/옷장 변경은 즉시 UI 반영
             if (currentUser && currentUser.isArtist && payload.new && payload.new.user_id === currentUser.id) {
               const syncedArtistUser = sbArtistMemberRowToUser(payload.new);
               applySelfRealtimeUserPatch(syncedArtistUser);
             }
             // 방문자 수/코인/다이아 등 비시각 컬럼 변경만으로 전체 DB 재조회 및 3D 월드맵 재빌드 방지
-            const rowId = payload.new?.id ? sbNormalizeArtistUuid(payload.new.id) : '';
-            if (payload.eventType === 'UPDATE' && payload.new) {
-              const cached = sbSingleArtistCache.get(rowId) || artists.find(a => a.id === rowId);
-              if (cached && !sbHasArtistVisualChanged(cached, payload.new)) {
-                const nextVisitors = Number(payload.new.visitor_count ?? cached.visitors);
-                if (nextVisitors !== cached.visitors) {
-                  cached.visitors = nextVisitors;
-                  saveArtistsData();
-                }
-                return;
+            if (payload.eventType === 'UPDATE' && payload.new && prevCachedArtist && !artistVisualChanged) {
+              const nextVisitors = Number(payload.new.visitor_count ?? prevCachedArtist.visitors);
+              if (nextVisitors !== prevCachedArtist.visitors) {
+                prevCachedArtist.visitors = nextVisitors;
+                saveArtistsData();
               }
+              return;
             }
             // 현재 입장 중인 작가 큐브의 설정(인테리어/소개/이름 등)이 변경되면 즉시 단건 동기화
             if (
@@ -6747,11 +6827,10 @@
             };
           } catch (e) {}
         }
-        let sbSafetySyncTicks = 0;
+        // WebSocket이 단절된 경우에만 자동 복구 및 캐치업 (정상 Realtime 연결 중 불필요한 15~30초 주기 폴링 제거)
         sbRealtimeSafetyInterval = setInterval(() => {
           if (document.hidden) return;
           if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-          sbSafetySyncTicks += 1;
           if (!sbIsRealtimeChannelHealthy(sbMainRealtimeChannel)) {
             sbEnsureRealtimeSocketConnected();
             sbStartRealtimeSubscriptions();
@@ -6760,23 +6839,16 @@
               const curAid = sbNormalizeArtistUuid(currentArtist.id);
               sbSingleArtistCache.delete(curAid);
               sbHydrateSingleArtist(curAid);
+              const refreshLimit = Math.max(
+                SB_SPONSORSHIP_PAGE_LIMIT,
+                guestbookNextOffsetByArtist[curAid] || SB_SPONSORSHIP_PAGE_LIMIT
+              );
+              sbHydrateSponsorships(curAid, { offset: 0, limit: refreshLimit });
             } else if (typeof sbHydrateArtists === 'function') {
               sbHydrateArtists(true);
             }
-          } else if (sbSafetySyncTicks % 2 === 0 && currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
-            const curAid = sbNormalizeArtistUuid(currentArtist.id);
-            sbSingleArtistCache.delete(curAid);
-            sbHydrateSingleArtist(curAid);
           }
-          if (currentArtist && !document.getElementById('viewGallery')?.classList.contains('hidden')) {
-            const curAid = sbNormalizeArtistUuid(currentArtist.id);
-            const refreshLimit = Math.max(
-              SB_SPONSORSHIP_PAGE_LIMIT,
-              guestbookNextOffsetByArtist[curAid] || SB_SPONSORSHIP_PAGE_LIMIT
-            );
-            sbHydrateSponsorships(curAid, { offset: 0, limit: refreshLimit });
-          }
-        }, 15000);
+        }, 20000);
       } catch (e) {}
     }
 
@@ -9008,11 +9080,40 @@
       if (window.__ARTPOP_DETAILED_TREE_GEOS_V2__) {
         try {
           Object.values(window.__ARTPOP_DETAILED_TREE_GEOS_V2__).forEach((g) => {
-            if (g && typeof g.dispose === 'function') g.dispose();
+            if (Array.isArray(g)) {
+              g.forEach((sub) => { if (sub && typeof sub.dispose === 'function') sub.dispose(); });
+            } else if (g && typeof g.dispose === 'function') {
+              g.dispose();
+            }
           });
         } catch (e) {}
       }
       window.__ARTPOP_DETAILED_TREE_GEOS_V2__ = null;
+      if (window.__ARTPOP_DETAILED_PLANT_GEOS__) {
+        try {
+          Object.values(window.__ARTPOP_DETAILED_PLANT_GEOS__).forEach((g) => {
+            if (Array.isArray(g)) g.forEach((sub) => { if (sub && typeof sub.dispose === 'function') sub.dispose(); });
+            else if (g && typeof g.dispose === 'function') g.dispose();
+          });
+        } catch (e) {}
+        window.__ARTPOP_DETAILED_PLANT_GEOS__ = null;
+      }
+      if (window.__ARTPOP_BACKLESS_BENCH_GEOS__) {
+        try {
+          Object.values(window.__ARTPOP_BACKLESS_BENCH_GEOS__).forEach((g) => {
+            if (g && typeof g.dispose === 'function') g.dispose();
+          });
+        } catch (e) {}
+        window.__ARTPOP_BACKLESS_BENCH_GEOS__ = null;
+      }
+      if (window.__ARTPOP_SEOUL_EXTERIOR_TEX_CACHE__) {
+        try {
+          Object.values(window.__ARTPOP_SEOUL_EXTERIOR_TEX_CACHE__).forEach((tex) => {
+            if (tex && typeof tex.dispose === 'function') tex.dispose();
+          });
+        } catch (e) {}
+        window.__ARTPOP_SEOUL_EXTERIOR_TEX_CACHE__ = null;
+      }
       if (window.__ARTPOP_DOOR_SLIM_TEMPLATE__) {
         try {
           unmarkSharedTreeHtml(window.__ARTPOP_DOOR_SLIM_TEMPLATE__);
@@ -9025,11 +9126,23 @@
         try { window.__ARTPOP_SHARED_DRACO_HTML__.dispose(); } catch (e) {}
         window.__ARTPOP_SHARED_DRACO_HTML__ = null;
       }
+      if (window.__ARTPOP_SHARED_JS_DRACO_HTML__) {
+        try { window.__ARTPOP_SHARED_JS_DRACO_HTML__.dispose(); } catch (e) {}
+        window.__ARTPOP_SHARED_JS_DRACO_HTML__ = null;
+      }
+      if (window.__artpopSelfWardrobeSyncers) {
+        window.__artpopSelfWardrobeSyncers.clear();
+      }
+      if (typeof disposeWardrobe3DPreviewHtml === 'function') {
+        disposeWardrobe3DPreviewHtml();
+      }
+      if (window._wmVisibilityHandler) {
+        document.removeEventListener('visibilitychange', window._wmVisibilityHandler);
+        window._wmVisibilityHandler = null;
+      }
+      wmClickableBuildingsInstMesh = null;
+      wmClickableBuildingEntries = [];
       try {
-        sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
-        sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
-        sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
-        sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
         sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
       } catch (e) {}
       sbSingleArtistCache.clear();
@@ -9470,6 +9583,9 @@
     function logout() {
       playTone('click');
       const prevUser = currentUser;
+      if (typeof MODAL_OVERLAY_IDS !== 'undefined') {
+        MODAL_OVERLAY_IDS.forEach((mId) => document.getElementById(mId)?.classList.add('hidden'));
+      }
       disposeAll3DScenesOnLogout(prevUser);
       clearAllPressedKeys();
       resetWorldMapReturnState();
@@ -10505,6 +10621,7 @@
           if (!wmIsPointerDown) {
             const now = performance.now();
             if (now - lastHoverTime < 55 || keysPressedSet.size > 0) return;
+            if (typeof isAnyGalleryModalOpen === 'function' && isAnyGalleryModalOpen()) return;
             lastHoverTime = now;
             if (
               wmCamera &&
@@ -14700,12 +14817,18 @@
           .join('|') +
         '__' +
         (currentUser
-          ? `${currentUser.id}:${currentUser.isArtist ? 1 : 0}:${currentUser.artistId || ''}:${JSON.stringify(currentUser.characterCustom || null)}`
+          ? (() => {
+              const cc = currentUser.characterCustom || {};
+              return `${currentUser.id}:${currentUser.isArtist ? 1 : 0}:${currentUser.artistId || ''}:${cc.gender || ''}|${cc.hairStyle || ''}|${cc.skinColor || ''}|${cc.eyeShape || ''}`;
+            })()
           : 'guest');
 
       if (wmScene && wmRenderer && nextVisualKey === wmLastVisualKey) {
-        if (wmResizeHandler) wmResizeHandler();
-        if (wmResumeLoopFn) wmResumeLoopFn();
+        // Avoid resizing WebGL backbuffer or wiping remote peers when WorldMap loop is already actively running!
+        if (!wmAnimFrameId) {
+          if (wmResizeHandler) wmResizeHandler();
+          if (wmResumeLoopFn) wmResumeLoopFn();
+        }
       } else {
         wmLastVisualKey = nextVisualKey;
         initOrUpdate3DWorldMap(list);
@@ -14748,8 +14871,8 @@
             }">
               ${art.plotCode && !art.isPlaza && !art.isUserRoom ? '<span class="mr-1.5 text-[9px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-amber-200 border border-white/25">' + art.plotCode + '</span>' : ''}
               ${(() => {
-                const pLbl = art.isPlaza ? '아트팝' : art.isCafe ? art.name : (art.nickname || art.name);
-                const sLbl = art.isPlaza ? '아트팝 시티 광장' : art.buildingName;
+                const pLbl = escapeChatHtmlText(art.isPlaza ? '아트팝' : art.isCafe ? art.name : (art.nickname || art.name));
+                const sLbl = escapeChatHtmlText(art.isPlaza ? '아트팝 시티 광장' : art.buildingName);
                 return `<span class="text-white">${pLbl}</span>` + (sLbl && sLbl !== pLbl ? `<span class="text-[#e0b987] text-[9px] mx-1.5">|</span><span class="text-amber-100/90 text-[10px]">${sLbl}</span>` : '');
               })()}
               <span class="ml-2 text-[9px] bg-amber-300 text-[#3e2613] px-2 py-0.5 rounded-full font-extrabold">입장 ➔</span>
@@ -15057,7 +15180,11 @@
       'modalCharProfile',
       'modalMonthlyRanking',
       'modalFriends',
-      'modalWithdrawConfirm'
+      'modalWithdrawConfirm',
+      'modalWardrobe',
+      'modalScreenCapture',
+      'modalArtworkDeleteConfirm',
+      'modalCubePurchaseConfirm'
     ];
 
     function isAnyGalleryModalOpen() {
@@ -16995,6 +17122,19 @@
             mat.map.needsUpdate = true;
           }
           if (linearizeColors && mat.color && !mat.userData.__srgbLin) {
+            // Never mutate globally shared materials (e.g. wardrobeSharedMatHtml) in-place across linear & sRGB scenes
+            if (mat.userData && mat.userData.shared) {
+              const linClone = mat.clone();
+              linClone.color.convertSRGBToLinear();
+              if (linClone.emissive && (linClone.emissive.r > 0 || linClone.emissive.g > 0 || linClone.emissive.b > 0)) {
+                linClone.emissive.convertSRGBToLinear();
+              }
+              linClone.userData = { ...mat.userData, shared: false, __srgbLin: true };
+              linClone.needsUpdate = true;
+              if (Array.isArray(obj.material)) obj.material[i] = linClone;
+              else obj.material = linClone;
+              continue;
+            }
             mat.color.convertSRGBToLinear();
             if (mat.emissive && (mat.emissive.r > 0 || mat.emissive.g > 0 || mat.emissive.b > 0)) {
               mat.emissive.convertSRGBToLinear();
@@ -19246,19 +19386,9 @@
             if (!child.isMesh) return;
             child.castShadow = false;
             child.receiveShadow = true;
-            if (!clickableMeshes.some(o => o.mesh === child)) {
-              clickableMeshes.push({ mesh: child, type: 'door', data: null });
-            }
           });
+          // Keep lightweight single-box ivoryDoorHitbox in clickableMeshes instead of raycasting all GLB sub-meshes
           doorGroup.add(doorModel);
-          if (ivoryDoorHitbox) {
-            const hbIdx = clickableMeshes.findIndex(o => o.mesh === ivoryDoorHitbox);
-            if (hbIdx >= 0) clickableMeshes.splice(hbIdx, 1);
-            doorGroup.remove(ivoryDoorHitbox);
-            ivoryDoorHitbox.geometry.dispose();
-            ivoryDoorHitbox.material.dispose();
-            ivoryDoorHitbox = null;
-          }
         };
 
         const onIvoryDoorError = () => {
@@ -19648,8 +19778,36 @@
             if (peer.rig && typeof peer.rig.updateNameTag === 'function') peer.rig.updateNameTag(payload.nickname);
             if (peer.profileObj) peer.profileObj.name = payload.nickname;
           }
-          if (payload.characterCustom && peer.profileObj && peer.profileObj.characterCustom !== payload.characterCustom) {
-            peer.profileObj.characterCustom = payload.characterCustom;
+          if (payload.characterCustom) {
+            const nextCustomSig = JSON.stringify(payload.characterCustom || null);
+            const prevCustomSig = peer.charCustomSig || JSON.stringify(peer.profileObj?.characterCustom || null);
+            if (nextCustomSig !== prevCustomSig && !peer.isGuest) {
+              peer.charCustomSig = nextCustomSig;
+              if (peer.profileObj) peer.profileObj.characterCustom = payload.characterCustom;
+              const prevPos = peer.rig.characterGroup.position.clone();
+              const prevRotY = peer.rig.characterGroup.rotation.y;
+              const hbIdx = clickableMeshes.findIndex(o => o.mesh === peer.hitBox);
+              if (hbIdx >= 0) clickableMeshes.splice(hbIdx, 1);
+              activeGallerySceneRef.remove(peer.rig.characterGroup);
+              disposeThreeObject(peer.rig.characterGroup);
+              const nextRig = build3DMapleCharacterAndCatRig(
+                1.0,
+                payload.characterCustom,
+                false,
+                peer.nickname || '관람객',
+                { forceGuest: false, isLinearOutput: !isCustomCube }
+              );
+              if (isCustomCube) applySrgbToProceduralTreeHtml(nextRig.characterGroup, true);
+              nextRig.characterGroup.position.copy(prevPos);
+              nextRig.characterGroup.rotation.y = prevRotY;
+              const nextHit = new THREE.Mesh(gPeerHitGeo, gPeerHitMat);
+              nextHit.position.set(0, 0.45, 0);
+              nextRig.characterGroup.add(nextHit);
+              activeGallerySceneRef.add(nextRig.characterGroup);
+              clickableMeshes.push({ mesh: nextHit, type: 'character', data: peer.profileObj });
+              peer.rig = nextRig;
+              peer.hitBox = nextHit;
+            }
           }
           sbPushPeerMotionSnapshot(peer.motion, payload, 0, nowPerf);
           peer.lastSeen = nowPerf;
@@ -19971,24 +20129,25 @@
               lbCtx.fillStyle = '#fcfaf7';
               lbCtx.fillRect(0, 0, 256, 80);
               lbCtx.textAlign = 'center';
+              const plaqueAuthor = curArtist.nickname || curArtist.name || '';
               if (cleanTitle && cleanMedium) {
                 lbCtx.fillStyle = '#292524';
                 lbCtx.font = 'bold 17px sans-serif';
                 lbCtx.fillText(cleanTitle.slice(0, 18), 128, 30);
                 lbCtx.fillStyle = '#78716c';
                 lbCtx.font = '13px sans-serif';
-                lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 54);
+                lbCtx.fillText(`${plaqueAuthor}  •  ${cleanMedium}`, 128, 54);
               } else if (cleanTitle) {
                 lbCtx.fillStyle = '#292524';
                 lbCtx.font = 'bold 17px sans-serif';
                 lbCtx.fillText(cleanTitle.slice(0, 18), 128, 34);
                 lbCtx.fillStyle = '#78716c';
                 lbCtx.font = '13px sans-serif';
-                lbCtx.fillText(curArtist.name, 128, 56);
+                lbCtx.fillText(plaqueAuthor, 128, 56);
               } else {
                 lbCtx.fillStyle = '#78716c';
                 lbCtx.font = '14px sans-serif';
-                lbCtx.fillText(`${curArtist.name}  •  ${cleanMedium}`, 128, 46);
+                lbCtx.fillText(`${plaqueAuthor}  •  ${cleanMedium}`, 128, 46);
               }
               const labelTex = new THREE.CanvasTexture(labelCv);
               if (isCustomCube) labelTex.encoding = THREE.sRGBEncoding;
@@ -23407,6 +23566,7 @@
       const newNote = {
         id: sbGenerateUuid(),
         type: 'guestbook',
+        itemEmoji: '📖',
         sender: senderName,
         artworkTitle: '방명록',
         message: msg,
@@ -25395,6 +25555,9 @@
       }
       const initWallPos = Number((resolvedSpot.u / STUDIO_WALL_SCALE).toFixed(3));
 
+      const draftPendingFile = studioPendingWebpFile || null;
+      const draftBlobUrl = draftPendingFile ? URL.createObjectURL(draftPendingFile) : null;
+
       const nextArtwork = {
         ...(existingTarget || {}),
         id: studioEditingArtworkId || ('art-' + Date.now()),
@@ -25403,7 +25566,7 @@
         medium: (document.getElementById('stArtMedium')?.value || '').trim(),
         dimensions: `${wCm} x ${hCm} cm`,
         desc: (document.getElementById('stArtDesc')?.value || '').trim(),
-        imageUrl: studioPendingWebpFile ? (studioPendingBlobUrl || existingTarget?.imageUrl || '') : manualImgUrl,
+        imageUrl: draftPendingFile ? (draftBlobUrl || studioPendingBlobUrl || existingTarget?.imageUrl || '') : manualImgUrl,
         wall: initWall,
         wallPos: initWallPos,
         w,
@@ -25412,9 +25575,6 @@
         ...(isMusicMode ? { musicUrl: normalizedMusicUrl, musicPlatform: normalizedMusicPlatform, isMusicArtwork: true } : {}),
         sponsorships: existingTarget?.sponsorships || { postit: 0, bouquet: 0, pot: 0, coffee: 0, paint: 0, wreath: 0, teddy: 0, monstera: 0, guestbook: 0 }
       };
-
-      const draftPendingFile = studioPendingWebpFile || null;
-      const draftBlobUrl = draftPendingFile ? URL.createObjectURL(draftPendingFile) : null;
 
       startArtworkPlacementModeHtml({
         mode: isEdit ? 'edit' : 'create',
@@ -25869,9 +26029,10 @@
           const wPct = (awW / STUDIO_CUBE_W) * 100;
           const hPct = (awH / STUDIO_CUBE_H) * 100;
           const bPct = ((awY - awH / 2) / STUDIO_CUBE_H) * 100;
+          const thumbSrc = aw.imageUrl || (typeof sbIsMusicArtworkItem === 'function' && sbIsMusicArtworkItem(aw, myArt) ? sbGetDefaultLpDataUrl() : '');
           return `
             <div style="left:${leftPct}%; width:${wPct}%; bottom:${bPct}%; height:${hPct}%; transform:translateX(-50%);" class="absolute bg-white border border-stone-400 shadow-xs overflow-hidden pointer-events-none opacity-85">
-              <img src="${aw.imageUrl}" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+              ${thumbSrc ? `<img src="${thumbSrc}" loading="lazy" decoding="async" class="w-full h-full object-cover" />` : `<div class="w-full h-full bg-stone-200"></div>`}
             </div>
           `;
         }).join('');
@@ -26623,11 +26784,13 @@
         } catch (e) {}
       }
       sbGlobalOnlineSessionKey = `${cleanUid}:${Math.random().toString(36).slice(2, 8)}`;
+      window.__artpopGlobalOnlineGen = (window.__artpopGlobalOnlineGen || 0) + 1;
+      const myOnlineGen = window.__artpopGlobalOnlineGen;
 
       const connectGlobalOnline = async () => {
-        if (!sbClient || !sbGlobalOnlineCurrentUser) return;
+        if (!sbClient || !sbGlobalOnlineCurrentUser || myOnlineGen !== window.__artpopGlobalOnlineGen) return;
         await sbRemoveStaleChannelsByNameAsync(SB_GLOBAL_ONLINE_CHANNEL);
-        if (!sbClient || !sbGlobalOnlineCurrentUser || sbGlobalOnlineChannel) return;
+        if (!sbClient || !sbGlobalOnlineCurrentUser || sbGlobalOnlineChannel || myOnlineGen !== window.__artpopGlobalOnlineGen) return;
         const ch = sbClient.channel(SB_GLOBAL_ONLINE_CHANNEL, {
           config: { presence: { key: sbGlobalOnlineSessionKey } }
         });
@@ -27843,7 +28006,6 @@
       currentUser.buildingName = newBldg || currentUser.buildingName || `${currentUser.nickname || currentUser.name}의 ${currentUser.isArtist ? '갤러리' : '큐브'}`;
       currentUser.bio = newBio;
       currentUser.statement = newStmt;
-      saveCurrentUserData();
 
       let myArt = getMyOwnedArtist();
       if (!myArt) {
@@ -27868,15 +28030,15 @@
         };
         artists.push(myArt);
         currentUser.artistId = newId;
-        saveCurrentUserData();
         updateUserUI();
       } else {
         myArt.buildingName = newBldg || myArt.buildingName;
         myArt.bio = newBio;
         myArt.statement = newStmt;
       }
+      saveCurrentUserData();
       saveArtistsData();
-      syncStudioChanges(myArt, false, 'meta');
+      syncStudioChanges(myArt, true, 'meta');
       if (newBldg && typeof sbSyncFollowNickname === 'function') {
         sbSyncFollowNickname({
           userId: currentUser.id,
@@ -28583,15 +28745,43 @@
       return sbNormalizeCharacterWardrobe(rawCustom.wardrobe);
     }
 
+    function isObjInActiveSceneHtml(obj) {
+      let cur = obj;
+      while (cur) {
+        if ((wmScene && cur === wmScene) || (gScene && cur === gScene)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
     function syncActiveSelfWardrobeRigsHtml(nextWardrobe) {
       if (!window.__artpopSelfWardrobeSyncers) return;
       window.__artpopSelfWardrobeSyncers.forEach(entry => {
-        if (!entry || !entry.headSlot || !entry.headSlot.parent) {
+        if (!entry || !entry.headSlot || !isObjInActiveSceneHtml(entry.headSlot)) {
           window.__artpopSelfWardrobeSyncers.delete(entry);
           return;
         }
         try { entry.apply(nextWardrobe); } catch (e) {}
       });
+    }
+
+    function disposeWardrobe3DPreviewHtml() {
+      const st = wardrobe3DStateHtml;
+      if (!st) return;
+      wardrobe3DStateHtml = null;
+      if (typeof st.stopLoop === 'function') st.stopLoop();
+      if (st.onWinMove) window.removeEventListener('mousemove', st.onWinMove);
+      if (st.onWinUp) window.removeEventListener('mouseup', st.onWinUp);
+      if (st.rig && st.scene) {
+        st.scene.remove(st.rig.characterGroup);
+        disposeThreeObject(st.rig.characterGroup);
+        st.rig = null;
+      }
+      if (st.scene) disposeThreeObject(st.scene);
+      if (st.renderer) {
+        try { st.renderer.dispose(); } catch (e) {}
+        try { st.renderer.forceContextLoss(); } catch (e) {}
+      }
     }
 
     function renderWardrobe3DPreviewHtml() {
@@ -28602,6 +28792,7 @@
       const activeW = getActiveUserWardrobeHtml();
       const previewW = wardrobeTryOnHtml ? { ...activeW, ...wardrobeTryOnHtml, ownedItems: activeW.ownedItems } : activeW;
       const previewCustom = { ...baseCustom, wardrobe: previewW };
+      const nextRigKey = `${baseCustom.gender}|${baseCustom.hairStyle || ''}|${baseCustom.skinColor}|${baseCustom.eyeShape}|${previewW.hair || ''}|${previewW.face || ''}|${previewW.top || ''}|${previewW.bottom || ''}|${previewW.shoes || ''}|${previewW.accessory || ''}|${previewW.gear || ''}`;
 
       if (!wardrobe3DStateHtml) {
         const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -28626,32 +28817,40 @@
         pedestal.position.y = -0.02;
         scene.add(pedestal);
 
-        const state = { renderer, scene, camera, rig: null, rafId: 0, yaw: 0.18, dragging: false, lastX: 0, t: 0, running: false };
+        const state = { renderer, scene, camera, rig: null, lastRigKey: '', rafId: 0, yaw: 0.18, dragging: false, lastX: 0, t: 0, lastFrameTs: 0, running: false, onWinMove: null, onWinUp: null };
         if (stage) {
-          stage.addEventListener('mousedown', (e) => { state.dragging = true; state.lastX = e.clientX; });
-          window.addEventListener('mousemove', (e) => {
+          stage.onmousedown = (e) => { state.dragging = true; state.lastX = e.clientX; };
+          state.onWinMove = (e) => {
             if (!state.dragging) return;
             state.yaw += (e.clientX - state.lastX) * 0.015;
             state.lastX = e.clientX;
-          });
-          window.addEventListener('mouseup', () => { state.dragging = false; });
-          stage.addEventListener('touchstart', (e) => { if (e.touches[0]) { state.dragging = true; state.lastX = e.touches[0].clientX; } }, { passive: true });
-          stage.addEventListener('touchmove', (e) => {
+          };
+          state.onWinUp = () => { state.dragging = false; };
+          window.addEventListener('mousemove', state.onWinMove);
+          window.addEventListener('mouseup', state.onWinUp);
+          stage.ontouchstart = (e) => { if (e.touches[0]) { state.dragging = true; state.lastX = e.touches[0].clientX; } };
+          stage.ontouchmove = (e) => {
             if (!state.dragging || !e.touches[0]) return;
             state.yaw += (e.touches[0].clientX - state.lastX) * 0.018;
             state.lastX = e.touches[0].clientX;
-          }, { passive: true });
-          stage.addEventListener('touchend', () => { state.dragging = false; });
+          };
+          stage.ontouchend = () => { state.dragging = false; };
         }
         state.startLoop = () => {
           if (state.running) return;
           state.running = true;
-          const tick = () => {
+          state.lastFrameTs = 0;
+          const tick = (nowTs) => {
             if (!state.running) return;
             state.rafId = requestAnimationFrame(tick);
-            state.t += 0.016;
+            if (document.hidden) { state.lastFrameTs = nowTs; return; }
+            const minStep = state.dragging ? 16 : 33;
+            if (state.lastFrameTs > 0 && nowTs - state.lastFrameTs < minStep) return;
+            const dt = state.lastFrameTs > 0 ? Math.min(0.08, (nowTs - state.lastFrameTs) / 1000) : 0.033;
+            state.lastFrameTs = nowTs;
+            state.t += dt;
             if (state.rig) {
-              if (!state.dragging) state.yaw += 0.004;
+              if (!state.dragging) state.yaw += dt * 0.25;
               state.rig.characterGroup.rotation.y = state.yaw;
               state.rig.girlBodyRoot.position.y = Math.sin(state.t * 2.1) * 0.005;
             }
@@ -28665,6 +28864,12 @@
         };
         wardrobe3DStateHtml = state;
       }
+
+      if (wardrobe3DStateHtml.rig && wardrobe3DStateHtml.lastRigKey === nextRigKey) {
+        wardrobe3DStateHtml.startLoop();
+        return;
+      }
+      wardrobe3DStateHtml.lastRigKey = nextRigKey;
 
       if (wardrobe3DStateHtml.rig) {
         wardrobe3DStateHtml.scene.remove(wardrobe3DStateHtml.rig.characterGroup);
@@ -28828,6 +29033,12 @@
         saveArtistsData();
       }
       syncActiveSelfWardrobeRigsHtml(normW);
+      if (wmRealtimeSync && typeof wmRealtimeSync.updateCharacterCustom === 'function') {
+        wmRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+      }
+      if (gRealtimeSync && typeof gRealtimeSync.updateCharacterCustom === 'function') {
+        gRealtimeSync.updateCharacterCustom(currentUser.characterCustom);
+      }
       wardrobeTryOnHtml = null;
       closeWardrobePurchaseHtml();
       showWardrobeNoticeHtml(msg, false);
@@ -28850,9 +29061,7 @@
       playTone('click');
       wardrobeTryOnHtml = null;
       closeWardrobePurchaseHtml();
-      if (wardrobe3DStateHtml && typeof wardrobe3DStateHtml.stopLoop === 'function') {
-        wardrobe3DStateHtml.stopLoop();
-      }
+      disposeWardrobe3DPreviewHtml();
       document.getElementById('modalWardrobe')?.classList.add('hidden');
     }
 

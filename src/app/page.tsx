@@ -27,7 +27,6 @@ export default function LoginPage() {
   const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'artist_signup' | 'find_id' | 'find_pw'>('login');
   const [signupStep, setSignupStep] = useState<'info' | 'character'>('info');
   const [artistSignupStep, setArtistSignupStep] = useState<'info' | 'character' | 'apply'>('info');
-  const redirectTargetRef = useRef<string | null>(null);
   const hasNavigatedRef = useRef(false);
 
   // Login inputs
@@ -116,7 +115,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user && !isSubmittingAuth && !hasNavigatedRef.current) {
-      navigateOnce(redirectTargetRef.current || '/worldmap');
+      navigateOnce('/worldmap');
     }
   }, [user, isSubmittingAuth, router]);
 
@@ -412,10 +411,8 @@ export default function LoginPage() {
     }
 
     if (artistSignupStep === 'character') {
-      if (await validateBasicArtistInfo()) {
-        playSfx('click');
-        setArtistSignupStep('apply');
-      }
+      playSfx('click');
+      setArtistSignupStep('apply');
       return;
     }
 
@@ -462,7 +459,6 @@ export default function LoginPage() {
       });
 
       if (!res.ok) {
-        redirectTargetRef.current = null;
         setArtistError(res.error || '이미 사용 중인 정보가 있습니다.');
         setArtistSignupStep('info');
         return;

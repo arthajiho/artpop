@@ -1059,9 +1059,9 @@ export function configureSeoulLighting(
       lastOverviewMode = overviewMode;
       applyRendererAndLightParams(activeSpec, overviewMode);
     }
-    // Snap to 3.5-unit steps (covered by wider ortho frustum) to cut shadow map re-bakes by ~3.5x while walking
-    const snapX = overviewMode ? 0 : Math.round(focusX / 3.5) * 3.5;
-    const snapZ = overviewMode ? 0 : Math.round(focusZ / 3.5) * 3.5;
+    // Snap to 6.0-unit steps (covered by wider ortho frustum) to cut 2048^2 shadow re-bakes almost in half while walking
+    const snapX = overviewMode ? 0 : Math.round(focusX / 6.0) * 6.0;
+    const snapZ = overviewMode ? 0 : Math.round(focusZ / 6.0) * 6.0;
     if (!force && !modeChanged && snapX === lastSnapX && snapZ === lastSnapZ) return;
     lastSnapX = snapX;
     lastSnapZ = snapZ;

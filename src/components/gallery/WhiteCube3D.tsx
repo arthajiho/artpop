@@ -28,6 +28,7 @@ import {
   stepPeerMotionState,
 } from '@/lib/supabase';
 import { disposeObject3D } from '@/lib/threeCleanup';
+import { serializeWardrobeVisualKey } from '@/lib/wardrobeShop';
 import {
   clampDecorPlacement,
   DECOR_PLACEMENT_SPECS,
@@ -934,6 +935,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   const showSpeechBubbleRef = useRef<((text: string) => void) | null>(null);
   const broadcastChatRef = useRef<((text: string) => void) | null>(null);
   const selfTagUpdaterRef = useRef<((nextNickname: string) => void) | null>(null);
+  const selfRigUpdaterRef = useRef<((nextUser: typeof user) => void) | null>(null);
   const realtimeSyncRef = useRef<RealtimePositionController | null>(null);
   const selfProfileTargetRef = useRef<CharacterProfileTarget | null>(null);
   const peerSessionIdRef = useRef<string>(`peer-${Math.random().toString(36).slice(2, 10)}`);
@@ -1049,15 +1051,21 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
   latestSponsorsKeyRef.current = sponsorshipsVisualKey;
   const latestUserRef = useRef(user);
   latestUserRef.current = user;
+  // Exclude characterCustom/wardrobe from main cube WebGL key so equipping/buying wardrobe NEVER tears down the cube!
   const userVisualKey = useMemo(
     () =>
       user
-        ? `${user.id}:${user.isArtist ? 1 : 0}:${user.artistId || ''}:${JSON.stringify(user.characterCustom || null)}`
+        ? `${user.id}:${user.isArtist ? 1 : 0}:${user.artistId || ''}`
         : isGuest
         ? 'guest'
         : 'logged_out',
-    [user?.id, user?.isArtist, user?.artistId, user?.characterCustom, isGuest]
+    [user?.id, user?.isArtist, user?.artistId, isGuest]
   );
+  const selfAvatarVisualKey = useMemo(() => {
+    const cc = user?.characterCustom;
+    if (!user || !cc) return '';
+    return `${cc.gender}|${cc.hairStyle || ''}|${cc.skinColor}|${cc.eyeShape}|${serializeWardrobeVisualKey(cc.wardrobe)}`;
+  }, [user?.id, user?.characterCustom]);
 
   useEffect(() => {
     if (chatMessage?.text) {
@@ -1573,11 +1581,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       decorObstacles.push(...decorBuilt.obstacles);
       decorItemRoots = decorBuilt.itemRoots;
       decorItemRoots.forEach((root) => {
+        let foundHitbox = false;
         root.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
+          if ((obj as THREE.Mesh).isMesh && obj.userData?.isDecorHitbox) {
             decorPickMeshes.push(obj);
+            foundHitbox = true;
           }
         });
+        if (!foundHitbox) {
+          root.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) decorPickMeshes.push(obj);
+          });
+        }
       });
       // Load attached 3D GLB furniture & lighting props asynchronously into their pre-positioned placement roots
       for (let gi = 0; gi < decorBuilt.glbMounts.length; gi++) {
@@ -1586,11 +1601,6 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           if (isSceneDisposed || !tpl || root.parent !== decorBuilt.group) return;
           const model = clonePreparedCubeDecorGlb(tpl, itemId);
           root.add(model);
-          model.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              decorPickMeshes.push(obj);
-            }
-          });
           markShadowDirty();
         });
       }
@@ -2348,24 +2358,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           if (!mesh.isMesh) return;
           mesh.castShadow = false;
           mesh.receiveShadow = true;
-
-          clickableObjectsRef.current.push({
-            mesh,
-            type: 'door',
-            data: null,
-          });
         });
 
+        // Keep lightweight single-box ivoryDoorHitbox in clickableObjectsRef (avoids multi-mesh GLB hover raycasting)
         doorGroup.add(doorModel);
-
-        if (ivoryDoorHitbox) {
-          const hbIdx = clickableObjectsRef.current.findIndex((o) => o.mesh === ivoryDoorHitbox);
-          if (hbIdx >= 0) clickableObjectsRef.current.splice(hbIdx, 1);
-          doorGroup.remove(ivoryDoorHitbox);
-          ivoryDoorHitbox.geometry.dispose();
-          (ivoryDoorHitbox.material as THREE.Material).dispose();
-          ivoryDoorHitbox = null;
-        }
       });
     } else {
       buildProceduralWoodDoor();
@@ -2626,7 +2622,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       ? String(activeSelfUser.nickname || activeSelfUser.name || activeSelfUser.id || '').trim() || '회원'
       : '관람객';
 
-    const {
+    let {
       characterGroup,
       girlBodyRoot,
       girlHeadGroup,
@@ -2672,6 +2668,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       return hitBox;
     };
 
+    let selfCharHitBox: THREE.Mesh | null = null;
     const isMyOwnSpace =
       user &&
       (user.artistId === artist.id ||
@@ -2698,8 +2695,55 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         characterCustom: user.characterCustom || DEFAULT_CHAR_CUSTOM,
       };
       selfProfileTargetRef.current = selfProfileTarget;
-      registerGalleryCharacterClick(characterGroup, selfProfileTarget);
+      selfCharHitBox = registerGalleryCharacterClick(characterGroup, selfProfileTarget);
     }
+
+    // Hot-swap ONLY self character rig in-place when wardrobe/avatar changes (0ms flicker, zero cube rebuild!)
+    selfRigUpdaterRef.current = (nextUser) => {
+      if (isSceneDisposed || !nextUser) return;
+      const prevX = characterGroup.position.x;
+      const prevY = characterGroup.position.y;
+      const prevZ = characterGroup.position.z;
+      const prevRotY = characterGroup.rotation.y;
+      disposeSpeechTimer();
+      if (selfCharHitBox) {
+        clickableObjectsRef.current = clickableObjectsRef.current.filter((o) => o.mesh !== selfCharHitBox);
+        selfCharHitBox = null;
+      }
+      scene.remove(characterGroup);
+      disposeObject3D(characterGroup);
+      const nextRig = build3DCharacterRig(nextUser, 1.0, { isSelf: true });
+      ({
+        characterGroup,
+        girlBodyRoot,
+        girlHeadGroup,
+        leftArmGroup,
+        rightArmGroup,
+        leftLegGroup,
+        rightLegGroup,
+        shadowMesh,
+        tagMesh,
+        charSpeechBubbleMesh,
+        updateNameTag,
+        showSpeechBubble,
+        disposeSpeechTimer,
+      } = nextRig);
+      if (isCustomCube) {
+        applySrgbToCubeTextures(characterGroup);
+      }
+      characterGroup.position.set(prevX, prevY, prevZ);
+      characterGroup.rotation.y = prevRotY;
+      scene.add(characterGroup);
+      showSpeechBubbleRef.current = showSpeechBubble;
+      selfTagUpdaterRef.current = updateNameTag;
+      const freshNick = String(nextUser.nickname || nextUser.name || nextUser.id || '').trim() || '회원';
+      updateNameTag(freshNick);
+      if (selfProfileTargetRef.current) {
+        selfProfileTargetRef.current.characterCustom = nextUser.characterCustom || DEFAULT_CHAR_CUSTOM;
+        selfCharHitBox = registerGalleryCharacterClick(characterGroup, selfProfileTargetRef.current);
+      }
+      realtimeSyncRef.current?.updateCharacterCustom(nextUser.characterCustom);
+    };
     // Real-time multi-user position sync in Gallery / Plaza / Cafe / UserRoom (60ms ~16Hz + 60fps Snapshot Interpolation)
     // 로그아웃/오프라인 상태인 방 주인 NPC는 생성하지 않고 실제 접속 중인 캐릭터만 실시간 동기화로 표시
     interface RemotePeerRigEntry {
@@ -3066,7 +3110,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
           artworkPreviewGroup.remove(ch);
           ch.traverse((o) => {
             const m = o as THREE.Mesh;
-            if (m.geometry) m.geometry.dispose();
+            if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose();
             const ms = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
             ms.forEach((mt) => {
               if (
@@ -3076,11 +3120,17 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
                 mt !== sharedFrameMaterials.black &&
                 mt !== sharedFrameShadowLipMat
               ) {
+                const mapTex = (mt as THREE.MeshStandardMaterial).map;
+                if (mapTex && !mapTex.userData?.shared) mapTex.dispose();
                 mt.dispose();
               }
             });
           });
         }
+        if (artworkPreviewTex && !artworkPreviewTex.userData?.shared) {
+          artworkPreviewTex.dispose();
+        }
+        artworkPreviewTex = null;
 
         const canvasDepth = 0.044;
         if (isMusicPreview) {
@@ -4618,7 +4668,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
     };
 
     const setMouseNdcFromClient = (clientX: number, clientY: number): boolean => {
-      const rect = container.getBoundingClientRect();
+      const rect = cachedContainerRect || (cachedContainerRect = container.getBoundingClientRect());
       if (!rect.width || !rect.height) return false;
       mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -4657,13 +4707,18 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       );
     };
 
+    let lastDragShadowDirtyAt = 0;
     const applySingleItemLiveTransform = (itemId: string, p: CubeDecorPlacement) => {
       const root = decorItemRoots.get(itemId);
       if (!root) return;
       root.position.set(p.x, p.y ?? 0, p.z);
       root.rotation.y = p.rotY || 0;
       syncPlacementVisuals();
-      markShadowDirty();
+      const nowMs = performance.now();
+      if (nowMs - lastDragShadowDirtyAt > 120) {
+        lastDragShadowDirtyAt = nowMs;
+        markShadowDirty();
+      }
     };
 
     const handlePointerDown = (e: MouseEvent) => {
@@ -4730,6 +4785,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       container.style.cursor = 'grabbing';
     };
 
+    let lastArtworkMoveEmitAt = 0;
     const handlePointerMove = (e: MouseEvent) => {
       if (isDraggingArtworkPreview && artworkPlacementRef.current.draft) {
         if (setMouseNdcFromClient(e.clientX, e.clientY)) {
@@ -4741,7 +4797,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
             const artW = Math.max(0.1, Math.min(GW - 0.16, aw.widthMeter || 1.2));
             const artH = Math.max(0.1, Math.min(GH - 0.2, aw.heightMeter || 1.5));
             positionArtworkPreviewOnWall(spot.wall, spot.wallPosition, artW, artH, spot.wallY);
-            callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition, spot.wallY);
+            const nowEmit = performance.now();
+            if (nowEmit - lastArtworkMoveEmitAt > 40) {
+              lastArtworkMoveEmitAt = nowEmit;
+              callbacksRef.current.onMoveArtworkPlacement?.(spot.wall, spot.wallPosition, spot.wallY);
+            }
           }
         }
         container.style.cursor = 'move';
@@ -4774,6 +4834,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       const now = performance.now();
       if (now - lastHoverCheckTime < 55 || keysPressedRef.current.size > 0) return;
+      if (document.querySelector('.fixed.inset-0.z-50')) return;
       lastHoverCheckTime = now;
 
       const rect = cachedContainerRect || (cachedContainerRect = container.getBoundingClientRect());
@@ -4865,8 +4926,10 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         return;
       }
 
-      const targets = clickableObjectsRef.current.map((o) => o.mesh);
-      const intersects = raycaster.intersectObjects(targets);
+      const objs = clickableObjectsRef.current;
+      hoverTargetsScratch.length = objs.length;
+      for (let i = 0; i < objs.length; i++) hoverTargetsScratch[i] = objs[i].mesh;
+      const intersects = raycaster.intersectObjects(hoverTargetsScratch, false);
 
       if (intersects.length > 0) {
         const hit = clickableObjectsRef.current.find((o) => o.mesh === intersects[0].object);
@@ -5196,6 +5259,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       obstacleBoxes.push(...decorObstacles);
     }
 
+    let decorSponsorRelayoutTimer: number | null = null;
     applyDecorPlacementsRef.current = (nextDecor) => {
       if (!isCustomCube || decorItemRoots.size === 0) return;
       const nextObstacles = applyCubeDecorPlacements(decorItemRoots, nextDecor, GW, GD, GH);
@@ -5204,17 +5268,29 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       obstacleBoxes.length = staticObstacleCount;
       obstacleBoxes.push(...nextObstacles);
       syncPlacementVisuals();
-      markShadowDirty();
-      // Re-layout floor sponsor props if moved furniture now overlaps them (while keeping wall artworks untouched)
+      const nowSh = performance.now();
+      if (nowSh - lastDragShadowDirtyAt > 120) {
+        lastDragShadowDirtyAt = nowSh;
+        markShadowDirty();
+      }
+      // Debounce floor sponsor re-layout so dragging the 360° rotation slider stays silky 60fps instead of tearing down all sponsor props per 1° tick!
       if (lastAppliedSponsorsKey && !isPlaza) {
-        const prevSponsorsKey = lastAppliedSponsorsKey;
-        lastAppliedSponsorsKey = '';
-        rebuildDynamicContent(
-          latestArtistRef.current,
-          latestSponsorshipsRef.current,
-          lastAppliedArtworksKey,
-          prevSponsorsKey
-        );
+        if (decorSponsorRelayoutTimer !== null) {
+          window.clearTimeout(decorSponsorRelayoutTimer);
+        }
+        decorSponsorRelayoutTimer = window.setTimeout(() => {
+          decorSponsorRelayoutTimer = null;
+          if (isSceneDisposed || !lastAppliedSponsorsKey) return;
+          markShadowDirty();
+          const prevSponsorsKey = lastAppliedSponsorsKey;
+          lastAppliedSponsorsKey = '';
+          rebuildDynamicContent(
+            latestArtistRef.current,
+            latestSponsorshipsRef.current,
+            lastAppliedArtworksKey,
+            prevSponsorsKey
+          );
+        }, 220);
       }
     };
 
@@ -5267,7 +5343,7 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         const dCur = Math.hypot(curX - pg.position.x, curZ - pg.position.z);
         if (dNew < 0.28 && dNew < dCur) return true;
       }
-      // Character-to-character collision (allow closer overlap while preventing ghost pass-through)
+      // Character-to-character collision (ES5-safe Map.forEach)
       const CHAR_COLLISION_RADIUS = 0.15;
       let blockedByPeer = false;
       remotePeers.forEach((peer) => {
@@ -5396,9 +5472,11 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
 
       // Strictly 4 cardinal directions (East/West/South/North) — no diagonal movement
       let activeKey = '';
-      keys.forEach((k) => {
-        activeKey = k;
-      });
+      if (keys.size > 0) {
+        keys.forEach((k) => {
+          activeKey = k;
+        });
+      }
       if (activeKey === 'w' || activeKey === 'arrowup') inputFwd = 1;
       else if (activeKey === 's' || activeKey === 'arrowdown') inputFwd = -1;
       else if (activeKey === 'a' || activeKey === 'arrowleft') inputRight = -1;
@@ -5574,7 +5652,9 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
         peer.rig.characterGroup.position.set(peer.motion.curX, peer.motion.curY, peer.motion.curZ);
         peer.rig.characterGroup.rotation.y = peer.motion.curAngle;
         const peerShadowScale = Math.max(0.55, 1 - peerJy * 0.85);
-        peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
+        if (Math.abs(peer.rig.shadowMesh.scale.x - peerShadowScale) > 0.002) {
+          peer.rig.shadowMesh.scale.set(peerShadowScale, peerShadowScale, 1);
+        }
         const peerDx = peer.motion.curX - charPosRef.current.x;
         const peerDz = peer.motion.curZ - charPosRef.current.z;
         const isOverlappingGuest =
@@ -5730,10 +5810,15 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       if (sponsorPrewarmTimer !== null) {
         window.clearTimeout(sponsorPrewarmTimer);
       }
+      if (decorSponsorRelayoutTimer !== null) {
+        window.clearTimeout(decorSponsorRelayoutTimer);
+      }
+      selfRigUpdaterRef.current = null;
       disposeCustomWallAndFloorMaterials();
       wallMat.dispose();
       floorMat.dispose();
       ceilMat.dispose();
+      invisibleWallProxyMat.dispose();
       if (activeWainscotingGroup) {
         scene.remove(activeWainscotingGroup);
         disposeObject3D(activeWainscotingGroup);
@@ -5755,6 +5840,19 @@ export const WhiteCube3D: React.FC<WhiteCube3DProps> = React.memo(({
       THREE.ColorManagement.enabled = true;
     };
   }, [roomBaseVisualKey, userVisualKey, webglRestoreSeq]);
+
+  // In-place self character rig hot-swap when wardrobe or avatar changes (0ms flicker, zero full Cube rebuild!)
+  const prevSelfAvatarKeyRef = useRef(selfAvatarVisualKey);
+  useEffect(() => {
+    if (!selfAvatarVisualKey || selfAvatarVisualKey === prevSelfAvatarKeyRef.current) {
+      prevSelfAvatarKeyRef.current = selfAvatarVisualKey;
+      return;
+    }
+    prevSelfAvatarKeyRef.current = selfAvatarVisualKey;
+    if (latestUserRef.current) {
+      selfRigUpdaterRef.current?.(latestUserRef.current);
+    }
+  }, [selfAvatarVisualKey]);
 
   // Instant zero-flicker 3D overhead nametag, realtime peer nickname, and self profile target sync
   // Placed AFTER the main WebGL scene effect so cube transitions & WebGL restores ALWAYS sync the latest logged-in nickname

@@ -100,16 +100,34 @@ function normalizeAngleRad(a: number): number {
 }
 
 let realtimeChannelSeq = 0;
+const realtimeChannelCreatedAt = new WeakMap<RealtimeChannel, number>();
 
 function nextUniqueChannelName(baseName: string): string {
   realtimeChannelSeq = (realtimeChannelSeq + 1) % 1000000;
   return `${baseName}-${realtimeChannelSeq}`;
 }
 
+function markRealtimeChannelCreated(ch: RealtimeChannel): RealtimeChannel {
+  realtimeChannelCreatedAt.set(ch, Date.now());
+  return ch;
+}
+
+function computeReconnectBackoffMs(attempt: number, baseMs = 2000, maxMs = 30000): number {
+  const safeAttempt = Math.max(0, Math.min(5, attempt));
+  return Math.min(maxMs, baseMs * Math.pow(2, safeAttempt));
+}
+
 function isRealtimeChannelHealthy(ch: RealtimeChannel | null): boolean {
   if (!ch || !supabase) return false;
   const chState = String((ch as unknown as { state?: string }).state || '');
-  if (chState !== 'joined') return false;
+  if (chState !== 'joined') {
+    // Allow freshly created channels up to 8s to finish handshake instead of killing them on window focus
+    if (chState === 'joining') {
+      const createdAt = realtimeChannelCreatedAt.get(ch) || 0;
+      if (createdAt > 0 && Date.now() - createdAt < 8000) return true;
+    }
+    return false;
+  }
   try {
     const rt = (supabase as unknown as { realtime?: { isConnected?: () => boolean } }).realtime;
     if (rt && typeof rt.isConnected === 'function' && !rt.isConnected()) return false;
@@ -458,6 +476,8 @@ export interface RealtimePositionController {
   sendArtworkChangeEvent: (artistId: string, action?: 'upsert' | 'delete', artworkId?: string) => void;
   /** Update live nickname in Presence & broadcast immediately without reconnecting */
   updateNickname: (nextNickname: string) => void;
+  /** Update live characterCustom (incl. 7-category wardrobe) in Presence & broadcast without reconnecting */
+  updateCharacterCustom: (nextCustom?: CharacterCustom | null) => void;
   /** Whether this peer is currently confirmed online in Supabase Realtime Presence */
   isPeerPresent: (peerId: string) => boolean;
   /** Immediately broadcast leave & untrack presence (called on logout / unload) */
@@ -618,7 +638,7 @@ export function createRealtimePositionSync(options: {
   onPeerArtworkChange?: (artistId: string, action?: string, artworkId?: string) => void;
   onPeerLeave?: (peerId: string, userId?: string) => void;
 }): RealtimePositionController {
-  const { roomId, peerId, userId, characterCustom, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerSponsorDelete, onPeerArtworkChange, onPeerLeave } = options;
+  const { roomId, peerId, userId, initialPos, onPeerPosition, onPeerChat, onPeerSponsor, onPeerSponsorDelete, onPeerArtworkChange, onPeerLeave } = options;
 
   // Synchronously dispose any stale controller on the same roomId so channels never stack on rapid navigation/remount
   const prevControllerDispose = activeRoomControllers.get(roomId);
@@ -630,6 +650,9 @@ export function createRealtimePositionSync(options: {
   }
 
   let currentNickname = options.nickname || '관람객';
+  let currentCharacterCustom: CharacterCustom | undefined = options.characterCustom;
+  let reconnectAttempts = 0;
+  let lastResumeAt = 0;
 
   let disposed = false;
   let leaveSent = false;
@@ -721,8 +744,8 @@ export function createRealtimePositionSync(options: {
       sentAt: Math.round(opts?.sampledAt ?? performance.now()),
       updatedAt: Date.now(),
     };
-    if (includeMeta && characterCustom) {
-      payload.characterCustom = characterCustom;
+    if (includeMeta && currentCharacterCustom) {
+      payload.characterCustom = currentCharacterCustom;
     }
     return payload;
   };
@@ -737,7 +760,7 @@ export function createRealtimePositionSync(options: {
     z: Number((Number.isFinite(lastSentZ) ? lastSentZ : 0).toFixed(3)),
     angle: Number((Number.isFinite(lastSentAngle) ? lastSentAngle : 0).toFixed(3)),
     isMoving: false,
-    characterCustom: characterCustom || null,
+    characterCustom: currentCharacterCustom || null,
     updatedAt: Date.now(),
   });
 
@@ -855,12 +878,14 @@ export function createRealtimePositionSync(options: {
       const channelName = `artpop-pos-${roomId}`;
       await removeStaleChannelsByNameAsync(channelName);
       if (disposed || leaveSent || !supabase || sbChannel) return;
-      const ch = supabase.channel(channelName, {
-        config: {
-          broadcast: { self: false, ack: false },
-          presence: { key: peerId },
-        },
-      });
+      const ch = markRealtimeChannelCreated(
+        supabase.channel(channelName, {
+          config: {
+            broadcast: { self: false, ack: false },
+            presence: { key: peerId },
+          },
+        })
+      );
       sbChannel = ch;
       ch
         .on('broadcast', { event: 'pos' }, ({ payload }) => {
@@ -990,6 +1015,7 @@ export function createRealtimePositionSync(options: {
           if (sbChannel !== ch) return;
           if (status === 'SUBSCRIBED' && !disposed && !leaveSent) {
             isSubscribed = true;
+            reconnectAttempts = 0;
             trackCurrentPresence(ch);
             syncPeersFromPresenceState(ch);
             if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
@@ -1014,11 +1040,19 @@ export function createRealtimePositionSync(options: {
             isSubscribed = false;
             sbChannel = null;
             supabase?.removeChannel(ch).catch(() => {});
-            if (!reconnectTimer) {
+            if (!reconnectTimer && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+              const delay = computeReconnectBackoffMs(reconnectAttempts++, RECONNECT_RETRY_MS);
               reconnectTimer = setTimeout(() => {
                 reconnectTimer = null;
-                startSupabaseChannel();
-              }, RECONNECT_RETRY_MS);
+                if (
+                  !disposed &&
+                  !leaveSent &&
+                  (typeof document === 'undefined' || !document.hidden) &&
+                  (typeof navigator === 'undefined' || navigator.onLine !== false)
+                ) {
+                  startSupabaseChannel();
+                }
+              }, delay);
             }
           }
         });
@@ -1288,6 +1322,28 @@ export function createRealtimePositionSync(options: {
     }
   };
 
+  const updateCharacterCustom = (nextCustom?: CharacterCustom | null) => {
+    if (disposed || leaveSent) return;
+    currentCharacterCustom = nextCustom || undefined;
+    if (sbChannel && isSubscribed) {
+      trackCurrentPresence(sbChannel);
+    }
+    if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
+      transmitNow(
+        {
+          x: lastSentX,
+          y: Number.isFinite(lastSentY) ? lastSentY : 0,
+          z: lastSentZ,
+          vx: lastSentMoving ? lastSentVx : 0,
+          vz: lastSentMoving ? lastSentVz : 0,
+          angle: Number.isFinite(lastSentAngle) ? lastSentAngle : 0,
+          isMoving: lastSentMoving,
+        },
+        { includeMeta: true }
+      );
+    }
+  };
+
   const leaveNowInternal = (recoverable = false) => {
     if (leaveSent && !recoverable) return;
     if (recoverable && softLeftForPageHide) return;
@@ -1360,18 +1416,24 @@ export function createRealtimePositionSync(options: {
   const handleBeforeUnload = () => {
     leaveNowInternal(false);
   };
-  const handleReconnectOrResume = () => {
+  const handleReconnectOrResume = (ev?: Event) => {
     if (disposed || leaveSent) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
     ensureRealtimeSocketConnected();
     if (softLeftForPageHide) {
       softLeftForPageHide = false;
+      reconnectAttempts = 0;
       void startSupabaseChannel();
       return;
     }
+    const now = Date.now();
     if (sbChannel && isSubscribed && isRealtimeChannelHealthy(sbChannel)) {
+      if (!isPriorityWake && now - lastResumeAt < 4000) return;
+      lastResumeAt = now;
       syncPeersFromPresenceState(sbChannel);
-      trackCurrentPresence(sbChannel);
+      if (isPriorityWake) trackCurrentPresence(sbChannel);
       if (Number.isFinite(lastSentX) && Number.isFinite(lastSentZ)) {
         transmitNow(
           {
@@ -1390,7 +1452,10 @@ export function createRealtimePositionSync(options: {
         );
       }
     } else if (sbChannel) {
+      if (isRealtimeChannelHealthy(sbChannel)) return;
       // 모바일 절전·Wi-Fi↔LTE 전환으로 죽었거나 joining 상태에 고착된 채널 정리 후 즉시 재연결
+      lastResumeAt = now;
+      reconnectAttempts = 0;
       const deadCh = sbChannel;
       sbChannel = null;
       isSubscribed = false;
@@ -1400,6 +1465,8 @@ export function createRealtimePositionSync(options: {
         }
       });
     } else {
+      lastResumeAt = now;
+      reconnectAttempts = 0;
       void startSupabaseChannel();
     }
   };
@@ -1465,6 +1532,7 @@ export function createRealtimePositionSync(options: {
     sendSponsorDeleteEvent,
     sendArtworkChangeEvent,
     updateNickname,
+    updateCharacterCustom,
     isPeerPresent: (targetPeerId: string) => activePresencePeers.has(targetPeerId),
     leaveNow,
     dispose,
@@ -1475,7 +1543,6 @@ export function createRealtimePositionSync(options: {
 const STORAGE_KEYS = {
   ARTISTS: 'oag_artists_v7',
   SPONSORSHIPS: 'oag_sponsorships_v2',
-  USER_PROFILE: 'oag_user_profile_v1',
 };
 
 // ================= PASSWORD HASHING (SHA-256 with pure-JS fallback for non-secure contexts) =================
@@ -1672,8 +1739,7 @@ function extractCleanCharacterCustom(raw: any): CharacterCustom | undefined {
 }
 
 function extractCubeDecorFromRow(row: Record<string, any>): CubeDecorConfig | undefined {
-  // updateProfileInSupabase는 character_custom._cubeDecor에 최신 인테리어를 저장하므로 _cubeDecor를 최우선 참조
-  // (Realtime 전체 행 payload에 레거시 빈 객체 cube_decor: {}가 포함돼도 최신 배치를 덮어쓰지 않음)
+  // updateProfileInSupabase는 character_custom._cubeDecor에 최신 인테리어를 저장하므로 _cubeDecor를 단일 진실 공급원으로 사용
   const packed =
     row?.character_custom &&
     typeof row.character_custom === 'object' &&
@@ -1681,14 +1747,7 @@ function extractCubeDecorFromRow(row: Record<string, any>): CubeDecorConfig | un
     typeof row.character_custom._cubeDecor === 'object'
       ? row.character_custom._cubeDecor
       : null;
-  const legacy =
-    row?.cube_decor &&
-    typeof row.cube_decor === 'object' &&
-    Object.keys(row.cube_decor).length > 0
-      ? row.cube_decor
-      : null;
-  const raw = packed || legacy;
-  return raw ? normalizeCubeDecor(raw) : undefined;
+  return packed ? normalizeCubeDecor(packed) : undefined;
 }
 
 function packCharacterCustomWithDecor(
@@ -1867,30 +1926,6 @@ function artistMemberToRow(u: UserProfile, options?: { omitIdIfMissing?: boolean
     row.id = normalizeArtistUuid(`artist-member-${u.id}`);
   }
   return row;
-}
-
-// 기존 작가 회원 프로필 갱신용 패치 (관리자 설정값인 hide_from_world_map / theme_color / building_type / pos_x / pos_y / visitor_count 보존)
-function artistMemberToUpdatePatch(u: UserProfile) {
-  const displayNick = u.nickname || u.name || u.id;
-  return {
-    name: u.name || displayNick,
-    nickname: displayNick,
-    email: u.email || '',
-    phone: u.phone || '',
-    coins: typeof u.coins === 'number' ? u.coins : 2000,
-    diamonds: typeof u.diamonds === 'number' ? u.diamonds : 100,
-    character_custom: packCharacterCustomWithDecor(u.characterCustom, u.cubeDecor),
-    bio: u.bio || '',
-    statement: u.statement || '',
-    artist_field: u.artistField || '',
-    instagram: u.snsLinks?.instagram || '',
-    youtube: u.snsLinks?.youtube || '',
-    homepage: u.snsLinks?.homepage || '',
-    attachment_name: u.attachmentName || '',
-    attachment_size: u.attachmentSize || '',
-    building_name: u.buildingName || `${displayNick}의 갤러리`,
-    updated_at: new Date().toISOString(),
-  };
 }
 
 function rowToArtwork(row: Record<string, any>): Artwork {
@@ -2086,10 +2121,19 @@ function artistToRow(artist: Artist) {
   const packedCustom = packCharacterCustomWithDecor(artist.characterCustom, artist.cubeDecor);
   const row: Record<string, any> = {
     id: resolvedId,
+    ...(artist.userId ? { user_id: artist.userId } : {}),
     name: artist.name,
     nickname: artist.nickname || artist.name,
     bio: artist.bio ?? '',
     statement: artist.statement ?? '',
+    ...(artist.artistField !== undefined ? { artist_field: artist.artistField || '' } : {}),
+    ...(artist.snsLinks
+      ? {
+          instagram: artist.snsLinks.instagram || '',
+          youtube: artist.snsLinks.youtube || '',
+          homepage: artist.snsLinks.homepage || '',
+        }
+      : {}),
     theme_color: normalizeArtistRoofColor(artist.themeColor),
     building_type: normalizeArtistBuildingType(artist.buildingType, {
       isCafe: Boolean(artist.isCafe),
@@ -2796,46 +2840,6 @@ export async function signupProfileInSupabase(
   }
 }
 
-export async function upsertProfileInSupabase(profile: UserProfile): Promise<void> {
-  if (!supabase) return;
-  try {
-    if (profile.pw) {
-      const passwordHash = await hashAccountPassword(profile.id, profile.pw);
-      await supabase.rpc('artpop_register_auth', {
-        p_username: profile.id,
-        p_password_hash: passwordHash,
-        p_account_type: profile.isArtist ? 'artist' : 'user',
-      });
-    }
-    if (profile.isArtist) {
-      // 기존 작가 행이 있으면 관리자 설정(hide_from_world_map, building_type, theme_color, pos_x/y, visitor_count)을 보존하고 프로필 컬럼만 갱신
-      const { data: existing } = await supabase
-        .from('artists')
-        .select('id')
-        .eq('user_id', profile.id)
-        .limit(1)
-        .maybeSingle();
-      if (existing?.id) {
-        const { error } = await supabase
-          .from('artists')
-          .update(artistMemberToUpdatePatch(profile))
-          .eq('id', existing.id);
-        if (error) console.warn('Supabase artist member update error:', error.message);
-      } else {
-        const { error } = await supabase
-          .from('artists')
-          .insert([artistMemberToRow(profile, { omitIdIfMissing: true })]);
-        if (error) console.warn('Supabase artist member insert error:', error.message);
-      }
-      return;
-    }
-    const { error } = await supabase
-      .from('profiles')
-      .upsert([profileToRow(profile)], { onConflict: 'user_id' });
-    if (error) console.warn('Supabase profile upsert error:', error.message);
-  } catch {}
-}
-
 export interface ProfileUpdateResult {
   ok: boolean;
   error?: string;
@@ -2918,7 +2922,37 @@ export async function updateProfileInSupabase(
     if (partial.coins !== undefined) patch.coins = partial.coins;
     if (partial.diamonds !== undefined) patch.diamonds = partial.diamonds;
     if (partial.characterCustom !== undefined || partial.cubeDecor !== undefined) {
-      patch.character_custom = packCharacterCustomWithDecor(partial.characterCustom, partial.cubeDecor);
+      // Merge against current server character_custom so concurrent PC/Mobile wardrobe & cubeDecor edits never clobber each other
+      const targetTable = isArtist ? 'artists' : 'profiles';
+      let mergedCharCustom = partial.characterCustom;
+      let mergedCubeDecor = partial.cubeDecor;
+      try {
+        const { data: srvRow } = await supabase
+          .from(targetTable)
+          .select('character_custom')
+          .eq('user_id', username)
+          .limit(1)
+          .maybeSingle();
+        if (srvRow && srvRow.character_custom && typeof srvRow.character_custom === 'object') {
+          const srvChar = extractCleanCharacterCustom(srvRow.character_custom);
+          const srvDecor = extractCubeDecorFromRow(srvRow);
+          if (mergedCharCustom === undefined) {
+            mergedCharCustom = srvChar;
+          } else if (srvChar?.wardrobe?.ownedItems?.length) {
+            const nextW = normalizeCharacterWardrobe(mergedCharCustom.wardrobe);
+            const unionOwned = Array.from(new Set([...srvChar.wardrobe.ownedItems, ...nextW.ownedItems]));
+            mergedCharCustom = { ...mergedCharCustom, wardrobe: { ...nextW, ownedItems: unionOwned } };
+          }
+          if (mergedCubeDecor === undefined) {
+            mergedCubeDecor = srvDecor;
+          } else if (srvDecor?.ownedItems?.length) {
+            const nextD = normalizeCubeDecor(mergedCubeDecor);
+            const unionDecorOwned = Array.from(new Set([...srvDecor.ownedItems, ...nextD.ownedItems]));
+            mergedCubeDecor = { ...nextD, ownedItems: unionDecorOwned };
+          }
+        }
+      } catch {}
+      patch.character_custom = packCharacterCustomWithDecor(mergedCharCustom, mergedCubeDecor);
     }
     if (partial.buildingName !== undefined) patch.building_name = partial.buildingName;
     if (partial.bio !== undefined) patch.bio = partial.bio;
@@ -3144,6 +3178,7 @@ export function subscribeProfileRealtime(
   let disposed = false;
   let activeChannel: RealtimeChannel | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
   let lastResumeFetchAt = 0;
   const tableName = isArtist ? 'artists' : 'profiles';
 
@@ -3173,8 +3208,7 @@ export function subscribeProfileRealtime(
     }
     try {
       const channelName = nextUniqueChannelName(`artpop-account-${tableName}-${username}`);
-      const ch = supabase
-        .channel(channelName)
+      const ch = markRealtimeChannelCreated(supabase.channel(channelName))
         .on(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: tableName, filter: `user_id=eq.${username}` },
@@ -3207,16 +3241,25 @@ export function subscribeProfileRealtime(
         )
         .subscribe((status) => {
           if (disposed || activeChannel !== ch) return;
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (status === 'SUBSCRIBED') {
+            reconnectAttempts = 0;
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             if (reconnectTimer) clearTimeout(reconnectTimer);
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const delay = computeReconnectBackoffMs(reconnectAttempts++, 2500);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+              if (
+                !disposed &&
+                activeChannel === ch &&
+                (typeof document === 'undefined' || !document.hidden) &&
+                (typeof navigator === 'undefined' || navigator.onLine !== false)
+              ) {
                 ensureRealtimeSocketConnected();
                 connect();
                 catchUpFetch(true);
               }
-            }, 2500);
+            }, delay);
           }
         });
       activeChannel = ch;
@@ -3536,15 +3579,8 @@ export async function fetchArtistsFromSupabase(
             ? (artworksByArtist.get(normId) || [])
             : (localMatch?.artworks || []);
           const base = rowToArtist(row, preservedArtworks);
-          if (localMatch) {
-            if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) base.isUserRoom = true;
-            if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
-            if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
-              base.snsLinks = localMatch.snsLinks;
-            }
-            if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
-            if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
-            if (!base.cubeDecor && localMatch.cubeDecor) base.cubeDecor = localMatch.cubeDecor;
+          if (localMatch && localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) {
+            base.isUserRoom = true;
           }
           return base;
         })
@@ -3964,14 +4000,33 @@ export async function upsertArtworkToSupabase(
     return { ok: false, error: '임시 브라우저 blob URL은 DB에 저장할 수 없습니다.' };
   }
   try {
+    const rowPayload = artworkToRow(artwork);
+    // Preserve latest server numeric sponsorship counters on edit so concurrent sponsorships are never overwritten
+    try {
+      const { data: existingRow } = await supabase
+        .from('artworks')
+        .select('sponsorship_count')
+        .eq('id', artwork.id)
+        .maybeSingle();
+      if (existingRow?.sponsorship_count && typeof existingRow.sponsorship_count === 'object') {
+        const srv = existingRow.sponsorship_count as Record<string, any>;
+        const nextSc = rowPayload.sponsorship_count as Record<string, any>;
+        for (const k of ['postit', 'bouquet', 'pot', 'coffee', 'paint', 'wreath', 'teddy', 'monstera', 'guestbook']) {
+          const srvVal = Number(srv[k] || 0);
+          const locVal = Number(nextSc[k] || 0);
+          if (srvVal > locVal) nextSc[k] = srvVal;
+        }
+      }
+    } catch {}
     const { error } = await supabase
       .from('artworks')
-      .upsert([artworkToRow(artwork)], { onConflict: 'id' });
+      .upsert([rowPayload], { onConflict: 'id' });
     if (error) {
       console.warn('Supabase artwork upsert error:', error.message);
       return { ok: false, error: error.message };
     }
     const resolvedAid = normalizeArtistUuid(artwork.artistId);
+    singleArtistFetchedAt.delete(resolvedAid);
     const applyUpsertToArtList = (list: Artwork[] | undefined): Artwork[] => {
       const base = Array.isArray(list) ? list : [];
       return base.some((aw) => aw.id === artwork.id)
@@ -4002,24 +4057,25 @@ export async function upsertArtworkToSupabase(
 
 export async function deleteArtworkFromSupabase(
   artworkId: string,
-  existingImageUrl?: string
+  existingImageUrl?: string,
+  explicitArtistId?: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (!artworkId) return { ok: false, error: '삭제할 작품 ID가 없습니다.' };
   // 작가가 게시한 작품을 삭제해도 후원 시 남긴 방명록/후원 기록(sponsorships)은 삭제하지 않고 영구 보존
   if (!supabase) return { ok: true };
   try {
     let targetImageUrl = existingImageUrl || '';
-    let affectedArtistId = '';
-    if (!targetImageUrl) {
+    let affectedArtistId = explicitArtistId ? normalizeArtistUuid(explicitArtistId) : '';
+    if (!targetImageUrl || !affectedArtistId) {
       const { data: existingRow } = await supabase
         .from('artworks')
         .select('artist_id, image_url')
         .eq('id', artworkId)
         .maybeSingle();
-      if (existingRow?.image_url) {
+      if (!targetImageUrl && existingRow?.image_url) {
         targetImageUrl = String(existingRow.image_url);
       }
-      if (existingRow?.artist_id) {
+      if (!affectedArtistId && existingRow?.artist_id) {
         affectedArtistId = normalizeArtistUuid(String(existingRow.artist_id));
       }
     }
@@ -4038,6 +4094,9 @@ export async function deleteArtworkFromSupabase(
         });
       }
     });
+    if (affectedArtistId) {
+      singleArtistFetchedAt.delete(affectedArtistId);
+    }
     if (lastArtistsFetchResult) {
       lastArtistsFetchResult = lastArtistsFetchResult.map((a) => {
         if (a.artworks?.some((aw) => aw.id === artworkId)) {
@@ -4060,11 +4119,23 @@ export async function deleteArtworkFromSupabase(
 }
 
 const inFlightSingleArtistFetch = new Map<string, Promise<Artist | null>>();
+const singleArtistFetchedAt = new Map<string, number>();
+const SINGLE_ARTIST_FRESH_TTL_MS = 2500;
 
 // 단일 갤러리/작가 또는 일반 유저 큐브(profiles) 및 작품 단건 조회 (갤러리 진입 & Realtime 갱신 최적화)
-export async function fetchSingleArtistFromSupabase(artistId: string): Promise<Artist | null> {
+export async function fetchSingleArtistFromSupabase(
+  artistId: string,
+  options?: { force?: boolean }
+): Promise<Artist | null> {
   if (!supabase || !artistId) return null;
   const resolvedId = normalizeArtistUuid(artistId);
+  if (!options?.force) {
+    const fetchedAt = singleArtistFetchedAt.get(resolvedId) || 0;
+    const freshCached = memorySingleArtistCache.get(resolvedId);
+    if (freshCached && fetchedAt > 0 && Date.now() - fetchedAt < SINGLE_ARTIST_FRESH_TTL_MS) {
+      return freshCached;
+    }
+  }
   const existingReq = inFlightSingleArtistFetch.get(resolvedId);
   if (existingReq) return existingReq;
 
@@ -4200,17 +4271,11 @@ export async function fetchSingleArtistFromSupabase(artistId: string): Promise<A
         preloadArtworkImages(base.artworks);
       }
 
-      if (localMatch && !base.isUserRoom) {
-        if (localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) base.isUserRoom = true;
-        if (!base.artistField && localMatch.artistField) base.artistField = localMatch.artistField;
-        if (!base.snsLinks?.instagram && !base.snsLinks?.youtube && !base.snsLinks?.homepage && localMatch.snsLinks) {
-          base.snsLinks = localMatch.snsLinks;
-        }
-        if (!base.portfolioUrl && localMatch.portfolioUrl) base.portfolioUrl = localMatch.portfolioUrl;
-        if (!base.characterCustom && localMatch.characterCustom) base.characterCustom = localMatch.characterCustom;
-        if (!base.cubeDecor && localMatch.cubeDecor) base.cubeDecor = localMatch.cubeDecor;
+      if (localMatch && !base.isUserRoom && localMatch.isUserRoom && !base.isCafe && !base.isPlaza && !base.isGrand) {
+        base.isUserRoom = true;
       }
       setSingleArtistCache(base.id, base);
+      singleArtistFetchedAt.set(base.id, Date.now());
       const nextList = localList.some((a) => a.id === base!.id)
         ? localList.map((a) => (a.id === base!.id ? base! : a))
         : [...localList, base];
@@ -4432,6 +4497,7 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
   let activeChannel: RealtimeChannel | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
   let lastResumeAt = 0;
 
   const triggerDebounced = () => {
@@ -4453,8 +4519,9 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
       supabase.removeChannel(prev).catch(() => {});
     }
     try {
-      const ch = supabase
-        .channel(nextUniqueChannelName('artpop-worldmap-db'))
+      const ch = markRealtimeChannelCreated(
+        supabase.channel(nextUniqueChannelName('artpop-worldmap-db'))
+      )
         .on('postgres_changes', { event: '*', schema: 'public', table: 'artists' }, (payload) => {
           if (disposed) return;
           // 방문자 수(visitor_count), 코인/다이아(coins/diamonds) 등 비시각 컬럼 변경만으로 월드맵 전체 재조회 방지
@@ -4502,16 +4569,25 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
         })
         .subscribe((status) => {
           if (disposed || activeChannel !== ch) return;
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (status === 'SUBSCRIBED') {
+            reconnectAttempts = 0;
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             if (reconnectTimer) clearTimeout(reconnectTimer);
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const delay = computeReconnectBackoffMs(reconnectAttempts++, 2500);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+              if (
+                !disposed &&
+                activeChannel === ch &&
+                (typeof document === 'undefined' || !document.hidden) &&
+                (typeof navigator === 'undefined' || navigator.onLine !== false)
+              ) {
                 ensureRealtimeSocketConnected();
                 connect();
                 triggerDebounced();
               }
-            }, 2500);
+            }, delay);
           }
         });
       activeChannel = ch;
@@ -4526,10 +4602,14 @@ export function subscribeWorldMapRealtime(onChange: () => void): () => void {
     ensureRealtimeSocketConnected();
     const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 3500) return;
+    // Skip redundant full-table refetch on casual window focus when Realtime channel is healthy
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 15000) return;
     lastResumeAt = now;
     lastArtistsFetchAt = 0;
-    if (unhealthy) connect();
+    if (unhealthy) {
+      reconnectAttempts = 0;
+      connect();
+    }
     onChange();
   };
 
@@ -4574,6 +4654,7 @@ export function subscribeGalleryRealtime(
   let sponsorTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let safetySyncInterval: ReturnType<typeof setInterval> | null = null;
+  let reconnectAttempts = 0;
   let lastResumeAt = 0;
   let hasSubscribedOnce = false;
 
@@ -4584,6 +4665,7 @@ export function subscribeGalleryRealtime(
       artistTimer = null;
       if (disposed) return;
       lastArtistsFetchAt = 0;
+      singleArtistFetchedAt.delete(resolvedArtistId);
       memorySingleArtistCache.delete(resolvedArtistId);
       callbacks.onArtistOrArtworkChange();
     }, 350);
@@ -4594,6 +4676,7 @@ export function subscribeGalleryRealtime(
     sponsorTimer = setTimeout(() => {
       sponsorTimer = null;
       if (disposed) return;
+      sponsorshipPage0FetchedAt.delete(resolvedArtistId);
       callbacks.onSponsorshipChange();
     }, 300);
   };
@@ -4607,8 +4690,7 @@ export function subscribeGalleryRealtime(
     }
     try {
       const channelName = nextUniqueChannelName(`artpop-gallery-db-${resolvedArtistId}`);
-      const ch = supabase
-        .channel(channelName)
+      const ch = markRealtimeChannelCreated(supabase.channel(channelName))
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'artists', filter: `id=eq.${resolvedArtistId}` },
@@ -4653,18 +4735,31 @@ export function subscribeGalleryRealtime(
             triggerArtist();
           }
         )
-        // artworks는 서버 필터 누락(UUID/TEXT 포맷 불일치·REPLICA IDENTITY) 방지를 위해 무필터 구독 후 클라이언트에서 정규화 ID 매칭
+        // INSERT/UPDATE는 서버측 artist_id 필터로 타 갤러리 WAL 폭주 차단; DELETE만 클라이언트 정규화 매칭 유지
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'artworks' },
+          { event: 'INSERT', schema: 'public', table: 'artworks', filter: `artist_id=eq.${resolvedArtistId}` },
+          () => {
+            if (!disposed) triggerArtist();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'artworks', filter: `artist_id=eq.${resolvedArtistId}` },
+          () => {
+            if (!disposed) triggerArtist();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'DELETE', schema: 'public', table: 'artworks' },
           (payload) => {
             if (disposed) return;
-            const newRow = (payload.new || {}) as Record<string, any>;
             const oldRow = (payload.old || {}) as Record<string, any>;
-            const rawAid = newRow.artist_id || oldRow.artist_id || '';
+            const rawAid = oldRow.artist_id || '';
             const rowArtistId = rawAid ? normalizeArtistUuid(String(rawAid)) : '';
             if (rowArtistId && rowArtistId !== resolvedArtistId) return;
-            if (!rowArtistId && payload.eventType === 'DELETE') {
+            if (!rowArtistId) {
               const oldId = String(oldRow.id || '');
               if (oldId) {
                 const cached =
@@ -4681,18 +4776,37 @@ export function subscribeGalleryRealtime(
             triggerArtist();
           }
         )
-        // sponsorships는 서버 필터 누락(UUID/TEXT 포맷 불일치·REPLICA IDENTITY) 방지를 위해 무필터 구독 후 클라이언트에서 정규화 ID 매칭
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'sponsorships' },
+          { event: 'INSERT', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${resolvedArtistId}` },
           (payload) => {
             if (disposed) return;
             const newRow = (payload.new || {}) as Record<string, any>;
+            if (newRow && newRow.id && callbacks.onSponsorshipInserted) {
+              try {
+                callbacks.onSponsorshipInserted(rowToSponsorship(newRow));
+              } catch {}
+            }
+            triggerSponsor();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'sponsorships', filter: `artist_id=eq.${resolvedArtistId}` },
+          () => {
+            if (!disposed) triggerSponsor();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'DELETE', schema: 'public', table: 'sponsorships' },
+          (payload) => {
+            if (disposed) return;
             const oldRow = (payload.old || {}) as Record<string, any>;
-            const rawAid = newRow.artist_id || oldRow.artist_id || '';
+            const rawAid = oldRow.artist_id || '';
             const rowArtistId = rawAid ? normalizeArtistUuid(String(rawAid)) : '';
             if (rowArtistId && rowArtistId !== resolvedArtistId) return;
-            if (!rowArtistId && payload.eventType === 'DELETE') {
+            if (!rowArtistId) {
               const oldId = String(oldRow.id || '');
               if (oldId) {
                 const belongsHere = callbacks.hasSponsorshipId
@@ -4701,11 +4815,7 @@ export function subscribeGalleryRealtime(
                 if (!belongsHere) return;
               }
             }
-            if (payload.eventType === 'INSERT' && newRow && newRow.id && callbacks.onSponsorshipInserted) {
-              try {
-                callbacks.onSponsorshipInserted(rowToSponsorship(newRow));
-              } catch {}
-            } else if (payload.eventType === 'DELETE' && oldRow && oldRow.id && callbacks.onSponsorshipDeleted) {
+            if (oldRow && oldRow.id && callbacks.onSponsorshipDeleted) {
               try {
                 callbacks.onSponsorshipDeleted(String(oldRow.id));
               } catch {}
@@ -4716,23 +4826,31 @@ export function subscribeGalleryRealtime(
         .subscribe((status) => {
           if (disposed || activeChannel !== ch) return;
           if (status === 'SUBSCRIBED') {
-            // 초기 핸드셰이크 구간 또는 재연결 직후 누락된 후원·작품·인테리어 기록을 즉시 캐치업
+            reconnectAttempts = 0;
+            // 초기 마운트 시 중복 2중 쿼리 방지: 재연결 직후에만 누락분 캐치업
             if (hasSubscribedOnce) {
               triggerArtist();
+              triggerSponsor();
             }
             hasSubscribedOnce = true;
-            triggerSponsor();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             if (reconnectTimer) clearTimeout(reconnectTimer);
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const delay = computeReconnectBackoffMs(reconnectAttempts++, 2500);
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+              if (
+                !disposed &&
+                activeChannel === ch &&
+                (typeof document === 'undefined' || !document.hidden) &&
+                (typeof navigator === 'undefined' || navigator.onLine !== false)
+              ) {
                 ensureRealtimeSocketConnected();
                 connect();
                 triggerArtist();
                 triggerSponsor();
               }
-            }, 2500);
+            }, delay);
           }
         });
       activeChannel = ch;
@@ -4747,35 +4865,36 @@ export function subscribeGalleryRealtime(
     ensureRealtimeSocketConnected();
     const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 3500) return;
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 12000) return;
     lastResumeAt = now;
+    singleArtistFetchedAt.delete(resolvedArtistId);
+    sponsorshipPage0FetchedAt.delete(resolvedArtistId);
     memorySingleArtistCache.delete(resolvedArtistId);
     lastArtistsFetchAt = 0;
-    if (unhealthy) connect();
+    if (unhealthy) {
+      reconnectAttempts = 0;
+      connect();
+    }
     callbacks.onArtistOrArtworkChange();
     callbacks.onSponsorshipChange();
   };
 
   connect();
-  // 모바일/방화벽 환경에서 WebSocket이 무음 정지되더라도 자동 복구하고 후원·작품·큐브설정을 안전 동기화
-  let safetySyncTicks = 0;
+  // WebSocket이 무음 정지/단절된 경우에만 자동 복구 및 캐치업 (정상 Realtime 연결 중 불필요한 15~30초 주기 폴링 제거)
   safetySyncInterval = setInterval(() => {
     if (disposed) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    safetySyncTicks += 1;
     if (!isRealtimeChannelHealthy(activeChannel)) {
       ensureRealtimeSocketConnected();
       connect();
+      singleArtistFetchedAt.delete(resolvedArtistId);
+      sponsorshipPage0FetchedAt.delete(resolvedArtistId);
       memorySingleArtistCache.delete(resolvedArtistId);
       callbacks.onArtistOrArtworkChange();
-    } else if (safetySyncTicks % 2 === 0) {
-      // 30초마다 가벼운 단건 동기화로 PC↔모바일 작품/설정 불일치 0% 보장
-      memorySingleArtistCache.delete(resolvedArtistId);
-      callbacks.onArtistOrArtworkChange();
+      callbacks.onSponsorshipChange();
     }
-    callbacks.onSponsorshipChange();
-  }, 15000);
+  }, 20000);
   window.addEventListener('online', handleResume);
   window.addEventListener('pageshow', handleResume);
   window.addEventListener('focus', handleResume);
@@ -4800,10 +4919,42 @@ export function subscribeGalleryRealtime(
 }
 
 // ================= SPONSORSHIPS & GUESTBOOK =================
-const MAX_CACHED_SPONSORSHIP_GALLERIES = 80;
-const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 1000;
+const MAX_CACHED_SPONSORSHIP_GALLERIES = 24;
+const MAX_CACHED_SPONSORSHIPS_PER_GALLERY = 120;
+const SPONSORSHIP_PAGE0_FRESH_TTL_MS = 2500;
 let memorySponsorshipsMap: Record<string, SponsorshipRecord[]> | null = null;
 const inFlightSponsorshipPageFetches = new Map<string, Promise<SponsorshipPageResult>>();
+const sponsorshipPage0FetchedAt = new Map<string, { at: number; res: SponsorshipPageResult }>();
+
+function pruneSponsorshipsMapInPlace(
+  all: Record<string, SponsorshipRecord[]>,
+  priorityArtistId?: string,
+  maxGalleries = MAX_CACHED_SPONSORSHIP_GALLERIES,
+  maxPerGallery = MAX_CACHED_SPONSORSHIPS_PER_GALLERY
+): Record<string, SponsorshipRecord[]> {
+  const keys = Object.keys(all || {});
+  const pruned: Record<string, SponsorshipRecord[]> = {};
+  const orderedKeys = Array.from(
+    new Set([...(priorityArtistId && keys.includes(priorityArtistId) ? [priorityArtistId] : []), ...keys])
+  );
+  for (const k of orderedKeys.slice(0, maxGalleries)) {
+    if (Array.isArray(all[k])) {
+      const list = all[k];
+      if (list.length <= maxPerGallery) {
+        pruned[k] = list;
+      } else {
+        // Keep newest records + preserve guestbook entries within cap
+        const gbItems = list.filter((r) => r && r.itemType === 'guestbook').slice(0, maxPerGallery);
+        const gbIds = new Set(gbItems.map((r) => r.id));
+        const otherItems = list.filter((r) => r && !gbIds.has(r.id)).slice(0, Math.max(0, maxPerGallery - gbItems.length));
+        pruned[k] = [...gbItems, ...otherItems].sort(
+          (a, b) => (getSponsorshipTimestampMs(b) ?? 0) - (getSponsorshipTimestampMs(a) ?? 0)
+        );
+      }
+    }
+  }
+  return pruned;
+}
 
 function getMemorySponsorshipsMap(): Record<string, SponsorshipRecord[]> {
   if (memorySponsorshipsMap) return memorySponsorshipsMap;
@@ -4813,7 +4964,7 @@ function getMemorySponsorshipsMap(): Record<string, SponsorshipRecord[]> {
     if (saved) {
       const parsed = JSON.parse(saved);
       if (parsed && typeof parsed === 'object') {
-        memorySponsorshipsMap = parsed;
+        memorySponsorshipsMap = pruneSponsorshipsMapInPlace(parsed);
         return memorySponsorshipsMap!;
       }
     }
@@ -4829,44 +4980,15 @@ function persistPrunedSponsorshipsNow(
   priorityArtistId?: string
 ): void {
   if (typeof window === 'undefined') return;
-  const persistWithLimits = (maxGalleries: number, maxPerGallery: number) => {
-    const keys = Object.keys(all || {});
-    const pruned: Record<string, SponsorshipRecord[]> = {};
-    // Always retain any gallery that has permanent guestbook notes
-    const guestbookKeys = keys.filter(
-      (k) => Array.isArray(all[k]) && all[k].some((r) => r && r.itemType === 'guestbook')
-    );
-    const otherKeys = keys.filter((k) => !guestbookKeys.includes(k));
-    const orderedKeys = Array.from(
-      new Set([
-        ...(priorityArtistId && keys.includes(priorityArtistId) ? [priorityArtistId] : []),
-        ...guestbookKeys,
-        ...otherKeys,
-      ])
-    );
-    for (const k of orderedKeys.slice(0, maxGalleries)) {
-      if (Array.isArray(all[k])) {
-        const list = all[k];
-        if (list.length <= maxPerGallery) {
-          pruned[k] = list;
-        } else {
-          // Never drop written guestbook records when capping non-guestbook cache
-          const gbItems = list.filter((r) => r && r.itemType === 'guestbook');
-          const gbIds = new Set(gbItems.map((r) => r.id));
-          const otherItems = list.filter((r) => r && !gbIds.has(r.id)).slice(0, Math.max(0, maxPerGallery - gbItems.length));
-          pruned[k] = [...gbItems, ...otherItems].sort(
-            (a, b) => (getSponsorshipTimestampMs(b) ?? 0) - (getSponsorshipTimestampMs(a) ?? 0)
-          );
-        }
-      }
-    }
-    localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(pruned));
-  };
   try {
-    persistWithLimits(MAX_CACHED_SPONSORSHIP_GALLERIES, MAX_CACHED_SPONSORSHIPS_PER_GALLERY);
+    const pruned = pruneSponsorshipsMapInPlace(all, priorityArtistId);
+    memorySponsorshipsMap = pruned;
+    localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(pruned));
   } catch {
     try {
-      persistWithLimits(25, 300);
+      const tighter = pruneSponsorshipsMapInPlace(all, priorityArtistId, 10, 60);
+      memorySponsorshipsMap = tighter;
+      localStorage.setItem(STORAGE_KEYS.SPONSORSHIPS, JSON.stringify(tighter));
     } catch {}
   }
 }
@@ -4876,9 +4998,11 @@ function writePrunedSponsorshipsCache(
   priorityArtistId?: string
 ): void {
   if (typeof window === 'undefined') return;
-  memorySponsorshipsMap = all;
+  // Prune in RAM immediately so long browsing sessions never accumulate unbounded memory
+  const pruned = pruneSponsorshipsMapInPlace(all, priorityArtistId);
+  memorySponsorshipsMap = pruned;
   ensureStorageFlushListeners();
-  pendingSponsorshipsToPersist = { map: all, priorityArtistId };
+  pendingSponsorshipsToPersist = { map: pruned, priorityArtistId };
   if (pendingSponsorshipsPersistTimer !== null) {
     clearTimeout(pendingSponsorshipsPersistTimer);
   }
@@ -4930,13 +5054,14 @@ function writeUnsyncedSponsorshipsMap(map: Record<string, SponsorshipRecord[]>) 
   if (typeof window === 'undefined') return;
   try {
     const cleaned: Record<string, SponsorshipRecord[]> = {};
+    const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
     for (const [k, list] of Object.entries(map)) {
       if (Array.isArray(list) && list.length > 0) {
-        // 작성된 방명록은 절대 잘리지 않도록 영구 보존 (비방명록만 과도한 누적 시 제한)
-        const gbItems = list.filter((r) => r && r.itemType === 'guestbook');
-        const gbIds = new Set(gbItems.map((r) => r.id));
-        const otherItems = list.filter((r) => r && !gbIds.has(r.id)).slice(0, 120);
-        cleaned[k] = [...gbItems, ...otherItems];
+        // Expire permanently-failing entries older than 24h and cap to 30 items per room so retries never accumulate forever
+        const fresh = list
+          .filter((r) => r && (getSponsorshipTimestampMs(r) ?? Date.now()) >= cutoffMs)
+          .slice(0, 30);
+        if (fresh.length > 0) cleaned[k] = fresh;
       }
     }
     localStorage.setItem(UNSYNCED_SPONSORSHIPS_KEY, JSON.stringify(cleaned));
@@ -5125,7 +5250,7 @@ function isMissingSponsorshipWallColumnError(err: any): boolean {
 
 export async function fetchSponsorshipsPageFromSupabase(
   artistId: string,
-  options?: { offset?: number; limit?: number }
+  options?: { offset?: number; limit?: number; force?: boolean }
 ): Promise<SponsorshipPageResult> {
   const resolvedArtistId = artistId ? normalizeArtistUuid(artistId) : '';
   const safeOffset = Math.max(0, Math.floor(options?.offset ?? 0));
@@ -5142,6 +5267,12 @@ export async function fetchSponsorshipsPageFromSupabase(
   };
 
   if (!supabase || !resolvedArtistId) return buildLocalPage();
+  if (safeOffset === 0 && !options?.force) {
+    const recent = sponsorshipPage0FetchedAt.get(resolvedArtistId);
+    if (recent && Date.now() - recent.at < SPONSORSHIP_PAGE0_FRESH_TTL_MS) {
+      return recent.res;
+    }
+  }
   const dedupeKey = `${resolvedArtistId}:${safeOffset}:${safeLimit}`;
   const existingInFlight = inFlightSponsorshipPageFetches.get(dedupeKey);
   if (existingInFlight) return existingInFlight;
@@ -5242,11 +5373,13 @@ export async function fetchSponsorshipsPageFromSupabase(
           writePrunedSponsorshipsCache(all, resolvedArtistId);
         } catch {}
       }
-      return {
+      const pageResult: SponsorshipPageResult = {
         records,
         hasMore,
         nextOffset: dbRecords.length,
       };
+      sponsorshipPage0FetchedAt.set(resolvedArtistId, { at: Date.now(), res: pageResult });
+      return pageResult;
     }
 
     // 페이지 2 이상 로드 시 기존 로컬 캐시에 중복 없이 추가
@@ -5309,6 +5442,7 @@ export async function deleteSponsorshipRecord(
 
   if (typeof window !== 'undefined') {
     markSponsorshipSynced(resolvedArtistId, recordId);
+    sponsorshipPage0FetchedAt.delete(resolvedArtistId);
     try {
       const all = getMemorySponsorshipsMap();
       if (Array.isArray(all[resolvedArtistId])) {
@@ -5316,10 +5450,8 @@ export async function deleteSponsorshipRecord(
         writePrunedSponsorshipsCache(all, resolvedArtistId);
       }
     } catch {}
-    monthlyRankingsCacheAt = 0;
-    // Broadcast deletion immediately so other PC/Mobile tabs remove it without 15s resurrection
+    // Broadcast deletion immediately so other PC/Mobile tabs remove it without resurrection
     broadcastSponsorshipDeleteToRoom(resolvedArtistId, recordId);
-    notifyGlobalSponsorshipChanged();
   }
   return { ok: true };
 }
@@ -5369,9 +5501,7 @@ export const addSponsorshipRecord = async (
     | null = null;
   if (typeof window !== 'undefined') {
     markSponsorshipUnsynced(resolvedArtistId, newRecord);
-    if (itemType !== 'guestbook') {
-      monthlyRankingsCacheAt = 0;
-    }
+    sponsorshipPage0FetchedAt.delete(resolvedArtistId);
     try {
       const allSponsorships = getMemorySponsorshipsMap();
       if (!allSponsorships[resolvedArtistId]) {
@@ -5416,7 +5546,6 @@ export const addSponsorshipRecord = async (
 
   // Broadcast immediately to all peers currently in the same cube (< 80ms, zero DB publication dependency)
   broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
-  notifyGlobalSponsorshipChanged(newRecord);
 
   // Persist to Supabase DB (sponsorships + artwork sponsorship_count) in parallel in the background
   // with an in-flight barrier so UI/3D placement is instantaneous (<16ms) while room switches remain 100% consistent!
@@ -5424,13 +5553,7 @@ export const addSponsorshipRecord = async (
     const dbClient = supabase;
     const insertTask = (async () => {
       const tasks: Promise<unknown>[] = [
-        persistSponsorshipRowToSupabase(newRecord).then((ok) => {
-          if (ok) {
-            // Re-broadcast once DB commit succeeds so peers who joined during the write also receive it
-            broadcastSponsorshipToRoom(resolvedArtistId, newRecord);
-            notifyGlobalSponsorshipChanged(newRecord);
-          }
-        }),
+        persistSponsorshipRowToSupabase(newRecord),
       ];
       if (artworkId && artworkId !== 'guestbook-note' && !artworkId.endsWith('-room')) {
         // Read latest server sponsorship_count JSONB first so we NEVER lose concurrent counts
@@ -5536,13 +5659,6 @@ export const incrementVisitorCount = (artistId: string) => {
     })();
   }
 };
-
-// Ensure even non-logged-in mobile/PC sessions flush queued offline sponsorships when network returns
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void flushUnsyncedSponsorshipsQueue();
-  });
-}
 
 // ================= GLOBAL ONLINE PRESENCE (실시간 로그인 접속 상태) =================
 export interface OnlineMemberPresence {
@@ -5727,29 +5843,42 @@ export function stopGlobalOnlinePresence(): void {
 }
 
 let globalOnlineChannelSubscribed = false;
-let globalOnlineConnectInFlight = false;
+let globalOnlineConnectGen = 0;
+let globalOnlineReconnectAttempts = 0;
+let lastGlobalOnlineResumeAt = 0;
 let globalOnlineConnectFn: (() => void) | null = null;
 
-function handleGlobalOnlineResume() {
+function handleGlobalOnlineResume(ev?: Event) {
   if (typeof document !== 'undefined' && document.hidden) return;
-  void flushUnsyncedSponsorshipsQueue();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
+  const now = Date.now();
+  const unhealthy = !isRealtimeChannelHealthy(globalOnlineChannel);
+  if (!isPriorityWake && !unhealthy && now - lastGlobalOnlineResumeAt < 6000) return;
+  lastGlobalOnlineResumeAt = now;
+  if (isPriorityWake) {
+    void flushUnsyncedSponsorshipsQueue();
+  }
   if (!globalOnlineCurrentMember || !supabase) return;
   ensureRealtimeSocketConnected();
-  if (globalOnlineChannel && globalOnlineChannelSubscribed && isRealtimeChannelHealthy(globalOnlineChannel)) {
-    const cur = globalOnlineCurrentMember;
-    globalOnlineChannel
-      .track({
-        userId: cur.userId,
-        artistId: cur.artistId || '',
-        activeCubeId: globalOnlineActiveCubeId || '',
-        nickname: cur.nickname,
-        isArtist: cur.isArtist,
-        onlineAt: Date.now(),
-      })
-      .catch(() => {});
+  if (globalOnlineChannel && globalOnlineChannelSubscribed && !unhealthy) {
+    if (isPriorityWake) {
+      const cur = globalOnlineCurrentMember;
+      globalOnlineChannel
+        .track({
+          userId: cur.userId,
+          artistId: cur.artistId || '',
+          activeCubeId: globalOnlineActiveCubeId || '',
+          nickname: cur.nickname,
+          isArtist: cur.isArtist,
+          onlineAt: Date.now(),
+        })
+        .catch(() => {});
+    }
     rebuildGlobalOnlineMembersFromChannel(globalOnlineChannel);
-  } else if (!globalOnlineConnectInFlight && globalOnlineConnectFn) {
+  } else if (unhealthy && globalOnlineConnectFn) {
     // Recover dead/stuck channel after mobile sleep, pagehide/pageshow, or Wi-Fi <-> LTE handoff
+    globalOnlineReconnectAttempts = 0;
     const staleCh = globalOnlineChannel;
     globalOnlineChannel = null;
     globalOnlineChannelSubscribed = false;
@@ -5832,15 +5961,15 @@ export function startGlobalOnlinePresence(member: {
     return () => {};
   }
 
-  // 계정이 바뀌었거나 첫 연결이면 이전 채널 정리 후 새로 구독
+  // 계정이 바뀌었거나 첫 연결이면 세대 토큰 증가 후 이전 채널 정리 및 새로 구독
   const prevCh = globalOnlineChannel;
   globalOnlineChannel = null;
   globalOnlineChannelSubscribed = false;
   globalOnlineSessionKey = `${cleanUserId}:${Math.random().toString(36).slice(2, 8)}`;
 
   const connect = async () => {
-    if (!supabase || !globalOnlineCurrentMember || globalOnlineConnectInFlight) return;
-    globalOnlineConnectInFlight = true;
+    if (!supabase || !globalOnlineCurrentMember) return;
+    const myGen = ++globalOnlineConnectGen;
     try {
       if (prevCh) {
         try {
@@ -5849,12 +5978,14 @@ export function startGlobalOnlinePresence(member: {
         } catch {}
       }
       await removeStaleChannelsByNameAsync(GLOBAL_ONLINE_CHANNEL_NAME);
-      if (!supabase || !globalOnlineCurrentMember) return;
-      const ch = supabase.channel(GLOBAL_ONLINE_CHANNEL_NAME, {
-        config: {
-          presence: { key: globalOnlineSessionKey },
-        },
-      });
+      if (myGen !== globalOnlineConnectGen || !supabase || !globalOnlineCurrentMember) return;
+      const ch = markRealtimeChannelCreated(
+        supabase.channel(GLOBAL_ONLINE_CHANNEL_NAME, {
+          config: {
+            presence: { key: globalOnlineSessionKey },
+          },
+        })
+      );
       globalOnlineChannel = ch;
       globalOnlineChannelSubscribed = false;
       ch.on('presence', { event: 'sync' }, () => {
@@ -5870,6 +6001,7 @@ export function startGlobalOnlinePresence(member: {
           if (globalOnlineChannel !== ch || !globalOnlineCurrentMember) return;
           if (status === 'SUBSCRIBED') {
             globalOnlineChannelSubscribed = true;
+            globalOnlineReconnectAttempts = 0;
             // 연결 도중 닉네임·artistId·activeCubeId가 바뀌었을 수 있으므로 항상 최신 상태를 트랙
             const latest = globalOnlineCurrentMember;
             ch.track({
@@ -5884,10 +6016,13 @@ export function startGlobalOnlinePresence(member: {
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             globalOnlineChannelSubscribed = false;
             if (globalOnlineReconnectTimer) clearTimeout(globalOnlineReconnectTimer);
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const delay = computeReconnectBackoffMs(globalOnlineReconnectAttempts++, 2500);
             globalOnlineReconnectTimer = setTimeout(() => {
               globalOnlineReconnectTimer = null;
               if (!globalOnlineCurrentMember || globalOnlineChannel !== ch) return;
               if (typeof document !== 'undefined' && document.hidden) return;
+              if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
               globalOnlineChannel = null;
               supabase?.removeChannel(ch).catch(() => {}).finally(() => {
                 if (globalOnlineCurrentMember && !globalOnlineChannel) {
@@ -5895,12 +6030,10 @@ export function startGlobalOnlinePresence(member: {
                   void connect();
                 }
               });
-            }, 2500);
+            }, delay);
           }
         });
-    } finally {
-      globalOnlineConnectInFlight = false;
-    }
+    } catch {}
   };
 
   globalOnlineConnectFn = () => {
@@ -6142,6 +6275,7 @@ export async function toggleFollowInSupabase(
   };
 
   if (supabase && actor.id && (cleanTargetId || cleanTargetUserId)) {
+    let remoteOk = true;
     const mutationPromise = (async () => {
       try {
         if (alreadyFollowing) {
@@ -6158,7 +6292,10 @@ export async function toggleFollowInSupabase(
           }
           const results = await Promise.all(tasks);
           results.forEach((res) => {
-            if (res?.error) console.warn('Supabase follows delete error:', res.error.code, res.error.message);
+            if (res?.error) {
+              remoteOk = false;
+              console.warn('Supabase follows delete error:', res.error.code, res.error.message);
+            }
           });
         } else {
           const actorNick = actor.nickname || actor.name || actor.id;
@@ -6181,10 +6318,12 @@ export async function toggleFollowInSupabase(
             },
           ]);
           if (error && error.code !== '23505') {
+            remoteOk = false;
             console.warn('Supabase follows insert error:', error.code, error.message);
           }
         }
       } catch (err) {
+        remoteOk = false;
         console.warn('Supabase follows mutation exception:', err);
       }
     })();
@@ -6197,6 +6336,10 @@ export async function toggleFollowInSupabase(
     } finally {
       inFlightFollowMutations.delete(mutationPromise);
     }
+    if (!remoteOk) {
+      saveStoredUserSocialLists(actor.id, current);
+      return { isFollowing: alreadyFollowing, lists: current };
+    }
     return { isFollowing: !alreadyFollowing, lists: nextLists };
   }
 
@@ -6205,7 +6348,7 @@ export async function toggleFollowInSupabase(
 }
 
 /**
- * 닉네임이나 큐브 이름이 변경될 때 follows 테이블의 표시 이름(follower_nickname / target_nickname)을 비동기로 동기화합니다.
+ * 닉네임·큐브 이름·큐브 ID가 변경될 때 follows 테이블의 표시 정보 및 space_id를 비동기로 동기화합니다.
  * (기존 방명록/후원 sponsorships 행은 정책상 변경하지 않고 새로 작성하는 글부터 새 닉네임을 사용합니다.)
  */
 export async function syncFollowNicknameInSupabase(params: {
@@ -6213,6 +6356,7 @@ export async function syncFollowNicknameInSupabase(params: {
   spaceId?: string;
   nickname?: string;
   buildingName?: string;
+  syncSpaceId?: boolean;
 }): Promise<void> {
   if (!supabase || !params.userId) return;
   const uid = String(params.userId).trim();
@@ -6229,6 +6373,10 @@ export async function syncFollowNicknameInSupabase(params: {
   if (params.buildingName) {
     followerPatch.follower_building_name = params.buildingName;
     targetPatch.target_building_name = params.buildingName;
+  }
+  if (params.syncSpaceId && sid) {
+    followerPatch.follower_space_id = sid;
+    targetPatch.target_id = sid;
   }
   if (Object.keys(followerPatch).length === 0) return;
 
@@ -6255,6 +6403,7 @@ export function subscribeUserFollowsRealtime(
   let activeChannel: RealtimeChannel | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
   let lastResumeAt = 0;
 
   const refresh = () => {
@@ -6286,8 +6435,9 @@ export function subscribeUserFollowsRealtime(
     }
     try {
       // 전역 무필터 구독(전체 유저 팔로우마다 DB 폭주) 대신 본인 관련 팔로우 이벤트만 필터 구독
-      let ch = supabase
-        .channel(nextUniqueChannelName(`artpop-follows-${uid}`))
+      let ch = markRealtimeChannelCreated(
+        supabase.channel(nextUniqueChannelName(`artpop-follows-${uid}`))
+      )
         .on(
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'follows', filter: `follower_user_id=eq.${uid}` },
@@ -6335,16 +6485,25 @@ export function subscribeUserFollowsRealtime(
       }
       ch.subscribe((status) => {
         if (disposed || activeChannel !== ch) return;
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        if (status === 'SUBSCRIBED') {
+          reconnectAttempts = 0;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           if (reconnectTimer) clearTimeout(reconnectTimer);
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          const delay = computeReconnectBackoffMs(reconnectAttempts++, 2500);
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
-            if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
+            if (
+              !disposed &&
+              activeChannel === ch &&
+              (typeof document === 'undefined' || !document.hidden) &&
+              (typeof navigator === 'undefined' || navigator.onLine !== false)
+            ) {
               ensureRealtimeSocketConnected();
               connect();
               refresh();
             }
-          }, 2500);
+          }, delay);
         }
       });
       activeChannel = ch;
@@ -6359,9 +6518,12 @@ export function subscribeUserFollowsRealtime(
     ensureRealtimeSocketConnected();
     const unhealthy = !isRealtimeChannelHealthy(activeChannel);
     const now = Date.now();
-    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 4000) return;
+    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 12000) return;
     lastResumeAt = now;
-    if (unhealthy) connect();
+    if (unhealthy) {
+      reconnectAttempts = 0;
+      connect();
+    }
     refresh();
   };
 
@@ -6385,249 +6547,6 @@ export function subscribeUserFollowsRealtime(
       supabase?.removeChannel(prev).catch(() => {});
     }
   };
-}
-
-// ================= MONTHLY RANKINGS (이달의 작가 · 이달의 후원자) =================
-export const SPONSOR_ITEM_DIAMOND_COSTS: Record<string, number> = {
-  postit: 10,
-  coffee: 50,
-  bouquet: 100,
-  teddy: 200,
-  pot: 300,
-  monstera: 400,
-  paint: 500,
-  wreath: 1000,
-  guestbook: 0,
-};
-
-export interface MonthlyArtistRankEntry {
-  artistId: string;
-  name: string;
-  buildingName: string;
-  totalDiamonds: number;
-  giftCount: number;
-  uniqueSponsors: number;
-  visitorCount: number;
-  artist?: Artist;
-}
-
-export interface MonthlySponsorRankEntry {
-  nickname: string;
-  totalDiamonds: number;
-  giftCount: number;
-  supportedArtists: number;
-}
-
-export interface MonthlyRankingsResult {
-  monthLabel: string;
-  artists: MonthlyArtistRankEntry[];
-  sponsors: MonthlySponsorRankEntry[];
-}
-
-let monthlyRankingsCache: MonthlyRankingsResult | null = null;
-let monthlyRankingsCacheAt = 0;
-let inFlightMonthlyRankingsFetch: Promise<MonthlyRankingsResult> | null = null;
-const MONTHLY_RANKINGS_CACHE_MS = 30000;
-
-export function getCachedMonthlyRankings(): MonthlyRankingsResult | null {
-  return monthlyRankingsCache;
-}
-
-export async function fetchMonthlyRankingsFromSupabase(
-  knownArtists: Artist[] = [],
-  force = false
-): Promise<MonthlyRankingsResult> {
-  if (!force && monthlyRankingsCache && Date.now() - monthlyRankingsCacheAt < MONTHLY_RANKINGS_CACHE_MS) {
-    return monthlyRankingsCache;
-  }
-  if (!force && inFlightMonthlyRankingsFetch) {
-    return inFlightMonthlyRankingsFetch;
-  }
-
-  const runRankingFetch = (async (): Promise<MonthlyRankingsResult> => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const monthIdx = now.getMonth();
-  const monthStartMs = new Date(year, monthIdx, 1, 0, 0, 0, 0).getTime();
-  const monthStartIso = new Date(monthStartMs).toISOString();
-  const monthLabel = `${year}년 ${monthIdx + 1}월`;
-
-  const artistPool = knownArtists.length > 0 ? knownArtists : getStoredArtists();
-  const artistById = new Map<string, Artist>();
-  artistPool.forEach((a) => {
-    if (a?.id) artistById.set(normalizeArtistUuid(a.id), a);
-  });
-
-  // 1) Collect current-month paid sponsorships from Supabase (authoritative) + pending unsynced queue;
-  //    only fall back to localStorage sponsorships cache when Supabase is unavailable or errors out
-  const recordById = new Map<
-    string,
-    { artistId: string; senderNickname: string; itemType: string; createdAtMs: number }
-  >();
-
-  const ingestLocalMap = (src: Record<string, any[]>) => {
-    if (!src || typeof src !== 'object') return;
-    Object.entries(src).forEach(([aidKey, list]) => {
-      if (!Array.isArray(list)) return;
-      const normAid = normalizeArtistUuid(aidKey);
-      list.forEach((rec) => {
-        if (!rec || !rec.id) return;
-        const kind = String(rec.itemType || rec.type || 'bouquet');
-        if (kind === 'guestbook') return;
-        const ts = getSponsorshipTimestampMs(rec);
-        if (ts === null || ts < monthStartMs) return;
-        recordById.set(String(rec.id), {
-          artistId: rec.artistId ? normalizeArtistUuid(rec.artistId) : normAid,
-          senderNickname: String(rec.senderNickname || rec.sender || '관람객').trim() || '관람객',
-          itemType: kind,
-          createdAtMs: ts,
-        });
-      });
-    });
-  };
-
-  let fetchedFromSupabase = false;
-  if (supabase) {
-    try {
-      if (inFlightSponsorshipInserts.size > 0) {
-        const pending: Promise<void>[] = [];
-        inFlightSponsorshipInserts.forEach((set) => set.forEach((p) => pending.push(p)));
-        if (pending.length > 0) await Promise.allSettled(pending);
-      }
-
-      const { data, error } = await supabase
-        .from('sponsorships')
-        .select('id, artist_id, sender_nickname, item_type, item_emoji, created_at')
-        .gte('created_at', monthStartIso)
-        .neq('item_type', 'guestbook')
-        .order('created_at', { ascending: false })
-        .limit(2000);
-
-      if (!error && Array.isArray(data)) {
-        fetchedFromSupabase = true;
-        data.forEach((row: any) => {
-          if (!row?.id || !row?.artist_id) return;
-          const kind = resolveSponsorshipItemType(row.item_type, row.item_emoji);
-          if (kind === 'guestbook') return;
-          const parsedMs = row.created_at ? Date.parse(String(row.created_at)) : monthStartMs;
-          recordById.set(String(row.id), {
-            artistId: normalizeArtistUuid(String(row.artist_id)),
-            senderNickname: String(row.sender_nickname || '관람객').trim() || '관람객',
-            itemType: kind,
-            createdAtMs: Number.isFinite(parsedMs) ? parsedMs : monthStartMs,
-          });
-        });
-      }
-    } catch (err) {
-      console.warn('Supabase monthly rankings fetch error:', err);
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    try {
-      if (!fetchedFromSupabase) {
-        ingestLocalMap(getMemorySponsorshipsMap());
-      }
-      ingestLocalMap(readUnsyncedSponsorshipsMap());
-    } catch {}
-  }
-
-  // 2) Aggregate "이달의 작가" (real artist galleries only, excluding cafe/plaza/user rooms) & "이달의 후원자"
-  const artistAgg = new Map<
-    string,
-    { totalDiamonds: number; giftCount: number; sponsors: Set<string> }
-  >();
-  const sponsorAgg = new Map<
-    string,
-    { nickname: string; totalDiamonds: number; giftCount: number; artists: Set<string> }
-  >();
-
-  recordById.forEach((rec) => {
-    const cost = SPONSOR_ITEM_DIAMOND_COSTS[rec.itemType] ?? 0;
-    if (cost <= 0) return;
-
-    const matchedArtist = artistById.get(rec.artistId);
-    const isRealArtistGallery = Boolean(
-      matchedArtist &&
-        !matchedArtist.isUserRoom &&
-        !matchedArtist.isCafe &&
-        !matchedArtist.isPlaza &&
-        !matchedArtist.isGrand &&
-        matchedArtist.id !== BUBBLE_GALLERY_UUID
-    );
-
-    if (isRealArtistGallery && matchedArtist) {
-      let aEntry = artistAgg.get(matchedArtist.id);
-      if (!aEntry) {
-        aEntry = { totalDiamonds: 0, giftCount: 0, sponsors: new Set() };
-        artistAgg.set(matchedArtist.id, aEntry);
-      }
-      aEntry.totalDiamonds += cost;
-      aEntry.giftCount += 1;
-      aEntry.sponsors.add(rec.senderNickname.toLowerCase());
-    }
-
-    const nickKey = rec.senderNickname.toLowerCase();
-    let sEntry = sponsorAgg.get(nickKey);
-    if (!sEntry) {
-      sEntry = { nickname: rec.senderNickname, totalDiamonds: 0, giftCount: 0, artists: new Set() };
-      sponsorAgg.set(nickKey, sEntry);
-    }
-    sEntry.totalDiamonds += cost;
-    sEntry.giftCount += 1;
-    sEntry.artists.add(rec.artistId);
-  });
-
-  const rankedArtists: MonthlyArtistRankEntry[] = Array.from(artistAgg.entries())
-    .map(([aid, stats]) => {
-      const a = artistById.get(aid);
-      return {
-        artistId: aid,
-        name: a ? a.nickname || a.name : '작가',
-        buildingName: a ? a.buildingName : '작가 갤러리',
-        totalDiamonds: stats.totalDiamonds,
-        giftCount: stats.giftCount,
-        uniqueSponsors: stats.sponsors.size,
-        visitorCount: a ? Number(a.visitorCount || 0) : 0,
-        artist: a,
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.totalDiamonds - a.totalDiamonds ||
-        b.giftCount - a.giftCount ||
-        b.visitorCount - a.visitorCount
-    )
-    .slice(0, 5);
-
-  const rankedSponsors: MonthlySponsorRankEntry[] = Array.from(sponsorAgg.values())
-    .map((s) => ({
-      nickname: s.nickname,
-      totalDiamonds: s.totalDiamonds,
-      giftCount: s.giftCount,
-      supportedArtists: s.artists.size,
-    }))
-    .sort((a, b) => b.totalDiamonds - a.totalDiamonds || b.giftCount - a.giftCount)
-    .slice(0, 5);
-
-  const result: MonthlyRankingsResult = {
-    monthLabel,
-    artists: rankedArtists,
-    sponsors: rankedSponsors,
-  };
-  monthlyRankingsCache = result;
-  monthlyRankingsCacheAt = Date.now();
-  return result;
-  })();
-
-  inFlightMonthlyRankingsFetch = runRankingFetch;
-  try {
-    return await runRankingFetch;
-  } finally {
-    if (inFlightMonthlyRankingsFetch === runRankingFetch) {
-      inFlightMonthlyRankingsFetch = null;
-    }
-  }
 }
 
 // ================= ACCOUNT RECOVERY (아이디 찾기 / 비밀번호 재설정) =================
@@ -6857,162 +6776,4 @@ export async function resetMemberPasswordInSupabase(
     return { ok: true };
   }
   return { ok: false, error: '비밀번호를 재설정할 계정을 찾을 수 없습니다.' };
-}
-
-const GLOBAL_SPONSORSHIP_BC_NAME = 'artpop-sponsorships-global-v1';
-
-/**
- * Emits a lightweight local + cross-tab notification whenever a sponsorship or guestbook entry
- * is created so open Monthly Ranking modals and other tabs update instantaneously.
- */
-export function notifyGlobalSponsorshipChanged(record?: SponsorshipRecord): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.dispatchEvent(new CustomEvent('oag-sponsorships-changed', { detail: record || null }));
-  } catch {}
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel(GLOBAL_SPONSORSHIP_BC_NAME);
-      bc.postMessage({
-        type: 'sponsorship_changed',
-        id: record?.id || '',
-        artistId: record?.artistId || '',
-        itemType: record?.itemType || '',
-      });
-      bc.close();
-    }
-  } catch {}
-}
-
-/**
- * Subscribes an open Monthly Ranking modal (on WorldMap OR inside any Cube) to live
- * Supabase Realtime `sponsorships` INSERT/DELETE events + same-browser BroadcastChannel updates.
- */
-export function subscribeMonthlyRankingsRealtime(onChange: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
-  let disposed = false;
-  let activeChannel: RealtimeChannel | null = null;
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastResumeAt = 0;
-  let bc: BroadcastChannel | null = null;
-
-  const triggerDebounced = () => {
-    if (disposed) return;
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      if (!disposed) onChange();
-    }, 350);
-  };
-
-  const onLocalEvent = (ev: Event) => {
-    const detail = (ev as CustomEvent<SponsorshipRecord | null>).detail;
-    if (detail && detail.itemType === 'guestbook') return;
-    triggerDebounced();
-  };
-  const onArtistsUpdated = () => {
-    triggerDebounced();
-  };
-  window.addEventListener('oag-sponsorships-changed', onLocalEvent);
-  window.addEventListener('oag-artists-updated', onArtistsUpdated);
-
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      bc = new BroadcastChannel(GLOBAL_SPONSORSHIP_BC_NAME);
-      bc.onmessage = (ev: MessageEvent) => {
-        if (ev.data?.itemType === 'guestbook') return;
-        triggerDebounced();
-      };
-    }
-  } catch {}
-
-  const connect = () => {
-    if (disposed || !supabase) return;
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (activeChannel) {
-      const prev = activeChannel;
-      activeChannel = null;
-      supabase.removeChannel(prev).catch(() => {});
-    }
-    try {
-      const ch = supabase
-        .channel(nextUniqueChannelName('artpop-monthly-ranking-live'))
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sponsorships' }, (payload) => {
-          if (disposed) return;
-          const row = payload.new as Record<string, any> | null;
-          if (row && String(row.item_type || '') === 'guestbook') return;
-          triggerDebounced();
-        })
-        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'sponsorships' }, () => {
-          if (disposed) return;
-          triggerDebounced();
-        })
-        .subscribe((status) => {
-          if (disposed || activeChannel !== ch) return;
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            if (reconnectTimer) clearTimeout(reconnectTimer);
-            reconnectTimer = setTimeout(() => {
-              reconnectTimer = null;
-              if (!disposed && activeChannel === ch && (typeof document === 'undefined' || !document.hidden)) {
-                ensureRealtimeSocketConnected();
-                connect();
-                triggerDebounced();
-              }
-            }, 2500);
-          }
-        });
-      activeChannel = ch;
-    } catch {}
-  };
-
-  const handleResume = (ev?: Event) => {
-    if (disposed) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    const isPriorityWake = ev?.type === 'online' || ev?.type === 'pageshow';
-    ensureRealtimeSocketConnected();
-    const unhealthy = !isRealtimeChannelHealthy(activeChannel);
-    const now = Date.now();
-    if (!isPriorityWake && !unhealthy && now - lastResumeAt < 4000) return;
-    lastResumeAt = now;
-    if (unhealthy) connect();
-    triggerDebounced();
-  };
-
-  connect();
-  window.addEventListener('online', handleResume);
-  window.addEventListener('pageshow', handleResume);
-  document.addEventListener('visibilitychange', handleResume);
-
-  return () => {
-    disposed = true;
-    window.removeEventListener('oag-sponsorships-changed', onLocalEvent);
-    window.removeEventListener('oag-artists-updated', onArtistsUpdated);
-    window.removeEventListener('online', handleResume);
-    window.removeEventListener('pageshow', handleResume);
-    document.removeEventListener('visibilitychange', handleResume);
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (bc) {
-      try {
-        bc.close();
-      } catch {}
-      bc = null;
-    }
-    if (activeChannel && supabase) {
-      const prev = activeChannel;
-      activeChannel = null;
-      supabase.removeChannel(prev).catch(() => {});
-    }
-  };
 }

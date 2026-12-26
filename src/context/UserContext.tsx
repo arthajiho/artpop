@@ -20,7 +20,6 @@ import {
   BUBBLE_GALLERY_UUID,
   VILLAGE_CAFE_UUID,
   VILLAGE_PLAZA_UUID,
-  upsertProfileInSupabase,
   updateProfileInSupabase,
   adjustProfileCurrencyDeltaInSupabase,
   syncFollowNicknameInSupabase,
@@ -787,19 +786,23 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           window.dispatchEvent(new CustomEvent('oag-artists-updated'));
         }
 
-        // 닉네임이나 큐브 이름이 바뀌면 follows 테이블의 표시 이름도 비동기 동기화 (기존 sponsorships 방명록은 유지)
+        // 닉네임·큐브 이름·큐브 ID가 바뀌면 follows 테이블의 표시 정보 및 space_id를 비동기 동기화
         const nicknameChanged =
           updated.nickname !== undefined &&
           String(updated.nickname || '').trim() !== String(prevUser.nickname || '').trim();
         const buildingChanged =
           updated.buildingName !== undefined &&
           String(updated.buildingName || '').trim() !== String(prevUser.buildingName || '').trim();
-        if (nicknameChanged || buildingChanged) {
+        const artistIdChanged =
+          Boolean(mergedUser.artistId) &&
+          String(mergedUser.artistId || '').trim() !== String(prevUser.artistId || '').trim();
+        if (nicknameChanged || buildingChanged || artistIdChanged) {
           syncFollowNicknameInSupabase({
             userId: prevUser.id,
             spaceId: mergedUser.artistId,
             nickname: nicknameChanged ? mergedUser.nickname : undefined,
             buildingName: buildingChanged ? mergedUser.buildingName : undefined,
+            syncSpaceId: artistIdChanged,
           });
         }
       };
@@ -850,20 +853,6 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const broadcastCharacterLogout = useCallback((prevUser: UserProfile | null) => {
     if (typeof window === 'undefined') return;
     const prevUserId = prevUser?.id || '';
-    const prevCubeId = prevUser?.artistId ? normalizeArtistUuid(prevUser.artistId) : '';
-    try {
-      // Remove logged-out user/artist from active cube LIVE badge list
-      if (prevCubeId) {
-        const raw = localStorage.getItem('oag_active_artist_cubes_v1');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            const next = parsed.filter((id: string) => id !== prevCubeId && id !== prevUser?.artistId);
-            localStorage.setItem('oag_active_artist_cubes_v1', JSON.stringify(next));
-          }
-        }
-      }
-    } catch {}
     try {
       // Synchronously flush Realtime leave + Presence untrack BEFORE unmounting canvas
       window.dispatchEvent(new CustomEvent('artpop-force-leave', { detail: { userId: prevUserId } }));
@@ -881,7 +870,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const prevUser = userRef.current;
     stopGlobalOnlinePresence();
     clearSessionVisitedGalleries();
-    clearStoredUserSocialLists();
+    clearStoredUserSocialLists(prevUser?.id);
     broadcastCharacterLogout(prevUser);
     userRef.current = null;
     setUser(null);
@@ -890,12 +879,6 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem(CURRENT_USER_KEY);
       localStorage.removeItem(CURRENT_USER_KEY);
       sessionStorage.removeItem('art_guest_mode_v1');
-      sessionStorage.removeItem('oag_worldmap_return_state_v1');
-      sessionStorage.removeItem('oag_worldmap_return_state_v2_seoul');
-      sessionStorage.removeItem('oag_worldmap_return_state_v4_seoul');
-      sessionStorage.removeItem('oag_worldmap_return_state_v5_seoul');
-      sessionStorage.removeItem('oag_worldmap_return_state_v6_seoul');
-      sessionStorage.removeItem('oag_worldmap_return_state_v7_seoul');
       sessionStorage.removeItem('oag_worldmap_return_state_v8_seoul');
     } catch {}
   }, [broadcastCharacterLogout]);
